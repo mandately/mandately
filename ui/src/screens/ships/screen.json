@@ -1,0 +1,13 @@
+{
+ "name": "ships",
+ "views": {
+  "area:ships": {
+   "path": "/work/ships",
+   "menu": {
+    "area": "Work",
+    "label": "Ships",
+    "at": 30
+   }
+  }
+ }
+}

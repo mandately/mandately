@@ -1,0 +1,14 @@
+{
+ "name": "spend",
+ "views": {
+  "area:spend": {
+   "path": "/reports/spend",
+   "menu": {
+    "area": "Reports",
+    "label": "Spend",
+    "at": 20
+   },
+   "fills": "Your caps show from `prices.yml` now. Spend fills as the watch records your agents' runs and reads your spend sources."
+  }
+ }
+}

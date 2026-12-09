@@ -1,0 +1,36 @@
+# Paths that always need the owner's go, whatever the class.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+go_paths:
+  - ".mandately/*"          # the policy itself, and your agents' definitions in .mandately/agents/
+  - ".github/workflows/*"   # what CI runs and with which rights
+  - "infra/*"
+  - "skills/*"              # your team's skills, each an instruction to every agent that holds it
+  - ".claude/skills/*"      # your team's skills, each an instruction to every agent that holds it
+
+# Paths every change may touch, whatever its issue's consent: your agents' own notes, an AGENTS.md at any depth, where
+# an agent writes what it learned in the change that taught it. A path here that `go_paths` holds still waits for the
+# owner's go.
+free_paths:
+  - "AGENTS.md"
+  - "*/AGENTS.md"
+
+# Paths that draw something on a screen. Under a visual check (`check: visual`), a change waits for a person's look only
+# when it touches one of them. Unset, every change under a visual check waits for its look.
+# look_paths:
+#   - "ui/*"
+#   - "web:src/*"
+
+# Paths no consent gives the owner's go on, however an issue's `scope:` names them (classes.yml
+# `consent_stands_for_owner_go`): what CI runs, and the rules of who merges what, this check among them. A change to
+# one always waits for the owner's own go.
+never_consent:
+  - ".github/workflows/*"
+  - ".mandately/people.yml"
+  - ".mandately/classes.yml"
+  - ".mandately/sensitive.yml"
+
+# Paths a person's deputy never gives the go on (people.yml `deputy`): a change to one waits for a person's own go.
+# Mandately always keeps people.yml, classes.yml, sensitive.yml, zones.yml, routing.yml and keys.yml from a deputy; name
+# here what else sets a deputy's reach on your team, such as your limits or your sign-in code.
+# never_deputy:
+#   - "api:app/auth/*"

@@ -1,0 +1,1 @@
+import{T as e}from"./page-BPc0pvU3.js";var t={ok:[`ok`,`ok`],note:[`ok`,`note`],missing:[`bad`,`missing`],unread:[`warn`,`not read`],later:[`warn`,`later`],skipped:[`neutral`,`skipped`]},n=e=>t[e]||[`neutral`,e],r=(t,n)=>`${e(t)}, ${n===`stack`?`on your stack`:`by mand ready on ${n}`}`;export{r as n,n as t};

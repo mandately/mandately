@@ -1,0 +1,9 @@
+{
+ "name": "finding",
+ "views": {
+  "finding:page:<key>": {
+   "path": "/findings/<key>",
+   "under": "area:overview"
+  }
+ }
+}

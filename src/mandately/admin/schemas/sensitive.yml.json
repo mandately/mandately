@@ -1,0 +1,304 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "The owner's paths",
+  "description": "The paths that always need the owner's go, whatever the class of the work.",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "go_paths": {
+      "type": "array",
+      "title": "Paths that need the owner's go",
+      "description": "Paths that always need the owner's go. Patterns matched against every path a change touches, in every repository, or in one when the pattern starts with its name and a colon. Keep .mandately/* in the list, or a change to your rules could merge without the owner.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`go_paths` is a list of path patterns"
+    },
+    "never_consent": {
+      "type": "array",
+      "title": "Paths no consent gives the go on",
+      "description": "Paths that wait for the owner's own go. Read as go_paths are, however an issue's consent names them: what CI runs and the rules of who merges what.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`never_consent` is a list of path patterns"
+    },
+    "never_deputy": {
+      "type": "array",
+      "title": "Paths no deputy's go passes",
+      "description": "Paths a deputy's go never passes: a change to one waits for a person's own go. Read as go_paths are. Mandately always keeps the rules of who holds what and the reach a deputy has from it (people.yml, classes.yml, sensitive.yml, zones.yml, routing.yml and keys.yml); add your own here, such as your limits or your sign-in code. None unless you set it.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`never_deputy` is a list of path patterns"
+    },
+    "free_paths": {
+      "type": "array",
+      "title": "Paths every change may touch",
+      "description": "Paths any change may touch. Whatever its issue's consent, such as an agent's notes (AGENTS.md at any depth). Read as the owner's paths are, never a way past them.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`free_paths` is a list of path patterns"
+    },
+    "look_paths": {
+      "type": "array",
+      "title": "Paths a person looks at",
+      "description": "Paths that draw something on a screen. Under a visual check, a change waits for a person's look only when it touches one of them. Matched as the owner's paths are. Unset, every change under a visual check waits for its look.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`look_paths` is a list of path patterns"
+    },
+    "generated": {
+      "type": "array",
+      "title": "Generated output",
+      "description": "The paths of generated output: a change to one waits for the owner's go, as an owner's path does.",
+      "items": {
+        "type": "string",
+        "title": "Path pattern",
+        "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+        "minLength": 1,
+        "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+      },
+      "format": "table",
+      "x-says": "`generated` is a list of path patterns"
+    },
+    "max_blob_mb": {
+      "type": "number",
+      "title": "Largest file, in MB",
+      "description": "Optional: the largest file a change may hold, in megabytes. A larger one waits for the owner's go.",
+      "minimum": 0,
+      "exclusiveMinimum": true,
+      "x-says": "`max_blob_mb` is a size in megabytes above 0"
+    },
+    "keys": {
+      "type": "object",
+      "title": "Credential names",
+      "description": "The credential names a change may add only when its issue's consent names them.",
+      "properties": {
+        "names": {
+          "type": "array",
+          "title": "Names",
+          "description": "Credential names in capitals, such as STRIPE_SECRET_KEY.",
+          "x-unset": "Only the pattern finds credential names: without one of yours, a name with TOKEN, KEY, SECRET or PASSWORD in it.",
+          "items": {
+            "type": "string",
+            "title": "Name",
+            "description": "A name in capitals.",
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          },
+          "format": "table",
+          "x-says": "`keys.names` lists credential names in capitals, such as STRIPE_SECRET_KEY"
+        },
+        "pattern": {
+          "type": "string",
+          "title": "Pattern for the others",
+          "description": "A regular expression for the other names, matching a whole name with no groups, or empty for none. Without it, a name with TOKEN, KEY, SECRET or PASSWORD in it.",
+          "x-says": "`keys.pattern` is a regular expression in quotes, or \"\" for none"
+        },
+        "reads": {
+          "type": "array",
+          "title": "Where a name is read",
+          "description": "Where a name must be read to count. Optional: a name counts only where one of these rows reads it from the environment or a secret store.",
+          "x-unset": "A name the pattern finds counts wherever it appears, in code, tests and docs alike.",
+          "items": {
+            "type": "object",
+            "title": "Read",
+            "description": "Where names are read, and how.",
+            "properties": {
+              "files": {
+                "title": "Files",
+                "description": "Path patterns, ! taking one out, such as *.py and !tests/*.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "One pattern",
+                    "description": "A path pattern, not ! alone.",
+                    "minLength": 1,
+                    "pattern": "[^!]"
+                  },
+                  {
+                    "type": "array",
+                    "title": "Patterns",
+                    "description": "Path patterns, ! taking one out.",
+                    "items": {
+                      "type": "string",
+                      "title": "Pattern",
+                      "description": "A path pattern.",
+                      "pattern": "[^!]"
+                    },
+                    "format": "table",
+                    "minItems": 1
+                  }
+                ],
+                "x-says": "`keys.reads` row {n}'s `files` is a list of path patterns, such as [\"*.py\", \"!tests/*\"]"
+              },
+              "read": {
+                "type": "string",
+                "title": "Read",
+                "description": "A regular expression that captures the name as (?P<name>...), read line by line.",
+                "x-says": "`keys.reads` row {n}'s `read` is a regular expression in quotes"
+              }
+            },
+            "required": [
+              "files",
+              "read"
+            ],
+            "additionalProperties": false,
+            "x-says": "`keys.reads` row {n} holds `files` and `read`, and nothing else"
+          },
+          "x-says": "`keys.reads` is a list of rows, each `files` and `read`: where a name is read from the environment or a secret store, and how"
+        }
+      },
+      "additionalProperties": false,
+      "x-says": "`keys` holds `names`, a list of credential names, `pattern`, a regular expression for the others, and `reads`, where those are read"
+    },
+    "steward": {
+      "type": "object",
+      "title": "The Steward",
+      "description": "Optional: the agent whose pass decides some of the owner's paths alone, and its weekly canary.",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "title": "Agent",
+          "description": "The agent, as people.yml lists it under agents.",
+          "x-unset": "No Steward: every change on the owner's paths waits for the owner's go.",
+          "minLength": 1,
+          "x-says": "`steward.agent` names the agent, as people.yml lists it under `agents`"
+        },
+        "merges": {
+          "type": "array",
+          "title": "Paths it decides",
+          "description": "Path patterns, read as the owner's paths are, none of them in .mandately/.",
+          "x-unset": "No Steward, so no path merges on its pass: the owner's paths wait for the owner's go.",
+          "items": {
+            "type": "string",
+            "title": "Path pattern",
+            "description": "A star matches any characters, slashes included, such as infra/*. A pattern without one matches that one file. Start it with a repository's name and a colon, such as api:alembic/*, and it holds in that repository only.",
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+            "minLength": 1,
+            "x-says": "`steward.merges` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:alembic/*"
+          },
+          "format": "table",
+          "minItems": 1,
+          "x-says": "`steward.merges` is a list of path patterns, such as docs/*"
+        },
+        "canary": {
+          "type": "object",
+          "title": "Canary",
+          "description": "Optional: the issue it is asked on, how often and how long an answer may take.",
+          "properties": {
+            "issue": {
+              "type": "string",
+              "title": "Issue",
+              "description": "An issue's key, such as WX-2. Without it, the control issue.",
+              "x-unset": "The canary asks on the control issue.",
+              "x-says": "`steward.canary.issue` is an issue's key, such as WX-2"
+            },
+            "every_days": {
+              "type": "integer",
+              "title": "Every so many days",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "description": "Days between asks. Without it, 7.",
+              "x-says": "`steward.canary.every_days` is a whole number above 0"
+            },
+            "timeout_min": {
+              "type": "integer",
+              "title": "Minutes an answer may take",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "description": "Without it, 120.",
+              "x-says": "`steward.canary.timeout_min` is a whole number above 0"
+            }
+          },
+          "additionalProperties": false,
+          "x-says": "`steward.canary` holds `issue`, `every_days` and `timeout_min`"
+        }
+      },
+      "required": [
+        "agent",
+        "merges"
+      ],
+      "additionalProperties": false,
+      "x-says": "`steward` holds `agent`, `merges` and, optionally, `canary`"
+    },
+    "known_red": {
+      "type": "array",
+      "title": "Checks known red",
+      "description": "Required checks the team knows are red, each with the issue that makes it green. They hold no change. Remove an entry in the change that makes it green.",
+      "items": {
+        "type": "object",
+        "title": "Check",
+        "description": "One check, where, and its issue.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "title": "Repository",
+            "description": "The repository, such as api.",
+            "minLength": 1
+          },
+          "check": {
+            "type": "string",
+            "title": "Check",
+            "description": "The check's name as your forge shows it.",
+            "minLength": 1
+          },
+          "issue": {
+            "type": "string",
+            "title": "Issue",
+            "description": "The issue that makes it green, such as WX-12.",
+            "minLength": 1,
+            "pattern": "^\\s*[A-Za-z][A-Za-z0-9_]*-\\d+\\s*$",
+            "x-says": "known_red entry {n}: `issue` is an issue's key, such as WX-12, not \"{value}\""
+          }
+        },
+        "required": [
+          "repo",
+          "check",
+          "issue"
+        ],
+        "additionalProperties": false,
+        "x-says": "`known_red` is a list of entries, each with `repo` (a repository), `check` (a check's name as your forge shows it) and `issue` (the issue that makes it green, such as WX-12). Entry {n} is not one"
+      },
+      "x-says": "`known_red` is a list of entries, each with `repo` (a repository), `check` (a check's name as your forge shows it) and `issue` (the issue that makes it green, such as WX-12)"
+    }
+  }
+}

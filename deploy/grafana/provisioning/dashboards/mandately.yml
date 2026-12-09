@@ -1,0 +1,13 @@
+# The dashboards are the files in deploy/grafana/dashboards, built by deploy/grafana/build.py. Grafana loads them on
+# start and keeps nothing of its own: an edit in Grafana is refused, and a change is a change to build.py.
+apiVersion: 1
+providers:
+  - name: Mandately
+    folder: Mandately
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

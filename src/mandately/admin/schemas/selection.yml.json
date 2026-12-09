@@ -1,0 +1,3098 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "What starts next",
+  "description": "How your control plane picks what starts next. Optional: written as rows, so the watch can compare it with your rules.",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "params": {
+      "type": "object",
+      "title": "Values the rows read",
+      "description": "The values some facts read, each from your control plane's own files.",
+      "properties": {
+        "auto_release": {
+          "type": "object",
+          "title": "Auto-release",
+          "description": "Which work the auto-release may take, from your control plane's pickup rules.",
+          "properties": {
+            "projects": {
+              "type": "string",
+              "title": "Projects",
+              "description": "Write all for every project but those excluded or parked.",
+              "x-unset": "The auto-release takes work from no project."
+            },
+            "exclude": {
+              "type": "array",
+              "title": "Excluded projects",
+              "description": "Projects the auto-release leaves out.",
+              "x-unset": "No project is left out of the auto-release by name.",
+              "items": {
+                "type": "string",
+                "title": "Project",
+                "description": "A board project's name."
+              },
+              "format": "table"
+            },
+            "parked": {
+              "type": "array",
+              "title": "Parked projects",
+              "description": "Projects whose start is to come, so the auto-release leaves them out.",
+              "x-unset": "No project is left out of the auto-release as parked.",
+              "items": {
+                "type": "string",
+                "title": "Project",
+                "description": "A board project's name."
+              },
+              "format": "table"
+            },
+            "defects_only": {
+              "type": "array",
+              "title": "Defects-only projects",
+              "description": "Projects where the auto-release takes defects only.",
+              "x-unset": "No project is limited to defects for the auto-release.",
+              "items": {
+                "type": "string",
+                "title": "Project",
+                "description": "A board project's name."
+              },
+              "format": "table"
+            },
+            "sizes": {
+              "type": "array",
+              "title": "Sizes",
+              "description": "The sizes the auto-release may take by size. S unless you say otherwise.",
+              "x-unset": "No size is listed, so a row that reads this list takes nothing by size.",
+              "items": {
+                "type": "string",
+                "title": "Size",
+                "description": "A size, such as S."
+              },
+              "format": "table"
+            }
+          },
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "standing": {
+          "type": "array",
+          "title": "Standing issues",
+          "description": "Issues that stand and are never released, by key.",
+          "x-unset": "No issue is kept from the auto-release as standing work by its key.",
+          "items": {
+            "type": "string",
+            "title": "Issue",
+            "description": "An issue's key, such as STK-79.",
+            "pattern": "^[A-Z][A-Z0-9_]*-[0-9]+$"
+          },
+          "format": "table",
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "autorelease": {
+          "type": "string",
+          "title": "Delegation",
+          "description": "Your control plane's delegation word: D/E lets the auto-release take impact D and E work of any size.",
+          "x-unset": "The auto-release takes no work by its impact class alone.",
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "review_timeout_min": {
+          "type": "integer",
+          "title": "Minutes a review counts",
+          "description": "How long after a proposal a Reviewer's agree still releases the work. 60 unless you say otherwise.",
+          "x-unset": "A Reviewer's agree releases the work only within 60 minutes of the proposal.",
+          "minimum": 0,
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "unasked": {
+          "type": "array",
+          "format": "table",
+          "title": "Work that counts as released",
+          "description": "Work its creator files that counts as released, with its class of service.",
+          "x-unset": "No work counts as released because of who filed it or where.",
+          "items": {
+            "type": "object",
+            "title": "Rule",
+            "description": "Who files the work, where or under what title, and its class.",
+            "properties": {
+              "creator": {
+                "type": "string",
+                "title": "Filed by",
+                "description": "Who files it, as the board names them: an agent's id or a member's email.",
+                "minLength": 1,
+                "x-says": "Work that counts as released, row {n}: fill in Filed by and Class of service (`expedite`, `fixed_date`, `standard` or `intangible`), and a Project, a Title starts with or both"
+              },
+              "project": {
+                "type": "string",
+                "title": "Project",
+                "description": "The board project it is filed in. Give a project, a title start, or both.",
+                "x-says": "Work that counts as released, row {n}: fill in Filed by and Class of service (`expedite`, `fixed_date`, `standard` or `intangible`), and a Project, a Title starts with or both"
+              },
+              "title_prefix": {
+                "type": "string",
+                "title": "Title starts with",
+                "description": "The words its title starts with, such as Incident:.",
+                "x-says": "Work that counts as released, row {n}: fill in Filed by and Class of service (`expedite`, `fixed_date`, `standard` or `intangible`), and a Project, a Title starts with or both"
+              },
+              "class": {
+                "type": "string",
+                "title": "Class of service",
+                "description": "The class of service the work takes.",
+                "enum": [
+                  "expedite",
+                  "fixed_date",
+                  "standard",
+                  "intangible"
+                ],
+                "options": {
+                  "enum_titles": [
+                    "Expedite",
+                    "Fixed date",
+                    "Standard",
+                    "Intangible"
+                  ]
+                },
+                "x-says": "Work that counts as released, row {n}: fill in Filed by and Class of service (`expedite`, `fixed_date`, `standard` or `intangible`), and a Project, a Title starts with or both"
+              }
+            },
+            "required": [
+              "creator",
+              "class"
+            ],
+            "additionalProperties": false,
+            "x-says": "Work that counts as released, row {n}: fill in Filed by and Class of service (`expedite`, `fixed_date`, `standard` or `intangible`), and a Project, a Title starts with or both"
+          },
+          "x-says": "Work that counts as released: a list of rows, each with Filed by, a Class of service, and a Project, a Title starts with or both"
+        },
+        "control_plane": {
+          "type": "array",
+          "title": "Control plane ids",
+          "description": "The ids your control plane posts as on the board. The watch reads only these ids' comments.",
+          "x-unset": "No comment is read as your control plane's, so the watch compares none of its decisions.",
+          "items": {
+            "type": "string",
+            "title": "Id",
+            "description": "A member's email or id on the board."
+          },
+          "format": "table",
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "timezone": {
+          "type": "string",
+          "title": "Time zone",
+          "description": "Optional: the time zone the windows below are read in, such as Europe/Amsterdam. UTC unless you say otherwise.",
+          "x-unset": "Windows are read in UTC.",
+          "minLength": 1,
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "windows": {
+          "type": "array",
+          "title": "Admission windows",
+          "description": "Optional: when work may be admitted. Without them, at any time.",
+          "x-unset": "Work may be admitted at any time of day.",
+          "items": {
+            "type": "object",
+            "title": "Window",
+            "description": "Days, and the time from which and until which work is admitted. A window past midnight runs into the next day.",
+            "properties": {
+              "days": {
+                "title": "Days",
+                "description": "Daily, weekdays, weekends, or a list of days.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "A set of days",
+                    "description": "Daily, weekdays or weekends.",
+                    "enum": [
+                      "daily",
+                      "weekdays",
+                      "weekends"
+                    ],
+                    "options": {
+                      "enum_titles": [
+                        "Daily",
+                        "Weekdays",
+                        "Weekends"
+                      ]
+                    }
+                  },
+                  {
+                    "type": "array",
+                    "title": "Days of the week",
+                    "description": "Each day, such as mon or tuesday.",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "title": "Day",
+                      "description": "A day of the week, such as mon.",
+                      "pattern": "^([Mm][Oo][Nn]|[Tt][Uu][Ee]|[Ww][Ee][Dd]|[Tt][Hh][Uu]|[Ff][Rr][Ii]|[Ss][Aa][Tt]|[Ss][Uu][Nn])"
+                    },
+                    "format": "table"
+                  }
+                ],
+                "x-says": "{parent}: `days` (daily, weekdays, weekends, or a list of mon to sun), and `from` and `to` as \"HH:MM\""
+              },
+              "from": {
+                "type": "string",
+                "title": "From",
+                "description": "The time work may be admitted from, such as 09:00.",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+                "x-says": "{parent}: `days` (daily, weekdays, weekends, or a list of mon to sun), and `from` and `to` as \"HH:MM\""
+              },
+              "to": {
+                "type": "string",
+                "title": "Until",
+                "description": "The time until which work may be admitted, such as 18:00, or 24:00 for the end of the day.",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+                "x-says": "{parent}: `days` (daily, weekdays, weekends, or a list of mon to sun), and `from` and `to` as \"HH:MM\""
+              }
+            },
+            "required": [
+              "days",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "x-says": "{at}: `days` (daily, weekdays, weekends, or a list of mon to sun), and `from` and `to` as \"HH:MM\""
+          },
+          "format": "table",
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "wip": {
+          "type": "integer",
+          "title": "Work in progress",
+          "description": "Optional: how many requests may hold a slot at once. Without it, no limit.",
+          "x-unset": "Any number of requests may be in progress at once.",
+          "minimum": 0,
+          "x-says": {
+            "minimum": "{path}: 0 or more",
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "expedite_limit": {
+          "type": "integer",
+          "title": "Expedite slots",
+          "description": "Optional: how many expedite requests may hold a slot at once, besides the rest. 1 unless you say otherwise.",
+          "x-unset": "At most 1 expedite request is in progress at once, besides the rest.",
+          "minimum": 0,
+          "x-says": {
+            "minimum": "{path}: 0 or more",
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "split": {
+          "type": "string",
+          "title": "Product and harness share",
+          "description": "The share of slots for product and harness work. Optional: two whole numbers that make 100, such as 60/40. Without it, no split.",
+          "x-unset": "Product and harness work share every place in progress, with no split.",
+          "pattern": "^\\s*[0-9]{1,3}\\s*/\\s*[0-9]{1,3}\\s*$",
+          "x-says": "Product and harness share: {value} is no share. Write two whole numbers that make 100, product first, such as 60/40"
+        },
+        "harness_projects": {
+          "type": "array",
+          "title": "Harness projects",
+          "description": "Optional: the board projects whose work counts as harness work in the split.",
+          "x-unset": "Every request counts as product work in the split, unless its type mark says harness.",
+          "items": {
+            "type": "string",
+            "title": "Project",
+            "description": "A board project's name.",
+            "x-says": "{parent}: a list of project names"
+          },
+          "format": "table",
+          "x-says": "{at}: a list of project names"
+        },
+        "delegated_release": {
+          "type": "boolean",
+          "title": "Release by delegation",
+          "description": "Let the watch release work by delegation. True releases work that would start alone as your control plane's auto-release does: a proposal, then the Reviewer's agree. False unless you say otherwise.",
+          "x-unset": "Work of a class that starts alone starts alone, with no proposal to the Reviewer.",
+          "x-says": {
+            "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict)"
+          }
+        },
+        "widen": {
+          "type": "object",
+          "title": "Widening on evidence",
+          "description": "Optional: when a wider rule is proposed. Without it, nothing is proposed.",
+          "properties": {
+            "compared": {
+              "type": "integer",
+              "title": "Comparisons",
+              "description": "How many comparisons of one decision for one class, 1 or more.",
+              "x-unset": "No wider rule is proposed, however often the watch compares a decision.",
+              "minimum": 1,
+              "x-says": "{parent} takes `compared` and `unexplained`. `compared` is how many comparisons of one decision for one class, 1 or more. `unexplained` is how many of their differences may go without an explanation, 0 or more (0 when left out)"
+            },
+            "unexplained": {
+              "type": "integer",
+              "title": "Unexplained differences",
+              "description": "How many of their differences may go without an explanation, 0 or more. 0 unless you say otherwise.",
+              "x-unset": "Every difference needs an explanation before a wider rule is proposed.",
+              "minimum": 0,
+              "x-says": "{parent} takes `compared` and `unexplained`. `compared` is how many comparisons of one decision for one class, 1 or more. `unexplained` is how many of their differences may go without an explanation, 0 or more (0 when left out)"
+            }
+          },
+          "required": [
+            "compared"
+          ],
+          "additionalProperties": false,
+          "x-says": "{at} takes `compared` and `unexplained`. `compared` is how many comparisons of one decision for one class, 1 or more. `unexplained` is how many of their differences may go without an explanation, 0 or more (0 when left out)"
+        },
+        "waits_on_no_agent": {
+          "type": "object",
+          "title": "Waits on no agent",
+          "description": "Optional: the open work no agent acts on, which holds no slot. Its states, its kinds, rows on its metadata or the reasons its open changes wait name it. Without it, all open work holds one.",
+          "properties": {
+            "states": {
+              "type": "array",
+              "title": "States",
+              "description": "The states open work waits on no agent in, such as merged.",
+              "x-unset": "No state counts as waiting on no agent: open work keeps its place in progress in every state.",
+              "items": {
+                "type": "string",
+                "title": "State",
+                "description": "A state.",
+                "minLength": 1
+              },
+              "format": "table"
+            },
+            "kinds": {
+              "type": "array",
+              "title": "Kinds",
+              "description": "The kinds of row that wait on no agent, such as step.",
+              "x-unset": "No kind of row, such as a person's step, counts as waiting on no agent.",
+              "items": {
+                "type": "string",
+                "title": "Kind",
+                "description": "A kind.",
+                "minLength": 1
+              },
+              "format": "table"
+            },
+            "changes": {
+              "type": "array",
+              "title": "Changes",
+              "description": "The merge check's reasons a change waits on no agent for, such as look, go, box and pending. Look and go are a person's word, box its box check, pending its checks still running. Work with no open sub-issue whose open changes all wait for one of these holds no slot.",
+              "x-unset": "Only a change held for its land_after day counts as waiting on no agent: work whose change waits for a look, a go, a box check or its checks keeps its place in progress.",
+              "items": {
+                "type": "string",
+                "title": "Reason",
+                "description": "A reason the merge check gives.",
+                "enum": [
+                  "passed",
+                  "review",
+                  "changes",
+                  "rounds",
+                  "go",
+                  "steward",
+                  "consent",
+                  "box",
+                  "hold",
+                  "parked",
+                  "cancelled",
+                  "land_after",
+                  "look",
+                  "unjudged",
+                  "pending",
+                  "red",
+                  "behind",
+                  "conflict",
+                  "rule",
+                  "refused",
+                  "held",
+                  "main_red",
+                  "land_set",
+                  "own",
+                  "no_verdict",
+                  "no_run"
+                ]
+              },
+              "format": "table"
+            },
+            "rows": {
+              "type": "array",
+              "title": "By its metadata",
+              "description": "Rows read by metadata terms, first that holds: work they name waits on no agent, such as a task for a person. The rows need no catch-all.",
+              "x-unset": "Metadata alone never marks work as waiting on no agent, so it keeps its place in progress.",
+              "format": "table",
+              "items": {
+                "type": "object",
+                "title": "Row",
+                "required": [
+                  "when",
+                  "then",
+                  "why"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "when": {
+                    "type": "array",
+                    "title": "When these hold",
+                    "description": "The terms over the work's metadata that must all hold, such as metadata.host_session is true.",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "title": "Metadata term",
+                      "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                    }
+                  },
+                  "then": {
+                    "type": "string",
+                    "title": "Then",
+                    "description": "What the row does: wait, so the work it names waits on no agent.",
+                    "enum": [
+                      "wait"
+                    ]
+                  },
+                  "why": {
+                    "type": "string",
+                    "title": "Why",
+                    "description": "What the work waits on, as health and the slots say it.",
+                    "minLength": 1
+                  },
+                  "until": {
+                    "type": "string",
+                    "title": "Until",
+                    "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+                    "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+                    "x-date": true,
+                    "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+                  }
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "x-says": "params.waits_on_no_agent: `states`, the states open work waits on no agent in, `kinds`, the kinds of row that wait on no agent, each a list of names, and `rows`, metadata terms that name such work"
+        },
+        "slot_limit_h": {
+          "type": "integer",
+          "title": "Slot held past",
+          "description": "Optional: mand health names a request that held its slot this many hours with no run on it or under it. A request whose open work all waits on something named is left out. Without it, none is named.",
+          "x-unset": "No request is named on mand health for staying in progress with no run on it.",
+          "minimum": 1,
+          "x-says": {
+            "minimum": "{path}: 1 or more",
+            "type": "{path}: a whole number of hours, 1 or more"
+          }
+        },
+        "loop": {
+          "type": "object",
+          "title": "Loop breaker's numbers",
+          "description": "Optional: how many times an agent may be started on one item, in how many minutes. Without it, the default pack's.",
+          "properties": {
+            "runs": {
+              "type": "integer",
+              "title": "Runs",
+              "description": "How many times an agent may be started on one item.",
+              "x-unset": "The default pack's numbers stand: more than 5 runs within 60 minutes stops the wakes.",
+              "minimum": 1
+            },
+            "window_min": {
+              "type": "integer",
+              "title": "Minutes",
+              "description": "In how many minutes.",
+              "x-unset": "The default pack's numbers stand: more than 5 runs within 60 minutes stops the wakes.",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "runs",
+            "window_min"
+          ],
+          "additionalProperties": false,
+          "x-says": "params.loop: `runs`, how many times an agent may be started on one item, and `window_min`, in how many minutes, each a whole number above 0"
+        },
+        "filing": {
+          "type": "object",
+          "title": "What a filing names: each playbook's template",
+          "description": "Optional: for each playbook, what each kind of filing must name. A playbook you leave out keeps the default pack's template, and one you name replaces it whole.",
+          "properties": {
+            "needs": {
+              "type": "array",
+              "title": "Templates",
+              "description": "Each playbook, by its name in playbooks.yml, and what each kind of filing under it must name. A kind a template leaves out needs nothing.",
+              "x-map": "playbook",
+              "format": "table",
+              "items": {
+                "type": "object",
+                "title": "Template",
+                "description": "One playbook and what each kind of filing under it names.",
+                "properties": {
+                  "playbook": {
+                    "type": "string",
+                    "title": "Playbook",
+                    "description": "The playbook's name, such as change.",
+                    "minLength": 1
+                  },
+                  "request": {
+                    "type": "array",
+                    "title": "A request",
+                    "description": "What a request names.",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "title": "Part",
+                      "description": "One part an issue names.",
+                      "enum": [
+                        "project",
+                        "playbook",
+                        "class",
+                        "outcome",
+                        "consent",
+                        "check"
+                      ],
+                      "options": {
+                        "enum_titles": [
+                          "Its board project",
+                          "Its playbook",
+                          "Its class",
+                          "The outcome item it serves",
+                          "Its consent lines",
+                          "The box check its scope calls for"
+                        ]
+                      },
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                    },
+                    "x-says": {
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                    }
+                  },
+                  "item": {
+                    "type": "array",
+                    "title": "An item released with its request",
+                    "description": "What an item released with its request names.",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "title": "Part",
+                      "description": "One part an issue names.",
+                      "enum": [
+                        "project",
+                        "playbook",
+                        "class",
+                        "outcome",
+                        "consent",
+                        "check"
+                      ],
+                      "options": {
+                        "enum_titles": [
+                          "Its board project",
+                          "Its playbook",
+                          "Its class",
+                          "The outcome item it serves",
+                          "Its consent lines",
+                          "The box check its scope calls for"
+                        ]
+                      },
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                    },
+                    "x-says": {
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                    }
+                  },
+                  "item_alone": {
+                    "type": "array",
+                    "title": "An item released alone",
+                    "description": "What an item released alone names.",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "title": "Part",
+                      "description": "One part an issue names.",
+                      "enum": [
+                        "project",
+                        "playbook",
+                        "class",
+                        "outcome",
+                        "consent",
+                        "check"
+                      ],
+                      "options": {
+                        "enum_titles": [
+                          "Its board project",
+                          "Its playbook",
+                          "Its class",
+                          "The outcome item it serves",
+                          "Its consent lines",
+                          "The box check its scope calls for"
+                        ]
+                      },
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                    },
+                    "x-says": {
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                    }
+                  },
+                  "before": {
+                    "type": "array",
+                    "title": "Filed before the check first ran",
+                    "description": "What work filed before this check first ran names: its consent, as before.",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "title": "Part",
+                      "description": "One part an issue names.",
+                      "enum": [
+                        "project",
+                        "playbook",
+                        "class",
+                        "outcome",
+                        "consent",
+                        "check"
+                      ],
+                      "options": {
+                        "enum_titles": [
+                          "Its board project",
+                          "Its playbook",
+                          "Its class",
+                          "The outcome item it serves",
+                          "Its consent lines",
+                          "The box check its scope calls for"
+                        ]
+                      },
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                    },
+                    "x-says": {
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                    }
+                  }
+                },
+                "required": [
+                  "playbook"
+                ],
+                "additionalProperties": false,
+                "x-says": {
+                  "additionalProperties": "{at}: a template takes `request`, `item`, `item_alone` and `before`, each a list of parts"
+                }
+              }
+            }
+          },
+          "required": [
+            "needs"
+          ],
+          "additionalProperties": false,
+          "x-says": "params.filing: `needs`, each playbook's template: for `request`, `item`, `item_alone` and `before`, the parts that kind of filing names, any of project, playbook, class, outcome, consent, check"
+        }
+      },
+      "additionalProperties": false,
+      "x-says": {
+        "type": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict), `filing` (dict)",
+        "additionalProperties": "params: `auto_release` (dict), `standing` (list), `autorelease` (str), `unasked` (list), `control_plane` (list), `review_timeout_min` (int), `timezone` (str), `windows` (list), `wip` (int), `expedite_limit` (int), `split` (str), `harness_projects` (list), `delegated_release` (bool), `widen` (dict), `waits_on_no_agent` (dict), `slot_limit_h` (int), `loop` (dict), `filing` (dict)"
+      }
+    },
+    "admission": {
+      "type": "array",
+      "title": "Admission",
+      "description": "Who holds a slot, who gave one up, and who waits for one, per open issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Nobody waits to be admitted. A request's items go to agents as each has room, with no limit on how many are in progress.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "released",
+                    "running",
+                    "ops_held",
+                    "holder_counted",
+                    "lineage_waits",
+                    "awaits_admission",
+                    "holder_self",
+                    "after_holds",
+                    "start_to_come",
+                    "candidate",
+                    "not released",
+                    "not running",
+                    "not ops_held",
+                    "not holder_counted",
+                    "not lineage_waits",
+                    "not awaits_admission",
+                    "not holder_self",
+                    "not after_holds",
+                    "not start_to_come",
+                    "not candidate"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "It was released, or a rule counts it as released",
+                      "An agent works on it now",
+                      "The Ops agent holds it",
+                      "The work it rides with holds a place already",
+                      "Its open work waits on no agent",
+                      "It waits to be admitted",
+                      "It is the work its own release names",
+                      "It waits on open work its after names",
+                      "Its start date is still to come",
+                      "The candidate rows let it be admitted",
+                      "Not: it was released, or a rule counts it as released",
+                      "Not: an agent works on it now",
+                      "Not: the Ops agent holds it",
+                      "Not: the work it rides with holds a place already",
+                      "Not: its open work waits on no agent",
+                      "Not: it waits to be admitted",
+                      "Not: it is the work its own release names",
+                      "Not: it waits on open work its after names",
+                      "Not: its start date is still to come",
+                      "Not: the candidate rows let it be admitted"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of admission: released, running, ops_held, holder_counted, lineage_waits, awaits_admission, holder_self, after_holds, start_to_come, candidate, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of admission: released, running, ops_held, holder_counted, lineage_waits, awaits_admission, holder_self, after_holds, start_to_come, candidate, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "skip",
+              "freed",
+              "slot",
+              "candidate"
+            ],
+            "options": {
+              "enum_titles": [
+                "Holds no place",
+                "Gives its place up",
+                "Takes a place in progress",
+                "Waits to be admitted"
+              ]
+            },
+            "x-says": "{path}: one of skip, freed, slot, candidate"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "candidate": {
+      "type": "array",
+      "title": "Admission candidates",
+      "description": "Whether a released row may be admitted, read from its own ledger row. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No released request waits to be admitted. Its items go to agents as each has room.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "no_row",
+                    "request_row",
+                    "row_released",
+                    "row_filed",
+                    "past_admission",
+                    "row_waits",
+                    "not no_row",
+                    "not request_row",
+                    "not row_released",
+                    "not row_filed",
+                    "not past_admission",
+                    "not row_waits"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "The ledger has no row for it",
+                      "Its row is a request",
+                      "Its row is filed and released",
+                      "Its row is filed and not released yet",
+                      "Its row moved past admission",
+                      "Its row waits: an after, a park, a day to come or a person",
+                      "Not: the ledger has no row for it",
+                      "Not: its row is a request",
+                      "Not: its row is filed and released",
+                      "Not: its row is filed and not released yet",
+                      "Not: its row moved past admission",
+                      "Not: its row waits: an after, a park, a day to come or a person"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of candidate: no_row, request_row, row_released, row_filed, past_admission, row_waits, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of candidate: no_row, request_row, row_released, row_filed, past_admission, row_waits, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "candidate",
+              "skip"
+            ],
+            "options": {
+              "enum_titles": [
+                "May be admitted",
+                "Not admitted"
+              ]
+            },
+            "x-says": "{path}: one of candidate, skip"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why",
+            "x-page": "the row's why, which the page shows beside it: Mandately reads only this table's verdict (core/delegation.py, core/selection.py), or leaves the table unevaluated, as train_departs and train_wait"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "admit": {
+      "type": "array",
+      "title": "Admit",
+      "description": "Whether work starts now, in the admission order. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Released work starts as agents have room, with no admission order, windows or limit in progress.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "holds_slot",
+                "expedite",
+                "mode_stop",
+                "mode_limit",
+                "mode_run",
+                "expedite_full",
+                "lower_blocked",
+                "window_open",
+                "wip_full",
+                "share_full",
+                "not holds_slot",
+                "not expedite",
+                "not mode_stop",
+                "not mode_limit",
+                "not mode_run",
+                "not expedite_full",
+                "not lower_blocked",
+                "not window_open",
+                "not wip_full",
+                "not share_full"
+              ],
+              "options": {
+                "enum_titles": [
+                  "It holds a place in progress already",
+                  "Its class of service is expedite",
+                  "A hold stands",
+                  "The lead seat is at its limit",
+                  "Work may start: no hold and no limit stand",
+                  "The expedite limit is reached",
+                  "Work of a higher class waits to start",
+                  "It is inside an admission window",
+                  "Every place in progress is taken",
+                  "Its kind of work used its share",
+                  "Not: it holds a place in progress already",
+                  "Not: its class of service is expedite",
+                  "Not: a hold stands",
+                  "Not: the lead seat is at its limit",
+                  "Not: work may start: no hold and no limit stand",
+                  "Not: the expedite limit is reached",
+                  "Not: work of a higher class waits to start",
+                  "Not: it is inside an admission window",
+                  "Not: every place in progress is taken",
+                  "Not: its kind of work used its share"
+                ]
+              },
+              "x-says": "{parent}: facts of admit: holds_slot, expedite, mode_stop, mode_limit, mode_run, expedite_full, lower_blocked, window_open, wip_full, share_full"
+            },
+            "x-says": {
+              "type": "{path}: facts of admit: holds_slot, expedite, mode_stop, mode_limit, mode_run, expedite_full, lower_blocked, window_open, wip_full, share_full"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "admit",
+              "skip",
+              "block",
+              "hold"
+            ],
+            "options": {
+              "enum_titles": [
+                "Start it now",
+                "Leave it for now",
+                "Block: it waits for a place in progress",
+                "Hold: other work takes its share"
+              ]
+            },
+            "x-says": "{path}: one of admit, skip, block, hold"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "class": {
+      "type": "array",
+      "title": "Class of service",
+      "description": "The class of service that every other table reads. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "A request's class is the metadata class on it, else on the nearest issue above it.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "lineage_class",
+                    "rule_class",
+                    "due_date",
+                    "fixes_red_main",
+                    "not lineage_class",
+                    "not rule_class",
+                    "not due_date",
+                    "not fixes_red_main"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "A class of service is set on it or above it",
+                      "Its release rule gives it a class of service",
+                      "It, or the work it rides with, has a due date",
+                      "It fixes a main whose checks are red",
+                      "Not: a class of service is set on it or above it",
+                      "Not: its release rule gives it a class of service",
+                      "Not: it, or the work it rides with, has a due date",
+                      "Not: it fixes a main whose checks are red"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of class: lineage_class, rule_class, due_date, fixes_red_main, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of class: lineage_class, rule_class, due_date, fixes_red_main, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "expedite",
+              "fixed_date",
+              "standard",
+              "intangible",
+              "lineage_class",
+              "rule_class"
+            ],
+            "options": {
+              "enum_titles": [
+                "Expedite: first, outside the limit",
+                "Fixed date: by its day",
+                "Standard: in its turn",
+                "Intangible: when there is room",
+                "The class on it or above it",
+                "The class of the rule that releases it"
+              ]
+            },
+            "x-says": "{path}: one of expedite, fixed_date, standard, intangible, lineage_class, rule_class"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "auto_pass": {
+      "type": "array",
+      "title": "Auto-release pass",
+      "description": "What the auto-release pass does, before and after it settles the pending proposals. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Nothing is settled or proposed for release by delegation, and the Reviewer is asked nothing.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "no_config",
+                "autorelease_off",
+                "proposal_waits",
+                "mode_run",
+                "window_open",
+                "not no_config",
+                "not autorelease_off",
+                "not proposal_waits",
+                "not mode_run",
+                "not window_open"
+              ],
+              "options": {
+                "enum_titles": [
+                  "No auto-release block",
+                  "Delegation is off",
+                  "A proposal waits for its review",
+                  "Work may start: no hold and no limit stand",
+                  "It is inside an admission window",
+                  "Not: no auto-release block",
+                  "Not: delegation is off",
+                  "Not: a proposal waits for its review",
+                  "Not: work may start: no hold and no limit stand",
+                  "Not: it is inside an admission window"
+                ]
+              },
+              "x-says": "{parent}: facts of auto_pass: no_config, autorelease_off, proposal_waits, mode_run, window_open"
+            },
+            "x-says": {
+              "type": "{path}: facts of auto_pass: no_config, autorelease_off, proposal_waits, mode_run, window_open"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "idle",
+              "settle",
+              "propose"
+            ],
+            "options": {
+              "enum_titles": [
+                "Do nothing",
+                "Settle the pending proposals",
+                "Propose one"
+              ]
+            },
+            "x-says": "{path}: one of idle, settle, propose"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why",
+            "x-page": "the row's why, which the page shows beside it: Mandately reads only this table's verdict (core/delegation.py, core/selection.py), or leaves the table unevaluated, as train_departs and train_wait"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "auto_rule": {
+      "type": "array",
+      "title": "Auto-release rule",
+      "description": "Why the auto-release may take an issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The auto-release takes no issue by any rule: nothing is proposed.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "delegation_on",
+                    "impact_alone",
+                    "not delegation_on",
+                    "not impact_alone"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "Delegation covers the classes that start alone",
+                      "Its class starts alone",
+                      "Not: delegation covers the classes that start alone",
+                      "Not: its class starts alone"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of auto_rule: delegation_on, impact_alone, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of auto_rule: delegation_on, impact_alone, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "impact",
+              "size",
+              "no_rule"
+            ],
+            "options": {
+              "enum_titles": [
+                "By its impact class",
+                "By its size",
+                "No rule takes it"
+              ]
+            },
+            "x-says": "{path}: one of impact, size, no_rule"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why",
+            "x-page": "the row's why, which the page shows beside it: Mandately reads only this table's verdict (core/delegation.py, core/selection.py), or leaves the table unevaluated, as train_departs and train_wait"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "auto_candidate": {
+      "type": "array",
+      "title": "Auto-release candidates",
+      "description": "Who the auto-release may propose, in one lane. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Nothing is proposed to the Reviewer: a class that starts alone starts alone.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "backlog",
+                    "sub_issue",
+                    "auto_project",
+                    "released",
+                    "held",
+                    "release_asked",
+                    "impact_on_word",
+                    "person_assigned",
+                    "after_holds",
+                    "start_to_come",
+                    "defects_only_project",
+                    "standing",
+                    "rule_impact",
+                    "has_rule",
+                    "squad_room",
+                    "not backlog",
+                    "not sub_issue",
+                    "not auto_project",
+                    "not released",
+                    "not held",
+                    "not release_asked",
+                    "not impact_on_word",
+                    "not person_assigned",
+                    "not after_holds",
+                    "not start_to_come",
+                    "not defects_only_project",
+                    "not standing",
+                    "not rule_impact",
+                    "not has_rule",
+                    "not squad_room"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "It is still in the backlog",
+                      "It is a sub-issue",
+                      "Its project is one the auto-release takes",
+                      "It was released, or a rule counts it as released",
+                      "A person said hold on it",
+                      "A person was asked to release it",
+                      "Its class starts on a person's word",
+                      "A person holds it",
+                      "It waits on open work its after names",
+                      "Its start date is still to come",
+                      "Its project takes defects only",
+                      "It is a standing issue",
+                      "The auto-release takes it by its impact class",
+                      "A rule of the auto-release takes it",
+                      "The agents have room for more work",
+                      "Not: it is still in the backlog",
+                      "Not: it is a sub-issue",
+                      "Not: its project is one the auto-release takes",
+                      "Not: it was released, or a rule counts it as released",
+                      "Not: a person said hold on it",
+                      "Not: a person was asked to release it",
+                      "Not: its class starts on a person's word",
+                      "Not: a person holds it",
+                      "Not: it waits on open work its after names",
+                      "Not: its start date is still to come",
+                      "Not: its project takes defects only",
+                      "Not: it is a standing issue",
+                      "Not: the auto-release takes it by its impact class",
+                      "Not: a rule of the auto-release takes it",
+                      "Not: the agents have room for more work"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of auto_candidate: backlog, sub_issue, auto_project, released, held, release_asked, impact_on_word, person_assigned, after_holds, start_to_come, defects_only_project, standing, rule_impact, has_rule, squad_room, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of auto_candidate: backlog, sub_issue, auto_project, released, held, release_asked, impact_on_word, person_assigned, after_holds, start_to_come, defects_only_project, standing, rule_impact, has_rule, squad_room, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "candidate",
+              "skip"
+            ],
+            "options": {
+              "enum_titles": [
+                "May be proposed",
+                "Not proposed"
+              ]
+            },
+            "x-says": "{path}: one of candidate, skip"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "expedite_ask": {
+      "type": "array",
+      "title": "Expedite asks",
+      "description": "When a request filed as expedite gets its one release ask at once. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No release ask goes out at once for work filed as expedite.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts and metadata terms that must all hold, each optionally with not first. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact or metadata term",
+              "description": "One fact, or a term over the issue's fields. A term reads metadata.<key>, mark.<name> or title, optionally holder. first, then nothing, is true, is <text>, in [a, b], in params.<path> or starts <text>, each optionally not first.",
+              "anyOf": [
+                {
+                  "title": "A fact",
+                  "enum": [
+                    "backlog",
+                    "sub_issue",
+                    "release_asked",
+                    "released",
+                    "held",
+                    "person_assigned",
+                    "not backlog",
+                    "not sub_issue",
+                    "not release_asked",
+                    "not released",
+                    "not held",
+                    "not person_assigned"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "It is still in the backlog",
+                      "It is a sub-issue",
+                      "A person was asked to release it",
+                      "It was released, or a rule counts it as released",
+                      "A person said hold on it",
+                      "A person holds it",
+                      "Not: it is still in the backlog",
+                      "Not: it is a sub-issue",
+                      "Not: a person was asked to release it",
+                      "Not: it was released, or a rule counts it as released",
+                      "Not: a person said hold on it",
+                      "Not: a person holds it"
+                    ]
+                  }
+                },
+                {
+                  "title": "A metadata term",
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                }
+              ],
+              "x-says": "{parent}: facts of expedite_ask: backlog, sub_issue, release_asked, released, held, person_assigned, or a metadata term such as `metadata.kind is defect`"
+            },
+            "x-says": {
+              "type": "{path}: facts of expedite_ask: backlog, sub_issue, release_asked, released, held, person_assigned, or a metadata term such as `metadata.kind is defect`"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "ask",
+              "skip"
+            ],
+            "options": {
+              "enum_titles": [
+                "Ask the owner at once",
+                "Ask nothing"
+              ]
+            },
+            "x-says": "{path}: one of ask, skip"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_departs": {
+      "type": "array",
+      "title": "Train departure",
+      "description": "Whether the day's trains leave now. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The day's trains leave when the schedule's departure job runs.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "train_on",
+                "before_departure",
+                "departed_today",
+                "not train_on",
+                "not before_departure",
+                "not departed_today"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Trains are on",
+                  "The day's departure time has not come",
+                  "Today's trains formed already",
+                  "Not: trains are on",
+                  "Not: the day's departure time has not come",
+                  "Not: today's trains formed already"
+                ]
+              },
+              "x-says": "{parent}: facts of train_departs: train_on, before_departure, departed_today"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_departs: train_on, before_departure, departed_today"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "depart",
+              "stay"
+            ],
+            "options": {
+              "enum_titles": [
+                "Form the day's trains",
+                "Wait for the departure"
+              ]
+            },
+            "x-says": "{path}: one of depart, stay"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why",
+            "x-page": "the row's why, which the page shows beside it: Mandately reads only this table's verdict (core/delegation.py, core/selection.py), or leaves the table unevaluated, as train_departs and train_wait"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_board": {
+      "type": "array",
+      "title": "Who boards a train",
+      "description": "Which ship tasks board the day's train. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Every request at the train's commit boards it.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "closed",
+                "train_member",
+                "is_train",
+                "rehearsal",
+                "live_check",
+                "after",
+                "builds_missing",
+                "builds_open",
+                "expedite",
+                "no_code",
+                "visual_unlooked",
+                "not closed",
+                "not train_member",
+                "not is_train",
+                "not rehearsal",
+                "not live_check",
+                "not after",
+                "not builds_missing",
+                "not builds_open",
+                "not expedite",
+                "not no_code",
+                "not visual_unlooked"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Its ship task is closed",
+                  "Another open train lists it",
+                  "It is a train's own issue",
+                  "It is a rehearsal",
+                  "It has a live check",
+                  "An open after holds its issue",
+                  "Its builds are not named",
+                  "One of its builds is still open",
+                  "Its class of service is expedite",
+                  "None of its changes is code",
+                  "Its visual check waits for a look",
+                  "Not: its ship task is closed",
+                  "Not: another open train lists it",
+                  "Not: it is a train's own issue",
+                  "Not: it is a rehearsal",
+                  "Not: it has a live check",
+                  "Not: an open after holds its issue",
+                  "Not: its builds are not named",
+                  "Not: one of its builds is still open",
+                  "Not: its class of service is expedite",
+                  "Not: none of its changes is code",
+                  "Not: its visual check waits for a look"
+                ]
+              },
+              "x-says": "{parent}: facts of train_board: closed, train_member, is_train, rehearsal, live_check, after, builds_missing, builds_open, expedite, no_code, visual_unlooked"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_board: closed, train_member, is_train, rehearsal, live_check, after, builds_missing, builds_open, expedite, no_code, visual_unlooked"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "board",
+              "skip"
+            ],
+            "options": {
+              "enum_titles": [
+                "Boards the train",
+                "Rides along, not accepted"
+              ]
+            },
+            "x-says": "{path}: one of board, skip"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_wait": {
+      "type": "array",
+      "title": "Ask or wait for the train",
+      "description": "Whether a ship task asks alone or waits for the day's train. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "Merged work waits for the day's departure and its ship ask, as ship.yml and the schedule say.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "train_member",
+                "rides_web",
+                "is_train",
+                "expedite",
+                "train_on",
+                "not train_member",
+                "not rides_web",
+                "not is_train",
+                "not expedite",
+                "not train_on"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Another open train lists it",
+                  "It rides with the web train",
+                  "It is a train's own issue",
+                  "Its class of service is expedite",
+                  "Trains are on",
+                  "Not: another open train lists it",
+                  "Not: it rides with the web train",
+                  "Not: it is a train's own issue",
+                  "Not: its class of service is expedite",
+                  "Not: trains are on"
+                ]
+              },
+              "x-says": "{parent}: facts of train_wait: train_member, rides_web, is_train, expedite, train_on"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_wait: train_member, rides_web, is_train, expedite, train_on"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "train_asks",
+              "rides_web",
+              "wait",
+              "ask"
+            ],
+            "options": {
+              "enum_titles": [
+                "Its train asks for it",
+                "Rides with the web train",
+                "Waits for the day's train",
+                "Asks alone"
+              ]
+            },
+            "x-says": "{path}: one of train_asks, rides_web, wait, ask"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why",
+            "x-page": "the row's why, which the page shows beside it: Mandately reads only this table's verdict (core/delegation.py, core/selection.py), or leaves the table unevaluated, as train_departs and train_wait"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "loop": {
+      "type": "array",
+      "title": "Loop breaker",
+      "description": "When an agent stuck on one item is stopped. Started again and again on one item: it stops after the numbers in params, once a person is told. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. An agent started too often on one issue is woken no more until a person speaks or the issue moves.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "tripped",
+                "reset",
+                "over_line",
+                "not tripped",
+                "not reset",
+                "not over_line"
+              ],
+              "options": {
+                "enum_titles": [
+                  "The breaker tripped here",
+                  "A person or another event acted on it since the trip",
+                  "Started too often on this issue lately",
+                  "Not: the breaker tripped here",
+                  "Not: a person or another event acted on it since the trip",
+                  "Not: started too often on this issue lately"
+                ]
+              },
+              "x-says": "{parent}: facts of loop: tripped, reset, over_line"
+            },
+            "x-says": {
+              "type": "{path}: facts of loop: tripped, reset, over_line"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "stopped",
+              "trip",
+              "act"
+            ],
+            "options": {
+              "enum_titles": [
+                "Wake nobody",
+                "Trips the breaker",
+                "Wake as the rule says"
+              ]
+            },
+            "x-says": "{path}: one of stopped, trip, act"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_file": {
+      "type": "array",
+      "title": "Where a train's issue is filed",
+      "description": "Where each place's train issue is filed. Per place, when its train forms: a board project's name, or control for no issue of its own, its ask under the control issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No train gets an issue of its own: its ship ask goes under the control issue.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "board_files",
+                "has_work",
+                "not board_files",
+                "not has_work"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Your board files ask issues",
+                  "The place has work to ship",
+                  "Not: your board files ask issues",
+                  "Not: the place has work to ship"
+                ]
+              },
+              "x-says": "{parent}: facts of train_file: board_files, has_work"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_file: board_files, has_work"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives: control, or a board project's name.",
+            "x-says": "{path}: one of control, or a board project's name",
+            "minLength": 1
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_reuse": {
+      "type": "array",
+      "title": "A train's issue taken again",
+      "description": "What happens to an open train issue. When its train forms again: taken again, superseded by a new one, or left beside a new one. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No train gets an issue of its own, so none is taken again. Its ship ask goes under the control issue.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "by_word",
+                "same_departure",
+                "same_commit",
+                "not by_word",
+                "not same_departure",
+                "not same_commit"
+              ],
+              "options": {
+                "enum_titles": [
+                  "A word forms the train, not a departure",
+                  "The open issue is this departure's",
+                  "The open issue is at the same commit",
+                  "Not: a word forms the train, not a departure",
+                  "Not: the open issue is this departure's",
+                  "Not: the open issue is at the same commit"
+                ]
+              },
+              "x-says": "{parent}: facts of train_reuse: by_word, same_departure, same_commit"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_reuse: by_word, same_departure, same_commit"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "reuse",
+              "supersede",
+              "new"
+            ],
+            "options": {
+              "enum_titles": [
+                "Taken again",
+                "A new one replaces it",
+                "A new one beside it"
+              ]
+            },
+            "x-says": "{path}: one of reuse, supersede, new"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_ask": {
+      "type": "array",
+      "title": "Which train issue asks",
+      "description": "Whether a place's issue carries the departure's ship ask, or names the issue of the one it follows. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No train gets an issue of its own: the departure's ship ask goes under the control issue.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "goes_after",
+                "not goes_after"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Its place starts after another place",
+                  "Not: its place starts after another place"
+                ]
+              },
+              "x-says": "{parent}: facts of train_ask: goes_after"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_ask: goes_after"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "ask",
+              "follows"
+            ],
+            "options": {
+              "enum_titles": [
+                "Carries the departure's ask",
+                "Follows another"
+              ]
+            },
+            "x-says": "{path}: one of ask, follows"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "train_close": {
+      "type": "array",
+      "title": "When a train's issue closes",
+      "description": "Whether a train issue closes when its place moves, or stays open. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "No train gets an issue of its own, so none closes. Its ship ask goes under the control issue.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "shipped",
+                "superseded",
+                "held",
+                "nothing_left",
+                "shipped_elsewhere",
+                "failed",
+                "stopped",
+                "waiting",
+                "not shipped",
+                "not superseded",
+                "not held",
+                "not nothing_left",
+                "not shipped_elsewhere",
+                "not failed",
+                "not stopped",
+                "not waiting"
+              ],
+              "options": {
+                "enum_titles": [
+                  "It shipped",
+                  "A later train took its place",
+                  "The train was held",
+                  "Nothing is left to ship",
+                  "Another deploy shipped it",
+                  "Its deploy failed",
+                  "Its deploy was stopped",
+                  "Its deploy waits",
+                  "Not: it shipped",
+                  "Not: a later train took its place",
+                  "Not: the train was held",
+                  "Not: nothing is left to ship",
+                  "Not: another deploy shipped it",
+                  "Not: its deploy failed",
+                  "Not: its deploy was stopped",
+                  "Not: its deploy waits"
+                ]
+              },
+              "x-says": "{parent}: facts of train_close: shipped, superseded, held, nothing_left, shipped_elsewhere, failed, stopped, waiting"
+            },
+            "x-says": {
+              "type": "{path}: facts of train_close: shipped, superseded, held, nothing_left, shipped_elsewhere, failed, stopped, waiting"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "close",
+              "open"
+            ],
+            "options": {
+              "enum_titles": [
+                "Closes",
+                "Stays open"
+              ]
+            },
+            "x-says": "{path}: one of close, open"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "refused": {
+      "type": "array",
+      "title": "Refused merges",
+      "description": "What happens when the forge refuses a merge. Its merge check passed and its required checks are green: brought up to date through the forge, or left. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. An agent's change is brought up to date, and a person's own change is left to them.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "own_change",
+                "behind",
+                "go_given",
+                "not own_change",
+                "not behind",
+                "not go_given"
+              ],
+              "options": {
+                "enum_titles": [
+                  "A person's own change",
+                  "Behind its base",
+                  "A go or release given",
+                  "Not: a person's own change",
+                  "Not: behind its base",
+                  "Not: a go or release given"
+                ]
+              },
+              "x-says": "{parent}: facts of refused: own_change, behind, go_given"
+            },
+            "x-says": {
+              "type": "{path}: facts of refused: own_change, behind, go_given"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "update",
+              "leave"
+            ],
+            "options": {
+              "enum_titles": [
+                "Brought up to date",
+                "Left to whoever opened it"
+              ]
+            },
+            "x-says": "{path}: one of update, leave"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "stalled": {
+      "type": "array",
+      "title": "Work a wake did not move",
+      "description": "Ask once about work a wake did not move. For open work whose state's own ask does not read it, after the state's limits woke an agent. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. An item a wake did not move asks a person once; a request keeps its state's own asks.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "wake_spent",
+                "item",
+                "request",
+                "not wake_spent",
+                "not item",
+                "not request"
+              ],
+              "options": {
+                "enum_titles": [
+                  "The wake did not move it",
+                  "An item",
+                  "A request",
+                  "Not: the wake did not move it",
+                  "Not: an item",
+                  "Not: a request"
+                ]
+              },
+              "x-says": "{parent}: facts of stalled: wake_spent, item, request"
+            },
+            "x-says": {
+              "type": "{path}: facts of stalled: wake_spent, item, request"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "ask",
+              "wait"
+            ],
+            "options": {
+              "enum_titles": [
+                "Asks a person once",
+                "Ask nobody"
+              ]
+            },
+            "x-says": "{path}: one of ask, wait"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "filing": {
+      "type": "array",
+      "title": "What a filing names",
+      "description": "What kind of filing a work issue is. Read when it is filed and on every edit: its playbook's template in params says what that kind must name. Whatever it lacks is named on the issue, the work waits, and whoever filed it is told. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. A request names its project, playbook, class, outcome item and consent; older work only its consent.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "request",
+                "item",
+                "host",
+                "standing",
+                "released_with_parent",
+                "before_rule",
+                "not request",
+                "not item",
+                "not host",
+                "not standing",
+                "not released_with_parent",
+                "not before_rule"
+              ],
+              "options": {
+                "enum_titles": [
+                  "A request",
+                  "An item",
+                  "Host-session work",
+                  "Standing work",
+                  "An item released with its request",
+                  "Filed before this check first ran",
+                  "Not: a request",
+                  "Not: an item",
+                  "Not: host-session work",
+                  "Not: standing work",
+                  "Not: an item released with its request",
+                  "Not: filed before this check first ran"
+                ]
+              },
+              "x-says": "{parent}: facts of filing: request, item, host, standing, released_with_parent, before_rule"
+            },
+            "x-says": {
+              "type": "{path}: facts of filing: request, item, host, standing, released_with_parent, before_rule"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The kind of filing it is. `none` needs nothing, and each other kind needs what its playbook's template names for it.",
+            "enum": [
+              "none",
+              "request",
+              "item",
+              "item_alone",
+              "before"
+            ],
+            "options": {
+              "enum_titles": [
+                "Not checked",
+                "A request",
+                "An item released with its request",
+                "An item released alone",
+                "Filed before the check first ran"
+              ]
+            },
+            "x-says": "{path}: one of none, request, item, item_alone, before"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "rework": {
+      "type": "array",
+      "title": "Rework line",
+      "description": "Whether a playbook's rework, past its line, asks a person. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. A playbook whose rework passes its line asks a person.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "over_line",
+                "not over_line"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Over its line",
+                  "Not: over its line"
+                ]
+              },
+              "x-says": "{parent}: facts of rework: over_line"
+            },
+            "x-says": {
+              "type": "{path}: facts of rework: over_line"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "ask",
+              "none"
+            ],
+            "options": {
+              "enum_titles": [
+                "Ask a person",
+                "Ask nobody"
+              ]
+            },
+            "x-says": "{path}: one of ask, wait"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "rollup": {
+      "type": "array",
+      "title": "Sensitive roll-up",
+      "description": "Whether a unit takes its items' higher class. Once enough of its items merged on a sensitive path. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. A unit reads as its items' higher class once enough of them merged on a sensitive path.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "sensitive_over",
+                "not sensitive_over"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Enough on a sensitive path",
+                  "Not: enough on a sensitive path"
+                ]
+              },
+              "x-says": "{parent}: facts of rollup: sensitive_over"
+            },
+            "x-says": {
+              "type": "{path}: facts of rollup: sensitive_over"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "reads_higher",
+              "own"
+            ],
+            "options": {
+              "enum_titles": [
+                "Reads as a higher class",
+                "Its own class"
+              ]
+            },
+            "x-says": "{path}: one of ask, wait"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "widen": {
+      "type": "array",
+      "title": "Widening on evidence",
+      "description": "Whether a class's decision is proposed to start alone. The first row whose facts all hold decides, and the last row catches all.",
+      "x-unset": "The default pack's rows stand. A decision compared often enough, with no more unexplained differences than allowed, is proposed.",
+      "options": {
+        "collapsed": true
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "When all its facts hold, the row gives its verdict.",
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact of this table, or not and the fact.",
+              "enum": [
+                "compared_enough",
+                "unexplained_over",
+                "not compared_enough",
+                "not unexplained_over"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Compared often enough",
+                  "Too many unexplained",
+                  "Not: compared often enough",
+                  "Not: too many unexplained"
+                ]
+              },
+              "x-says": "{parent}: facts of widen: compared_enough, unexplained_over"
+            },
+            "x-says": {
+              "type": "{path}: facts of widen: compared_enough, unexplained_over"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The verdict the row gives.",
+            "enum": [
+              "propose",
+              "wait"
+            ],
+            "options": {
+              "enum_titles": [
+                "Propose the wider rule",
+                "Wait for more comparisons"
+              ]
+            },
+            "x-says": "{path}: one of ask, wait"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row decides so, in a few words, often with the rule's number.",
+            "minLength": 1,
+            "x-says": "{path}: say why"
+          },
+          "until": {
+            "type": "string",
+            "title": "Until",
+            "description": "Optional: when the row ends, the day (2026-12-01) or an issue's close (STK-3281 closed). From then on Mandately passes it by, and mand health names it until you take it out.",
+            "pattern": "^\\s*(?:[A-Za-z][A-Za-z0-9]*-[0-9]+ closed|[0-9]{4}-[0-9]{2}-[0-9]{2})\\s*$",
+            "x-date": true,
+            "x-says": "{path} is when the row ends: a day, such as 2026-12-01, or an issue's close, such as STK-3281 closed"
+          }
+        },
+        "required": [
+          "then",
+          "why"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path}: a row takes `when`, `then` and `why`, and may take `until`",
+          "additionalProperties": "{at}: a row takes `when`, `then` and `why`, and may take `until`"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "{path}: a list of rows",
+        "minItems": "{path}: a list of rows"
+      }
+    },
+    "order": {
+      "type": "object",
+      "title": "Sort order",
+      "description": "The keys each ordered list sorts by, first key first.",
+      "properties": {
+        "admission": {
+          "type": "array",
+          "title": "Admission order",
+          "description": "The keys the admission order sorts by, first key first.",
+          "x-unset": "Requests are taken in plan order, the classes a standing shift keeps first.",
+          "items": {
+            "type": "string",
+            "title": "Sort key",
+            "description": "One key to sort by.",
+            "enum": [
+              "class",
+              "research_last",
+              "due_date",
+              "released_at",
+              "release_pos"
+            ],
+            "options": {
+              "enum_titles": [
+                "Class of service",
+                "Research work last",
+                "Earliest due date first",
+                "Released earliest first",
+                "Place in the release"
+              ]
+            },
+            "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+          },
+          "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+        },
+        "auto_candidates": {
+          "type": "array",
+          "title": "Auto-release candidates order",
+          "description": "The keys the auto-release candidates sort by.",
+          "x-unset": "Nothing is proposed for release by delegation, so no candidate order applies.",
+          "items": {
+            "type": "string",
+            "title": "Sort key",
+            "description": "One key to sort by.",
+            "enum": [
+              "oldest"
+            ],
+            "options": {
+              "enum_titles": [
+                "Oldest first"
+              ]
+            },
+            "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+          },
+          "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+        },
+        "auto_release": {
+          "type": "array",
+          "title": "Auto-release order",
+          "description": "The keys the auto-release sorts by, first key first.",
+          "x-unset": "Nothing is proposed for release by delegation, so no order applies.",
+          "items": {
+            "type": "string",
+            "title": "Sort key",
+            "description": "One key to sort by.",
+            "enum": [
+              "project_released_longest_ago",
+              "oldest"
+            ],
+            "options": {
+              "enum_titles": [
+                "The project released longest ago first",
+                "Oldest first"
+              ]
+            },
+            "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+          },
+          "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+        }
+      },
+      "required": [
+        "admission",
+        "auto_candidates",
+        "auto_release"
+      ],
+      "x-says": "order: each of admission, auto_candidates, auto_release lists its sort keys"
+    }
+  },
+  "additionalProperties": false,
+  "x-says": {
+    "additionalProperties": "{key}: no such table (one of admission, candidate, admit, class, auto_pass, auto_rule, auto_candidate, expedite_ask, train_departs, train_board, train_wait, loop, train_file, train_reuse, train_ask, train_close, refused, stalled, filing, rework, rollup, widen, order, params)"
+  }
+}

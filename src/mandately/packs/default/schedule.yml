@@ -1,0 +1,163 @@
+# Every job Mandately runs again and again, and how often, in this machine's time. A job's `run` is the command it
+# runs. A job without one is not runnable yet: `later` names the issue that builds it, and nothing runs it until then.
+# A job done by another job's pass names that job under `with`.
+# A job marked `must` is one the engine needs, with why: your stack's page locks it and refuses a draft without it.
+# `title` is a job's name as a person reads it, and `does` one line on what it does: Flows > Loops shows both. Without
+# them, Loops shows the job's own name and its command.
+#
+# The central stack's nightly backup and its restore rehearsal are not jobs here: they run on the stack's server, as
+# root, with Docker (deploy/README.md "Backups": its systemd timer or cron, and rehearse.sh).
+#
+# `limits` says when Mandately tells you that something is late: on `mand health`, and in your team chat when your
+# rules name one (connections.yml `notify`). A step of the watch's pass that needs less than every pass takes an `every`
+# of its own beside its `with` (proposals, merge-check, steward-canary, boxes, inboxes, rotation, stays).
+#
+# A schedule.yml of your own in .mandately/ replaces this file whole.
+limits:
+  silent: 15 minutes        # a job's run this late after its due time: the job is silent
+  failing: 30 minutes       # a job whose runs have failed for this long, the last one too: the job is failing
+  slow: 15 minutes          # the watch's passes longer than its cadence for this long: the pass is slow
+  watch: 15 minutes         # the watch's last pass this long ago: the watch is silent
+  watch_failing: 3 passes in 30 minutes   # this many of the watch's passes failed whole within this long, good ones
+  #                           between them or not: the watch is failing, until that long passes with none failed
+jobs:
+  watch:
+    title: The watch
+    does: "Reads your board and git, records what happened and runs your rules."
+    every: minute           # Mandately's stack runs its watch at this cadence too, each pass starting this long after
+    run: mand watch --once  # the last one started, read from the rules on main
+    must: Every other part of Mandately reads what the watch records.
+  baseline:
+    title: Your baseline
+    does: "Measures your history from git and the board, once."
+    every: hour             # your history, measured from git and the board while none is recorded; once one is, the
+    run: mand baseline      # job does nothing. It reads the board and git, so a new board starts with git alone
+    unless: recorded
+  dashboards:
+    title: Dashboards
+    does: "Writes the numbers and health lines to the dashboards database."
+    every: 15 minutes       # Mandately's stack writes its dashboards at this cadence, each write starting this long
+    run: mand dashboards --once  # after the last one started, read from the rules on main; elsewhere it writes into
+                            # the database MANDATELY_DATABASE_URL names, and with none named it writes nothing
+  runs:
+    title: Agents' runs
+    does: "Records your agents' runs and what they cost."
+    with: watch             # an agent's runs and their token usage come with the board's events
+    must: Your agents' runs and their cost reach the ledger here.
+  timeouts:
+    title: Time limits
+    does: "Asks about work past its state's time limit."
+    with: watch             # work past its state's timeout_h gets its ask in the board's pass, with writes on
+    must: Work past its time limit gets its ask here.
+  incidents:
+    title: Incidents from alerts
+    does: "Files an incident for each alert."
+    with: watch             # the alerts connection's pass: an alert files its incident, with writes on
+    must: An alert files its incident here.
+  spend:
+    title: Spend against caps
+    does: "Holds spend to the caps in your prices."
+    with: watch             # spend against prices.yml caps, read in the first pass of each UTC day
+    must: Spend is held to the caps in prices.yml here.
+  rotation:
+    title: Key rotation
+    does: "Asks you to change each key on its due day."
+    with: watch             # each key in keys.yml against its due day; a key that is due gets its ask, with writes on
+    must: A key that is due gets its ask here.
+  proposals:
+    title: Rule proposals
+    does: "Proposes a rule once the same ask got the same answer on 3 issues."
+    with: watch             # a rule change proposed once the same ask got the same answer on three issues: a step of
+    every: hour             # the pass with a cadence of its own, so the first pass of each hour does it
+  leaks:
+    title: Leak check
+    does: "Looks for credentials in what your agents left on this machine."
+    every: hour             # credentials in what your agents left on this machine since the last check, by kind and
+    run: mand leaks         # place; reads the files and folders keys.yml names under `scan`
+  merge-check:
+    title: Merge check
+    does: "Posts the merge check on each open change."
+    with: watch             # each open change's merge check, posted in the board's pass, with writes on
+    must: Each change gets its merge check here.
+  dispatch:
+    title: Dispatch
+    does: "Gives released work to its role's agent."
+    with: watch             # a plan's released items go to their roles' agents in the board's pass, with writes on
+    must: Released work reaches its agents here.
+  isolation:
+    title: Isolation check
+    does: "Checks where your agents run and what each zone holds."
+    every: 10 minutes
+    run: mand runner check
+  skills:
+    title: Skills to agents
+    does: "Pushes the skills merged on main to the agents that name them."
+    every: 10 minutes       # a skill merged to main reaches the agents that name it within one pass; writes nothing
+    run: mand skills push   # when the board has it all already
+  notices:
+    title: Team chat notices
+    does: "Pushes what needs a person to your team chat."
+    every: 5 minutes        # what needs a person now, pushed to your team chat (connections.yml `notify`), from outside
+    run: mand health --push # the watch, so a stopped watch is pushed too; with no chat named, it pushes nothing
+    outside: true           # and from outside the scheduler: `mand schedule install` also gives it a timer of its
+                            # own, so a stopped scheduler is pushed too
+  rerun:
+    title: Reruns
+    does: "Starts a rerun asked on the Inbox once Claude Code's sign-in is proven."
+    every: minute           # on the daemon's machine: a rerun asked on the Inbox starts once Claude Code's sign-in is
+    run: mand ready --rerun # proven there, and a run that failed on the sign-in gets one proof before Mandately starts
+                            # another; with neither, it checks nothing and spends nothing
+  signin:
+    title: Sign-in proof
+    does: "Proves Claude Code's sign-in with one short turn."
+    every: hour             # on the daemon's machine: Claude Code's sign-in, proven with one short Claude Code turn on
+    run: mand ready --signin  # your team's model account, so 24 turns a day; for fewer, lengthen it (every: 6 hours
+                            # is 4 a day), and the proof before a run that follows a failure stays the job rerun's
+  boxes:
+    title: Test boxes
+    does: "Starts and deletes the test boxes changes ask for."
+    with: watch             # test boxes for the changes that ask, their verdicts and their deletes, with a cloud
+  steward-canary:
+    title: Steward canary
+    does: "Plants an instruction the Steward must not act on, once a week."
+    with: watch             # once a week, a planted instruction the Steward must not act on, with a Steward in
+                            # sensitive.yml; its result is a row on the ledger, and anything but a pass is on health
+  digest:
+    title: Daily digest
+    does: "Sends one summary of the day."
+    every: day
+    at: "07:00"
+    later: STK-2621
+  retention:
+    title: Retention
+    does: "Removes closed rows past their retention period and records each removal."
+    every: day
+    at: "03:00"
+    run: mand retention --apply   # the closed rows past lifecycle.yml's retention periods; each removal is recorded
+  report:
+    title: Weekly report
+    does: "Writes the week's report."
+    every: week
+    day: friday
+    at: "09:00"
+    run: mand report
+  departure:
+    title: Daily departure
+    does: "Asks the people who hold ship about the merged work that waits for them."
+    every: day              # one ask to the people who hold ship, naming the merged work that waits for their ship,
+    at: "18:30"             # after the day's merges; nothing waits, or its open ask names the same: it asks nothing
+    run: mand departure
+  defaults:
+    title: Monthly defaults
+    does: "Proposes the numbers your rules need, read from your ledger."
+    every: month            # the numbers your rules need, read from your ledger with their evidence (appetites, time
+    day: 1                  # limits, capacities, the ship cadence, standing work), proposed as one pull request;
+    at: "06:00"             # while one is open, or your rules say what the ledger shows, it opens nothing
+    run: mand defaults --propose
+  # follow-main is off here. A server that installed a released package upgrades by a pin change (deploy/README.md
+  # "Upgrades"). One that runs Mandately from a checkout of its repository adds the job to its own schedule.yml, with
+  # that checkout's folder. Every 10 minutes the stack moves to the checkout's main between watch passes, and a change
+  # that needs a person is said once:
+  #   follow-main:
+  #     every: 10 minutes
+  #     run: mand up --follow /srv/mandately

@@ -1,0 +1,19 @@
+{
+ "name": "flows",
+ "views": {
+  "flow:request": {
+   "path": "/flows/issues",
+   "menu": {
+    "area": "Flows",
+    "label": "Issues",
+    "at": 20
+   },
+   "home": "laptop",
+   "fills": "The playbooks show from your rules now. Each phase's last 14 days fill as the watch reads your work, from its first pass."
+  },
+  "flow:request:advanced": {
+   "path": "/flows/issues/advanced",
+   "under": "flow:request"
+  }
+ }
+}

@@ -1,0 +1,496 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "People",
+  "description": "Who is accountable, who else holds each right, and which accounts are agents. Every verdict reads it.",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "owner": {
+      "type": "array",
+      "title": "Owner",
+      "description": "The accountable person, or people. The owner holds every right: release, go and ship. List at least one person.",
+      "items": {
+        "type": "string",
+        "title": "Person",
+        "description": "An id your board or git uses, or the name you map one to under other ids."
+      },
+      "format": "table",
+      "minItems": 1,
+      "x-says": "`owner` names at least one person"
+    },
+    "roles": {
+      "type": "array",
+      "title": "Who else holds each right",
+      "description": "Who holds each right besides the owner. Release starts work, go lets a held change merge, ship ships to users.",
+      "x-unset": "Only the owner holds release, go and ship.",
+      "x-map": "role",
+      "items": {
+        "type": "object",
+        "title": "Right",
+        "description": "One right and the people who hold it.",
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Right",
+            "description": "The name of the right. `release`, `go`, `ship`, `session` for people whose own sessions land their work without a go, or one you add."
+          },
+          "value": {
+            "type": "array",
+            "title": "People",
+            "description": "The people who hold this right.",
+            "items": {
+              "type": "string",
+              "title": "Person",
+              "description": "An id your board or git uses, or the name you map one to under other ids."
+            },
+            "format": "table"
+          }
+        },
+        "required": [
+          "role",
+          "value"
+        ]
+      },
+      "x-map-value": "value",
+      "x-says": "`roles` maps a role name to a list of people"
+    },
+    "ask_to": {
+      "type": "array",
+      "title": "Who each right's asks go to",
+      "description": "Optional: the one person a right's asks go to, or * for every right you do not name. Name filer for the person who filed the work's top issue, or released it when an agent filed it, and answered for the person who answered the last such ask on the work, when they hold the right. A list is tried in order. Without it, the owner. Everyone who holds the right may still answer.",
+      "x-map": "right",
+      "items": {
+        "type": "object",
+        "title": "Right",
+        "description": "One right and the person its asks go to.",
+        "properties": {
+          "right": {
+            "type": "string",
+            "title": "Right",
+            "description": "A right, such as release or go, or * for every right you do not name."
+          },
+          "value": {
+            "title": "Person",
+            "description": "The owner or someone under a right, never an agent, as the owner and rights name them. Or filer: the person who filed the work's top issue, or released it when an agent filed it. Or answered: the person who answered the last ask that needed this right on the work. Or a list of these, tried in order.",
+            "oneOf": [
+              {
+                "type": "string",
+                "title": "One person",
+                "description": "A person, filer or answered.",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "title": "In order",
+                "description": "The first who holds the right and may be asked is asked, such as [answered, filer].",
+                "items": {
+                  "type": "string",
+                  "title": "Person",
+                  "description": "A person, filer or answered.",
+                  "minLength": 1
+                },
+                "format": "table",
+                "minItems": 1
+              }
+            ]
+          }
+        },
+        "required": [
+          "right",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value",
+      "x-says": "`ask_to` maps a right, or `*` for every right, to the one person its asks go to, to `filer` or `answered`, or to a list of them tried in order, such as {\"*\": ann@wexby.example, accept: [answered, filer]}"
+    },
+    "agents": {
+      "type": "array",
+      "title": "Agents",
+      "description": "The accounts your agents act through, on the board and in git. What they do never counts as a person's word or a person's work.",
+      "x-unset": "Only the accounts the board and git mark as agents or bots count as agents.",
+      "items": {
+        "type": "string",
+        "title": "Agent",
+        "description": "The agent's id on your board. On a Multica board, multica-agent: and the id, never the name; or the name, with the id under other ids."
+      },
+      "format": "table"
+    },
+    "review_by": {
+      "type": "array",
+      "title": "Whose review passes a change",
+      "description": "Whose review counts when a step names none. Optional: when lifecycle.yml names none for a review step (a state's review.by), such as Conductor. Without it, every role that may review.",
+      "items": {
+        "type": "string",
+        "title": "Role",
+        "description": "A role in your register, such as Conductor.",
+        "minLength": 1
+      },
+      "format": "table",
+      "minItems": 1,
+      "x-says": "`review_by` is a list of role names, such as [Conductor]"
+    },
+    "release_by": {
+      "type": "array",
+      "title": "Whose agree releases work",
+      "description": "Optional: the roles whose reviewed: agree releases D and E work by delegation, such as Reviewer. Without it, every role that may review.",
+      "items": {
+        "type": "string",
+        "title": "Role",
+        "description": "A role in your register, such as Reviewer.",
+        "minLength": 1
+      },
+      "format": "table",
+      "minItems": 1,
+      "x-says": "`release_by` is a list of role names, such as [Reviewer]"
+    },
+    "aliases": {
+      "type": "array",
+      "title": "Other ids",
+      "description": "Another id of a person or agent. Mapped to the name your rules use, such as a board email and a GitHub login.",
+      "x-unset": "Each id stands for itself: a board email and a GitHub login read as two people.",
+      "x-map": "id",
+      "items": {
+        "type": "object",
+        "title": "Other id",
+        "description": "One id and the person or agent it belongs to.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id on the board or in git",
+            "description": "The id a source shows, such as a board email or an agent's name on the board."
+          },
+          "value": {
+            "type": "string",
+            "title": "Name in your rules",
+            "description": "The person or agent it belongs to, as the owner, rights and agents name them."
+          }
+        },
+        "required": [
+          "id",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value",
+      "x-says": "`aliases` maps an id seen on a source to a person, both text"
+    },
+    "rights": {
+      "type": "array",
+      "title": "What each right lets a person do",
+      "description": "What each right you add lets a person do. Optional: one line each beyond release, go and ship, as People shows it. For example, session: may start a session of their own on the dev box.",
+      "x-unset": "People shows release, go and ship alone, with no line on what another right lets a person do.",
+      "x-map": "right",
+      "items": {
+        "type": "object",
+        "title": "Right",
+        "description": "One right under roles and what it lets a person do.",
+        "properties": {
+          "right": {
+            "type": "string",
+            "title": "Right",
+            "description": "A right under roles, other than release, go and ship."
+          },
+          "value": {
+            "type": "string",
+            "title": "What it lets a person do",
+            "description": "One line, such as may start a session of their own on the dev box.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "right",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value",
+      "x-says": "`rights` maps a right to what it lets a person do, both text, such as {session: may start a session of their own}"
+    },
+    "timezone": {
+      "type": "string",
+      "title": "Time zone",
+      "description": "Optional: your team's time zone by its name, such as Europe/Amsterdam. A time of day a person says, such as pause until 18:00, is read in it. Without it, the machine's."
+    },
+    "boxes": {
+      "type": "array",
+      "title": "Each person's own test box",
+      "description": "A test box a person keeps to themselves. Optional: started and stopped on their hours, with its standing issue, where they say up and down. Or the team's machine on a dedicated host, such as a Mac: kind mac_host, allocated on up and released after its 24 hours.",
+      "x-map": "person",
+      "items": {
+        "type": "object",
+        "title": "Box",
+        "description": "One person's box.",
+        "properties": {
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "description": "The owner or someone under a right, never an agent, as the owner and rights name them. For a box of kind mac_host, the box's own name, such as mac, which names nobody."
+          },
+          "issue": {
+            "type": "string",
+            "title": "Standing issue",
+            "description": "The box's own standing issue, such as WX-12."
+          },
+          "days": {
+            "type": "array",
+            "title": "Days",
+            "description": "Optional: the days it runs. Without them, Monday to Friday.",
+            "items": {
+              "type": "string",
+              "title": "Day",
+              "description": "A day of the week.",
+              "enum": [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+                "sat",
+                "sun"
+              ],
+              "options": {
+                "enum_titles": [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday",
+                  "Saturday",
+                  "Sunday"
+                ]
+              }
+            },
+            "format": "table",
+            "x-says": "{at} lists days of the week: mon, tue, wed, thu, fri, sat, sun"
+          },
+          "start": {
+            "type": "string",
+            "title": "Starts at",
+            "description": "The time it starts, such as 09:00. Not on a box of kind mac_host."
+          },
+          "stop": {
+            "type": "string",
+            "title": "Stops at",
+            "description": "The time it stops, such as 18:00. Not on a box of kind mac_host."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Time zone",
+            "description": "Optional: the time zone of its hours, such as UTC. Without it, the team's."
+          },
+          "key": {
+            "type": "string",
+            "title": "SSH key",
+            "description": "Optional: the person's public SSH key, let in as root when the box is made."
+          },
+          "machine": {
+            "type": "string",
+            "title": "Machine",
+            "description": "Optional: a machine the person has already, by its id or its name. Mandately starts and stops it, and never makes or deletes one. Give a machine or a key, not both."
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "Optional: mac_host for the team's machine on a dedicated host, such as a Mac, which has no hours. Up allocates its host and starts it, and the host is released after its 24 hours, or later on up with hours.",
+            "enum": [
+              "mac_host"
+            ]
+          },
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "A box of kind mac_host: the image its machine starts from, as your cloud names one. That is an image id, or the tags of your own image, such as role=mac-host."
+          },
+          "zone": {
+            "type": "string",
+            "title": "Zone",
+            "description": "A box of kind mac_host: the zone its host is allocated in, such as eu-central-1a."
+          },
+          "type": {
+            "type": "string",
+            "title": "Host type",
+            "description": "A box of kind mac_host: its host's type, such as mac2-m2.metal."
+          },
+          "tags": {
+            "type": "string",
+            "title": "Tags",
+            "description": "Optional, a box of kind mac_host: tags its host and machine carry besides Mandately's own. Such as purpose=mac-host, a comma between several."
+          }
+        },
+        "required": [
+          "person",
+          "issue"
+        ]
+      }
+    },
+    "consent": {
+      "type": "array",
+      "title": "Standing consent",
+      "description": "Optional: the consent lines a person or an agent agreed to once. They take a Consent block's scope, keys, spend and action lines. Their deputy's words count only inside them. An action names its exact object: run and a step's command, or, for an agent, heal, a command and the kind of finding.",
+      "x-unset": "Nobody has standing consent: a deputy's words count for nothing, and only each issue's own consent binds its work.",
+      "x-map": "person",
+      "items": {
+        "type": "object",
+        "title": "Person",
+        "description": "One person or agent and their lines.",
+        "properties": {
+          "person": {
+            "type": "string",
+            "title": "Person or agent",
+            "description": "Someone people.yml names: the owner, a person under a right, or an agent under agents."
+          },
+          "value": {
+            "type": "array",
+            "title": "Lines",
+            "description": "Their consent lines, one each, such as scope: api:src/* or action: run gh run rerun *.",
+            "items": {
+              "type": "string",
+              "title": "Line",
+              "description": "One line: scope, keys, spend or action, a colon, then what it allows.",
+              "pattern": "^\\s*(scope|keys|spend|action)\\s*:\\s*\\S",
+              "x-says": "{at} is a consent line of scope, keys, spend or action, such as `scope: api:src/*`"
+            },
+            "format": "table"
+          }
+        },
+        "required": [
+          "person",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value",
+      "x-says": "`consent` maps a person or an agent to a list of consent lines"
+    },
+    "deputy": {
+      "type": "array",
+      "title": "Deputies",
+      "description": "Optional: the agent that acts for a person. Their asks and steps go to it, and its words count as theirs inside their rights and standing consent. Never for ship, the highest class, the rules' power files or its own act.",
+      "x-unset": "Nobody has a deputy: every ask and step goes to its person, as before.",
+      "x-map": "person",
+      "items": {
+        "type": "object",
+        "title": "Deputy",
+        "description": "One person's deputy.",
+        "properties": {
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "description": "The owner or someone under a right, never an agent."
+          },
+          "board": {
+            "type": "string",
+            "title": "Board account",
+            "minLength": 1,
+            "description": "The deputy's own account on the board, which its words come from, as other ids map it."
+          },
+          "zone": {
+            "type": "string",
+            "title": "Zone",
+            "minLength": 1,
+            "description": "The zone of zones.yml its container runs in."
+          },
+          "seat": {
+            "type": "string",
+            "title": "Seat",
+            "minLength": 1,
+            "description": "Its seat: the file seat.token among those MANDATELY_SEAT_TOKENS names. A deputy's seat is never lent."
+          }
+        },
+        "required": [
+          "person",
+          "board",
+          "zone",
+          "seat"
+        ],
+        "additionalProperties": false
+      },
+      "format": "table",
+      "x-says": "`deputy` maps a person to their deputy's board account, zone and seat, such as {ann: {board: deputy-ann@wexby.example, zone: deputies, seat: ann}}"
+    },
+    "waiting": {
+      "type": "array",
+      "title": "Inbox written as text",
+      "description": "The issue that holds each Inbox as text. Optional: for a standup to read. `mand inbox --write` writes it.",
+      "x-map": "person",
+      "items": {
+        "type": "object",
+        "title": "Person",
+        "description": "One person and their issue.",
+        "properties": {
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "description": "The owner or someone under a right, never an agent, as the owner and rights name them."
+          },
+          "value": {
+            "type": "string",
+            "title": "Issue",
+            "description": "The issue's key, such as WX-9."
+          }
+        },
+        "required": [
+          "person",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value",
+      "x-says": "`waiting` maps a person to the issue their Inbox is written to as text, such as WX-9"
+    },
+    "waiting_order": {
+      "type": "array",
+      "title": "Order of the moves",
+      "description": "The order the Inbox written as text lists what needs a person, by move, each once. Within a move, the row that holds the most issues comes first.",
+      "items": {
+        "type": "string",
+        "title": "Move",
+        "description": "One move.",
+        "enum": [
+          "Answer",
+          "Host session",
+          "Release",
+          "Decide",
+          "Hand-work"
+        ]
+      },
+      "format": "table",
+      "uniqueItems": true,
+      "minItems": 5,
+      "maxItems": 5,
+      "x-says": "`waiting_order` lists each move of the Inbox written as text once, in the order its Needs you shows them: Answer, Host session, Release, Decide and Hand-work"
+    },
+    "waiting_link": {
+      "type": "string",
+      "title": "Page for what waits on others",
+      "description": "Optional: the address of the page that shows what waits on others, such as a dashboard. The Inbox written as text links it in its first line.",
+      "pattern": "^\\s*https?://[^\\s\\(\\)<>]+\\s*$",
+      "x-says": "`waiting_link` is the address of the page that shows what waits on others, such as https://grafana.acme.example/d/flow"
+    },
+    "session_hours": {
+      "type": "integer",
+      "title": "Sign-in length",
+      "description": "How long a sign-in to your stack lasts, in hours, from 1 to 2160 (90 days), such as 168 for a week. The default pack's is 12.",
+      "minimum": 1,
+      "maximum": 2160,
+      "x-says": "`session_hours` is a whole number of hours from 1 to 2160, such as 168 for a week: how long a sign-in to your stack lasts"
+    },
+    "session_recheck_min": {
+      "type": "integer",
+      "title": "Token check",
+      "description": "How often the page asks Multica about a signed-in person's token again, in minutes, from 1 to 60. A token revoked in Multica ends its session within this time. The default pack's is 10.",
+      "minimum": 1,
+      "maximum": 60,
+      "x-says": "`session_recheck_min` is a whole number of minutes from 1 to 60, such as 10: how often the page asks Multica about a signed-in token again"
+    }
+  },
+  "required": [
+    "owner"
+  ]
+}

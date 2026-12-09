@@ -1,0 +1,16 @@
+import { MutationCache, QueryClient } from "@tanstack/react-query";
+import { toasts } from "@/kit/overlays";
+import { SignedOut } from "./api";
+
+// Reads stay fresh until the stack says one changed (/api/events): no refetch on focus or on an interval. A change the
+// stack refuses says so once, in its own words: as a toast, or in place where the change marks itself so; a session
+// that ended shows the sign-in instead (api.ts).
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: false } },
+  mutationCache: new MutationCache({
+    // a change that says its refusal where it was asked (a word: kit/word.tsx) marks itself `meta.inPlace`
+    onError: (e, _v, _r, mutation) => {
+      if (!(e instanceof SignedOut) && !mutation.meta?.inPlace) toasts.add({ title: e.message, type: "error" });
+    },
+  }),
+});

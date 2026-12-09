@@ -1,0 +1,482 @@
+{
+  "uid": "mandately-headline",
+  "title": "Headline numbers",
+  "description": "Release to done, cost and oversight hours per merged change, against your baseline.",
+  "editable": false,
+  "graphTooltip": 1,
+  "tags": [
+    "mandately"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15m",
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "Mandately",
+      "type": "dashboards",
+      "tags": [
+        "mandately"
+      ],
+      "asDropdown": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "The headline numbers, this week beside your baseline",
+      "description": "Each number with the count behind it, its window and when it was derived. Oversight hours stay not measured until a source of people's time is agreed.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key IN ('release_to_done_median_h', 'cost_per_merged_change', 'oversight_hours_per_merged') ORDER BY CASE w.key WHEN 'release_to_done_median_h' THEN 0 WHEN 'cost_per_merged_change' THEN 1 WHEN 'oversight_hours_per_merged' THEN 2 END"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Release to done, median hours",
+      "description": "Per week; the baseline as a flat line.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'week' AND key = 'release_to_done_median_h' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT t AS \"time\", 'Baseline' AS metric, b.value FROM measures b, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE b.period = 'baseline' AND b.key = 'release_to_done_median_h' ORDER BY t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "h",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9fa9a3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Cost per merged change",
+      "description": "Per week; the baseline as a flat line.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'week' AND key = 'cost_per_merged_change' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT t AS \"time\", 'Baseline' AS metric, b.value FROM measures b, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE b.period = 'baseline' AND b.key = 'cost_per_merged_change' ORDER BY t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9fa9a3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Oversight hours per merged change",
+      "description": "Per week; the baseline as a flat line.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'week' AND key = 'oversight_hours_per_merged' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT t AS \"time\", 'Baseline' AS metric, b.value FROM measures b, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE b.period = 'baseline' AND b.key = 'oversight_hours_per_merged' ORDER BY t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "h",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9fa9a3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

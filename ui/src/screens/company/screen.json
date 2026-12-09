@@ -1,0 +1,68 @@
+{
+ "name": "company",
+ "views": {
+  "area:company:people": {
+   "path": "/settings/company/people",
+   "menu": {
+    "area": "Company",
+    "label": "People and rights",
+    "at": 10
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:classes": {
+   "path": "/settings/company/classes",
+   "menu": {
+    "area": "Company",
+    "label": "Impact classes",
+    "at": 20
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:paths": {
+   "path": "/settings/company/paths",
+   "menu": {
+    "area": "Company",
+    "label": "The owner's paths and keys",
+    "at": 30
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:prices": {
+   "path": "/settings/company/prices",
+   "menu": {
+    "area": "Company",
+    "label": "Prices and budgets",
+    "at": 40
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:zones": {
+   "path": "/settings/company/zones",
+   "menu": {
+    "area": "Company",
+    "label": "Zones",
+    "at": 50
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:words": {
+   "path": "/settings/company/words",
+   "menu": {
+    "area": "Company",
+    "label": "Words",
+    "at": 60
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
+  "area:company:connections": {
+   "path": "/settings/company/connections",
+   "menu": {
+    "area": "Company",
+    "label": "Connections",
+    "at": 70
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  }
+ }
+}

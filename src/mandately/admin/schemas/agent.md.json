@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Agent",
+  "description": "One of your team's agents. Its instructions follow this block, and mand agents push sends both to the board.",
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "Name",
+      "description": "The agent's name on your board."
+    },
+    "role": {
+      "type": "string",
+      "title": "Description",
+      "description": "One line, the agent's description on the board, up to 255 characters.",
+      "x-unset": "The board keeps the description it has. A new agent is made with none."
+    },
+    "model": {
+      "type": "string",
+      "title": "Model",
+      "description": "The model the board runs it on. Without it, the board's default.",
+      "x-unset": "The board keeps the model it has. A new agent gets the board's default."
+    },
+    "skills": {
+      "type": "array",
+      "title": "Skills",
+      "description": "The board's skills it gets, by name. Without it, it keeps the skills it has.",
+      "x-unset": "The agent keeps the skills it has on the board and gets none of your team's.",
+      "items": {
+        "type": "string",
+        "title": "Skill",
+        "description": "A skill's name on the board, such as testing."
+      },
+      "format": "table"
+    },
+    "zone": {
+      "type": "string",
+      "title": "Zone",
+      "description": "Where it runs, a zone of zones.yml.",
+      "x-unset": "No zone: zones.yml checks nothing for it."
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

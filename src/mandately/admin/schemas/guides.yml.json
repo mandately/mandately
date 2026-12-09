@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Guides",
+  "description": "The guides your agents follow besides the rules. For example, a design system or a testing guide, as `mand init` offers them.",
+  "properties": {
+    "guides": {
+      "type": "array",
+      "title": "Guides",
+      "description": "Each guide on offer. Each one your team picks is written to skills/, pointing at your own guide or at a starter to fill in.",
+      "items": {
+        "type": "object",
+        "title": "Guide",
+        "description": "One guide and its starter files.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The skill's name, which is its folder's name too. Its folder is under skills/: lower case letters, digits and single hyphens, up to 64 characters, such as testing.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "maxLength": 64,
+            "x-says": "guide {n}: `name` takes lowercase letters, digits and single hyphens, such as testing."
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "What the list and the question show, as in: where is your design system?",
+            "minLength": 1,
+            "x-says": "guide {n}: `{key}` is empty."
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "The skill's description, which tells an agent when to load it.",
+            "format": "textarea",
+            "minLength": 1,
+            "x-says": "guide {n}: `{key}` is empty."
+          },
+          "starter": {
+            "type": "array",
+            "title": "Starter files",
+            "description": "Each file of the starter, by its path in the repository, with its text.",
+            "x-map": "path",
+            "items": {
+              "type": "object",
+              "title": "Starter file",
+              "description": "One file of the starter and its text.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "title": "Path",
+                  "description": "The file's path in the repository, outside .mandately/ and skills/, such as guides/testing.md."
+                },
+                "value": {
+                  "type": "string",
+                  "title": "Text",
+                  "description": "The file's text: blanks to fill in, and a line on what goes in each.",
+                  "format": "textarea",
+                  "x-says": "guide {n}: `starter` maps each file's path in the repository to its text."
+                }
+              },
+              "required": [
+                "path",
+                "value"
+              ]
+            },
+            "x-map-value": "value",
+            "minItems": 1,
+            "x-says": {
+              "type": "guide {n}: `starter` maps each file's path in the repository to its text.",
+              "minItems": "guide {n}: `starter` maps each file's path in the repository to its text."
+            }
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "starter"
+        ],
+        "x-says": {
+          "type": "guide {n} is a mapping with name, title, description and starter.",
+          "required": "guide {n} is a mapping with name, title, description and starter."
+        }
+      },
+      "x-says": {
+        "type": "`guides` is a list of guides, like the default pack's."
+      }
+    }
+  },
+  "required": [
+    "guides"
+  ],
+  "x-says": {
+    "type": "`guides` is a list of guides, like the default pack's.",
+    "required": "`guides` is a list of guides, like the default pack's."
+  }
+}

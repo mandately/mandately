@@ -1,0 +1,13 @@
+{
+ "name": "runner",
+ "views": {
+  "area:runner": {
+   "path": "/agents/runner",
+   "menu": {
+    "area": "Agents",
+    "label": "Runner",
+    "at": 40
+   }
+  }
+ }
+}

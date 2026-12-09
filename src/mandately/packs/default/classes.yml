@@ -1,0 +1,42 @@
+# Impact classes: how much a piece of work can do, and whose word it needs.
+# start: whose word starts it; merge: whose go its change needs before it merges; ship: whose `ship` a deploy that
+# carries its work waits for (absent: alone). `alone` means nobody's.
+# depth: how much of its work the people who hold `release` read: `full` every point, `accept` its release and its
+# acceptance, `result` its merged change and its close (absent: result). autogo_on_check: an `autogo` level that names
+# the class covers it only once the box check its issue asks for passed. sensitive_reads_as: playbooks.yml
+# `zoom.sensitive_d` or more of a unit's items of the class merged on a sensitive path make the unit read as that class.
+# A class your file names without one of these takes the class of the same name's here.
+# Unsure counts one class higher.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+default: C
+classes:
+  A: {name: irreversible or external, start: release, merge: go, ship: ship, depth: full}
+  B: {name: money, start: release, merge: go, ship: ship, depth: full}
+  C: {name: what users see, start: release, merge: go, ship: ship, depth: accept, autogo_on_check: true}
+  D: {name: internal and reversible, start: alone, merge: alone, depth: result, sensitive_reads_as: C}
+  E: {name: reading and reporting, start: alone, merge: alone, depth: result}
+levels:                   # the words `autogo` and `autoship` take on the control issue, and the classes each covers
+  "off": []               # quoted: YAML reads a bare off as false
+  D: [D]
+  D+C: [D, C]
+consent_scope: held       # an issue's `scope:` binds only the paths in sensitive.yml `go_paths` at the merge; `all`: every path
+consent_delegated: [scope, keys]  # the lines a release by delegation agrees to. A block with another line, or a scope
+#                           line on a path in `go_paths`, waits for one release ask to a person instead
+consent_stands_for_owner_go: false  # true: a path in `go_paths` named exactly in the consent the owner released stands
+#                           for the owner's go on it; sensitive.yml `never_consent` never does
+consent_enforce: refuse   # a person's release of work whose `## Consent` block lacks a line its class needs is refused,
+#                           naming each; `off`: it stands
+consent_fix: {role: Planner}     # a request filed without what it names (its project, playbook, class, consent lines)
+#                           wakes this role's agent on it, once for each version of its filing, to add them from its
+#                           brief (STK-5210). Without it a comment names them, for whoever filed it
+consent_with_parent: true # a sub-issue is bound by the consent of each issue above it, added to its own
+update_keeps: [review, go]  # what a change keeps when it is brought up to date with its base and still adds and removes
+#                           the same lines: the review at the earlier commit, a person's go. Empty: every new commit is new
+own_go: true              # the go of the person who opened a change passes it; false: a second person's does
+work_classes: []          # the classes of work a word sets (`class expedite`), as metadata `class`: none by default
+labels:                   # a board label that marks a class
+  impact-a: A
+  impact-b: B
+  impact-c: C
+  impact-d: D
+  impact-e: E

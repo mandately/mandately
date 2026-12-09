@@ -1,0 +1,14 @@
+{
+ "name": "shiprules",
+ "views": {
+  "area:flows-ships": {
+   "path": "/flows/ships",
+   "menu": {
+    "area": "Flows",
+    "label": "Ships",
+    "at": 40
+   },
+   "fills": "The ship path shows from your rules now. Trains fill as the watch reads your merges. Mandately ships nothing in the watch week."
+  }
+ }
+}

@@ -1,0 +1,1020 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Ship path",
+  "description": "What Mandately checks around a deploy a person's ship starts. It names the data planes the deploy carries, the checks before and after it, how its run must end, and the release candidate a test box checks first. Without this file a deploy waits for no plane and runs no check.",
+  "x-says": {
+    "additionalProperties": "`{path}` is not a key here (planes, preflight, deploy, smoke, candidate, never_deploys, asks_again, pin, alone_wait_h, train)"
+  },
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "planes": {
+      "type": "array",
+      "title": "Data planes",
+      "description": "The parts of a deploy that need a person's word before they ship, such as database migrations. A change is on a plane when one of its paths matches the plane's paths.",
+      "x-map": "name",
+      "items": {
+        "type": "object",
+        "title": "Data plane",
+        "description": "One data plane: the paths on it, and whose word its changes need.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The plane's name, such as migrations."
+          },
+          "paths": {
+            "type": "array",
+            "title": "Paths",
+            "description": "The path patterns on the plane, such as migrations/*.",
+            "x-unset": "The file is refused until the plane lists at least one path pattern.",
+            "format": "table",
+            "items": {
+              "type": "string",
+              "title": "Path pattern",
+              "description": "A path pattern, such as migrations/*.",
+              "minLength": 1,
+              "x-says": "{parent} is a list of path patterns"
+            },
+            "x-says": {
+              "type": "{path} is a list of path patterns",
+              "minItems": "{path} is a list of path patterns"
+            },
+            "minItems": 1
+          },
+          "unless": {
+            "type": "array",
+            "title": "Except",
+            "description": "Optional: path patterns the plane leaves out, though its paths match them.",
+            "x-unset": "Every path that matches the plane's paths is on the plane.",
+            "format": "table",
+            "items": {
+              "type": "string",
+              "title": "Path pattern",
+              "description": "A path pattern, such as migrations/README.md.",
+              "minLength": 1,
+              "x-says": "{parent} is a list of path patterns"
+            },
+            "x-says": {
+              "type": "{path} is a list of path patterns",
+              "minItems": "{path} is a list of path patterns"
+            }
+          },
+          "needs": {
+            "type": "string",
+            "title": "Whose word",
+            "description": "Whose word this plane's changes need to ship. `alone`, or a role in people.yml whose holder's word they need. alone unless you say otherwise.",
+            "x-unset": "The plane needs no word: its changes ship with the deploy.",
+            "minLength": 1
+          },
+          "word": {
+            "type": "string",
+            "title": "Only a go",
+            "description": "Optional: go, when only a go gives the plane its word. The ship that started the deploy then does not count.",
+            "x-unset": "A go, or the ship that started the deploy, gives the plane its word.",
+            "enum": [
+              "go"
+            ],
+            "x-says": "{path} is `go`: only a `go` gives the plane its word"
+          },
+          "rollback": {
+            "type": "string",
+            "title": "Roll back",
+            "description": "Whether a deploy of this plane may roll back. Optional: `never`, such as for one that ran a migration.",
+            "x-unset": "A failed deploy that carried the plane may roll back: the ask offers a rollback.",
+            "enum": [
+              "never"
+            ],
+            "x-says": "{path} is `never`"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "description": "Optional: one sentence the plane's ask adds, such as the step a person takes before the go.",
+            "x-unset": "The plane's ask adds no sentence.",
+            "minLength": 1,
+            "x-says": "{path} is one sentence the plane's ask adds"
+          },
+          "deploy": {
+            "type": "string",
+            "title": "Deploy workflow",
+            "description": "Optional: the one deploy workflow that carries the plane, such as deploy.yml. A change that workflow shipped already asks for no word again.",
+            "x-unset": "Every deploy workflow of the repository carries the plane.",
+            "minLength": 1,
+            "x-says": "{path} names one deploy workflow, such as deploy.yml"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "allOf": [
+          {
+            "required": [
+              "paths"
+            ],
+            "x-says": {
+              "required": "{path}.paths is a list of path patterns"
+            }
+          }
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "`planes` maps a plane's name to its `paths` and `needs`",
+          "additionalProperties": "{at} takes `paths`, `unless`, `needs`, `word`, `rollback`, `note` and `deploy`"
+        }
+      },
+      "x-says": {
+        "type": "`planes` maps a plane's name to its `paths` and `needs`"
+      }
+    },
+    "preflight": {
+      "type": "object",
+      "title": "Before the deploy",
+      "description": "What must hold before a deploy starts.",
+      "x-says": {
+        "type": "`preflight` takes `checks`, `in_flight`, `wait_min` and `runs`",
+        "additionalProperties": "`preflight` takes `checks`, `in_flight`, `wait_min` and `runs`"
+      },
+      "properties": {
+        "checks": {
+          "type": "string",
+          "title": "Required checks",
+          "description": "Whether required checks must be green first. `required`: the default branch's required checks are green at the commit before the deploy starts. none unless you say otherwise.",
+          "enum": [
+            "required",
+            "none"
+          ],
+          "x-says": "{path}: `{value}` is `required` or `none`"
+        },
+        "in_flight": {
+          "type": "string",
+          "title": "A deploy in flight",
+          "description": "wait: no deploy starts while a run of the same workflow is in flight. none unless you say otherwise.",
+          "enum": [
+            "wait",
+            "none"
+          ],
+          "x-says": "{path}: `{value}` is `wait` or `none`"
+        },
+        "wait_min": {
+          "type": "number",
+          "title": "Minutes it may wait",
+          "description": "Optional: how many minutes a deploy waits for what it waits on before it stops.",
+          "x-unset": "A deploy waits for a run in flight as long as it takes, and never stops for it.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "preflight.wait_min is a number of minutes above 0"
+        },
+        "runs": {
+          "type": "array",
+          "title": "Commands before the deploy",
+          "description": "Commands your team's own machine runs before a deploy starts. The schedule's mand preflight job runs each and records its answer.",
+          "x-says": {
+            "type": "`preflight.runs` is a list of rows, each a `name`, the command it `run`s, its `limit_s` and its `wait_min`"
+          },
+          "items": {
+            "type": "object",
+            "title": "Command",
+            "description": "One command, how long it may run and how long the deploy waits for it.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "Name",
+                "description": "The command's name, as a schedule job's: lower case letters, digits and hyphens, such as path-smoke. Each row has its own.",
+                "x-unset": "The file is refused until each preflight row is named.",
+                "pattern": "^[a-z][a-z0-9\\-]*$",
+                "x-says": "{path} is lower case letters, digits and hyphens, like path-smoke"
+              },
+              "run": {
+                "type": "string",
+                "title": "Command",
+                "description": "The command it runs, as a schedule job's run, with no shell, such as scripts/check.sh.",
+                "x-unset": "The file is refused until each preflight row names what it runs.",
+                "minLength": 1,
+                "x-says": "{path} is the command it runs, like scripts/check.sh"
+              },
+              "limit_s": {
+                "type": "integer",
+                "title": "Seconds it may run",
+                "description": "How many seconds the command may run before it is stopped.",
+                "x-unset": "The file is refused until each preflight row gives its run time in seconds.",
+                "minimum": 1,
+                "x-says": "{path} is a whole number of seconds, 1 or more"
+              },
+              "wait_min": {
+                "type": "number",
+                "title": "Minutes the deploy waits",
+                "description": "How many minutes the deploy waits for the command's answer.",
+                "x-unset": "The file is refused until each preflight row gives its wait in minutes.",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "x-says": "{path} is a number of minutes above 0: how long the deploy waits for its answer"
+              },
+              "usd": {
+                "type": "number",
+                "title": "Cost of a run",
+                "description": "Optional: what one run costs in US dollars, such as 0.25, shown while the deploy waits.",
+                "x-unset": "The wait shows no cost for the run.",
+                "minimum": 0,
+                "x-says": "{path} is what one run costs in US dollars, such as 0.25"
+              },
+              "repo": {
+                "type": "string",
+                "title": "Repository",
+                "description": "Optional: one repository, as owner/name, such as acme/api: the short way to write repo_acme/api under when. Without it, every repository's deploys.",
+                "x-unset": "Every repository's deploys read the row.",
+                "minLength": 1,
+                "x-says": "{path} names one repository, such as acme/api"
+              },
+              "deploy": {
+                "type": "string",
+                "title": "Deploy workflow",
+                "description": "Optional: one deploy workflow, such as deploy.yml: the short way to write deploy_deploy.yml under when. Without it, every deploy workflow.",
+                "x-unset": "Every deploy workflow reads the row.",
+                "minLength": 1,
+                "x-says": "{path} names one deploy workflow, such as deploy.yml"
+              },
+              "when": {
+                "title": "Which deploys",
+                "description": "The deploys this row applies to. Optional: facts that must all hold. Each is rolled, nothing, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), optionally after not. Without it, every deploy reads it.",
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "title": "Facts",
+                    "description": "The facts of the deploys that read it, which must all hold. Without it, every deploy reads it.",
+                    "format": "table",
+                    "items": {
+                      "type": "string",
+                      "title": "Fact",
+                      "description": "One fact about the deploy. `rolled`, `nothing`, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), each optionally after not.",
+                      "minLength": 1,
+                      "pattern": "^(not )?(rolled|nothing|(repo_|deploy_)\\S+)$",
+                      "x-says": "{parent} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                    },
+                    "x-says": {
+                      "type": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                    }
+                  },
+                  {
+                    "type": "string",
+                    "title": "One word (the first form)",
+                    "description": "rolled or nothing alone, read as [rolled] or [nothing]. mand upgrade --apply writes it as the list.",
+                    "enum": [
+                      "rolled",
+                      "nothing"
+                    ],
+                    "x-says": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                  }
+                ],
+                "x-says": {
+                  "oneOf": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                }
+              }
+            },
+            "allOf": [
+              {
+                "required": [
+                  "name"
+                ],
+                "x-says": {
+                  "required": "{path}.name is lower case letters, digits and hyphens, like path-smoke"
+                }
+              },
+              {
+                "required": [
+                  "run"
+                ],
+                "x-says": {
+                  "required": "{path}.run is the command it runs, like scripts/check.sh"
+                }
+              },
+              {
+                "required": [
+                  "limit_s"
+                ],
+                "x-says": {
+                  "required": "{path}.limit_s is a whole number of seconds, 1 or more"
+                }
+              },
+              {
+                "required": [
+                  "wait_min"
+                ],
+                "x-says": {
+                  "required": "{path}.wait_min is a number of minutes above 0: how long the deploy waits for its answer"
+                }
+              }
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{at} takes `name`, `run`, `limit_s`, `wait_min`, `usd`, `repo`, `deploy` and `when`",
+              "additionalProperties": "{at} takes `name`, `run`, `limit_s`, `wait_min`, `usd`, `repo`, `deploy` and `when`"
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "deploy": {
+      "type": "object",
+      "title": "The deploy",
+      "description": "How long a deploy has to end, what its run must show, and what an ask after a failure recommends.",
+      "x-says": {
+        "type": "`deploy` takes `within_min`, `conclusions`, `recommend`, `steps`, `owed` and `nothing`",
+        "additionalProperties": "`deploy` takes `within_min`, `conclusions`, `recommend`, `steps`, `owed` and `nothing`"
+      },
+      "properties": {
+        "within_min": {
+          "type": "number",
+          "title": "Minutes to end",
+          "description": "Minutes a deploy has before a person is asked. Optional: to come back with a real end, and a check after it to conclude. Without it, no deadline.",
+          "x-unset": "A deploy has no deadline: nobody is asked however long its run takes.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "deploy.within_min is a number of minutes above 0"
+        },
+        "conclusions": {
+          "type": "array",
+          "title": "Words for an end",
+          "description": "The words for a deploy that ran to its end. The git connection's words. success, failure and error unless you say otherwise.",
+          "format": "table",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "title": "Word",
+            "description": "One word, such as success.",
+            "minLength": 1,
+            "x-says": "deploy.conclusions is a list of the git connection's words for a deploy's end"
+          },
+          "x-says": {
+            "type": "deploy.conclusions is a list of the git connection's words for a deploy's end",
+            "minItems": "deploy.conclusions is a list of the git connection's words for a deploy's end"
+          }
+        },
+        "recommend": {
+          "type": "string",
+          "title": "After a failure",
+          "description": "The reply recommended after a failed deploy. The ask's recommended reply: rollback or rollforward. rollback unless you say otherwise.",
+          "enum": [
+            "rollback",
+            "rollforward"
+          ],
+          "x-says": "deploy.recommend is `rollback` or `rollforward`"
+        },
+        "steps": {
+          "type": "array",
+          "title": "What the run must show",
+          "description": "What a deploy's run must show once it ended, as rows read in order. A job's first row that misses says what the miss means.",
+          "x-says": {
+            "type": "`deploy.steps` is a list of rows, each a `job`, a `step` of it and the conclusions it `is`"
+          },
+          "items": {
+            "type": "object",
+            "title": "Row",
+            "description": "One job of the run, or a step of it, and the conclusions that pass.",
+            "properties": {
+              "job": {
+                "type": "string",
+                "title": "Job",
+                "description": "A job of the deploy's run, such as deploy.",
+                "x-unset": "The file is refused until the row names a job of the deploy's run.",
+                "minLength": 1,
+                "x-says": "{path} names a job of the deploy's run"
+              },
+              "step": {
+                "type": "string",
+                "title": "Step",
+                "description": "Optional: a step of the job. Without it, the job itself.",
+                "x-unset": "The row checks the job itself.",
+                "minLength": 1,
+                "x-says": "{path} names a step of the job"
+              },
+              "is": {
+                "title": "Conclusions that pass",
+                "description": "The conclusions that count as a pass. The git connection's words, such as success or skipped, and absent for a job or step the run does not hold.",
+                "x-unset": "The file is refused until the row names the results that pass, such as success.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "One conclusion",
+                    "description": "One conclusion, such as success.",
+                    "minLength": 1,
+                    "x-says": {
+                      "minLength": "{path} names the conclusions that pass, such as success, skipped or absent"
+                    }
+                  },
+                  {
+                    "type": "array",
+                    "title": "Several conclusions",
+                    "description": "Each conclusion that passes.",
+                    "format": "table",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "title": "Conclusion",
+                      "description": "One conclusion, such as skipped.",
+                      "minLength": 1,
+                      "x-says": "{parent} names the conclusions that pass, such as success, skipped or absent"
+                    },
+                    "x-says": {
+                      "minItems": "{path} names the conclusions that pass, such as success, skipped or absent"
+                    }
+                  }
+                ],
+                "x-says": {
+                  "oneOf": "{path} names the conclusions that pass, such as success, skipped or absent"
+                }
+              },
+              "miss": {
+                "type": "string",
+                "title": "A miss means",
+                "description": "What it means when this step misses. `failed`: the deploy failed with its commit live. `not live`: never rolled or rolled back by the workflow, so nothing needs rolling back. `owed`: the deploy ships, and the job runs again as Owed jobs says. failed unless you say otherwise.",
+                "enum": [
+                  "failed",
+                  "not live",
+                  "owed"
+                ],
+                "x-says": "{path} is `failed`, `not live` or `owed`"
+              },
+              "when": {
+                "title": "Which deploys",
+                "description": "The deploys this row applies to. Optional: facts that must all hold. Each is rolled, nothing, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), optionally after not. Without it, every deploy reads it.",
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "title": "Facts",
+                    "description": "The facts of the deploys that read it, which must all hold. Without it, every deploy reads it.",
+                    "format": "table",
+                    "items": {
+                      "type": "string",
+                      "title": "Fact",
+                      "description": "One fact about the deploy. `rolled`, `nothing`, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), each optionally after not.",
+                      "minLength": 1,
+                      "pattern": "^(not )?(rolled|nothing|(repo_|deploy_)\\S+)$",
+                      "x-says": "{parent} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                    },
+                    "x-says": {
+                      "type": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                    }
+                  },
+                  {
+                    "type": "string",
+                    "title": "One word (the first form)",
+                    "description": "rolled or nothing alone, read as [rolled] or [nothing]. mand upgrade --apply writes it as the list.",
+                    "enum": [
+                      "rolled",
+                      "nothing"
+                    ],
+                    "x-says": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                  }
+                ],
+                "x-says": {
+                  "oneOf": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                }
+              },
+              "repo": {
+                "type": "string",
+                "title": "Repository",
+                "description": "Optional: one repository, as owner/name, such as acme/api: the short way to write repo_acme/api under when. Without it, every repository's deploys.",
+                "x-unset": "Every repository's deploys read the row.",
+                "minLength": 1,
+                "x-says": "{path} names one repository, such as acme/api"
+              },
+              "deploy": {
+                "type": "string",
+                "title": "Deploy workflow",
+                "description": "Optional: one deploy workflow, such as deploy.yml: the short way to write deploy_deploy.yml under when. Without it, every deploy workflow.",
+                "x-unset": "Every deploy workflow reads the row.",
+                "minLength": 1,
+                "x-says": "{path} names one deploy workflow, such as deploy.yml"
+              }
+            },
+            "allOf": [
+              {
+                "required": [
+                  "job"
+                ],
+                "x-says": {
+                  "required": "{path}.job names a job of the deploy's run"
+                }
+              },
+              {
+                "required": [
+                  "is"
+                ],
+                "x-says": {
+                  "required": "{path}.is names the conclusions that pass, such as success, skipped or absent"
+                }
+              }
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{at} takes `job`, `step`, `is`, `miss`, `when`, `repo` and `deploy`",
+              "additionalProperties": "{at} takes `job`, `step`, `is`, `miss`, `when`, `repo` and `deploy`"
+            }
+          }
+        },
+        "owed": {
+          "type": "object",
+          "title": "Owed jobs",
+          "description": "How an owed job is run again. Optional: how often, how many times, and how long a run again may take before it counts as a try.",
+          "x-says": {
+            "type": "deploy.owed takes `every_min`, `tries` and `within_min`, each a number above 0",
+            "additionalProperties": "deploy.owed takes `every_min`, `tries` and `within_min`, each a number above 0",
+            "required": "deploy.owed takes `every_min`, `tries` and `within_min`, each a number above 0"
+          },
+          "properties": {
+            "every_min": {
+              "type": "number",
+              "title": "Minutes between tries",
+              "description": "How many minutes between two runs of the job.",
+              "x-unset": "A deploy.owed block that leaves it out is refused. With no deploy.owed block, an owed job is named on the train and never run again.",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "x-says": "deploy.owed.every_min is a number of minutes above 0"
+            },
+            "tries": {
+              "type": "integer",
+              "title": "Tries",
+              "description": "How many times the job is run again before a person is asked.",
+              "x-unset": "A deploy.owed block that leaves it out is refused. With no deploy.owed block, an owed job is named on the train and never run again.",
+              "minimum": 1,
+              "x-says": "deploy.owed.tries is a whole number of tries above 0"
+            },
+            "within_min": {
+              "type": "number",
+              "title": "Minutes a try may take",
+              "description": "How many minutes a run again may take before it counts as a try.",
+              "x-unset": "A deploy.owed block that leaves it out is refused. With no deploy.owed block, an owed job is named on the train and never run again.",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "x-says": "deploy.owed.within_min is a number of minutes above 0"
+            }
+          },
+          "required": [
+            "every_min",
+            "tries",
+            "within_min"
+          ],
+          "additionalProperties": false
+        },
+        "nothing": {
+          "type": "object",
+          "title": "Rolls nothing",
+          "description": "The input that says a deploy rolls nothing. Optional: a deploy input whose value means nothing rolls on purpose, such as a services input of none. Rows with which deploys set to nothing are read for such a deploy, and rows set to rolled are not.",
+          "properties": {
+            "input": {
+              "type": "string",
+              "title": "Input",
+              "description": "One input of the deploy workflow, such as services.",
+              "x-unset": "A deploy.nothing block that leaves it out is refused. With no deploy.nothing block, every deploy counts as one that rolls something.",
+              "minLength": 1,
+              "x-says": "{path} names one input of the deploy workflow, such as services"
+            },
+            "is": {
+              "type": "string",
+              "title": "Value",
+              "description": "The input's value for a deploy that rolls nothing, such as none.",
+              "x-unset": "A deploy.nothing block that leaves it out is refused. With no deploy.nothing block, every deploy counts as one that rolls something.",
+              "minLength": 1,
+              "x-says": "{path} is the input's value for a deploy that rolls nothing, such as none"
+            },
+            "repo": {
+              "type": "string",
+              "title": "Repository",
+              "description": "Optional: one repository, as owner/name, such as acme/api. Without it, every repository.",
+              "x-unset": "The input counts in every repository's deploys.",
+              "minLength": 1,
+              "x-says": "{path} names one repository, such as acme/api"
+            },
+            "deploy": {
+              "type": "string",
+              "title": "Deploy workflow",
+              "description": "Optional: one deploy workflow, such as deploy.yml. Without it, every deploy workflow.",
+              "x-unset": "The input counts in every deploy workflow.",
+              "minLength": 1,
+              "x-says": "{path} names one deploy workflow, such as deploy.yml"
+            }
+          },
+          "allOf": [
+            {
+              "required": [
+                "input"
+              ],
+              "x-says": {
+                "required": "{path}.input names one input of the deploy workflow, such as services"
+              }
+            },
+            {
+              "required": [
+                "is"
+              ],
+              "x-says": {
+                "required": "{path}.is is the input's value for a deploy that rolls nothing, such as none"
+              }
+            }
+          ],
+          "additionalProperties": false,
+          "x-says": {
+            "type": "deploy.nothing takes `input`, `is`, `repo` and `deploy`",
+            "additionalProperties": "deploy.nothing takes `input`, `is`, `repo` and `deploy`"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "smoke": {
+      "type": "array",
+      "title": "Checks after the deploy",
+      "description": "The checks run after a deploy succeeds. An address and the status it answers, or a workflow the git connection runs, which must conclude success.",
+      "x-says": {
+        "type": "`smoke` is a list of checks, each a `url` and the `status` it answers"
+      },
+      "items": {
+        "type": "object",
+        "title": "Check",
+        "description": "One check: a url, or a workflow. A workflow check takes no url, status, json, tries or timeout.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Address",
+            "description": "An http or https address, such as https://api.example.com/health.",
+            "x-unset": "The check runs its workflow instead. A check with neither is refused.",
+            "pattern": "^https?://\\S+$",
+            "x-says": "{path} is an http or https address"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status",
+            "description": "The HTTP status it answers. 200 unless you say otherwise.",
+            "minimum": 100,
+            "maximum": 599,
+            "x-says": "{path} is an HTTP status, such as 200"
+          },
+          "json": {
+            "type": "array",
+            "title": "Values in the answer",
+            "description": "Optional: keys of the answer's JSON and the value each must hold. {sha} becomes the commit it deployed.",
+            "x-map": "key",
+            "x-map-value": "value",
+            "x-says": {
+              "type": "{path} maps a key of the answer's JSON to the value it must hold",
+              "minItems": "{path} maps a key of the answer's JSON to the value it must hold"
+            },
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "title": "Value",
+              "description": "One key of the answer's JSON and the value it must hold.",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "title": "Key",
+                  "description": "A key of the answer's JSON, such as status."
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ],
+                  "title": "Value",
+                  "description": "The value it must hold, such as healthy."
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ],
+              "x-says": {
+                "type": "{parent} maps a key of the answer's JSON to the value it must hold"
+              }
+            },
+            "format": "table"
+          },
+          "tries": {
+            "type": "integer",
+            "title": "Tries",
+            "description": "Optional: how many times the check is tried before it fails.",
+            "x-unset": "The check is tried once.",
+            "minimum": 1,
+            "x-says": "{path} is a whole number of tries, 1 or more"
+          },
+          "timeout": {
+            "type": "number",
+            "title": "Seconds it may take",
+            "description": "Optional: how many seconds one try may take.",
+            "x-unset": "One try waits 10 seconds for its answer.",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "x-says": "{path} is a number of seconds above 0"
+          },
+          "workflow": {
+            "type": "string",
+            "title": "Workflow",
+            "description": "The workflow file the git connection runs, such as smoke.yml, in place of a url.",
+            "x-unset": "The check reads its url instead. A check with neither is refused.",
+            "minLength": 1,
+            "x-says": "{path} names the workflow file the git connection runs, such as smoke.yml"
+          },
+          "repo": {
+            "type": "string",
+            "title": "Repository",
+            "description": "Optional: one repository, as owner/name, such as acme/api: the short way to write repo_acme/api under when. Without it, every repository's deploys.",
+            "x-unset": "Every repository's deploys read the row.",
+            "minLength": 1,
+            "x-says": "{path} names one repository, such as acme/api"
+          },
+          "deploy": {
+            "type": "string",
+            "title": "Deploy workflow",
+            "description": "Optional: one deploy workflow, such as deploy.yml: the short way to write deploy_deploy.yml under when. Without it, every deploy workflow.",
+            "x-unset": "Every deploy workflow reads the row.",
+            "minLength": 1,
+            "x-says": "{path} names one deploy workflow, such as deploy.yml"
+          },
+          "when": {
+            "title": "Which deploys",
+            "description": "The deploys this row applies to. Optional: facts that must all hold. Each is rolled, nothing, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), optionally after not. Without it, every deploy reads it.",
+            "oneOf": [
+              {
+                "type": "array",
+                "title": "Facts",
+                "description": "The facts of the deploys that read it, which must all hold. Without it, every deploy reads it.",
+                "format": "table",
+                "items": {
+                  "type": "string",
+                  "title": "Fact",
+                  "description": "One fact about the deploy. `rolled`, `nothing`, repo_ and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), each optionally after not.",
+                  "minLength": 1,
+                  "pattern": "^(not )?(rolled|nothing|(repo_|deploy_)\\S+)$",
+                  "x-says": "{parent} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                },
+                "x-says": {
+                  "type": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+                }
+              },
+              {
+                "type": "string",
+                "title": "One word (the first form)",
+                "description": "rolled or nothing alone, read as [rolled] or [nothing]. mand upgrade --apply writes it as the list.",
+                "enum": [
+                  "rolled",
+                  "nothing"
+                ],
+                "x-says": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+              }
+            ],
+            "x-says": {
+              "oneOf": "{path} is a list of facts, such as [rolled, deploy_deploy.yml]: rolled, nothing, repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at} takes `url`, `status`, `json`, `tries`, `timeout`, `workflow`, `repo`, `deploy` and `when`",
+          "additionalProperties": "{at} takes `url`, `status`, `json`, `tries`, `timeout`, `workflow`, `repo`, `deploy` and `when`"
+        }
+      }
+    },
+    "candidate": {
+      "type": "array",
+      "title": "Release candidate",
+      "description": "The deploys whose commit a test box checks before they start, as rows read in order. The first row whose when holds for a deploy decides.",
+      "x-says": {
+        "type": "`candidate` is a list of rows, each a deploy whose commit a test box checks before it starts"
+      },
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "One deploy, what the box runs on its commit, and how long the ship waits for the verdict.",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "title": "Repository",
+            "description": "Optional: one repository, as owner/name, such as acme/api: the short way to write repo_acme/api under when. Without it, every repository's deploys.",
+            "x-unset": "Every repository's deploys read the row.",
+            "minLength": 1,
+            "x-says": "{path} names one repository, such as acme/api"
+          },
+          "deploy": {
+            "type": "string",
+            "title": "Deploy workflow",
+            "description": "Optional: one deploy workflow, such as deploy.yml: the short way to write deploy_deploy.yml under when. Without it, every deploy workflow.",
+            "x-unset": "Every deploy workflow reads the row.",
+            "minLength": 1,
+            "x-says": "{path} names one deploy workflow, such as deploy.yml"
+          },
+          "when": {
+            "type": "array",
+            "title": "Which deploys",
+            "description": "The facts of the deploys that read it, which must all hold. Without it, every deploy reads it.",
+            "x-unset": "Every deploy reads the row, unless its repo or deploy key narrows it.",
+            "format": "table",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact about the deploy. `repo_` and a repository (such as repo_acme/api) or deploy_ and a deploy workflow (such as deploy_deploy.yml), each optionally after not. A candidate is read before the deploy's inputs, so never rolled or nothing.",
+              "minLength": 1,
+              "pattern": "^(not )?(repo_|deploy_)\\S+$",
+              "x-says": "{parent} is a list of facts, such as [deploy_deploy.yml]: repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+            },
+            "x-says": {
+              "type": "{path} is a list of facts, such as [deploy_deploy.yml]: repo_ and a repository or deploy_ and a deploy workflow, each optionally after not"
+            }
+          },
+          "requests": {
+            "type": "boolean",
+            "title": "Requests' own checks",
+            "description": "Whether the box runs the carried requests' own fixture, verify and shots. true unless you say otherwise.",
+            "x-says": "{path} is true or false: whether the box runs the carried requests' own checks"
+          },
+          "verify": {
+            "type": "string",
+            "title": "The deploy's own check",
+            "description": "Optional: a shell command the box runs after the requests' checks, such as scripts/check.sh. A row with requests set to false needs one.",
+            "x-unset": "The box runs only the carried requests' checks. A row with requests set to false is refused.",
+            "minLength": 1,
+            "x-says": "{path} is the deploy's own check, a shell command run on the box"
+          },
+          "timeout": {
+            "type": "integer",
+            "title": "Seconds it may run",
+            "description": "Optional: how many seconds the deploy's own check may run.",
+            "x-unset": "The deploy's own check may run 1,500 seconds.",
+            "minimum": 1,
+            "x-says": "{path} is a whole number of seconds, 1 or more"
+          },
+          "wait_min": {
+            "type": "number",
+            "title": "Minutes the ship waits",
+            "description": "How many minutes a ship waits for the box's verdict before its place stops.",
+            "x-unset": "The file is refused until each candidate row gives the ship's wait in minutes.",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "x-says": "{path} is a number of minutes above 0: how long a `ship` waits for the box's verdict before its place stops"
+          },
+          "wake": {
+            "type": "string",
+            "title": "Wake when it fails",
+            "description": "Who is woken when the check fails. Optional, with pin: the role whose agent is woken on the train's issue, such as Conductor.",
+            "x-unset": "Nobody is woken when the check fails: the deploy waits for a fix and a repin. A row with stall_min needs one.",
+            "pattern": "\\S",
+            "x-says": "{path} names the role whose agent is woken when the check fails, such as Conductor"
+          },
+          "stall_min": {
+            "type": "number",
+            "title": "Minutes to a verdict",
+            "description": "Minutes before the role is woken again. Optional, with a wake: counted past the check's start and its timeout, while it has no verdict.",
+            "x-unset": "Nobody is woken for a slow verdict, only when the check fails or no box can be readied.",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "x-says": "{path} is a number of minutes above 0"
+          }
+        },
+        "allOf": [
+          {
+            "required": [
+              "wait_min"
+            ],
+            "x-says": {
+              "required": "{path}.wait_min is a number of minutes above 0: how long a `ship` waits for the box's verdict before its place stops"
+            }
+          }
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at} takes `repo`, `deploy`, `when`, `requests`, `verify`, `timeout`, `wait_min`, `wake` and `stall_min`",
+          "additionalProperties": "{at} takes `repo`, `deploy`, `when`, `requests`, `verify`, `timeout`, `wait_min`, `wake` and `stall_min`"
+        }
+      }
+    },
+    "never_deploys": {
+      "type": "object",
+      "title": "Paths no deploy ships",
+      "description": "Paths no deploy ships. Optional: for the repository. A change whose every path is one of them never asks for a ship.",
+      "x-says": {
+        "type": "`never_deploys` takes `match` and `unless`, each a list of regular expressions",
+        "additionalProperties": "`never_deploys` takes `match` and `unless`, each a list of regular expressions",
+        "required": "`never_deploys` takes `match` and `unless`, each a list of regular expressions"
+      },
+      "properties": {
+        "match": {
+          "type": "array",
+          "title": "Match",
+          "description": "Regular expressions for the paths no deploy ships, such as ^docs/.",
+          "x-unset": "Every merged change counts as code a deploy ships. A never_deploys block that leaves it out is refused.",
+          "format": "table",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "title": "Regular expression",
+            "description": "One regular expression.",
+            "minLength": 1,
+            "x-says": "{parent} is a list of regular expressions"
+          },
+          "x-says": {
+            "type": "{path} is a list of regular expressions",
+            "minItems": "{path} is a list of regular expressions"
+          }
+        },
+        "unless": {
+          "type": "array",
+          "title": "Except",
+          "description": "Optional: regular expressions for paths that still deploy, though they match.",
+          "x-unset": "No path is excepted: every path a match names counts as never deployed.",
+          "format": "table",
+          "items": {
+            "type": "string",
+            "title": "Regular expression",
+            "description": "One regular expression.",
+            "minLength": 1,
+            "x-says": "{parent} is a list of regular expressions"
+          },
+          "x-says": {
+            "type": "{path} is a list of regular expressions"
+          }
+        }
+      },
+      "required": [
+        "match"
+      ],
+      "additionalProperties": false
+    },
+    "asks_again": {
+      "type": "string",
+      "title": "Ask again",
+      "description": "When a ship ask is asked again. Once its range moved. `change`: at once, with what waits now. `departure`: never on its own, the daily departure names what waits. change unless you say otherwise.",
+      "enum": [
+        "change",
+        "departure"
+      ],
+      "x-says": "asks_again is one of change, departure, not `{value}`"
+    },
+    "pin": {
+      "type": "boolean",
+      "title": "Pin the commit",
+      "description": "Whether the departure pins the commit it ships. Later landings ride the next train, and a fix is an explicit repin. false unless you say otherwise.",
+      "x-says": "pin is true or false: whether the departure fixes the commit a `ship` deploys"
+    },
+    "alone_wait_h": {
+      "type": "number",
+      "title": "Hours alone work may wait",
+      "description": "Hours merged code may wait for a deploy. Optional: for merged code whose class ships alone, before Health says so. Without it, the departure still names that work, and Health says nothing.",
+      "x-unset": "Health names no wait. The departure still names merged work that ships alone.",
+      "minimum": 0,
+      "exclusiveMinimum": true,
+      "x-says": "alone_wait_h is a number of hours above 0"
+    },
+    "train": {
+      "type": "object",
+      "title": "A train's own issue",
+      "description": "Optional: the labels of a train's own issue. Where it is filed, taken again, asked on and closed are selection.yml's train tables.",
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "title": "Words for each deploy",
+          "description": "The word a train's title calls each deploy workflow by, such as web for deploy.yml. One it does not name: the workflow file.",
+          "x-map": "workflow",
+          "x-map-value": "word",
+          "format": "table",
+          "items": {
+            "type": "object",
+            "title": "Deploy",
+            "description": "One deploy workflow and its word.",
+            "properties": {
+              "workflow": {
+                "type": "string",
+                "title": "Deploy workflow",
+                "description": "Such as deploy.yml.",
+                "pattern": "\\S"
+              },
+              "word": {
+                "type": "string",
+                "title": "Word",
+                "description": "Such as web.",
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "workflow",
+              "word"
+            ]
+          },
+          "x-says": "train.kinds maps a deploy workflow to the word its train's title uses, such as {deploy.yml: web}"
+        }
+      },
+      "additionalProperties": false,
+      "x-says": {
+        "additionalProperties": "train takes `kinds`: where a train's issue is filed is selection.yml's `train_file`",
+        "*": "train takes `kinds`: where a train's issue is filed is selection.yml's `train_file`"
+      }
+    }
+  },
+  "additionalProperties": false
+}

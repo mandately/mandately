@@ -1,0 +1,49 @@
+# mandately.dev's old addresses, for Cloudflare Pages: one line per address that moved, `<from> <to> 301`.
+# The change that moves a page adds its line, with the heading's anchor in <to> where one moved, and removes the page.
+# tests/test_docs.py holds each <to> to a page and heading under docs/, and each <from> to an address no page has.
+# Cloudflare never sees what follows a `#`: an anchor that moves on the page it stays on takes no line here.
+/concepts/impact-class /intake/impact-classes 301
+/concepts/consent /intake/consent 301
+/concepts/ask /intake/asks 301
+/write-a-connection /integrations/write-a-connection 301
+/interoperate /integrations/other-tools-formats 301
+/concepts/runner /work-and-ships/builders-and-the-runner 301
+/concepts/person-runner /work-and-ships/steps-for-a-person 301
+/shift /work-and-ships/the-shift 301
+/playbooks /planning/playbooks 301
+/checks /planning/three-checks 301
+/reports /insights/how-reports-are-derived 301
+/rules/paths /reviews/the-owners-paths 301
+/roles/ /agents-and-automation/roles/ 301
+/roles/chief-of-staff /agents-and-automation/roles/chief-of-staff 301
+/roles/planner /agents-and-automation/roles/planner 301
+/roles/builder /agents-and-automation/roles/builder 301
+/roles/conductor /agents-and-automation/roles/conductor 301
+/roles/reviewer /agents-and-automation/roles/reviewer 301
+/roles/merge-check /agents-and-automation/roles/merge-check 301
+/roles/integrator /agents-and-automation/roles/integrator 301
+/roles/shipper /agents-and-automation/roles/shipper 301
+/roles/minter /agents-and-automation/roles/minter 301
+/roles/ops /agents-and-automation/roles/ops 301
+/roles/doctor /agents-and-automation/roles/doctor 301
+/agents /agents-and-automation/ 301
+/rules/ /workspace-management/how-rules-work 301
+/rules/people /workspace-management/people-and-rights 301
+/admin /workspace-management/the-app 301
+/upgrade /workspace-management/upgrades 301
+/install /getting-started/ 301
+/rules/classes /reference/rules/classes 301
+/rules/lifecycle /reference/rules/lifecycle 301
+/rules/connections /reference/rules/connections 301
+/rules/prices /reference/rules/prices 301
+/rules/zones /reference/rules/zones 301
+/rules/keys /reference/rules/keys 301
+/rules/playbooks /reference/rules/playbooks 301
+/rules/heals /reference/rules/heals 301
+/ledger /reference/ledger-kinds 301
+/research /reference/research 301
+/concepts/ /reference/glossary 301
+/concepts/mandate /reference/glossary#mandate 301
+/concepts/ledger /reference/glossary#ledger 301
+/concepts/constitution /reference/glossary#constitution 301
+/concepts/pack /reference/glossary#pack 301

@@ -1,0 +1,280 @@
+# Mandately's central stack: Postgres, Hatchet, the mandately service (the watch), Mandately's page, the dashboards'
+# writer and Grafana, on one Linux server with Docker. Install, backup and restore: deploy/README.md. Settings come from deploy/.env (names in
+# deploy/.env.example); the keys each service holds from its env file beside it (connections.env, dashboards.env,
+# grafana.env), which mand up writes from keys.yml's rows.
+#
+# Every image is pinned; an upgrade is a change to this file. Mandately's page, Hatchet's dashboard, Grafana and Postgres
+# are published on the server's loopback only, never beyond it (reach them over SSH, or put your own proxy in front:
+# deploy/README.md "Open the page"). Postgres is there so every `mand` on the server reads the stack's ledger: one watch
+# and one ledger per server.
+name: mandately
+
+services:
+  postgres:
+    # The newest 15.x. Hatchet's own compose files run Postgres 15 (postgres:15.6 in docs.hatchet.run/self-hosting/
+    # hatchet-lite, read 4 November 2026 at v0.114.2); a major version waits until Hatchet's docs name it.
+    image: postgres:15.19-bookworm
+    command: postgres -c max_connections=200        # Hatchet's own example asks for 200
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD:?set HATCHET_DB_PASSWORD in deploy/.env}
+      MANDATELY_DB_PASSWORD: ${MANDATELY_DB_PASSWORD:?set MANDATELY_DB_PASSWORD in deploy/.env}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in deploy/.env}
+    ports:
+      # Loopback only: `mand up` writes MANDATELY_LEDGER_URL for this port into ~/.config/mandately/env.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Creates the two databases, hatchet and mandately, each owned by its own role, and Grafana's login, which may
+      # only read. Runs once, on an empty volume.
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-databases.sh:ro
+    healthcheck:
+      # Over TCP: the server the image runs while the init script works listens on its socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Hatchet Lite, queueing on Postgres: no RabbitMQ (docs.hatchet.run/self-hosting/hatchet-lite, the tab "With
+  # Postgres (Default)", read 4 November 2026 at v0.114.2). On first start it writes its keys into hatchet_config
+  # and creates its first user from HATCHET_ADMIN_EMAIL and HATCHET_ADMIN_PASSWORD, never the docs' default login.
+  hatchet:
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.114.2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable
+      SERVER_MSGQUEUE_KIND: postgres              # Lite picks it too while no RabbitMQ URL is set; said here, not left to that
+      ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL:?set HATCHET_ADMIN_EMAIL in deploy/.env}
+      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD:?set HATCHET_ADMIN_PASSWORD in deploy/.env}
+      SERVER_URL: ${HATCHET_URL:-http://localhost:8888}
+      SERVER_AUTH_COOKIE_DOMAIN: ${HATCHET_COOKIE_DOMAIN:-localhost}
+      SERVER_AUTH_COOKIE_INSECURE: "t"            # the dashboard is on loopback; a TLS proxy in front changes this
+      SERVER_AUTH_SET_EMAIL_VERIFIED: "t"
+      SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_INSECURE: "t"                   # workers reach it on this server's loopback or the stack's network only
+      SERVER_GRPC_BROADCAST_ADDRESS: hatchet:7077
+      SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: localhost:7077   # Hatchet's own client, in this container
+    ports:
+      - "127.0.0.1:${HATCHET_PORT:-8888}:8888"
+      # Workers on this server (`mand schedule --with hatchet`) reach Hatchet here: `mand up` writes their client
+      # settings for this port into ~/.config/mandately/env, with TLS off, as on the stack's network.
+      - "127.0.0.1:${HATCHET_GRPC_PORT:-7077}:7077"
+    volumes:
+      - hatchet_config:/config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8888/api/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  # `mand watch` against the repository that holds your rules (.mandately/ on its main branch), with the ledger in
+  # the mandately database above (MANDATELY_LEDGER_URL). After each pass that moved the ledger it tells the page
+  # service below (`--page-reads`), which reads again the screens open on it; the watch reads none. A stack that kept its ledger as the SQLite file in the
+  # mandately_state volume has it copied into the database by the first watch after an upgrade, once; the file stays
+  # in the volume. The volume keeps the watch's other state: its clones and its copy of the merged rules.
+  mandately:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["watch", "--page-reads"]
+    # A stop or a recreate (mand up, its --follow job) waits for the pass in hand to end, so no land or merge is cut in
+    # half: the watch finishes it on SIGTERM, then stops. A pass gets at most these 15 minutes, which covers a pass
+    # while the watch's cadence is 5 minutes or less (the healthcheck allows three intervals); a slower watch can have a
+    # longer pass that a stop or a recreate cuts off.
+    stop_grace_period: 15m
+    # An init as PID 1 reaps the orphans of the watch's children (a git a timed-out or detached job leaves behind), which
+    # the watch as PID 1 never waits for: 312 defunct git under one watch in its first 5 hours (2026-12-01). The init
+    # passes SIGTERM on, so the stop above still lets the pass end.
+    init: true
+    environment: &stack-page-env                     # the page's too, below
+      MANDATELY_RULES_REPO: ${MANDATELY_RULES_REPO:-}
+      MANDATELY_UI_URL: ${MANDATELY_UI_URL:-}       # the page's address behind your own proxy; https makes its cookie Secure
+      MANDATELY_SESSION_KEY: ${MANDATELY_SESSION_KEY:-}   # seals the page's sessions in the state volume: a restart keeps them
+      MULTICA_APP_URL: ${MULTICA_APP_URL:-}         # where people open your Multica, for the page's link to the board
+      HATCHET_URL: ${HATCHET_URL:-http://localhost:8888}
+      GRAFANA_URL: ${GRAFANA_URL:-http://localhost:3000}
+      MANDATELY_LEDGER_URL: postgresql://mandately:${MANDATELY_DB_PASSWORD}@postgres:5432/mandately?sslmode=disable
+      MULTICA_SERVER_URL: ${MULTICA_SERVER_URL:-}
+      GITHUB_API_URL: ${GITHUB_API_URL:-}
+      # The signed record the owner exports from the page: the signing key on this server, mounted read-only below at
+      # the path the page passes to ssh-keygen, and the name it signs as. Unset, the page's export stays off.
+      MANDATELY_EXPORT_KEY: ${MANDATELY_EXPORT_KEY:+/run/mandately/signing_key}
+      MANDATELY_EXPORT_SIGNER: ${MANDATELY_EXPORT_SIGNER:-}
+      MANDATELY_GITHUB_SOURCE: ${MANDATELY_GITHUB_SOURCE:-}   # gh: GITHUB_TOKEN is the gh sign-in's, for Integrations
+      MANDATELY_BOX_HOSTS: /state/box-hosts     # each test box's host key, in the state volume
+    # Every key the watch holds, the one way it reaches it: mand up writes connections.env beside this file from the
+    # tokens file, each key whose keys.yml row says `held_by: stack:mandately` (the default pack's rows: its GitHub token
+    # or App, its Multica token, the zones' clones; the team's: what its connections read). A connection's variable as
+    # MANDATELY_<KIND>_<NAME>, so the watch hands each connection its own and none clashes with the stack's own
+    # GRAFANA_URL; a file or folder (the App's key, the box key, the people's board tokens, the seats' keys, the clones)
+    # by its own variable, mounted read-only at its path by mand up's override. No list here to keep, and none of these
+    # names under `environment`, which compose reads over this file.
+    env_file:
+      - path: connections.env
+        required: false
+    volumes:
+      - mandately_state:/state
+      - mandately_rules:/work
+      - ${MANDATELY_EXPORT_KEY:-/dev/null}:/run/mandately/signing_key:ro
+      # What Grafana serves, read-only, which Overview counts beside its link (cli/overview.py `dashboard_titles`):
+      # the stack's dashboards and your own pages. The image holds no stack files of its own.
+      - ./grafana/dashboards:/opt/mandately/grafana/dashboards:ro
+      - team_grafana:/opt/mandately/grafana/team:ro
+    healthcheck:
+      # Healthy once the watch has opened its ledger and while it passes: `mand ledger` reads it where it lives, and
+      # exits 1 while there is none, while a SQLite file still waits to be copied in, or once the watch's last pass
+      # (its start, before the first) is older than three of its intervals, and at least 15 minutes. The interval is
+      # schedule.yml's `watch` cadence, which the watch reads from the rules on main and writes to /state/watch-every.
+      # Healthy too while it waits for the rules to merge on main (the entrypoint's marker), so one `mand up` starts the
+      # stack before they have.
+      test: ["CMD-SHELL", "[ -f /state/waiting-watch ] || mand ledger --state /state --watched"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  # `mand page`: Mandately's page, apart from the watch, so a fault in the page never slows a pass and a
+  # restart of the page never waits for one: the rules as merged on main, behind each person's Multica sign-in, their
+  # rights from people.yml. It reads the watch's clone of your rules and its state volume, and the ledger the watch
+  # writes: a person's word given on the page waits there for the watch's next pass, and the page hears of each screen
+  # the watch reads again from it within seconds. A Propose or a Try again now on the page waits for the pass in hand
+  # (the pass's lock in the state volume). It holds what the watch holds (connections.env, and the files mand up's
+  # override mounts for the watch), for those two writes and its sign-in.
+  page:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mandately:
+        condition: service_started                  # its clone of your rules: the entrypoint waits for it
+    command: ["page", "0.0.0.0:8780"]
+    stop_grace_period: 5s                           # it holds no pass: a stop or a restart takes seconds
+    init: true
+    environment: *stack-page-env
+    env_file:
+      - path: connections.env
+        required: false
+    ports:
+      - "127.0.0.1:${MANDATELY_PORT:-8780}:8780"
+    volumes:
+      - mandately_state:/state
+      - mandately_rules:/work
+      - ${MANDATELY_EXPORT_KEY:-/dev/null}:/run/mandately/signing_key:ro
+      # What Grafana serves, read-only, which Overview counts beside its link (cli/overview.py `dashboard_titles`):
+      # the stack's dashboards and your own pages. The image holds no stack files of its own.
+      - ./grafana/dashboards:/opt/mandately/grafana/dashboards:ro
+      - team_grafana:/opt/mandately/grafana/team:ro
+    healthcheck:
+      # Healthy while it answers on its port, and while it waits for the rules to merge on main (its marker).
+      test: ["CMD", "python3", "-c", "import os, socket, sys; os.path.exists('/state/waiting-page') and sys.exit(0); socket.create_connection(('127.0.0.1', 8780), 5).close()"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # `mand dashboards`: at schedule.yml's `dashboards` cadence (every 15 minutes by default), each write starting that
+  # long after the last one started, the numbers (core.metrics, per day, per week and for the baseline) and the health
+  # lines, from the ledger, written into the mandately database for Grafana, which reads those tables only. It
+  # keeps its own clone of your rules, so it never fetches into the watch's. Each pass also writes your own pages
+  # (.mandately/grafana/dashboards/ on main) into team_grafana, which Grafana reads (src/mandately/cli/grafana.py).
+  dashboards:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mandately:
+        condition: service_healthy
+    command: ["dashboards"]
+    init: true                                      # as the watch: an init reaps its children's orphans
+    environment:
+      MANDATELY_RULES_REPO: ${MANDATELY_RULES_REPO:-}
+      MANDATELY_TEAM_GRAFANA: /team-grafana         # where it writes your pages: the team_grafana volume
+      MANDATELY_DATABASE_URL: postgresql://mandately:${MANDATELY_DB_PASSWORD}@postgres:5432/mandately?sslmode=disable
+      MANDATELY_LEDGER_URL: postgresql://mandately:${MANDATELY_DB_PASSWORD}@postgres:5432/mandately?sslmode=disable
+    # The keys the dashboards hold (keys.yml `held_by: stack:dashboards`: the git connection's token or App, which its
+    # clone of your rules reads with), written by mand up as connections.env is the watch's.
+    env_file:
+      - path: dashboards.env
+        required: false
+    volumes:
+      - mandately_state:/state
+      - dashboards_rules:/work
+      - team_grafana:/team-grafana
+    healthcheck:
+      # Healthy while its last write is under an hour old (4 passes at the default 15 minutes).
+      test: ["CMD", "python3", "-c", "import datetime as d, json, os, sys; os.path.exists('/state/waiting-dashboards') and sys.exit(0); at = d.datetime.fromisoformat(json.load(open('/state/dashboards.json'))['at']); sys.exit((d.datetime.now(d.timezone.utc) - at).total_seconds() > 3600)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+
+  # Grafana, provisioned from files: the data source (grafana/provisioning) and the five dashboards (grafana/dashboards,
+  # built by grafana/build.py). It reads the mandately database as the role grafana, which may only select. Its volume
+  # holds sign-in sessions only: everything else comes from these files, so there is nothing of its own to back up.
+  # Your own pages come from team_grafana, read-only, and your own datasources are files mand up writes beside the
+  # stack's, with their secrets and networks in compose.override.yml (src/mandately/cli/grafana.py).
+  grafana:
+    # grafana/grafana, not grafana/grafana-oss: that repository stopped at 13.0.2 (2 June 2026). 13.3.0 is of
+    # 27 October 2026, Alpine with curl for the healthcheck.
+    image: grafana/grafana:13.3.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/.env}
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:-http://localhost:3000}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_SIGNOUT_MENU: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_THEME: dark                # the dashboards' colours are the tokens' dark values
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"      # no plugin downloads: the stack uses the built-in Postgres source
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/headline.json
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?set GRAFANA_DB_PASSWORD in deploy/.env}
+    # The secrets your own datasources name (keys.yml `held_by: stack:grafana`), written by mand up from the tokens file.
+    env_file:
+      - path: grafana.env
+        required: false
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - team_grafana:/etc/grafana/team:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  postgres_data:
+  hatchet_config:
+  mandately_state:
+  mandately_rules:
+  dashboards_rules:
+  grafana_data:
+  team_grafana:         # your own pages, as the dashboards service last wrote them from main: nothing to back up

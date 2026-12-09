@@ -1,0 +1,204 @@
+# How an item gets from its goal to done. Each item runs one playbook and has one kind of work. A playbook fixes its
+# phases, what each produces and the words that end it, never the order of the tasks inside: how a big item splits is
+# the squad's. Kind and playbook are apart: a small feature runs the change playbook and is still a feature.
+#
+# A phase's `appetite` is how many agent runs it may take before a person is asked. The numbers below (3 to plan,
+# 12 to build) are placeholders: `mand defaults` reads yours from your ledger, and once a month proposes them.
+# `who` says who gives a phase's exit words, by impact class (`*` for every other class): `alone`, a right in
+# people.yml, or a role of your register. A person's word (release, go, ship) is never a role's.
+#
+# A phase may hold `exit_check` rows: whether what it produces is on the record, read as selection.yml's tables are
+# (`when / then / why`, the first row that holds decides, the last catches all). `end` lets its exit word or its result
+# end it; `wait` refuses the word, saying the row's why and what is missing, holds a close of the work, and a release by
+# delegation waits. Facts: `before_rule` (the phase began before these rows first ran on your ledger: old work ends as
+# before), `filed` (its filing lacks no part, selection.yml `filing`), `matrix_named` (its project's block lists an
+# `inventory:`), `matrix_full` (its matrix fills every cell of its rows: an item's key, or n/a with a reason, and an
+# issue under it is in a cell), `matrix_cells_full` (the same, less an issue under it that no cell names: that issue is
+# asked about itself), `box_passed` (a box check passed on its change), `box_asked` (it or an item under it asks a box
+# check: `verify`, `shots`, or `verify_with` naming an issue with a check, in its metadata), `items_shipped` (it has no
+# change of its own, and each item under it closed with its changes merged and shipped, or with none: nothing of its
+# own is left to check or ship), `watch_listed` (a comment holds a `## Watch` block: what to watch after it closes)
+# and `ended_<phase>` (that phase, one before this one, has ended or is off: a held check holds the ship). A phase without rows ends as before. Take a phase's rows out to turn
+# its check off.
+#
+# A phase may also hold `again` rows, read on every pass once it ended: `again` sends the work back to it (it is held,
+# the role that plans is woken once to shape it again, and once its `exit_check` says end, the people who hold
+# `release` are asked once), `stay` leaves it. Facts besides the above: `planned` (its plan is filed), `body_changed`
+# (its description changed, its first line kept, after its plan and the phase's end) and `matrix_moved` (its project's
+# inventory or columns changed since the phase ended).
+#
+# A playbook's `done` lists the columns of a matrix every project starts from (its definition of done): a project's
+# `## Outcomes` block adds its own under `done:` and leaves one out under `dropped:`, with why.
+#
+# A playbooks.yml of your own in .mandately/ replaces this file whole.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+marks:                    # the board metadata keys Mandately reads from each item
+  kind: kind              # its kind of work
+  playbook: playbook      # its playbook
+  after: after            # the issues it waits on: each one owns the wait
+  waits_on: waiting_on    # whom or what it waits on, as a first line's `Waits on:` says
+  parked: parked          # why it is parked
+  until: start_date       # the day it may start: it dates a park, or a wait with nothing else to wait on
+  more_lands: more_lands  # another change of the item lands later: it holds its close (lifecycle.yml `landing`)
+  land_after: land_after  # the day before which its change does not merge (lifecycle.yml `waits`)
+  after_kind: after_kind  # `code`: it waits for the code of the issues `after` names, live where it runs (`waits`)
+  ship: {playbook: rollout}   # what marks a ship: a key and the value, or values, it holds
+  host: {}                # what marks a person's or the machine's item, which builds nothing
+  zoom: zoom              # a request's zoom: a class to read it at, such as C, or phases, such as plan
+kinds: [feature, defect, risk, debt]    # Mandately's own: a pack names them, never adds or removes one
+checks:                  # the plan checks (core.checks), on every plan change: the first row that holds on an issue
+  #                        decides which check asks there; a pack orders them and never removes one
+  - {when: [not serves_outcome], then: ask_serves, why: every item serves the outcome}
+  - {when: [not build_waits_on_building], then: ask_builds, why: building waits only on building}
+  - {when: [not live_path], then: ask_live, why: every outcome item has a live path}
+  - {when: [], then: none, why: nothing is asked where every check passes}
+default: change          # the playbook of an item that has none, so every phase counts it from day one
+playbooks:
+  change:
+    when: One piece of work in one lane, such as a bug fix or a small feature.
+    done: [tests, check]    # a matrix's columns, where a project's block lists an inventory
+    phases:
+      - name: release
+        produces: [the consent, its scope and keys, the outcome item it serves]
+        exit: [release]
+        who: {"*": release, D: alone, E: alone}
+      - {name: plan, produces: [a brief, a dispatch], appetite: 3}
+      - name: design
+        produces: [the first render on the branch, on desktop and phone, light and dark]
+        exit: [ok, changes]
+        who: {"*": owner}
+        optional: a surface people see (a site or docs page, a screen, an email), or the consent names visual
+      - {name: build, produces: [a branch, a pull request, a summary], appetite: 12}
+      - {name: review, produces: [an approved commit, review notes]}
+      - name: merge
+        produces: [the merged change]
+        exit: [go]
+        who: {"*": go, D: alone, E: alone}
+      - name: follow_ups
+        produces: [each leftover added to the outcome list, parked on its event or dropped]
+        exit: [release, park, drop]
+        who: {"*": release}
+  epic:
+    when: An outcome that splits into several builds, across repositories or stages.
+    done: [tests, docs, check, watch]
+    phases:
+      - name: shape
+        produces: [the outcome items, the consent, its scope, keys, visual and copy, a full matrix where its project
+                   lists an inventory]
+        exit: [release]
+        who: {"*": release, D: alone, E: alone}
+        exit_check:
+          - {when: [before_rule], then: end, why: "It began before these rows first ran, so it ends as before"}
+          - {when: ["not filed"], then: wait, why: "Its filing names every part its template asks for"}
+          - {when: [matrix_named, "not matrix_full"], then: wait,
+             why: "Its breakdown is a full matrix: every cell an item's key, or n/a with a reason"}
+          - {when: [], then: end, why: "Its outcome items, its consent and its breakdown are on the record"}
+        again:              # read on every pass once it ended: what sends it back to be shaped again
+          - {when: [before_rule], then: stay, why: "It began before these rows first ran"}
+          - {when: [planned, body_changed], then: again, why: "Its description changed after its plan"}
+          - {when: [planned, matrix_named, "not matrix_cells_full"], then: again,
+             why: "A cell of its matrix is blank or lost its item"}
+          - {when: [planned, matrix_moved], then: again,
+             why: "Its project's inventory or definition of done changed after it was shaped"}
+          - {when: [], then: stay, why: "Its plan stands"}
+      - {name: plan, produces: [builds by repository or stage, each naming its outcome item], appetite: 3}
+      - name: design
+        produces: [the first render on the branch, on desktop and phone, light and dark]
+        exit: [ok, changes]
+        who: {"*": owner}
+        optional: a surface people see (a site or docs page, a screen, an email), or the consent names visual
+      - {name: build, produces: [builds, steps for what only a person can do], appetite: 12}
+      - name: check
+        produces: [the release candidate on a test box, checked for what the consent names]
+        exit: [ok]
+        who: {"*": owner}
+        optional: the consent names visual, copy or data
+        exit_check:
+          - {when: [before_rule], then: end, why: "It began before these rows first ran, so it ends as before"}
+          - {when: ["not box_asked"], then: end,
+             why: "Nothing under it asks a box check, so the owner's ok on its renders ends it"}
+          - {when: ["not box_passed"], then: wait, why: "A box check passed on its release candidate"}
+          - {when: [], then: end, why: "Its live proof is on the record"}
+      - name: ship
+        produces: [the change on the next rollout]
+        exit: [ship]
+        who: {"*": ship, D: alone, E: alone}
+        exit_check:
+          - {when: [before_rule], then: end, why: "It began before these rows first ran, so it ends as before"}
+          - {when: [items_shipped], then: end,
+             why: "It has no change of its own and its items each shipped, so no release candidate is left to check"}
+          - {when: ["not ended_check"], then: wait,
+             why: "A held check holds the ship: the release candidate is not checked yet"}
+          - {when: [], then: end, why: "Its check ended, or it has none, so it rides the next rollout"}
+      - name: switch_on
+        produces: [the change switched on dark, a read against a bar set before, then on]
+        exit: ["on", stay_off]   # quoted: YAML reads a bare on as true
+        who: {"*": owner}
+        optional: a staged switch-on
+      - name: follow_ups
+        produces: [each leftover added to the outcome list, parked on its event or dropped, the close note with its
+                   watch list]
+        exit: [release, park, drop]
+        who: {"*": release}
+        exit_check:
+          - {when: [before_rule], then: end, why: "It began before these rows first ran, so it ends as before"}
+          - {when: ["not watch_listed"], then: wait, why: "Its close note lists what to watch under a `## Watch` heading"}
+          - {when: [], then: end, why: "Its close note and its watch list are on the record"}
+  measurement:
+    when: A question answered by a run or a read, ending in a choice.
+    done: [question, source, choice]
+    phases:
+      - name: question
+        produces: ["the bar, set before the run", who reads it]
+        exit: [release]
+        who: {"*": release, D: alone, E: alone}
+      - {name: measure, produces: [the run, on a test box or a stack of your own]}
+      - {name: read, produces: [the result against the bar, with its evidence]}
+      - name: decide
+        produces: [a change or an epic when adopted]
+        exit: [adopt, stay, stop]
+        who: {"*": release}
+  incident:
+    when: An alert from production.
+    standing: true        # it starts without a release
+    phases:
+      - {name: alert, produces: [the incident, filed by your alerts connection]}
+      - {name: diagnose, produces: [its severity and cause]}
+      - {name: act, produces: [what only a person can do], optional: only a person can act}
+      - {name: close, produces: [the incident closed after two quiet passes]}
+      - {name: fix, produces: [a change, filed apart from the incident]}
+  rollout:
+    when: What reaches users, one train per channel.
+    phases:
+      - {name: collect, produces: [the ship tasks of merged work]}
+      - {name: pin, produces: [the commits at departure]}
+      - {name: verify, produces: [the release candidate checked on a test box]}
+      - name: ship
+        produces: [the deploy to production]
+        exit: [ship]
+        who: {"*": ship, D: alone, E: alone}
+      - {name: live_check, produces: [the deployed commit, healthy]}
+# A project's stages, in order: a path from the first to the last. Its `## Outcomes` block on the board names the stage
+# it starts at; after that it moves on when the person a stage's `who` names (by class, as a phase's) says one of the
+# stage's `exit` words on your stack's Projects page. Each stage turns on optional phases in every piece of work under
+# it: a product in business as usual has users, so its person's check and its staged switch-on, with the read against
+# its bar, are on. A phase's own condition still turns it on in any stage.
+projects:
+  stages:
+    - name: new_development
+      exit: [live]          # people use it: it moves on to business as usual
+      who: {"*": owner}
+      turns_on: []
+      # stay: 21            # optional: after 21 days at this stage, its `who` is asked to move it on
+    - name: business_as_usual
+      exit: [retire]
+      who: {"*": owner}
+      turns_on: [check, switch_on]
+    - name: retire          # the last stage: where a project ends, so nothing moves it on
+      turns_on: []
+# Optional: the roll-up and the rework lines (Zoom and exceptions). Without them, no unit counts its items on a
+# sensitive path, and no rework line asks. Set yours from your first measured month, such as:
+# zoom:
+#   sensitive_d: 3                              # items merged on a sensitive path of a class with classes.yml
+#                                               # `sensitive_reads_as` that make their unit read as that class
+#   rework: {window: 20, change: 0.28}          # ask when over 28% of the last 20 closed change items had rework

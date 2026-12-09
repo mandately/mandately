@@ -1,0 +1,1035 @@
+{
+  "uid": "mandately-quality",
+  "title": "Escapes, learning and scripts",
+  "description": "Changes that came back after the merge, what your team changed after its runs, and what Mandately's scripts did in place of agents.",
+  "editable": false,
+  "graphTooltip": 1,
+  "tags": [
+    "mandately"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15m",
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "Mandately",
+      "type": "dashboards",
+      "tags": [
+        "mandately"
+      ],
+      "asDropdown": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Changes that came back, this week beside your baseline",
+      "description": "Of the changes merged in the week, those a later revert or a reopened issue found wrong, counted on the whole ledger. Incidents stand beside them: the ledger links no alert to the change behind it.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key IN ('escapes.escaped', 'escapes.escape_rate', 'escapes.reverted', 'escapes.reopened', 'escapes.incidents') ORDER BY CASE w.key WHEN 'escapes.escaped' THEN 0 WHEN 'escapes.escape_rate' THEN 1 WHEN 'escapes.reverted' THEN 2 WHEN 'escapes.reopened' THEN 3 WHEN 'escapes.incidents' THEN 4 END"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Share of merged changes that came back",
+      "description": "Per week of merge; the baseline as a flat line.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'week' AND key = 'escapes.escape_rate' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT t AS \"time\", 'Baseline' AS metric, b.value FROM measures b, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE b.period = 'baseline' AND b.key = 'escapes.escape_rate' ORDER BY t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "percentunit",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9fa9a3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Came back by class, this week beside your baseline",
+      "description": "The changes that came back of those merged, per impact class.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key LIKE 'escapes.class.%' ORDER BY w.key"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Came back by repository, this week beside your baseline",
+      "description": "The changes that came back of those merged, per repository, else board project.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 12,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key LIKE 'escapes.craft.%' ORDER BY w.key"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Learning, this week beside your baseline",
+      "description": "New versions of your rules, rule changes from repeated asks, and the skills and agents changed, with those changed after a run that used the version before.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key IN ('learning.rule_versions', 'learning.proposals_merged', 'learning.skill_changes', 'learning.skill_changes_after_runs', 'learning.agent_changes', 'learning.agent_changes_after_runs') ORDER BY CASE w.key WHEN 'learning.rule_versions' THEN 0 WHEN 'learning.proposals_merged' THEN 1 WHEN 'learning.skill_changes' THEN 2 WHEN 'learning.skill_changes_after_runs' THEN 3 WHEN 'learning.agent_changes' THEN 4 WHEN 'learning.agent_changes_after_runs' THEN 5 END"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Learning, per week",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label AS metric, value FROM measures WHERE period = 'week' AND key IN ('learning.rule_versions', 'learning.proposals_merged', 'learning.skill_changes', 'learning.agent_changes') AND $__timeFilter(since) ORDER BY since"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Scripts and agents, this week beside your baseline",
+      "description": "Moves by Mandately's scripts against the agents', and the tokens the agents' runs would have used for the same units: one run per unit, at the median tokens of a run.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key IN ('scripts.script_moves', 'scripts.model_moves', 'scripts.deterministic_first_share', 'scripts.run_tokens_median', 'scripts.tokens_avoided') ORDER BY CASE w.key WHEN 'scripts.script_moves' THEN 0 WHEN 'scripts.model_moves' THEN 1 WHEN 'scripts.deterministic_first_share' THEN 2 WHEN 'scripts.run_tokens_median' THEN 3 WHEN 'scripts.tokens_avoided' THEN 4 END"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Share of moves by scripts",
+      "description": "Per week; the baseline as a flat line.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'week' AND key = 'scripts.deterministic_first_share' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT t AS \"time\", 'Baseline' AS metric, b.value FROM measures b, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE b.period = 'baseline' AND b.key = 'scripts.deterministic_first_share' ORDER BY t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "percentunit",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9fa9a3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Moves by each script, this week beside your baseline",
+      "description": "Each part of Mandately by its rules' name: its moves, and the units it moved.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT w.label AS \"Measure\", w.value AS \"This week\", w.unit AS \"Unit\", w.n AS \"Counted\", b.value AS \"Baseline\", b.n AS \"Baseline counted\", COALESCE(w.note, '') AS \"Why not measured\", w.since AS \"From\", w.until AS \"To\", w.derived_at AS \"Derived\" FROM measures w LEFT JOIN measures b ON b.period = 'baseline' AND b.key = w.key WHERE w.period = 'week' AND w.since = (SELECT max(since) FROM measures WHERE period = 'week') AND w.key LIKE 'scripts.part.%' ORDER BY w.key"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "This week"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Baseline"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "not measured"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": "not measured"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}

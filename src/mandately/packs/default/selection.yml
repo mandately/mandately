@@ -1,0 +1,128 @@
+# Mandately's own decision tables, as rows: `when` names facts Mandately reads from your ledger, each optionally
+# `not <fact>`, `then` is what it does, and `why` says why. The first row that holds decides; the last catches all.
+#
+# Your rules read this file from the Mandately you run while your `.mandately/` has no selection.yml, and each table
+# here that your selection.yml leaves out, with its numbers under `params`. Write a table into your own selection.yml
+# to change it.
+#
+# loop: before a rule wakes an agent on an issue, whether the agent has been started there too often. Facts:
+#   over_line   it was started on the issue more than `params.loop.runs` times within `window_min` minutes, counting
+#               only runs since the last reset
+#   tripped     the breaker tripped for this rule, issue and agent, and its trip is on the issue's record
+#   reset       since that trip, a person said something on the issue, or something else happened to it (a move, a
+#               review, a merge): a run of that agent, or Mandately's own wake, is not that
+# Verdicts: `trip` records the trip once on the issue and wakes nobody; `stopped` wakes nobody; `act` wakes as the rule
+# says. A trip is on `mand health`, and your team chat hears of it once (connections.yml `notify`, kind `run.loop`).
+# To turn it off, keep only the last row.
+format: 5
+loop:
+  - {when: [tripped, "not reset"], then: stopped,
+     why: "The breaker stands: nobody is woken on this issue until a person speaks on it or something else happens to it"}
+  - {when: [over_line], then: trip,
+     why: "Started too often on one issue in a short time: a wake that loops spends runs and finishes nothing"}
+  - {when: [], then: act, why: "The rest wakes as its rule says"}
+
+# refused: what Mandately does with an open pull request whose merge check passed and whose required checks are green,
+# when your forge still would not merge it. Facts:
+#   own_change  someone people.yml names opened it (the owner, or anyone who holds a role), even when its commits carry
+#               an agent's co-author line
+#   behind      the forge says being behind its base is why it would not merge, and it merges cleanly: read only where
+#               a row needs it, and not read on a forge that cannot say
+#   go_given    a person's `go` counts for it at its latest commit, as the merge check counts one (one kept through an
+#               update that adds and removes the same lines too), or a person's `release` is on the issue it names
+# Verdicts: `update` brings it up to date through the forge, once for each commit: an agent's conflict gets one
+# recovery job, and a person's is recorded on the change as theirs, with nobody woken. `leave` leaves a person's own
+# change to them, recorded once for each commit, and wakes the Integrator on an agent's. A fact Mandately cannot read
+# leaves it, and a forge that cannot say yet is asked again on the next pass. To bring a person's change up to date
+# when it is only behind and their word stands, write this table into your own selection.yml with
+# `{when: [behind, go_given], then: update, why: ...}` above its last row.
+refused:
+  - {when: ["not own_change"], then: update,
+     why: "An agent's change is brought up to date, or its conflict gets one recovery job"}
+  - {when: [], then: leave, why: "A person's own change is theirs to bring up to date"}
+
+# stalled: whether a person is asked once about open work whose state's own ask does not read it (lifecycle.yml
+# `timeout_h` with its `ask_routes`), once the state's `limits` woke an agent and the work did not move. Facts:
+#   wake_spent  the last of the state's `limits` that reads the work woke its agent (its `max` times), or recorded
+#               that it wakes nobody since the work entered before the rule first ran, that limit's own `after_min`
+#               has passed since, the work is still in the same spell in the state, and no hold of the state stands,
+#               nor one the limit's own `unless` names, such as `run_going`: work with a run going is not stuck; nor
+#               does the request it is part of wait (an `after` on open work, a park, a day to come, a person's wait
+#               or a hold), as dispatch reads it before it gives an item: an item whose request waits is not stuck
+#   item        intake routed it an item: a sub-issue of work that plans it
+#   request     intake routed it a request
+# Verdicts: `ask` asks the person the state's `ask` names, else its `owner`, once in that spell, with the state's
+# `ask_replies` (else `continue`, `park` and `cancel`); a move out of the state closes the ask. `wait` asks nobody, and
+# `mand health` names work whose last limit acted. To turn it off, keep only the last row.
+stalled:
+  - {when: [wake_spent, item], then: ask, why: "An item a wake did not move asks a person once: continue, park or cancel"}
+  - {when: [], then: wait, why: "A request has its state's own asks, and the rest waits on its limits"}
+
+# The thresholds of the zoom and the widening (core.selection THRESHOLDS, STK-3631), each number in your files:
+# playbooks.yml `zoom.rework` and `zoom.sensitive_d`, selection.yml `params.widen`.
+rework:
+  - {when: [over_line], then: ask, why: "rework passed its line: a person is asked whether its plan changes reach them"}
+  - {when: [], then: none, why: "rework is under its line"}
+rollup:
+  - {when: [sensitive_over], then: reads_higher, why: "enough of its items merged on a sensitive path"}
+  - {when: [], then: own, why: "it reads as its own class"}
+widen:
+  - {when: [compared_enough, "not unexplained_over"], then: propose,
+     why: "compared often enough, and no more differences unexplained than the bar allows"}
+  - {when: [], then: wait, why: "not compared often enough yet, or a difference is unexplained"}
+
+# filing: what a work issue names when it is filed, and on every edit. Each row gives its kind of filing: `request`,
+# `item` (released with its request), `item_alone` (released on its own), `before` (filed before this table first
+# ran: its consent alone is checked, as before, with the same comment) or `none`, which needs nothing. Its
+# playbook's template under `params.filing.needs` names the parts that kind must hold: the issue's own playbook, else
+# the nearest above an item, else playbooks.yml `default` (so a request with no playbook is named as lacking one).
+# Whatever it lacks is named on it in one comment, the work waits (a `release` of it is refused, no agent is given it
+# and nobody is asked to plan it), and whoever filed it is told: an agent is woken on it, a person is asked once.
+# classes.yml `consent_fix` wakes its role on a request not released yet instead. Facts:
+#   request, item, host     what intake reads the issue as: a request, an item of a plan, or host-session work
+#   standing                a classes.yml `standing` row names it, or its playbook is a standing one
+#   released_with_parent    an item released with its request (classes.yml `released_with_parent`), or one its
+#                           request's plan names before that release, which starts with it
+#   before_rule             it was filed before this table first ran on your ledger, and nobody edited it since
+# Parts: `project` its board project; `playbook` the playbooks.yml `marks.playbook` metadata names one of your
+# playbooks; `class` its impact class, from its `impact` metadata, a label or its first line; `outcome` the outcome
+# item it serves (an item: its plan names it; a request: the `marks.serves` metadata gives its number in its project's
+# outcome list, or a standing issue's key, unless its project has no list); `consent` the `## Consent` lines its
+# class needs (classes.yml `consent`); `check` a box check (`verify` or `shots`) of its own when its scope covers a
+# path another issue's box check covers. An ask, a step, a closed issue and the control issue are never checked.
+# To check every part of every open issue, take out the two `before_rule` rows. To check nothing, keep only a last row
+# giving `none`.
+filing:
+  - {when: [host], then: none, why: "Host-session work is a session's to shape"}
+  - {when: [standing], then: none, why: "Standing work starts without a release, and names nothing at filing"}
+  - {when: [before_rule, item, released_with_parent], then: none,
+     why: "Filed before this check first ran: an item released with its request is not checked, as before"}
+  - {when: [before_rule], then: before,
+     why: "Filed before this check first ran: only its consent is checked, as before; take the before_rule rows out to check every part"}
+  - {when: [item, released_with_parent], then: item,
+     why: "An item released with its request works inside its consent"}
+  - {when: [item], then: item_alone, why: "An item released alone names its own consent"}
+  - {when: [], then: request,
+     why: "A request names its project, playbook, class, the outcome item it serves and its consent"}
+
+params:
+  loop: {runs: 5, window_min: 60}   # more than 5 runs of one agent on one issue within 60 minutes trips it
+  filing:                           # each playbook's template: the parts each kind of filing under it names
+    needs:
+      change:
+        request: [project, playbook, class, outcome, consent, check]
+        item: [class, outcome, check]
+        item_alone: [class, outcome, consent, check]
+        before: [consent]           # work filed before the table first ran: its consent, as before
+      epic:                         # its items carry the box checks: the epic itself merges no change
+        request: [project, playbook, class, outcome, consent]
+        item: [class, outcome, check]
+        item_alone: [class, outcome, consent, check]
+        before: [consent]
+      measurement:                  # it changes no code, so no box check
+        request: [project, playbook, class, outcome, consent]
+        item: [class, outcome]
+        item_alone: [class, outcome, consent]
+        before: [consent]
+      incident: {}                  # standing work, filed by an alert: the `standing` row gives it none
+      rollout: {}                   # the shipper's ship, which carries work checked on its own filing

@@ -1,0 +1,239 @@
+/* mandately.ai's pages on the one frame (STK-4814): the header, the footer and the one-line pages, over styles.css,
+   which keeps the rules the pages share. Colours, type, space and radius come only from tokens.css (generated from
+   design/tokens.json). */
+
+.top { padding-block: 0; border-bottom: 1px solid var(--line); }
+.top nav.site { gap: var(--space-6); }
+.top .brand { margin-right: var(--space-3); }
+.top .act { margin-left: auto; }
+.top a.l[aria-current="page"] { color: var(--ink); }
+.top a.l[aria-current="page"]::after { transform: scaleX(1); }
+
+.menu { display: none; margin-left: auto; position: relative; }
+.menu summary { list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu[open] summary { border-color: var(--muted); }
+.menu-list { position: absolute; right: 0; top: calc(100% + var(--space-2)); z-index: 5; display: grid;
+  min-width: var(--role-size-menu); padding: var(--space-2); background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius-md); box-shadow: var(--role-shadow-overlay); }
+.menu-list a { color: var(--ink); text-decoration: none; padding: var(--space-3); border-radius: var(--radius-sm); }
+.menu-list a:hover { background: var(--surface); }
+.menu-list a[aria-current="page"] { color: var(--pine); }
+
+h1.sh { font: 500 clamp(30px, 4vw, 44px)/1.1 var(--serif); margin: 0; text-wrap: balance; max-width: 42rem; }
+.notice .stackv { gap: var(--space-6); justify-items: start; }
+
+/* How it works (STK-4816): each step's words beside the app's own frame (UI38), the frames the headless check wrote
+   under docs/screens/ and the build copies into site/screens/, each in the reader's scheme; How we work as on today's
+   page (styles.css), with its pills read from copy/claims.md's built row. */
+.how-hero .stackv { gap: var(--space-4); padding-block: var(--space-8) calc(var(--space-8) + var(--space-4)); }
+.how-hero h1.sh { max-width: none; }
+.how-hero .lede { max-width: 40rem; }
+.step { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: calc(var(--space-8) + var(--space-6));
+  align-items: center; }
+.step .copy { display: grid; gap: var(--space-3); align-content: start; }
+.step .copy .eyebrow, .how-hero .eyebrow { margin: 0; }
+.step .sub code, .how-hero code { font: 500 13.5px/1 var(--mono); color: var(--pine); }
+.shot { min-width: 0; }         /* the frames' other rules are Home's, below */
+.shot.term pre.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dark .ctas { margin-top: var(--space-2); }
+
+@media (max-width: 760px) {
+  .step { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .how-hero .stackv { padding-block: var(--space-6) var(--space-8); }
+}
+
+footer.foot { border-top: 1px solid var(--line); font-size: var(--type-small-size); color: var(--muted); }
+.foot .cols { display: flex; flex-wrap: wrap; gap: var(--space-8); justify-content: space-between; align-items: flex-start;
+  padding-block: var(--space-8) var(--space-6); }
+.foot .brand { margin-right: 0; }
+.foot .groups { display: flex; flex-wrap: wrap; gap: var(--space-8) calc(var(--space-8) + var(--space-4)); }
+.foot .col { display: grid; gap: var(--space-2); align-content: start; }
+.foot .col .eyebrow { margin: 0; }
+.foot .col a { color: var(--ink); text-decoration: none; transition: color .15s ease; }
+.foot .col a:hover, .foot .col a:focus-visible { color: var(--pine); }
+.foot .legal { margin: 0; padding-block: 0 var(--space-8); }
+@media (prefers-reduced-motion: reduce) { .foot .col a { transition: none; } }
+
+/* Security and data (STK-4817, the canvas's WebSecurity board): what moves where, the six answers with where to check
+   each, what we do not claim, and the one action, off until the source is published. */
+.sec-hero .stackv { gap: var(--space-4); padding-block: var(--space-8) calc(var(--space-8) + var(--space-6)); }
+.moves { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-6); }
+.moves li { position: relative; display: grid; gap: var(--space-1); align-content: start;
+  padding: var(--space-3) var(--space-4); background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius-md); }
+.moves li + li::before { content: "\2192" / ""; position: absolute; top: 50%; left: calc(-1 * var(--space-6));
+  width: var(--space-6); transform: translateY(-50%); text-align: center; color: var(--muted); }
+.moves li.here { box-shadow: inset 0 0 0 2px var(--pine); }
+.moves .mh { display: flex; align-items: center; gap: var(--space-2); }
+.moves .mi { width: var(--role-size-icon); height: var(--role-size-icon); flex: none; fill: none; stroke: var(--pine);
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.moves b { font-weight: 600; }
+.moves .md { font-size: var(--type-small-size); color: var(--muted); }
+.checks th, .checks td { vertical-align: top; }
+.checks tr:last-child th { border-bottom: 0; }
+.checks th[scope="row"] { font: 600 var(--type-body-size)/1.5 var(--sans); letter-spacing: 0; text-transform: none;
+  color: var(--ink); white-space: nowrap; }
+.checks .from code { font: 400 var(--type-code-size)/1.5 var(--mono); color: var(--muted); white-space: nowrap; }
+.checks td code { font: 400 var(--type-code-size)/1.5 var(--mono); }
+.src a, .checks td a { color: var(--pine); }
+.src a:hover, .src a:focus-visible, .checks td a:hover, .checks td a:focus-visible { color: var(--pine-hover); }
+.btn.primary.off, .btn.primary.off:hover { background: var(--role-disabled); border-color: var(--line);
+  color: var(--role-disabled-text); cursor: default; }
+
+/* Legal (STK-4821, the canvas's WebLegal board): the five texts in one list, Privacy and Terms marked not published
+   yet with what publishes them and no link; the licence by part and in plain words, the trademarks, the imprint. On a
+   phone each part's row and each detail stack, so nothing scrolls sideways. */
+.lg-hero .stackv { gap: var(--space-6); padding-block: var(--space-8) calc(var(--space-8) + var(--space-6)); }
+.lg-entries { list-style: none; margin: 0; padding: 0; display: grid; max-width: 46rem; background: var(--raised);
+  border: 1px solid var(--line); border-radius: var(--radius-md); }
+.lg-entries li { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; align-items: baseline;
+  gap: var(--space-1) var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.lg-entries li:last-child { border-bottom: 0; }
+.lg-entries b, .lg-entries a { font: 500 var(--type-subheading-size)/var(--type-subheading-leading) var(--serif); }
+.lg-entries a { color: var(--pine); text-decoration: none; }
+.lg-entries a:hover { color: var(--pine-hover); text-decoration: underline; }
+.lg-entries .pill { justify-self: start; }
+.lg-entries .when { grid-column: 2; color: var(--muted); }
+.lg-entries li:has(a) .when { grid-row: 1; }
+.lg-parts th, .lg-parts td { vertical-align: top; }
+.lg-parts tbody tr:last-child th { border-bottom: 0; }
+.lg-parts th[scope="row"] { font: 600 var(--type-body-size)/1.5 var(--sans); letter-spacing: 0; text-transform: none;
+  color: var(--ink); }
+.lg-parts code, .lg-cols code, .src code { font: 400 var(--type-code-size)/1.5 var(--mono); }
+.lg-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); align-items: start; }
+.lg-cols .stackv { gap: var(--space-4); }
+.lg-cols h3 { font: 500 var(--type-subheading-size)/var(--type-subheading-leading) var(--serif); margin: 0; }
+.lg-parts a, .lg-cols a, #trademarks .sub a { color: var(--pine); }
+.lg-mark { margin: 0; max-width: 46rem; padding-left: var(--space-4); border-left: 2px solid var(--pine);
+  font: 400 var(--type-subheading-size)/var(--type-subheading-leading) var(--serif); }
+.lg-imprint { display: grid; margin: 0; max-width: 46rem; background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius-md); }
+.lg-imprint div { display: grid; grid-template-columns: 12rem 1fr; gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.lg-imprint div:last-child { border-bottom: 0; }
+.lg-imprint dt { color: var(--muted); }
+.lg-imprint dd { margin: 0; }
+.lg-imprint a { color: var(--pine); }
+
+/* Open core (STK-4818, the canvas's WebOpenCore board): the licence by part as LICENSING.md states it, what is
+   commercial with the prices' card, and the one action. On a phone each part's row stacks, so nothing scrolls sideways. */
+.oc-hero .stackv { gap: var(--space-4); padding-block: var(--space-8) calc(var(--space-8) + var(--space-6)); }
+.parts th, .parts td { vertical-align: top; }
+.parts tr:last-child th { border-bottom: 0; }
+.parts th[scope="row"] { font: 600 var(--type-body-size)/1.5 var(--sans); letter-spacing: 0; text-transform: none;
+  color: var(--ink); }
+.parts code, .src code { font: 400 var(--type-code-size)/1.5 var(--mono); }
+.price { display: grid; gap: var(--space-2); max-width: 40rem; padding: var(--space-4) var(--space-6);
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.price h3 { font: 500 var(--type-subheading-size)/var(--type-subheading-leading) var(--serif); margin: 0; }
+.price p { margin: 0; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .moves { grid-template-columns: minmax(0, 1fr); }
+  .moves li + li::before { content: "\2193" / ""; top: calc(-1 * var(--space-6)); left: 50%; width: auto;
+    height: var(--space-6); line-height: var(--space-6); transform: translateX(-50%); }
+  .checks thead { display: none; }
+  .checks tr { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line); }
+  .checks tr:last-child { border-bottom: 0; }
+  .checks th[scope="row"], .checks td { display: block; padding: 0; border-bottom: 0; white-space: normal; }
+  .top a.l, .top .act { display: none; }
+  .menu { display: block; }
+  .foot .groups { gap: var(--space-6); }
+  .lg-entries li, .lg-imprint div { grid-template-columns: 1fr; }
+  .lg-entries .when, .lg-entries li:has(a) .when { grid-column: 1; grid-row: auto; }
+  .lg-cols { grid-template-columns: 1fr; }
+  .lg-parts thead { display: none; }
+  .lg-parts tr { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+  .lg-parts tr:last-child { border-bottom: 0; }
+  .lg-parts th[scope="row"], .lg-parts td { display: block; padding: 0; border-bottom: 0; }
+  .parts thead { display: none; }
+  .parts tr { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line); }
+  .parts tr:last-child { border-bottom: 0; }
+  .parts th[scope="row"], .parts td { display: block; padding: 0; border-bottom: 0; }
+}
+
+/* Contact (STK-4820): the canvas's WebLegal Contact frame, one card: the one action, then the company's details. */
+.reach .card { max-width: var(--role-size-reading); gap: var(--space-8); padding: var(--space-8);
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--role-radius-card); }
+.reach .lead { gap: var(--space-4); justify-items: start; }
+.reach .lead .eyebrow { margin: 0; }
+.reach .company { display: grid; gap: var(--space-3); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.reach .company h2 { margin: 0; }
+.reach dl { display: grid; gap: var(--space-3); margin: 0; }
+.reach dl div { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: var(--space-4);
+  align-items: baseline; }
+.reach dt { color: var(--muted); font-size: var(--type-small-size); line-height: var(--type-body-leading); }
+.reach dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .reach .card { padding: var(--space-6) var(--space-4); }
+  .reach dl div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+}
+
+/* Home (STK-4815): the app's own screens (UI38), the frames the headless check wrote under docs/screens/ and the build
+   copies into site/screens/, each in the reader's scheme; the watch week's three steps on the dark band. */
+.stackv.tight { gap: var(--space-3); }
+.home-hero .hero { padding-block: calc(var(--space-8) + var(--space-6)) calc(var(--space-8) * 2); }
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); }
+.shot { margin: 0; display: grid; gap: var(--space-2); align-content: start; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius-md);
+  box-shadow: var(--role-shadow-overlay); }
+.shot figcaption { font-size: var(--type-small-size); color: var(--muted); }
+.steps .cmd { align-content: start; }
+.steps .cmd .eyebrow { color: var(--band-muted); }
+.steps .cmd code { line-height: 1.4; overflow-wrap: anywhere; }
+.steps .cmd p code { font-size: inherit; }
+
+@media (max-width: 760px) {
+  .shots { grid-template-columns: minmax(0, 1fr); }
+  .home-hero .hero { padding-block: var(--space-8) calc(var(--space-8) + var(--space-4)); }
+}
+
+/* Changelog (STK-4822): the page's hero on the header's colour, then each version as a card with its ledger schema and
+   rules format beside its number, and its notes as the docs' Changelog writes them. */
+.page-hero { border-bottom: 1px solid var(--line); }
+.page-hero .stackv { gap: var(--space-4); }
+.page-hero .eyebrow { margin: 0; }
+.versions { gap: var(--space-6); }
+.version { display: grid; gap: var(--space-4); padding: var(--space-6) var(--space-8); background: var(--raised);
+  border: 1px solid var(--line); border-radius: var(--radius-md); }
+.vhead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2) var(--space-6);
+  padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); }
+.vhead h2 { font: 500 var(--type-heading-size)/1.2 var(--serif); margin: 0; font-variant-numeric: tabular-nums; }
+.vmeta { margin: 0; font-size: var(--type-small-size); color: var(--muted); }
+.notes { max-width: var(--role-size-reading); overflow-wrap: anywhere; }
+.notes > :first-child { margin-top: 0; }
+.notes > :last-child { margin-bottom: 0; }
+.notes ul { padding-left: var(--space-6); display: grid; gap: var(--space-3); }
+.notes code { font: 500 var(--type-code-size)/1.4 var(--mono); color: var(--pine); }
+.notes .nw { white-space: nowrap; }
+.notes a { color: var(--pine); }
+.versions .src a { color: inherit; }
+
+@media (max-width: 760px) {
+  .version { padding: var(--space-4); }
+}
+
+/* How we run Stackable (STK-4819): its hero is the .page-hero above; a number's detail under its label, the path
+   from the issues read to the playbooks, and the two tiles of the study. */
+.tile .d { font-size: var(--type-small-size); color: var(--muted); }
+.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.found { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8); }
+.found li { position: relative; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-4) var(--space-6);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.found li + li::before { content: ""; position: absolute; top: 50%; left: calc(-1 * var(--space-6) + var(--space-1));
+  width: var(--space-2); height: var(--space-2); border-top: 2px solid var(--muted); border-right: 2px solid var(--muted);
+  transform: translateY(-50%) rotate(45deg); }
+.found b { font: 500 var(--type-subheading-size)/1.3 var(--serif); }
+.found span { font-size: var(--type-small-size); color: var(--muted); }
+.close-band { justify-items: start; gap: var(--space-6); }
+
+@media (max-width: 760px) {
+  .tiles.two, .found { grid-template-columns: minmax(0, 1fr); }
+  .found { gap: var(--space-6); }
+  .found li + li::before { top: calc(-1 * var(--space-4)); left: var(--space-6); transform: rotate(135deg); }
+}

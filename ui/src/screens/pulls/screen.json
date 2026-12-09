@@ -1,0 +1,13 @@
+{
+ "name": "pulls",
+ "views": {
+  "area:pull-requests": {
+   "path": "/work/pull-requests",
+   "menu": {
+    "area": "Work",
+    "label": "Pull requests",
+    "at": 20
+   }
+  }
+ }
+}

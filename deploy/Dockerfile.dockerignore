@@ -1,0 +1,9 @@
+# What docker compose sends to the builder for deploy/Dockerfile: the package, nothing else.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+!deploy/entrypoint.sh
+!deploy/state_backup.py
+**/__pycache__

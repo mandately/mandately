@@ -1,0 +1,297 @@
+# The guides `mand init` offers: what your team's agents follow besides the rules, such as a design system or a
+# testing guide. Not rules: `mand init` writes each guide your team picks to `skills/<name>/SKILL.md`, pointing at the
+# team's own guide or at a starter to fill in.
+#
+# name         lowercase letters, digits and hyphens: the skill's name and its folder under skills/
+# title        what the list and the question show: "Where is your <title>?"
+# description  the skill's description, which tells an agent when to load it
+# starter      each file of the starter, by its path in the repository, with its text: blanks to fill in, and a line
+#              on what goes in each
+#
+# A pack with its own guides.yml offers that list; a pack without one offers this one.
+guides:
+  - name: design-system
+    title: design system
+    description: >-
+      Load before you build or change anything a person sees: a page, a screen, a component, an image. Points at your
+      team's design system, so you take colours, type and spacing from it instead of from memory.
+    starter:
+      design/tokens.json: |
+        {
+          "name": "",
+          "version": 1,
+          "color": {
+            "themes": [
+              {"id": "light", "name": "Light"},
+              {"id": "dark", "name": "Dark"}
+            ],
+            "tokens": [
+              {"name": "surface", "value": {"light": "", "dark": ""}, "usage": "The page background. Fill in a hex colour for each theme."},
+              {"name": "surface-raised", "value": {"light": "", "dark": ""}, "usage": "Cards and panels on the page background."},
+              {"name": "line", "value": {"light": "", "dark": ""}, "usage": "Borders, dividers and input outlines."},
+              {"name": "ink", "value": {"light": "", "dark": ""}, "usage": "The main text, on surface and surface-raised."},
+              {"name": "muted", "value": {"light": "", "dark": ""}, "usage": "Secondary text and labels."},
+              {"name": "accent", "value": {"light": "", "dark": ""}, "usage": "The one accent: the primary button and links."},
+              {"name": "on-accent", "value": {"light": "", "dark": ""}, "usage": "Text on an accent fill."},
+              {"name": "critical", "value": {"light": "", "dark": ""}, "usage": "Something broke or was refused."}
+            ]
+          },
+          "type": {
+            "families": {
+              "heading": "",
+              "body": "",
+              "mono": ""
+            },
+            "groups": [
+              {
+                "name": "Display",
+                "family": "heading",
+                "styles": [
+                  {"name": "heading", "fontSize": "", "lineHeight": "", "fontWeight": "", "usage": "Section headings. Fill in a size such as 28px, a line height and a weight."},
+                  {"name": "subheading", "fontSize": "", "lineHeight": "", "fontWeight": "", "usage": "Card and sub-section titles."}
+                ]
+              },
+              {
+                "name": "Text",
+                "family": "body",
+                "styles": [
+                  {"name": "body", "fontSize": "", "lineHeight": "", "fontWeight": "", "usage": "Reading text."},
+                  {"name": "small", "fontSize": "", "lineHeight": "", "fontWeight": "", "usage": "Labels, captions and table text."},
+                  {"name": "code", "fontSize": "", "lineHeight": "", "fontWeight": "", "usage": "Code, in the mono family."}
+                ]
+              }
+            ]
+          },
+          "spacing": {
+            "tokens": [
+              {"name": "space-1", "value": "", "usage": "Between an icon and its label. Fill in a size such as 4px."},
+              {"name": "space-2", "value": "", "usage": "Between buttons."},
+              {"name": "space-4", "value": "", "usage": "Inside a card."},
+              {"name": "space-6", "value": "", "usage": "Between cards."},
+              {"name": "space-8", "value": "", "usage": "Between page sections."}
+            ]
+          }
+        }
+
+  - name: copy-and-voice
+    title: copy and voice guide
+    description: >-
+      Load before you write or edit any words a person reads: interface text, errors, emails and docs. Points at your
+      team's voice and glossary, so the words sound like your product and use its terms.
+    starter:
+      copy/voice.md: |
+        # Voice
+
+        How your product sounds, everywhere a person reads it. Your agents read this before they write a word.
+
+        ## Who you write for
+
+        Who reads your product's words, what they know and what they need from you, in 2 or 3 sentences.
+
+        _Fill in._
+
+        ## The voice
+
+        3 to 5 rules for how your product sounds, each with an example sentence.
+
+        - _Fill in._
+
+        ## Tone by place
+
+        How the voice shifts in each place a person reads it: the interface, errors, emails, docs.
+
+        | Place | Tone | Example |
+        |---|---|---|
+        | _Fill in._ | | |
+
+        ## Mechanics
+
+        The small rules: capitals in headings and buttons, spelling, numbers, dates and punctuation.
+
+        - _Fill in._
+
+        ## Words to avoid
+
+        Words your product never uses, and what to say instead.
+
+        | Instead of | Say |
+        |---|---|
+        | _Fill in._ | |
+      copy/glossary.md: |
+        # Glossary
+
+        Your product's words, one meaning each. Your agents use these terms and never the words in the last column.
+
+        | Term | Meaning | Not |
+        |---|---|---|
+        | _Fill in._ | | |
+
+  - name: code-conventions
+    title: code conventions
+    description: >-
+      Load before you write or change code. Points at your team's code conventions: the languages, naming,
+      structure, formatting and the patterns to follow.
+    starter:
+      guides/code-conventions.md: |
+        # Code conventions
+
+        How your team writes code, so an agent's change reads like the code around it.
+
+        ## Languages and versions
+
+        The languages, frameworks and versions in use, and where each one is used.
+
+        _Fill in._
+
+        ## Naming
+
+        How files, functions, types and variables are named, with an example of each.
+
+        _Fill in._
+
+        ## Structure
+
+        Where a new file, module or test goes.
+
+        _Fill in._
+
+        ## Formatting and linting
+
+        The formatter and linter, and the command that runs them.
+
+        _Fill in._
+
+        ## Patterns to follow
+
+        The patterns your team prefers, each with a file that shows it.
+
+        _Fill in._
+
+        ## Patterns to avoid
+
+        What your team has stopped doing, and what to do instead.
+
+        _Fill in._
+
+  - name: architecture
+    title: architecture guide
+    description: >-
+      Load before you add a module, a service or a dependency, or change how the parts connect. Points at your team's
+      architecture guide: the parts, their boundaries and the decisions behind them.
+    starter:
+      guides/architecture.md: |
+        # Architecture
+
+        How your system fits together, so an agent's change respects its boundaries.
+
+        ## The parts
+
+        Each part of the system, in one line: what it does and where its code lives.
+
+        _Fill in._
+
+        ## How they connect
+
+        How the parts talk to each other: calls, queues, files or shared data.
+
+        _Fill in._
+
+        ## Boundaries
+
+        What each part must leave to the others, such as a service that never writes to another's database.
+
+        _Fill in._
+
+        ## Data
+
+        Where each kind of data lives, and which part owns it.
+
+        _Fill in._
+
+        ## Decisions
+
+        The decisions behind the design, each with its date and its reason, or where they are recorded.
+
+        _Fill in._
+
+  - name: testing
+    title: testing guide
+    description: >-
+      Load before you write or change code or tests. Points at your team's testing guide: what to test, where tests
+      live and the commands that run them.
+    starter:
+      guides/testing.md: |
+        # Testing
+
+        How your team tests, so an agent's change arrives with the tests it needs.
+
+        ## What to test
+
+        What every change needs a test for, and what it may leave untested.
+
+        _Fill in._
+
+        ## Where tests live
+
+        The folders and the file names for each kind of test.
+
+        _Fill in._
+
+        ## Commands
+
+        The commands that run the tests: one for the tests a change touched, one for the full suite.
+
+        _Fill in._
+
+        ## Test data
+
+        Where test data comes from, and what it must never contain, such as real customer data.
+
+        _Fill in._
+
+        ## Before a pull request
+
+        What must pass before a pull request is opened.
+
+        _Fill in._
+
+  - name: security-and-privacy
+    title: security and privacy guide
+    description: >-
+      Load before you touch sign-in, personal data, secrets, payments or anything reachable from the internet. Points
+      at your team's security and privacy guide: what to protect and how.
+    starter:
+      guides/security-and-privacy.md: |
+        # Security and privacy
+
+        What your team protects and how, so an agent's change keeps it safe.
+
+        ## Personal data
+
+        The personal data you hold, where it lives, and who may read it.
+
+        _Fill in._
+
+        ## Secrets
+
+        Where secrets live and how code reads them. A secret never enters the repository.
+
+        _Fill in._
+
+        ## Access
+
+        Who and what may reach production, and how that access is given.
+
+        _Fill in._
+
+        ## Dependencies
+
+        How a new dependency is chosen and checked.
+
+        _Fill in._
+
+        ## When something goes wrong
+
+        Who to tell when a secret leaks or data is exposed, and how.
+
+        _Fill in._

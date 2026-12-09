@@ -1,0 +1,18 @@
+# The skills this pack gives its roles, each a folder here in the open Agent Skills format: `<name>/SKILL.md`. For
+# each agent you name, `mand init` names the skills of that agent's role under `skills` in its file in
+# .mandately/agents/, and writes each skill one of them names to skills/<name>/SKILL.md in your repository. Then
+# `mand skills push` gives each skill to the agents whose file names it.
+#
+# <name>: [roles]   the roles whose agents get the skill:
+#   every           every agent you name
+#   builders        an agent that acts as no role in roles/, or as a role that may build: it works the issues it is given
+#   <role>          the agent that acts as that role, by the role's `name` in roles/ (the Shipper and the Minter are
+#                   Mandately itself and have no agent: their skills go to the other roles listed beside them)
+#
+# A pack with its own skills/roles.yml gives its own skills; a pack without one gives these.
+skills:
+  ways-of-working: [every]
+  release-gates: [Shipper, Conductor]
+  triage: [Ops]
+  testmap: [Reviewer, builders]
+  box-check: [Minter, Conductor, Reviewer, builders]

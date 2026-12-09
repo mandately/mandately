@@ -1,0 +1,61 @@
+# The states a request moves through, and which board status means which state.
+request:
+  start: in_progress         # moving into this state starts work: the class's `start` right applies
+  done: done                  # this state means finished (cancelled is the other end)
+  states:
+    backlog: {owner: owner}
+    todo: {owner: team}
+    in_progress: {owner: assignee}
+    in_review: {owner: reviewer}
+    blocked: {owner: assignee}
+    done: {terminal: true}
+    cancelled: {terminal: true}
+  board_status:             # the board's status keys; `mand init` maps your board's own by category
+    backlog: backlog
+    todo: todo
+    in_progress: in_progress
+    in_review: in_review
+    blocked: blocked
+    done: done
+    cancelled: cancelled
+
+# The states a change (a pull request, or a push to the default branch) moves through, and which event from your git
+# provider moves it where. Rename the states as you like; the events on the left are the connection's.
+change:
+  states:
+    open: {}
+    reviewed: {}
+    approved: {}
+    merged: {terminal: true}
+    closed: {terminal: true}
+    reverted: {}
+  events:
+    pr.opened: open
+    pr.review: reviewed
+    pr.approved: approved     # a review that approves
+    pr.merged: merged
+    push.main: merged         # a push straight to the default branch
+    pr.closed: closed         # closed without merging
+    change.reverted: reverted
+
+# The states an agent's run moves through, and which event from your board moves it where. A run is one agent working
+# on one issue, from its start to its finish, and it is recorded once it starts. The events and outcomes on the left
+# are the connection's.
+run:
+  states:
+    started: {}
+    done: {terminal: true}
+    failed: {terminal: true}
+    cancelled: {terminal: true}
+  events:
+    run.started: started
+    run.finished: {ok: done, failed: failed, cancelled: cancelled, timed_out: failed}   # by the run's outcome
+
+# How your board or forge marks a fix for something a deploy broke. A change that carries any of these marks, on
+# itself or on the issue it names, means the deploy before it failed. Any one match counts.
+fixes:
+  labels: [hotfix, incident]
+  projects: []              # board projects that hold only incidents, e.g. [Operations]
+  metadata: {}              # a metadata key and the value that marks a fix, e.g. {kind: incident}; "*" is any value
+retention:
+  request: 30      # a closed issue, 30 days after it closed

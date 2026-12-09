@@ -1,0 +1,9 @@
+{
+ "name": "issue",
+ "views": {
+  "issue:page:<key>": {
+   "path": "/issues/<key>",
+   "under": "flow:request"
+  }
+ }
+}

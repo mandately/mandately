@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>heals.yml: Mandately docs</title>
+<meta name="description" content="heals.yml says what Mandately fixes by itself when the watch finds something wrong. Each thing mand health names is a finding, kept on the ledger by its...">
+<link rel="canonical" href="https://mandately.dev/reference/rules/heals">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Mandately docs">
+<meta property="og:title" content="heals.yml">
+<meta property="og:description" content="heals.yml says what Mandately fixes by itself when the watch finds something wrong. Each thing mand health names is a finding, kept on the ledger by its...">
+<meta property="og:image" content="https://mandately.ai/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/tokens.css?v=4be6ac233e">
+<link rel="stylesheet" href="/docs.css?v=06d56c5fc6">
+<script src="/copy.js?v=a38ef96fe8" defer></script>
+<script src="/search.js?v=a1d5b3920a" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="in bar">
+<a class="brand" href="/" aria-label="Mandately docs home"><svg class="mk" viewBox="0 0 48 48" aria-hidden="true"><path d="M10 34V21a6.5 6.5 0 0 1 13 0v13M23 21a6.5 6.5 0 0 1 13 0v3" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/><circle cx="36" cy="33" r="4.5" class="dot"/></svg><svg class="wm" viewBox="0 -704 4473 904" role="img" aria-label="Mandately"><path fill="currentColor" d="M34.908516727387905 0.0V-35.97499572485685L136.66866808384657 -49.4750567600131H157.43300322815776L252.50823881849647 -35.97499572485685V0.0ZM43.29447839409113 -631.0553997829556V-667.0303955078125H164.2693923264742L164.5003655925393 -616.7573975846171H154.30633092671633ZM123.40863817930222 0.0V-663.3376380577683H164.16602312400937L170.2351597212255 -355.8403780683875V0.0ZM385.0027420595288 0.0 143.1118810363114 -624.3257969282568H133.37699761614203V-667.0303955078125H232.37899492308497L451.4810664616525 -99.5996090658009H422.2912961393595L428.87687554582953 -117.71825719624758L633.890165284276 -667.0303955078125H675.5962154492736V-627.8114705197513H667.0578285492957L656.8927284516394 -601.3903117068112L433.26818004995584 0.0ZM562.5483031608164 0.0V-35.97499572485685L677.0148802474141 -50.27299792319536H708.2118289843202L832.8373656608164 -35.97499572485685V0.0ZM639.457275390625 0.0Q641.457275390625 -47.76612951606512 642.0742716677487 -99.40886428765953Q642.6912679448724 -151.05159905925393 642.899005157873 -204.026625610888Q643.1067423708737 -257.0016521625221 643.1067423708737 -307.47035767138004L643.6841755360365 -667.0303955078125H749.1987262554467Q747.8987384624779 -619.9642781987786 746.8987384624779 -567.888521393761Q745.8987384624779 -515.8127645887434 745.8739927653223 -462.61954562552273Q745.8492470681667 -409.426326662302 745.8492470681667 -356.8912924826145V-311.403995603323Q745.8492470681667 -259.7875161729753 745.8739927653223 -206.0040831901133Q745.8987384624779 -152.2206502072513 746.8987384624779 -100.22790933214128Q747.8987384624779 -48.23516845703125 749.1987262554467 0.0ZM687.833153616637 -616.7573975846171V-667.0303955078125H832.2599324956536V-631.0553997829556L708.2118289843202 -616.7573975846171ZM1009.734704837203 13.24443768337369Q955.8252280913293 13.24443768337369 918.4865988790989 -17.768044006079435Q881.1479696668684 -48.78052569553256 881.1479696668684 -108.51563311740756Q881.1479696668684 -138.81593420356512 894.1713522970676 -165.30783892795444Q907.1947349272668 -191.79974365234375 943.1960919834673 -215.3792033083737Q979.1974490396678 -238.95866296440363 1047.4803346581757 -259.024658203125Q1070.4939211457968 -266.0586995854974 1095.1311750840396 -273.10046597383916Q1119.7684290222824 -280.14223236218095 1145.9838912412524 -287.5597433485091Q1172.1993534602225 -294.9772543348372 1200.3218507096171 -302.17825933918357V-271.0891642458737Q1162.343876592815 -259.8366822525859 1130.333071263507 -249.35939138941467Q1098.322265934199 -238.88210052624345 1072.1934041753411 -229.74500323459506Q1031.7063803113997 -215.7988810427487 1011.6018046885729 -198.35207528807223Q991.4972290657461 -180.90526953339577 984.8208231814206 -162.50462259165943Q978.1444172970951 -144.1039756499231 978.1444172970951 -125.51079931855202Q978.1444172970951 -86.20173352211714 999.5808288883418 -68.8094951491803Q1021.0172404795885 -51.41725677624345 1052.684985537082 -51.41725677624345Q1070.3930420540273 -51.41725677624345 1086.2913492117077 -56.60228485241532Q1102.189656369388 -61.7873129285872 1124.1708737760782 -76.07994598522782Q1146.1520911827683 -90.37257904186845 1180.2650877051055 -117.96390387043357L1191.8877277821302 -71.23380133137107H1159.9244550205767Q1133.5977296158671 -42.47720532119274 1110.8761577159166 -23.67465405166149Q1088.1545858159661 -4.872102782130241 1064.2308594677597 4.186167450621724Q1040.3071331195533 13.24443768337369 1009.734704837203 13.24443768337369ZM1243.4119713790715 10.48887536674738Q1200.4177168011665 10.48887536674738 1176.1767743565142 -14.86473797634244Q1151.935831911862 -40.21835131943226 1150.3490074500442 -83.72552490234375V-87.80905767902732V-319.5418415516615Q1150.3490074500442 -367.84892175346613 1141.4511762429029 -394.2936808783561Q1132.5533450357616 -420.73844000324607 1112.7029686626047 -431.37141320854425Q1092.8525922894478 -442.00438641384244 1060.4660322926939 -442.00438641384244Q1042.9320318065584 -442.00438641384244 1022.5526698995382 -438.36937664821744Q1002.173307992518 -434.73436688259244 975.7246836684644 -425.3797607421875L1018.0123294107616 -455.12969970703125L998.5407756976783 -374.7642413303256Q993.3976196907461 -346.39503967016935 979.2111389469355 -332.3735268842429Q965.024658203125 -318.35201409831643 944.0438680425286 -318.35201409831643Q922.9239949956536 -318.35201409831643 910.8618652652949 -329.43972567655146Q898.7997355349362 -340.5274372547865 895.8098673708737 -360.2967772819102Q906.8971599750221 -416.2166991569102 959.2567750569433 -449.67159417644143Q1011.6163901388645 -483.1264891959727 1090.846651121974 -483.1264891959727Q1144.435876403004 -483.1264891959727 1178.4469950255007 -465.48928622342646Q1212.4581136479974 -447.85208325088024 1229.0545939952135 -409.9601541124284Q1245.6510743424296 -372.0682249739766 1245.6510743424296 -310.32978497073054V-92.43262951821089Q1245.6510743424296 -64.70859381183982 1254.3926962912083 -53.08715414442122Q1263.134318239987 -41.46571447700262 1277.3135012239218 -41.46571447700262Q1289.307129215449 -41.46571447700262 1297.861686527729 -47.218247435986996Q1306.416243840009 -52.97078039497137 1315.8337038606405 -64.41820867732167L1334.1701539941132 -47.112991999834776Q1318.4215821549296 -17.154744260013103 1296.247522065416 -3.332934446632862Q1274.0734619759023 10.48887536674738 1243.4119713790715 10.48887536674738ZM1355.7944173589349 0.0V-32.12847479060292L1457.4465211816132 -49.92653802409768H1491.7189048491418L1588.354736328125 -32.12847479060292V0.0ZM1423.159582581371 0.0Q1424.509061768651 -23.19796557724476 1425.0338074658066 -60.72423098795116Q1425.5585531629622 -98.25049639865756 1426.0585531629622 -138.6267679128796Q1426.5585531629622 -179.0030394271016 1426.5585531629622 -210.40201000869274V-258.3300366103649Q1426.5585531629622 -286.57749358192086 1426.0832988601178 -307.2964919358492Q1425.6080445572734 -328.0154902897775 1425.1080445572734 -346.26748626306653Q1424.6080445572734 -364.51948223635554 1423.6080445572734 -384.6679564192891L1349.9324464127421 -396.0183673687279V-425.7084918804467L1501.3068925738335 -483.1264891959727L1514.9493690766394 -473.41301257163286L1522.8875690288842 -363.81916485354304V-362.2882037945092V-210.40201000869274Q1522.8875690288842 -179.0030394271016 1523.3875690288842 -138.6267679128796Q1523.8875690288842 -98.25049639865756 1524.5375629253685 -60.72423098795116Q1525.187556821853 -23.19796557724476 1526.2865396104753 0.0ZM1654.1801676638424 0.0V-32.12847479060292L1755.2878460101783 -49.92653802409768H1789.1942466460168L1886.6580076888204 -32.12847479060292V0.0ZM1720.7504110112786 0.0Q1722.0998901985586 -23.19796557724476 1722.6493815928698 -60.374224884435534Q1723.198872987181 -97.55048419162631 1723.6741272900254 -137.92675570584834Q1724.1493815928698 -178.30302722007036 1724.1493815928698 -210.40201000869274V-301.97587456926703Q1724.1493815928698 -365.09054339304566 1706.260951751843 -388.5722776465118Q1688.3725219108164 -412.0540118999779 1647.6720824576914 -412.0540118999779Q1625.107393309474 -412.0540118999779 1602.493572967127 -404.44729403592646Q1579.87975262478 -396.840576171875 1556.6731547862291 -381.3080953992903Q1533.4665569476783 -365.77561462670565 1507.9307822287083 -341.804529055953L1498.3279785774648 -378.0161496549845H1507.8336912207305Q1532.4391070529819 -409.0928831771016 1562.2374795209616 -432.6598611436784Q1592.0358519889414 -456.22683911025524 1625.3547403868288 -469.67666415311396Q1658.6736287847161 -483.1264891959727 1692.2436361089349 -483.1264891959727Q1754.8437337651849 -483.1264891959727 1787.4940510243177 -442.06764108128846Q1820.1443682834506 -401.00879296660423 1820.1443682834506 -308.4008623622358V-210.40201000869274Q1820.1443682834506 -178.30302722007036 1820.6443682834506 -137.92675570584834Q1821.1443682834506 -97.55048419162631 1821.794362179935 -60.374224884435534Q1822.4443560764194 -23.19796557724476 1823.5433388650417 0.0ZM2136.1149129644036 13.24443768337369Q2079.2592120952904 13.24443768337369 2035.047857573256 -15.866404267027974Q1990.8365030512214 -44.97724621742964 1965.5937215890735 -99.16703097708523Q1940.3509401269257 -153.35681573674083 1940.3509401269257 -228.54363592341542Q1940.3509401269257 -307.00150933489203 1968.3546631168574 -363.9309750944376Q1996.358386106789 -420.86044085398316 2043.4884010590613 -451.9934650249779Q2090.6184160113335 -483.1264891959727 2148.3080850206316 -483.1264891959727Q2176.043403804302 -483.1264891959727 2200.6913712099195 -474.6485758051276Q2225.3393386155367 -466.17066241428256 2248.019671043381 -447.4340107720345Q2270.7000034712255 -428.6973591297865 2291.358670525253 -396.7809120453894H2307.8074860721827L2298.3115182965994 -352.99141089618206Q2260.246027573943 -393.51268750429153 2231.6674835998565 -409.3781637586653Q2203.08893962577 -425.2436400130391 2171.0334713086486 -425.2436400130391Q2136.230696346611 -425.2436400130391 2106.8289385959506 -404.69633175618947Q2077.4271808452904 -384.1490234993398 2059.906760526821 -341.128137299791Q2042.3863402083516 -298.10725110024214 2042.3863402083516 -231.39106848090887Q2042.3863402083516 -167.77084936201572 2058.906760526821 -126.32519305124879Q2075.4271808452904 -84.87953674048185 2104.713451962918 -64.80695587024093Q2133.9997230805457 -44.734375 2171.156050350517 -44.734375Q2208.6702345497906 -44.734375 2237.748884204775 -65.75653646327555Q2266.8275338597596 -86.7786979265511 2296.602428086102 -127.68454893678427L2305.213902633637 -82.93316229060292H2290.5051792524755Q2272.7617142274976 -52.96281725913286 2249.9415096696466 -31.29215078614652Q2227.1213051117957 -9.621484313160181 2199.083601774648 1.8114766851067543Q2171.0458984375 13.24443768337369 2136.1149129644036 13.24443768337369ZM2280.652074947953 10.42893884330988 2273.1900063455105 -86.36243908852339V-88.99238293617964V-387.00914653763175L2275.850972287357 -398.3607132509351V-652.1863767057657L2197.4143715798855 -664.2367998622358V-694.9733964800835L2359.992032341659 -738.0653686523438L2372.9344966374338 -729.5209431760013L2368.9344966374338 -570.4401485547423V-42.8325601182878L2439.900459777564 -32.12847479060292V0.0ZM2606.734704837203 13.24443768337369Q2552.8252280913293 13.24443768337369 2515.486598879099 -17.768044006079435Q2478.1479696668684 -48.78052569553256 2478.1479696668684 -108.51563311740756Q2478.1479696668684 -138.81593420356512 2491.1713522970676 -165.30783892795444Q2504.194734927267 -191.79974365234375 2540.1960919834673 -215.3792033083737Q2576.197449039668 -238.95866296440363 2644.4803346581757 -259.024658203125Q2667.493921145797 -266.0586995854974 2692.1311750840396 -273.10046597383916Q2716.7684290222824 -280.14223236218095 2742.9838912412524 -287.5597433485091Q2769.1993534602225 -294.9772543348372 2797.321850709617 -302.17825933918357V-271.0891642458737Q2759.343876592815 -259.8366822525859 2727.333071263507 -249.35939138941467Q2695.322265934199 -238.88210052624345 2669.193404175341 -229.74500323459506Q2628.7063803113997 -215.7988810427487 2608.601804688573 -198.35207528807223Q2588.497229065746 -180.90526953339577 2581.8208231814206 -162.50462259165943Q2575.144417297095 -144.1039756499231 2575.144417297095 -125.51079931855202Q2575.144417297095 -86.20173352211714 2596.580828888342 -68.8094951491803Q2618.0172404795885 -51.41725677624345 2649.684985537082 -51.41725677624345Q2667.3930420540273 -51.41725677624345 2683.2913492117077 -56.60228485241532Q2699.189656369388 -61.7873129285872 2721.170873776078 -76.07994598522782Q2743.1520911827683 -90.37257904186845 2777.2650877051055 -117.96390387043357L2788.8877277821302 -71.23380133137107H2756.9244550205767Q2730.597729615867 -42.47720532119274 2707.8761577159166 -23.67465405166149Q2685.154585815966 -4.872102782130241 2661.2308594677597 4.186167450621724Q2637.3071331195533 13.24443768337369 2606.734704837203 13.24443768337369ZM2840.4119713790715 10.48887536674738Q2797.4177168011665 10.48887536674738 2773.176774356514 -14.86473797634244Q2748.935831911862 -40.21835131943226 2747.349007450044 -83.72552490234375V-87.80905767902732V-319.5418415516615Q2747.349007450044 -367.84892175346613 2738.451176242903 -394.2936808783561Q2729.5533450357616 -420.73844000324607 2709.7029686626047 -431.37141320854425Q2689.852592289448 -442.00438641384244 2657.466032292694 -442.00438641384244Q2639.9320318065584 -442.00438641384244 2619.552669899538 -438.36937664821744Q2599.173307992518 -434.73436688259244 2572.7246836684644 -425.3797607421875L2615.0123294107616 -455.12969970703125L2595.5407756976783 -374.7642413303256Q2590.397619690746 -346.39503967016935 2576.2111389469355 -332.3735268842429Q2562.024658203125 -318.35201409831643 2541.0438680425286 -318.35201409831643Q2519.9239949956536 -318.35201409831643 2507.861865265295 -329.43972567655146Q2495.799735534936 -340.5274372547865 2492.8098673708737 -360.2967772819102Q2503.897159975022 -416.2166991569102 2556.2567750569433 -449.67159417644143Q2608.6163901388645 -483.1264891959727 2687.846651121974 -483.1264891959727Q2741.435876403004 -483.1264891959727 2775.4469950255007 -465.48928622342646Q2809.4581136479974 -447.85208325088024 2826.0545939952135 -409.9601541124284Q2842.6510743424296 -372.0682249739766 2842.6510743424296 -310.32978497073054V-92.43262951821089Q2842.6510743424296 -64.70859381183982 2851.3926962912083 -53.08715414442122Q2860.134318239987 -41.46571447700262 2874.313501223922 -41.46571447700262Q2886.307129215449 -41.46571447700262 2894.861686527729 -47.218247435986996Q2903.416243840009 -52.97078039497137 2912.8337038606405 -64.41820867732167L2931.170153994113 -47.112991999834776Q2915.4215821549296 -17.154744260013103 2893.247522065416 -3.332934446632862Q2871.0734619759023 10.48887536674738 2840.4119713790715 10.48887536674738ZM3054.2144775390625 -422.6450604274869V-469.882051512599H3227.6645306423306V-422.6450604274869ZM3121.332792237401 13.24443768337369Q3067.3021973893046 13.24443768337369 3035.6018718890846 -15.12744140625Q3003.9015463888645 -43.49932049587369 3003.9015463888645 -102.62995196506381Q3003.9015463888645 -125.73216540366411 3004.2268067952245 -146.49926125817Q3004.5520672015846 -167.2663571126759 3004.6015585958958 -198.11273583769798L3005.2015341818333 -422.6450604274869H2928.4424032606184V-461.18203930556774L3046.0844356641173 -477.082002684474L3004.126147646457 -446.22700207680464L3049.675806220621 -611.3747759982944H3106.77268884331L3101.481058653444 -452.281953856349V-436.6858273893595V-112.13609185442328Q3101.481058653444 -74.54550756514072 3116.390317717567 -57.69194518774748Q3131.29957678169 -40.83838281035423 3155.8901610709727 -40.83838281035423Q3173.3281779177487 -40.83838281035423 3188.5687561035156 -47.95840844511986Q3203.8093342892826 -55.07843407988548 3220.517492737621 -68.53295477107167L3240.980595033616 -47.830732967704535Q3228.7815756238997 -28.399495236575603 3211.4551148079336 -14.670928800478578Q3194.1286539919674 -0.9423623643815517 3172.0190694276243 6.151037659496069Q3149.9094848632812 13.24443768337369 3121.332792237401 13.24443768337369ZM3497.5181761458516 13.24443768337369Q3430.3621540516615 13.24443768337369 3378.5732197873294 -15.305580627173185Q3326.7842855229974 -43.85559893772006 3297.8928732313216 -97.95260620117188Q3269.0014609396458 -152.0496134646237 3269.0014609396458 -228.28904626518488Q3269.0014609396458 -306.15736908093095 3299.5881797205657 -363.2306234445423Q3330.1748985014856 -420.30387780815363 3381.564852114767 -451.71518350206316Q3432.954805728048 -483.1264891959727 3494.0892171636224 -483.1264891959727Q3548.0908975824714 -483.1264891959727 3589.9947915636003 -459.92782998643816Q3631.8986855447292 -436.72917077690363 3656.1142087988555 -394.7227377332747Q3680.329732052982 -352.71630468964577 3680.329732052982 -294.4161948263645Q3680.329732052982 -277.881160646677 3678.64470397681 -264.57505310326815Q3676.959675900638 -251.26894555985928 3673.959675900638 -240.85952984914184H3310.6017579361796V-278.7900390625H3527.406928885728Q3564.869990903884 -278.7900390625 3576.9494404904544 -293.00555224716663Q3589.0288900770247 -307.22106543183327 3589.0288900770247 -333.05762561410666Q3589.0288900770247 -368.9575889930129 3577.4280173052102 -393.38215149194Q3565.8271445333958 -417.80671399086714 3544.456874758005 -430.4560343939811Q3523.0866049826145 -443.10535479709506 3494.1716961078346 -443.10535479709506Q3463.543310608715 -443.10535479709506 3434.7366292420775 -423.6750528868288Q3405.92994787544 -404.2447509765625 3387.658144041896 -360.8067240603268Q3369.3863402083516 -317.36869714409113 3369.3863402083516 -243.71923016384244Q3369.3863402083516 -182.2996826171875 3389.1801227089018 -139.7833454888314Q3408.973905209452 -97.2670083604753 3444.65831075795 -75.46044500544667Q3480.342716306448 -53.65388165041804 3527.5671062022448 -53.65388165041804Q3571.8389201052487 -53.65388165041804 3605.021659363061 -69.52895275503397Q3638.2043986208737 -85.4040238596499 3665.0021485611796 -116.84081578999758L3686.145971432328 -100.51145806536078Q3666.715978756547 -64.20311266928911 3640.364823209122 -38.796872893348336Q3614.0136676616967 -13.39063311740756 3579.255228575319 -0.07309771701693535Q3544.4967894889414 13.24443768337369 3497.5181761458516 13.24443768337369ZM3726.488480281085 0.0V-32.12847479060292L3830.240620724857 -49.92653802409768H3864.397517759353L3969.3251014985144 -32.12847479060292V0.0ZM3797.360798947513 0.0Q3798.710278134793 -31.59811206161976 3799.2350238319486 -67.37434695474803Q3799.7597695291042 -103.15058184787631 3800.2597695291042 -139.67678622342646Q3800.7597695291042 -176.2029905989766 3800.7597695291042 -210.40201000869274V-652.1863767057657L3724.480122677982 -664.2367998622358V-694.9733964800835L3887.561795525253 -738.0653686523438L3900.5042598210275 -729.5209431760013L3896.5042598210275 -576.2015657238662V-210.40201000869274Q3896.5042598210275 -176.2029905989766 3897.0042598210275 -139.67678622342646Q3897.5042598210275 -103.15058184787631 3898.154253717512 -67.37434695474803Q3898.8042476139963 -31.59811206161976 3899.9032304026186 0.0ZM4055.690812751651 249.68079425022006Q4033.2617518380284 249.68079425022006 4013.418270330876 242.07553506456316Q3993.574788823724 234.47027587890625 3980.9391055647284 220.35927728191018Q3968.303422305733 206.2482786849141 3966.358040653169 187.8573524132371Q3970.738541934639 165.06408270075917 3989.3212486300617 153.41696151532233Q4007.9039553254843 141.76984032988548 4031.238297794014 141.76984032988548Q4050.635282780975 141.76984032988548 4068.012384435162 149.94206741265953Q4085.389486089349 158.11429449543357 4104.183456063271 178.68804962560534L4132.786593146622 208.97941491752863L4102.62126904726 226.04863330721855L4077.140711005777 211.73183587566018Q4106.295052681118 195.87623693794012 4128.496488990262 170.73729055933654Q4150.697925299406 145.59834418073297 4168.310235997662 112.45793912373483Q4185.922546695918 79.3175340667367 4199.659517642111 40.992066357284784L4221.786572389305 -20.24072563275695L4224.401066225022 -27.28113902360201L4310.745622321963 -266.6181478276849L4384.072986334562 -469.882051512599H4432.95307239145L4247.764693856239 19.633198849856853Q4219.196863349527 95.96558038517833 4190.651646368206 147.17803564667702Q4162.106429386884 198.3904909081757 4129.6363366134465 224.03564257919788Q4097.166243840009 249.68079425022006 4055.690812751651 249.68079425022006ZM4214.718087039888 43.58585304021835 4008.50137976557 -469.882051512599H4116.846899475902L4259.130619447678 -84.40034130215645L4255.739147763699 -53.76618479192257ZM3973.1585858799517 -438.2155232541263V-469.882051512599H4214.048535589129V-437.99698071181774L4107.057609070092 -423.80203442275524H4065.1789917610586ZM4290.374328613281 -438.46601965278387V-469.882051512599H4471.237508241087V-438.2155232541263L4400.110169075429 -425.1174722276628H4382.823523629457Z"/></svg><span class="tag">Docs</span></a>
+<a class="search" href="/#every-section" data-index="/search.json?v=f40e5a6c91">Search the docs</a>
+<nav aria-label="Site"><a href="/getting-started/">Install</a><a href="/workspace-management/how-rules-work">Rules</a><a href="https://mandately.ai">mandately.ai</a></nav>
+</div></header>
+<div class="in layout">
+<nav class="side" aria-label="Docs"><p><a href="/getting-started/">Getting started</a></p><ul><li><a href="/getting-started/what-mandately-is">What Mandately is</a></li><li><a href="/getting-started/start-from-nothing">Start from nothing</a></li><li><a href="/getting-started/on-a-multica-you-run">On a Multica you run</a></li><li><a href="/getting-started/your-first-week">Your first week</a></li><li><a href="/getting-started/turn-your-rules-on">Turn your rules on</a></li><li><a href="/getting-started/your-teams-machines">Your team&#x27;s machines</a></li><li><a href="/getting-started/remove-it">Remove it</a></li></ul><p><a href="/intake/">Intake</a></p><ul><li><a href="/intake/how-work-comes-in">How work comes in</a></li><li><a href="/intake/write-a-request">Write a request</a></li><li><a href="/intake/impact-classes">Impact classes</a></li><li><a href="/intake/consent">Consent</a></li><li><a href="/intake/asks">Asks</a></li><li><a href="/intake/answer-what-waits-for-you">Answer what waits for you</a></li><li><a href="/intake/likely-duplicates">Likely duplicates</a></li></ul><p><a href="/planning/">Planning</a></p><ul><li><a href="/planning/projects-and-outcome-lists">Projects and outcome lists</a></li><li><a href="/planning/stages-and-milestones">Stages and milestones</a></li><li><a href="/planning/playbooks">Playbooks</a></li><li><a href="/planning/kinds-of-work">Kinds of work</a></li><li><a href="/planning/plans-and-items">Plans and items</a></li><li><a href="/planning/three-checks">Three checks</a></li><li><a href="/planning/appetite-and-zoom">Appetite and zoom</a></li></ul><p><a href="/work-and-ships/">Work and ships</a></p><ul><li><a href="/work-and-ships/who-starts-first">Who starts first</a></li><li><a href="/work-and-ships/builders-and-the-runner">Builders and the runner</a></li><li><a href="/work-and-ships/steps-for-a-person">Steps for a person</a></li><li><a href="/work-and-ships/landing">Landing</a></li><li><a href="/work-and-ships/ships-and-the-daily-departure">Ships and the daily departure</a></li><li><a href="/work-and-ships/roll-back-or-forward">Roll back or forward</a></li><li><a href="/work-and-ships/incidents">Incidents</a></li><li><a href="/work-and-ships/the-shift">The shift</a></li><li><a href="/work-and-ships/test-boxes">Test boxes</a></li></ul><p><a href="/reviews/">Reviews</a></p><ul><li><a href="/reviews/how-a-change-merges">How a change merges</a></li><li><a href="/reviews/the-reviewer">The Reviewer</a></li><li><a href="/reviews/the-owners-paths">The owner&#x27;s paths</a></li><li><a href="/reviews/the-steward">The Steward</a></li><li><a href="/reviews/review-rounds">Review rounds</a></li><li><a href="/reviews/rules-forming">Rules forming</a></li></ul><p><a href="/agents-and-automation/">Agents and automation</a></p><ul><li><a href="/agents-and-automation/agents-as-files">Agents as files</a></li><li><a href="/agents-and-automation/roles/">Roles</a></li><li class="sub"><a href="/agents-and-automation/roles/chief-of-staff">Chief of staff</a></li><li class="sub"><a href="/agents-and-automation/roles/planner">Planner</a></li><li class="sub"><a href="/agents-and-automation/roles/builder">Builder</a></li><li class="sub"><a href="/agents-and-automation/roles/conductor">Conductor</a></li><li class="sub"><a href="/agents-and-automation/roles/reviewer">Reviewer</a></li><li class="sub"><a href="/agents-and-automation/roles/merge-check">Merge check</a></li><li class="sub"><a href="/agents-and-automation/roles/integrator">Integrator</a></li><li class="sub"><a href="/agents-and-automation/roles/shipper">Shipper</a></li><li class="sub"><a href="/agents-and-automation/roles/minter">Minter</a></li><li class="sub"><a href="/agents-and-automation/roles/ops">Ops</a></li><li class="sub"><a href="/agents-and-automation/roles/doctor">Doctor</a></li><li><a href="/agents-and-automation/skills">Skills</a></li><li><a href="/agents-and-automation/mandatelys-tools">Mandately&#x27;s tools</a></li><li><a href="/agents-and-automation/loops">Loops</a></li><li><a href="/agents-and-automation/the-schedule">The schedule</a></li><li><a href="/agents-and-automation/zones-and-keys">Zones and keys</a></li><li><a href="/agents-and-automation/seats">Seats</a></li><li><a href="/agents-and-automation/the-wake-hook-and-the-brief">The wake hook and the brief</a></li></ul><p><a href="/insights/">Insights</a></p><ul><li><a href="/insights/the-three-numbers">The three numbers</a></li><li><a href="/insights/read-your-weekly-report">Read your weekly report</a></li><li><a href="/insights/how-reports-are-derived">How reports are derived</a></li><li><a href="/insights/the-baseline">The baseline</a></li><li><a href="/insights/what-needs-you">What needs you</a></li><li><a href="/insights/grafana-pages-and-slicing">Grafana pages and slicing</a></li><li><a href="/insights/spend-and-budgets">Spend and budgets</a></li><li><a href="/insights/peoples-time">People&#x27;s time</a></li></ul><p><a href="/integrations/">Integrations</a></p><ul><li><a href="/integrations/integrations">Integrations</a></li><li><a href="/integrations/multica">Multica</a></li><li><a href="/integrations/github">GitHub</a></li><li><a href="/integrations/alerts">Alerts</a></li><li><a href="/integrations/spend-sources">Spend sources</a></li><li><a href="/integrations/team-chat">Team chat</a></li><li><a href="/integrations/cloud-for-test-boxes">Cloud for test boxes</a></li><li><a href="/integrations/write-a-connection">Write a connection</a></li><li><a href="/integrations/other-tools-formats">Other tools&#x27; formats</a></li></ul><p><a href="/workspace-management/">Workspace management</a></p><ul><li><a href="/workspace-management/how-rules-work">How rules work</a></li><li><a href="/workspace-management/settings-and-where-a-value-comes-from">Settings and where a value comes from</a></li><li><a href="/workspace-management/people-and-rights">People and rights</a></li><li><a href="/workspace-management/the-app">The app</a></li><li><a href="/workspace-management/keep-export-and-verify">Keep, export and verify</a></li><li><a href="/workspace-management/retention">Retention</a></li><li><a href="/workspace-management/key-rotation-and-leaks">Key rotation and leaks</a></li><li><a href="/workspace-management/training-records">Training records</a></li><li><a href="/workspace-management/backups-and-restore">Backups and restore</a></li><li><a href="/workspace-management/security">Security</a></li><li><a href="/workspace-management/upgrades">Upgrades</a></li></ul><p><a href="/reference/">Reference</a></p><ul><li><a href="/reference/mand-commands">mand commands</a></li><li><a href="/reference/rules/">Rules files</a></li><li class="sub"><a href="/reference/rules/people">people.yml</a></li><li class="sub"><a href="/reference/rules/classes">classes.yml</a></li><li class="sub"><a href="/reference/rules/sensitive">sensitive.yml</a></li><li class="sub"><a href="/reference/rules/lifecycle">lifecycle.yml</a></li><li class="sub"><a href="/reference/rules/connections">connections.yml</a></li><li class="sub"><a href="/reference/rules/prices">prices.yml</a></li><li class="sub"><a href="/reference/rules/zones">zones.yml</a></li><li class="sub"><a href="/reference/rules/keys">keys.yml</a></li><li class="sub"><a href="/reference/rules/playbooks">playbooks.yml</a></li><li class="sub"><a href="/reference/rules/heals" aria-current="page">heals.yml</a></li><li class="sub"><a href="/reference/rules/selection">selection.yml</a></li><li class="sub"><a href="/reference/rules/schedule">schedule.yml</a></li><li class="sub"><a href="/reference/rules/shift">shift.yml</a></li><li class="sub"><a href="/reference/rules/ship">ship.yml</a></li><li class="sub"><a href="/reference/rules/routing">routing.yml</a></li><li class="sub"><a href="/reference/rules/guides">guides.yml</a></li><li><a href="/reference/words-and-levers">Words and levers</a></li><li><a href="/reference/health-findings">Health findings</a></li><li><a href="/reference/ledger-kinds">Ledger kinds</a></li><li><a href="/reference/report-measures">Report measures</a></li><li><a href="/reference/glossary">Glossary</a></li><li><a href="/reference/research">Research</a></li><li><a href="/reference/changelog">Changelog</a></li></ul></nav>
+<main id="main" class="doc">
+<h1>heals.yml</h1>
+<p><code>heals.yml</code> says what Mandately fixes by itself when the watch finds something wrong. Each thing <code>mand health</code> names is a finding, kept on the ledger by its kind and its subject: an issue, an ask, a step or a change. A heal is a row that reads one kind of finding and takes one action from Mandately's own list. It acts at most <code>max</code> times while the finding stands, and the record shows each time.</p>
+<p>The file is optional. Mandately's own rows heal a date written in an item's <code>after</code>, a request that holds its slot with no run, blocked work with no open ask, work no person moves, open work with no mover, a step whose run did not work, and an agent idle while work waits for it. Four more send work that is late, work nobody moves, a run that never started and a question asked again straight to the doctor and the owner. Eleven more read <a href="#work-that-does-not-flow">work that does not flow</a>, and one sends on <a href="#a-finding-no-row-reads">any other finding</a>. A file of yours adds its rows to those. A row of yours with the same name takes the place of Mandately's, and <code>off: true</code> turns Mandately's row off. A file of yours may also name commands of your own that a row runs, such as the script that takes a test box down.</p>
+<figure class="code file"><figcaption><span>.mandately/heals.yml</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">digest_at: &quot;08:30&quot;
+heals:
+  dated_after:
+    when: [finding_open, finding is dated_after, not on_hold]
+    then: set date
+    why: nothing waits on a date written in an after, and the start date keeps an item back
+  slots:
+    when: [finding_open, finding is slots, not paused, not on_hold]
+    then: wake Conductor
+    why: a request has held its slot with no agent&#x27;s run on it or under it
+    text: &quot;{issue} has held its slot with no agent&#x27;s run on it or under it. Move it on, park it with why, or give its slot back.&quot;
+    verify_min: 60
+  machine_held:
+    when: [finding_open, finding is machine_held, &#x27;held in [change, pass, more_lands, sub_issue, run, exit_check, unpassed]&#x27;, not paused, not on_hold]
+    then: wake Conductor
+    why: work that landed, or work in review no change names, has stood still in a state no person moves, and what holds its close is nothing a person must do
+    text: &quot;{work} has stood still in `{state}`. {holds} Do what it names, or say on it what it waits on.&quot;
+    verify_min: 60
+  late:
+    when: [finding_open, finding is late, not paused]
+    then: wake Conductor
+    why: work past its time limit
+    text: &quot;{issue} is past its time limit. Move it on, or say on it what it waits on.&quot;
+    max: 2
+    verify_min: 120
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]</code></pre></figure>
+<p>A row may run a command of your own, which Mandately's stack runs as a job:</p>
+<figure class="code file"><figcaption><span>.mandately/heals.yml</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">commands:
+  box_down:
+    run: tools/testbox/testbox.sh down {name}
+    object: [orphan_boxes]
+    why: an orphan test box costs money
+  reopen:
+    run: tools/pr.sh reopen {repo} {number}
+    object: [ci_unstarted]
+    undo: true
+consents:
+  - command: box_down
+    object: orphan_boxes
+    why: a test box with no open box row, up over an hour
+heals:
+  orphan_box:
+    when: [finding_open, finding is orphan_boxes]
+    then: run box_down
+    after_min: 60
+    why: a test box with no open box row
+  ci_kick:
+    when: [finding_open, finding is ci_unstarted]
+    then: run reopen
+    why: a pull request whose CI never started</code></pre></figure>
+<h2 id="change-it-in-the-app">Change it in the app</h2>
+<p>No screen holds <code>heals.yml</code> yet: Overview's line on Mandately's own health shows each heal as it acts, and Settings &gt; Files changes the file.</p>
+<p>Change it there, and the app opens the pull request. It waits for the owner's go, as every file in <code>.mandately/</code> does.</p>
+<h2 id="what-mandately-finds-about-itself">What Mandately finds about itself</h2>
+<p>Each alert Mandately raises about its own work is a finding, so a row may heal it:</p>
+<div class="table"><table><thead><tr><th>kind</th><th>what it finds</th></tr></thead><tbody><tr><td><code>failed_jobs</code></td><td>a job of your schedule that failed, had nothing to do, or missed its time</td></tr><tr><td><code>watch</code>, <code>failing_passes</code>, <code>slow_pass</code>, <code>unconnected</code></td><td>the watch gone quiet, failing, slow, or without a source</td></tr><tr><td><code>push_missed</code></td><td>changes on your board in the last day that the board's push did not tell the watch of, which it read on its next pass</td></tr><tr><td><code>stack</code></td><td>a service of your stack gone quiet: the scheduler, or the dashboards with no write for 45 minutes</td></tr><tr><td><code>isolation</code></td><td>the runner's isolation check found something, or went quiet</td></tr><tr><td><code>runner</code></td><td>a job on the runner's queue that no runner took within 2 minutes</td></tr><tr><td><code>boxes</code></td><td>a test box still up past its time</td></tr><tr><td><code>box_setup</code></td><td>a box check whose setup cannot ready a box, such as a missing script (exit 127)</td></tr><tr><td><code>orphan_boxes</code></td><td>a test box up with no open box row: one whose delete failed, or one your check reports</td></tr><tr><td><code>ci_unstarted</code></td><td>a change that passed its merge check and whose CI never started at its head</td></tr><tr><td><code>held_merges</code></td><td>a change whose merge waits for a box verdict that will not come, as its box setup was given up</td></tr><tr><td><code>unverdicted</code></td><td>a release candidate with no box verdict: its box could not be readied, or its own check ran past the time its box gives it. Each train is timed from its own check, never from the box of the train before</td></tr><tr><td><code>orphan_pulls</code></td><td>a pull request on no open work, as your check reports it</td></tr><tr><td><code>dirty_checkout</code></td><td>a shared checkout with changes in it, as your check reports it</td></tr></tbody></table></div>
+<p>Two more name what your doctor may do under a <a href="#the-doctor-s-grants">grant</a>:</p>
+<div class="table"><table><thead><tr><th>kind</th><th>what it finds</th></tr></thead><tbody><tr><td><code>unpushed_lands</code></td><td>a passed commit your git connection may not push, such as a change to a workflow file, which a person was asked to land</td></tr><tr><td><code>agents_differ</code></td><td>the agents on your board that differ from their files on main, as your <code>agents_differ</code> <a href="/reference/rules/lifecycle#reactions">reaction</a> last read them</td></tr></tbody></table></div>
+<p>Your own checks report the last three of the first table. A check of yours, run each hour by <a href="/agents-and-automation/the-schedule#the-jobs"><code>schedule.yml</code></a>, says what it found of one kind, the whole list each run:</p>
+<figure class="code shell"><figcaption><span>Terminal</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-bash">mand notice &quot;Test boxes up with no box row&quot; --found orphan_boxes --subject test-rec --subject test-x</code></pre></figure>
+<p>A subject the next list leaves out is found no more, and a list with no <code>--subject</code> says it found nothing. A list stands for 25 hours at most. Each subject's name is the finding's <code>{name}</code>, which a command may use.</p>
+<p>A product alert, such as a full disk, an expiring certificate or an error in Sentry, is the kind <code>alerts</code>. It stays with Ops through the <a href="/integrations/alerts">alerts connection</a>, which files its issue and gives it to Ops. Its finding says it is Ops', and no heal acts on it: the rules refuse a row or a command that names it.</p>
+<h2 id="what-happens-to-a-finding">What happens to a finding</h2>
+<ol><li>A pass of the watch finds it, and its row opens on the ledger.</li><li>Each row whose terms hold acts on it. The finding is <code>healing</code> while the action runs, then <code>verifying</code>.</li><li>The first pass that finds it no more resolves it. Nobody is told. A <code>slots</code> finding a row acted on stays while an agent's run goes on its work, often the run the row woke. Once that run ends, the finding is checked again, so one heal is one wake, however many runs follow it.</li><li>From <code>verify_min</code> minutes after the heal, a finding still there did not heal. It is <code>open</code> again, and the row heals it again, up to its <code>max</code>. A <a href="#when-a-command-runs"><code>run</code></a> heals once its command has run: until then the finding is not healed again or escalated.</li><li>Still there after the row's last heal, it is <code>escalated</code>, once while it stands. It goes to who the row's <code>escalate</code> names, in order.</li><li>Each role of your register in that list is woken on the finding's issue, such as your doctor. A role your register does not have, has with no agent, or whose agent is not on your board, is passed by.</li><li>The people who hold each right in that list, such as <code>owner</code>, read it in the next daily digest in your team chat, at <a href="#digest-at"><code>digest_at</code></a>. A role woken first has the row's <code>verify_min</code> before then.</li></ol>
+<p>Each heal is recorded on the finding's row, with what it did. A heal that had nothing to do, or that your board cannot make, says so on the record and counts as one of its times. A write your board refused is tried again on the next pass, and nothing is recorded until it is made. Each heal that did not hold, each move to <code>escalated</code> and each role woken is recorded too. The row keeps <code>failing_since</code>, when the first heal of the spell did not hold, and <code>streak</code>, how many in a row did not. A finding that clears and comes back starts a new spell, and goes on again only once its new heals fail.</p>
+<p><a href="/workspace-management/the-app#overview">Overview</a>'s Healing, last 7 days, shows the heals and how many held, the time to heal, how many went on and the repeats filed, then each finding a heal is working on or that went on. Each opens its own page, with where its spell stands and every move on its row, newest first.</p>
+<h2 id="blocked-work-with-no-open-ask">Blocked work with no open ask</h2>
+<p>One of Mandately's rows reads <a href="/reference/rules/lifecycle#work-that-does-not-flow"><code>blocked_unasked</code></a>:</p>
+<figure class="code file"><figcaption><span>Mandately&#x27;s own row</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">heals:
+  blocked_unasked:
+    when: [finding_open, finding is blocked_unasked, not paused, not on_hold]
+    then: wake assignee
+    why: blocked work no open ask holds, often after the role a `to` ask went to answered it
+    text: &quot;{issue} is blocked with no open ask, as the watch has found since {since}. If a person must decide, ask them with `ask`. If it waits on another issue, set that issue in its `after` and move it out of blocked: that issue&#x27;s close wakes it. Otherwise move it on.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, after own, set date]</code></pre></figure>
+<p>Work most often stands like this after a builder asked a role, such as <code>to: Conductor</code>, and set its work <code>blocked</code>. The role's answer closes the ask within minutes. If that answer leaves the work waiting on another issue or a run, nothing holds it, and nobody moves it. The row wakes the agent that holds the work, with the ways out. An hour on, a finding still there goes to the doctor, then the owner's digest.</p>
+<p>Mandately never moves work out of <code>blocked</code> itself: the agent or the role that answered moves it.</p>
+<h2 id="a-step-that-did-not-work">A step that did not work</h2>
+<p>One of Mandately's rows reads <a href="/reference/rules/lifecycle#work-that-does-not-flow"><code>failed_steps</code></a>:</p>
+<figure class="code file"><figcaption><span>Mandately&#x27;s own row</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">heals:
+  failed_steps:
+    when: [finding_open, finding is failed_steps, not paused, not on_hold]
+    then: wake filer
+    why: a person&#x27;s step ran on their machine and did not work, so its command needs fixing
+    text: &quot;{step}, the step you filed for {request}, ran on its person&#x27;s machine and did not work: {exit}. ...&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]</code></pre></figure>
+<p>A person runs a step's command on their own machine with <code>mand runner steps</code>. When the command exits other than 0, or its output lacks the text the step's <code>expect</code> names, the step stays open on their Inbox. The runner sends only the result: the exit code and whether the expected text was there. The output never leaves the person's machine, not even with its secrets cut out. Running the command again shows it.</p>
+<p>The row wakes the agent that filed the step, on the step. It names the command, its exit code and what it expected. It says the person can run the command in their own terminal to see what it prints. It asks the agent to fix the command, file the step again and cancel the old one. Once the old step closes, or a run of it works, the finding clears. An hour on, a finding still there goes to the doctor, then the owner's digest. A step a person filed wakes nobody, and goes straight on after that hour.</p>
+<p>The <code>step</code> tool also refuses the commands <a href="/reference/rules/lifecycle#step-refuse"><code>step.refuse</code></a> names as they are filed, such as a command that posts its own output to the board, or a <code>; rm</code> after the command, which hides its exit code.</p>
+<h2 id="an-agent-idle-with-work">An agent idle with work</h2>
+<p>Two of Mandately's rows read <a href="/reference/rules/lifecycle#agents-idle-with-work"><code>idle_with_work</code></a>, in order:</p>
+<figure class="code file"><figcaption><span>Mandately&#x27;s own rows</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">heals:
+  idle_with_work:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: give work
+    why: an agent with a free slot has no run while work waits that nothing a person set holds
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+  idle_wake:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: wake Conductor
+    why: the agent is still idle with work waiting after the places in progress were freed and the next requests admitted
+    after_min: 30
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]</code></pre></figure>
+<p>The first frees the places held by work that waits on no agent and admits the next requests. The same pass gives out their items, so the next pass finds the agent with work or a run. Still idle 30 minutes on, the second wakes your Conductor on your control issue. An hour after that, the finding goes to the doctor, then the owner's digest, with what holds the work.</p>
+<p>By hand, the doctor may only do what the rows' <a href="#by-hand"><code>by_hand</code></a> names: wake your Conductor, which goes to your control issue as the finding is about an agent, not an issue, or clear a wait. It does neither while a hold a person set stands.</p>
+<h2 id="work-that-does-not-flow">Work that does not flow</h2>
+<p>Mandately's own rows read each kind of <a href="/reference/rules/lifecycle#work-that-does-not-flow">work that does not flow</a> that an action fixes, and send the rest on to the doctor, then the owner's digest:</p>
+<div class="table"><table><thead><tr><th>kind</th><th>Mandately's row does</th></tr></thead><tbody><tr><td><code>own_item_waits</code></td><td><code>after own</code>: makes the items a wait names under the work its <code>after</code>, and takes the wait off when it names nothing else. A wait that also names a person stays. An open ask in the <code>after</code> is found no more, so a wait on the person it asked clears the finding on the next pass.</td></tr><tr><td><code>stale_waits</code></td><td><code>clear wait</code>: takes off the wait whose reason ended. A wait that names a person, an agent or a day still to come is not found, so it stays on, whatever the issues it cites say.</td></tr><tr><td><code>dated_waits</code></td><td><code>set date</code>: opens a person's wait with the one day still to come it names, as <code>2026-12-10: &lt;its words&gt;</code>, so the work waits for that day. A wait that names several such days, or a person beside its day, stays as it is. Half an hour after it was first seen, the row <code>dated_wait_days</code> wakes your Conductor on it, naming the days.</td></tr><tr><td><code>finished_open</code></td><td><code>wake Conductor</code>: tells your Conductor what holds the close of a request whose items are all closed</td></tr><tr><td><code>ask_issues</code></td><td><code>close ask</code>: closes the issue of an ask that is over. An open ask whose issue closed goes on.</td></tr><tr><td><code>freed_waits</code></td><td><code>give work</code>: admits the next requests, so the request whose wait ended takes a place in progress back</td></tr><tr><td><code>idle_wakes</code></td><td>sends it on half an hour after first seen</td></tr><tr><td><code>held_admissions</code></td><td>sends it on an hour after first seen</td></tr><tr><td><code>asked_again</code></td><td>sends it on an hour after first seen</td></tr><tr><td><code>unpushed_lands</code></td><td><code>run land_push</code>: lands it as your doctor, under its <a href="#the-doctor-s-grants">grant</a></td></tr><tr><td><code>agents_differ</code></td><td><code>run agents_push</code>: pushes the agent files on main to your board as your doctor, under its grant</td></tr></tbody></table></div>
+<p>With no grant, the last two run nothing and ask nobody: a person was asked already. A heal that did not hold goes on 30 minutes later, or 60 for <code>finished_open</code>, <code>unpushed_lands</code> and the Conductor's wake on <code>dated_waits</code>. Each row names <code>escalate: [doctor, owner]</code>, and the doctor may do by hand what its <code>by_hand</code> names. Read each row under <a href="#the-default">The default</a>.</p>
+<p>By hand, the doctor may do this on the kinds that go straight on, or whose command needs its grant:</p>
+<div class="table"><table><thead><tr><th>kind</th><th><code>by_hand</code></th><th>what it is for</th></tr></thead><tbody><tr><td><code>held_admissions</code></td><td><code>look again</code>, <code>wake Conductor</code></td><td>read the request on your board again once its fact is set, or tell your Conductor what it lacks</td></tr><tr><td><code>asked_again</code></td><td><code>close ask</code>, <code>wake Conductor</code></td><td>close the issue of the ask once it is over, or tell your Conductor the answer a person gave before</td></tr><tr><td><code>agents_differ</code></td><td><code>look again</code></td><td>read your board's agents again after a push by hand, rather than wait for the next timed read</td></tr><tr><td><code>unpushed_lands</code></td><td>none</td><td>only landing the commit clears it, and only <code>run land_push</code> under the doctor's grant does that</td></tr><tr><td><code>other_kinds</code></td><td><code>look again</code>, <code>wake Conductor</code></td><td>read it again, or tell your Conductor</td></tr></tbody></table></div>
+<p>A <code>run</code> by hand is held to the doctor's <a href="#the-doctor-s-grants">grant</a>, not to <code>by_hand</code>. So the doctor may still <code>run agents_push</code> or <code>run land_push</code> under its grant.</p>
+<h2 id="a-finding-no-row-reads">A finding no row reads</h2>
+<p>A finding that no row reads goes on by itself, so none is ever silent. That is a finding of a kind no row names, such as a new kind, and a finding whose kind has rows that all leave it out by their <code>when</code>. Mandately's row <code>other_kinds</code> reads <code>finding is other</code>:</p>
+<figure class="code file"><figcaption><span>Mandately&#x27;s own row</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">heals:
+  other_kinds:
+    when: [finding_open, finding is other, not paused]
+    then: escalate
+    why: no other row reads it
+    after_min: 60
+    escalate: [doctor, owner]</code></pre></figure>
+<p><code>other</code> stands for each finding that no other row reads, your rows included. Nobody chose a time for those findings, so the row waits the normal time of each one's kind: of that kind's past times that cleared on their own, 9 in 10 cleared within it (<a href="/reference/rules/lifecycle#repeats"><code>repeats.normal</code></a>). It waits at least its <code>after_min</code>, an hour, and a kind with too little history waits just that. Past it, a finding goes to the doctor, then to the owner's digest. So a kind that clears by itself stays quiet, and one that outlasts its normal time goes on. The doctor's wake says how long the finding has stood against its normal time, and what its row lets the doctor do by hand. Three groups are left out, as a person hears of them another way:</p>
+<ul><li>a product alert, <code>alerts</code>, which is Ops';</li><li>a kind that a notice of its own tells, such as <code>failed_jobs</code> or <code>watch</code>;</li><li>a word a person said that stands, such as a <code>hold</code> on your control issue.</li></ul>
+<p>To change it, write a row named <code>other_kinds</code> in your file. To turn it off, give it <code>off: true</code>. A row of yours that reads a finding takes it out of <code>other</code>. Each finding it sends on starts one run of your doctor.</p>
+<h2 id="the-doctor-s-grants">The doctor's grants</h2>
+<p>The doctor runs a command only under a grant: an <code>action: heal &lt;command&gt; on &lt;kind&gt;</code> line of its standing consent in <a href="/workspace-management/people-and-rights#consent">people.yml</a>. Mandately's own commands cover what a person does most often by hand:</p>
+<div class="table"><table><thead><tr><th>command</th><th>runs</th><th>on</th></tr></thead><tbody><tr><td><code>agents_push</code></td><td><code>mand agents push</code></td><td><code>agents_differ</code></td></tr><tr><td><code>land_push</code></td><td><code>mand runner land --issue {issue} --sha {sha} --repository {repo}</code></td><td><code>unpushed_lands</code></td></tr><tr><td><code>mand_read</code></td><td><code>mand</code>, followed by the doctor's own words</td><td>any kind</td></tr></tbody></table></div>
+<p><code>agents_push</code> and <code>land_push</code> are <a href="#grant-only"><code>grant_only</code></a>: Mandately's rows run them as the doctor at once, and with no grant they run nothing. <code>land_push</code> lands the commit with the doctor's own key, <code>MANDATELY_DOCTOR_GITHUB_TOKEN</code>. Its change then waits for its merge check like any other, so a workflow file still waits for the owner's <code>go</code>. <code>mand_read</code> <a href="#reads">only reads</a>: a grant may name it <code>on any</code>, such as <code>action: heal mand_read on any</code>. The doctor then runs <code>run mand_read ledger --kind ask</code>, or another verb that only reads.</p>
+<h2 id="the-doctor-sorts-it">The doctor sorts it</h2>
+<p>The doctor is the default role that may <code>heal</code>: name your agent for it in your register (<a href="/agents-and-automation/roles/doctor">The doctor</a>). Woken on a finding, it sorts it with Mandately's <code>heal</code> tool, and the record shows each sort:</p>
+<ul><li><code>wait</code>: a real wait. It writes what the work waits on in the issue's <code>waits_on</code> mark, so the finding clears. A wait on a day (its words name one, such as 10 Dec, and no person and no open issue) is written with the day first, as <code>2026-12-10: ...</code>, so the work waits until that day and goes on it.</li><li><code>upkeep</code>: one act the row's <a href="#by-hand"><code>by_hand</code></a> names, such as <code>clear wait</code> or <code>wake Conductor</code>.</li><li><code>person</code>: what a person must do. The next digest names the finding with the doctor's words.</li><li><code>defect</code>: its escape class first, <code>one-off</code>, <code>repeated</code> with its two real instances, or <code>design</code>. The next digest names it too.</li></ul>
+<p>The tool refuses, and changes nothing, when the run's agent acts as no role that may <code>heal</code>, when the act is not one the row names, when it is <code>cancel step</code>, when a <code>hold</code>, <code>pause</code> or <code>stop</code> a person said stands on the work, or when the words are a command only a person says, such as <code>release</code>. A fix by hand that did not hold stays <code>escalated</code>, so the digest still names it. A <code>wait</code> or an <code>upkeep</code> counts as a heal on the finding. When one kind is fixed by hand the same way again and again, Mandately files a request for a row itself (<a href="/reference/rules/lifecycle#repeats"><code>repeats</code></a>), so the doctor counts nothing. The <code>propose</code> tool still takes <code>.mandately/heals.yml</code> from the doctor's run alone.</p>
+<h2 id="the-daily-digest">The daily digest</h2>
+<p>Once a day, at <a href="#digest-at"><code>digest_at</code></a>, your team chat gets one notice, <code>finding.digest</code>, never one for each finding. It names each finding that went on to people since the digest before and still stands: since when, the heals that did not hold, who was woken first and whose word it waits for. Where a finding knows what holds it, such as a <code>pause</code> a person said, the line says that too, and so do the doctor's words for a person's piece or a defect. A finding that cleared before the digest is left out. When none is left, there is no digest that day. Your <a href="/integrations/team-chat">notice rules</a> can hold it, as for any notice.</p>
+<p>Heals ask the same <code>writes</code> rows as every other write: while writes are off, and in the watch week, nothing is changed. A <code>pause</code> or a <code>hold</code> holds a row that names it, such as <code>not paused</code>. The loop breaker in <code>selection.yml</code> stops a wake that keeps starting one agent on one issue.</p>
+<h2 id="settings">Settings</h2>
+<h3 id="heals"><code>heals</code></h3>
+<p>Each row by its own name, such as <code>dated_after</code>. A finding is read by each row in the file's order: Mandately's rows first, then yours.</p>
+<h3 id="when"><code>when</code></h3>
+<p>The terms that must all hold, in a list:</p>
+<ul><li><code>finding_open</code> first: a finding stands.</li><li><code>finding is &lt;kind&gt;</code>, or <code>finding in [&lt;kinds&gt;]</code>: the kinds of finding it reads, as <code>mand health --json</code> names them, such as <code>dated_after</code>, <code>slots</code> or <code>late</code>. Every row names at least one, and never <code>alerts</code>, which is Ops'. <code>finding is other</code> reads <a href="#a-finding-no-row-reads">each finding no other row reads</a>. It stands alone, and such a row runs no command.</li><li><code>work is &lt;state&gt;</code>, or <code>work in [&lt;states&gt;]</code>: optional, the state of the finding's issue.</li><li><code>route is &lt;route&gt;</code>, or <code>route in [&lt;routes&gt;]</code>: optional, how Mandately routed the finding's issue: <code>request</code>, <code>item</code>, <code>host</code> (host-session work), <code>ask</code> or <code>step</code>. The default pack's <code>unclear</code> rows read it: host work goes back to your Inbox, and other work wakes your Conductor.</li><li><code>held in [&lt;holds&gt;]</code>, <code>held is &lt;hold&gt;</code> or <code>held only [&lt;holds&gt;]</code>: optional, what holds the close of the finding's issue once its change merged, by the names of your <a href="/reference/rules/lifecycle#landing"><code>landing</code></a> holds, as a reaction's <code>held</code> reads them. Work whose change has not merged holds none of them, so such a row leaves it alone: the default pack's <code>machine_held</code> row wakes your Conductor only about work that landed, where a state's own limits and rules name nothing else. One more hold comes from the finding itself: <code>unpassed</code>, work in review that no change names, whose review run ended without <a href="/reviews/the-reviewer#pass-work-with-nothing-to-land">passing it with nothing to land</a> or sending it back. The default pack's <code>machine_held</code> row reads it too, and its <code>{holds}</code> asks your Conductor to pass the work so or send it back.</li><li>The holds it waits behind, each after <code>not</code>, such as <code>not paused</code> or <code>not on_hold</code>: the holds a reaction in <a href="/reference/rules/lifecycle"><code>lifecycle.yml</code></a> may name.</li></ul>
+<h3 id="then"><code>then</code></h3>
+<p>The one action it takes. <code>escalate</code> takes none of its own: the finding goes straight on to who <a href="#escalate"><code>escalate</code></a> names, <code>after_min</code> minutes after it was first seen. Use it for a kind no action fixes.</p>
+<div class="table"><table><thead><tr><th><code>then</code></th><th>what it does</th></tr></thead><tbody><tr><td><code>wake &lt;whom&gt;</code></td><td>wakes a role of your register, <code>holder</code> (who holds the issue, else the issue above it), <code>assignee</code> or <code>filer</code> (the agent that filed the issue, such as a step's), on the finding's issue, and tells them the row's <code>text</code>. A finding with no issue wakes them on your control issue.</td></tr><tr><td><code>clear wait</code></td><td>takes the issue's <code>waits_on</code> mark off, so those words hold it no more</td></tr><tr><td><code>after own</code></td><td>makes the issue's own items, named in its <code>waits_on</code> mark, its <code>after</code>, and takes the mark off when it names nothing else</td></tr><tr><td><code>set date</code></td><td>moves the dates the issue's <code>after</code> names to its <code>until</code> mark, the day it may start, unless that mark holds a later day. It also opens a person's wait that names one day still to come, with no open work holding it, with that day.</td></tr><tr><td><code>close ask</code></td><td>closes the issue of an ask that is answered or moot</td></tr><tr><td><code>cancel step</code></td><td>moves a person's step to your board's cancelled status, as its reason ended</td></tr><tr><td><code>look again</code></td><td>drops a read Mandately keeps that found nothing, so the next pass reads it again</td></tr><tr><td><code>rerun check</code></td><td>runs the box check of the finding's change again at its head, once per head</td></tr><tr><td><code>put back</code></td><td>puts host-session work a session took and left back on the owner's Inbox, as host work nobody took. It stays there until a session takes it again.</td></tr><tr><td><code>give work</code></td><td>for an agent idle with work: frees each place in progress the finding names whose request's work waits on no agent, and admits the next requests. The same pass then gives out their items.</td></tr><tr><td><code>run &lt;command&gt;</code></td><td>runs a command of yours from <a href="#commands"><code>commands</code></a> on the finding's subject, as a job of your stack, within <a href="#when-a-command-runs">the limits below</a></td></tr><tr><td><code>escalate</code></td><td>no heal: sends the finding on to who <code>escalate</code> names</td></tr></tbody></table></div>
+<p>The marks are the ones your <a href="/reference/rules/playbooks#marks"><code>playbooks.yml</code></a> names.</p>
+<h3 id="why"><code>why</code></h3>
+<p>Why the row acts, in a few words. Every row says why.</p>
+<h3 id="text"><code>text</code></h3>
+<p>For <code>wake</code>: what the woken agent or person is told. It may name <code>{issue}</code>, <code>{kind}</code>, <code>{subject}</code>, <code>{since}</code> (when the finding was first seen), <code>{attempt}</code> and <code>{max}</code>. A row that reads only <code>machine_held</code> may also name <code>{work}</code>, the issue or deploy, <code>{state}</code>, the state it stands in, and <code>{holds}</code>, a sentence that says what holds its close, such as a phase's <a href="/reference/rules/lifecycle#landing"><code>exit_check</code></a>. A row that reads only <code>failed_steps</code> may also name <code>{step}</code>, the step, <code>{request}</code>, its request, <code>{command}</code>, the command that ran, as a code block of its own, <code>{exit}</code>, its exit code, and <code>{expected}</code>, what it expected. None of these holds the command's output, which stays on the person's machine. Without <code>text</code>, the wake says the finding's kind, its subject and the row's <code>why</code>.</p>
+<h3 id="after-min"><code>after_min</code></h3>
+<p>How many minutes after the finding was first seen the row acts, and between two of its heals. Without it, on the first pass that reads the finding. Or <code>normal</code>: the kind's normal time from its own history (<a href="/reference/rules/lifecycle#repeats"><code>repeats.normal</code></a>), at least <code>repeats.min_open_min</code>. None of Mandately's own rows waits <code>normal</code>: each one's minutes were chosen for its kind.</p>
+<figure class="code file"><figcaption><span>.mandately/heals.yml</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml">heals:
+  twin:
+    when: [finding_open, finding is twins, not paused]
+    then: wake Conductor
+    why: two issues look alike
+    after_min: normal</code></pre></figure>
+<h3 id="max"><code>max</code></h3>
+<p>How many times it heals while the finding stands. Without it, once. A finding that clears and comes back starts again from none.</p>
+<h3 id="verify-min"><code>verify_min</code></h3>
+<p>How many minutes after a heal the finding must be gone. Until then no heal comes again. Without it, the next pass reads whether it cleared. For a <code>run</code>, the minutes start when your stack ran the command, or when its ask closed with no run. It is also how long the roles in <code>escalate</code> have, once woken, before the digest names the finding.</p>
+<h3 id="escalate"><code>escalate</code></h3>
+<p>Who a finding still there after the row's last heal goes to, in order: a role of your register, such as <code>doctor</code>, then a right of <a href="/workspace-management/people-and-rights"><code>people.yml</code></a>, such as <code>owner</code>. Each role is woken on the finding's issue once while it stands, told the finding, its heals and what it may do. Each right reads it in the daily digest. Without it, the finding goes to nobody and stays on <code>mand health</code>. A row that does <code>escalate</code> names it.</p>
+<h3 id="by-hand"><code>by_hand</code></h3>
+<p>What a role the finding goes to, such as the doctor, may do on it by hand with the <code>heal</code> tool: <code>wake &lt;role&gt;</code> (a role of your register, told what the doctor says, on the finding's issue or else your control issue), <code>clear wait</code>, <code>after own</code>, <code>set date</code>, <code>close ask</code>, <code>look again</code> or <code>rerun check</code>. Without it, the row's own <code>then</code>, when it is one of those. <code>cancel step</code> is never done by hand: a person's step is theirs to close. A row that does <code>escalate</code> with no <code>by_hand</code> lets a role do nothing by hand, so it records a wait or tells a person.</p>
+<h3 id="digest-at"><code>digest_at</code></h3>
+<p>When the daily digest goes to your team chat, as <code>&quot;HH:MM&quot;</code> in your time zone (<code>timezone</code> in <a href="/workspace-management/people-and-rights"><code>people.yml</code></a>). Mandately's own rows set <code>&quot;09:00&quot;</code>. Beside the findings, it lists each command the doctor ran under its grants that day, with the grant and the doctor's reason.</p>
+<h3 id="off"><code>off</code></h3>
+<p><code>true</code> on a row with the name of one of Mandately's rows turns that row off.</p>
+<h3 id="title-and-does"><code>title</code> and <code>does</code></h3>
+<p>Optional words for a person: the row's name, such as Date in an after, and one line on what it does. Without them, the row's own name and its action say it.</p>
+<h3 id="commands"><code>commands</code></h3>
+<p>Your own commands a row may <code>run</code>, each by its name, such as <code>box_down</code>. Mandately's stack runs each one as a job: the scheduler that runs your schedule takes it within a minute, or the stack's watch service where no scheduler keeps running. It never runs in an agent's container. Each run's end, its exit code and its last lines, goes on the finding's record.</p>
+<h4 id="run"><code>run</code></h4>
+<p>The command, run in your rules' checkout as written, with no shell. A word may name <code>{subject}</code>, <code>{issue}</code>, <code>{kind}</code>, or a name the finding gives, such as <code>{name}</code> for a box, or <code>{repo}</code>, <code>{number}</code> and <code>{sha}</code> for a change. Each name fills one word alone, so a value never splits into two. A value that is empty or starts with <code>-</code> runs nothing.</p>
+<h4 id="object"><code>object</code></h4>
+<p>The kinds of finding it may act on, such as <code>[orphan_boxes]</code>. The finding's subject is its object. A row may run it only on these kinds. A command that <a href="#reads">only reads</a> may leave it out, and then acts on any kind.</p>
+<h4 id="grant-only"><code>grant_only</code></h4>
+<p><code>true</code> when only the doctor runs it, under its grant. It never runs as your stack and never asks a person, as your own rules ask them already. With no grant, its heal says nothing ran, and the finding goes on as its row says.</p>
+<h4 id="reads"><code>reads</code></h4>
+<p><code>true</code> when it runs a <code>mand</code> verb that changes nothing: <code>health</code>, <code>ledger</code>, <code>headline</code> or <code>report</code>, never with <code>--push</code> or a short start of it such as <code>--pu</code> or <code>--p</code>, which <code>mand</code> reads as <code>--push</code>. Your rules refuse it on any other command. A grant may name such a command <code>on any</code> kind, and the doctor may add words of its own after its name, such as <code>run mand_read ledger --kind ask</code>. Those words are held to the same verbs.</p>
+<h4 id="undo"><code>undo</code></h4>
+<p><code>true</code> when what it does can be undone, such as reopening a pull request. Leave it out when it cannot be undone.</p>
+<h4 id="by"><code>by</code></h4>
+<p>The right of <a href="/workspace-management/people-and-rights"><code>people.yml</code></a> whose holders may run it, such as <code>owner</code> or <code>release</code>. They are asked when it asks. Without it, the owner.</p>
+<h4 id="prod"><code>prod</code></h4>
+<p><code>true</code> when it acts in production. It then always asks.</p>
+<h4 id="why-2"><code>why</code></h4>
+<p>What it is for, in a few words. An ask says it.</p>
+<h4 id="cost"><code>cost</code></h4>
+<p>What one run costs, such as <code>0.30 USD</code>. A command with a cost runs unasked only as the doctor, under its grant and within the <code>spend:</code> line a person set in its standing consent, and never past it. That holds by hand and by a row. Anywhere else it asks, even when it can be undone or a row of <code>consents</code> names it. Leave it out for a command that costs nothing.</p>
+<h3 id="consents"><code>consents</code></h3>
+<p>What a person agreed to once, so a command that cannot be undone runs without asking. Each row names one command and the one kind of finding it may act on:</p>
+<h4 id="command"><code>command</code></h4>
+<p>The command, by its name in <code>commands</code>.</p>
+<h4 id="object-2"><code>object</code></h4>
+<p>The one kind of finding it may act on unasked, one of the command's own.</p>
+<p>Its <code>why</code> says in words what was agreed, such as "a test box with no open box row, up over an hour". The file changes by pull request like any rule, so the consent is recorded where the change merged.</p>
+<p>The doctor's grant is another way: an <code>action: heal &lt;command&gt; on &lt;kind&gt;</code> line under the doctor's agent in <a href="/workspace-management/people-and-rights#consent">people.yml <code>consent</code></a>, such as <code>action: heal box_down on orphan_boxes</code>. A command a grant names runs as the doctor, with its own key, and never as your stack: read <a href="/agents-and-automation/roles/doctor#what-it-runs-under-its-grants">What it runs under its grants</a>. Only a command that <a href="#reads">only reads</a> may be granted <code>on any</code> kind.</p>
+<h3 id="when-a-command-runs">When a command runs</h3>
+<p>The limits read in this order, as the consent rules do:</p>
+<ol><li>A command with <code>prod: true</code> asks, every time.</li><li>A command with a <a href="#cost"><code>cost</code></a> never runs as your stack unasked: only step 5 runs it.</li><li>A command that can be undone runs.</li><li>A command that cannot be undone runs where a row of <code>consents</code> names it and the finding's kind.</li><li>Where the doctor's grant names the command and the finding's kind, it runs as the doctor: its never list first, then its cap. Its act is a <code>doctor</code> row on the ledger, in the next daily digest. When the never list or the cap stops it, it asks.</li><li>Anywhere else it asks once in the finding's spell.</li></ol>
+<p>The ask goes to the holders of the command's <code>by</code>, on an issue Mandately files for it alone. So a <code>go</code> there merges no change, and a <code>hold</code> there holds nothing else. Its replies are <code>go</code>, which runs it once on the next pass, and <code>hold</code>, which runs nothing. A finding that clears first closes its ask as moved, and nothing runs. Once the ask closes, its issue closes too.</p>
+<p>The doctor may also run a command by hand on a finding that went on to it, under its own grant: read <a href="/agents-and-automation/roles/doctor#what-it-runs-under-its-grants">What it runs under its grants</a>.</p>
+<p>While the ask waits for its answer, or the command waits for your stack to run it, the finding waits too. It is not healed again or escalated, however long that takes. Its <a href="#verify-min"><code>verify_min</code></a> starts once the command has run, or once the ask closed with no run.</p>
+<h3 id="format"><code>format</code></h3>
+<p>The layout the file is written in. Leave it out, or as <code>mand upgrade</code> writes it.</p>
+<h2 id="the-default">The default</h2>
+<figure class="code file"><figcaption><span>.mandately/heals.yml</span><button class="copy" type="button" hidden>Copy</button></figcaption><pre><code class="language-yaml"># Heals: what Mandately fixes by itself when the watch finds something wrong. Each finding `mand health` names is kept
+# on the ledger by its kind and subject (an issue, an ask, a step or a change), from when a pass first finds it until a
+# pass finds it no more. A row here reads one kind of finding and takes one action from Mandately&#x27;s own list, at most
+# `max` times while the finding stands. The finding is `healing` while the action runs, then `verifying`: the watch&#x27;s
+# passes read whether it cleared, and from `verify_min` minutes after the heal a finding still there is healed again,
+# up to `max`. A finding still there after its row&#x27;s last heal goes on, once while it stands, to who the row&#x27;s
+# `escalate` names, in order: a role of your register an agent acts as (the doctor) is woken on it, and the people who
+# hold a right of people.yml (the owner) read it in one digest a day, at `digest_at` in your time zone.
+#
+# A finding no row reads goes on by itself, so none is ever silent: the row `other_kinds` reads `finding is other`, which
+# stands for each finding no other row reads, yours included: one of a kind no row names, such as a new kind, and one
+# whose kind&#x27;s rows all leave it out by their `when`. It waits the normal time of each one&#x27;s kind: 9 in 10 of that kind&#x27;s
+# past times that cleared on their own cleared within it (lifecycle.yml `repeats.normal`). It waits at least its
+# `after_min`, and a kind with too little history waits just that. So a finding that clears by itself stays quiet, and
+# one that outlasts its normal time goes on. A kind a person hears of another way is left out: a product alert, which
+# is Ops&#x27;, a kind a notice of its own tells (such as a failed job), and a word a person said that stands (such as a
+# `hold`). Turn it off with `off: true`, or read a finding in a row of your own.
+#
+# `after_min` is the minutes a row waits after the finding was first seen, or `normal`: the kind&#x27;s normal time, at least
+# lifecycle.yml `repeats.min_open_min`. No row here waits `normal`: each row&#x27;s minutes were chosen for its kind.
+#
+# What a row may do (`then`):
+#   wake &lt;whom&gt;   wake a role of your register, `holder`, `assignee` or `filer` (the agent that filed it) on the
+#                 finding&#x27;s issue, with the row&#x27;s `text`
+#   clear wait    take the issue&#x27;s `waits_on` mark off, so those words hold it no more
+#   after own     make the issue&#x27;s own items its `waits_on` mark names its `after`, and take the mark off
+#   set date      move the dates its `after` names to its `until` mark, the day it may start, and open a person&#x27;s
+#                 wait with the one day still to come it names, so it waits for that day
+#   close ask     close an answered ask&#x27;s own issue
+#   cancel step   cancel a person&#x27;s step whose reason ended
+#   look again    drop a read Mandately keeps that found nothing, so the next pass reads it again
+#   rerun check   run the box check of the finding&#x27;s change again at its head
+#   give work     free the places in progress held by work that waits on no agent and admit the next requests; the
+#                 same pass then gives out their items
+#   put back      put host-session work a session took and left back on the owner&#x27;s Inbox, to take again
+#   run &lt;command&gt; run a command of your own from `commands` on the finding&#x27;s subject, as a job of your stack
+#   escalate      no heal of its own: the finding goes straight to who `escalate` names
+#
+# A role a finding goes to (the doctor) sorts it with Mandately&#x27;s `heal` tool, and may do on it by hand only what its
+# row&#x27;s `by_hand` names, or else the row&#x27;s own `then`: never `cancel step`, as a person&#x27;s step is theirs. A `run` by
+# hand is held to the doctor&#x27;s grant, not to `by_hand`. So `unpushed_lands` names no act: landing the commit is the
+# one thing that clears it, and only `run land_push` under that grant does it.
+#
+# A heals.yml of your own in .mandately/ adds its rows to these: a row of the same name replaces this file&#x27;s, and
+# `off: true` on it turns that row off. It may name your own `commands`, each with what it acts on, whether it can be
+# undone and who may run it, and `consents`, the commands a person agreed may run unasked on one kind of finding. One
+# that can be undone runs; one that cannot runs under such a consent, else asks once; one in production always asks.
+# A command with `reads: true` runs a `mand` verb that changes nothing: the doctor&#x27;s grant may name it `on any` kind. One
+# with `grant_only: true` runs only as the doctor under its grant: never as your stack, and it never asks.
+digest_at: &quot;09:00&quot;
+commands:
+  agents_push:
+    run: mand agents push
+    object: [agents_differ]
+    grant_only: true
+    why: the agents on the board run on old instructions until their files on main are pushed
+  land_push:
+    run: mand runner land --issue {issue} --sha {sha} --repository {repo}
+    object: [unpushed_lands]
+    grant_only: true
+    why: a passed commit your git connection may not push waits for a person to land it
+  mand_read:
+    run: mand
+    reads: true
+    why: what Mandately reads now, on the finding&#x27;s record
+heals:
+  dated_after:
+    when: [finding_open, finding is dated_after, not on_hold]
+    then: set date
+    why: nothing waits on a date written in an after, and the start date keeps an item back
+    escalate: [doctor, owner]
+    by_hand: [set date, after own]
+    title: Date in an after
+    does: Moves the dates an item&#x27;s after names to its start date, so it waits for that day.
+  slots:
+    when: [finding_open, finding is slots, not paused, not on_hold]
+    then: wake Conductor
+    why: a request has held its slot with no agent&#x27;s run on it or under it
+    text: &quot;{issue} has held its slot with no agent&#x27;s run on it or under it, as the watch has found since {since}. Move it on, park it with why, or give its slot back.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Slot held idle
+    does: Wakes the Conductor on a request that has held its slot with no run.
+  blocked_unasked:
+    when: [finding_open, finding is blocked_unasked, not paused, not on_hold]
+    then: wake assignee
+    why: blocked work no open ask holds, often after the role a `to` ask went to answered it
+    text: &quot;{issue} is blocked with no open ask, as the watch has found since {since}. If a person must decide, ask them with `ask`. If it waits on another issue, set that issue in its `after` and move it out of blocked: that issue&#x27;s close wakes it. Otherwise move it on.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, after own, set date]
+    title: Blocked with no ask
+    does: Wakes the agent that holds blocked work with no open ask, with the ways out.
+  late:
+    when: [finding_open, finding is late, not paused, not on_hold]
+    then: escalate
+    why: work past its time limits that no rule moves
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, look again]
+    title: Late work
+    does: Sends work still late an hour on to the doctor, then the owner&#x27;s daily digest.
+  cracks:
+    when: [finding_open, finding is cracks, not paused, not on_hold]
+    then: escalate
+    why: work nobody moves, with nothing named that it waits on
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, after own, set date]
+    title: Work nobody moves
+    does: Sends work nobody moved for an hour on to the doctor, then the owner&#x27;s daily digest.
+  machine_held:
+    when: [finding_open, finding is machine_held, &#x27;held in [change, pass, more_lands, sub_issue, run, exit_check, unpassed]&#x27;, not paused, not on_hold]
+    then: wake Conductor
+    why: work that landed, or work in review no change names, has stood still in a state no person moves, and what holds its close is nothing a person must do
+    text: &quot;{work} has stood still in `{state}`, and no person&#x27;s Inbox lists it, as the watch has found since {since}. {holds} Do what it names, or say on it what it waits on.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Work no person moves
+    does: Wakes the Conductor on work that landed, or a read nobody passed, that stood still in a state no person moves, with what holds its close.
+  unclear:
+    when: [finding_open, finding is unclear, &#x27;route in [request, item]&#x27;, not paused, not on_hold]
+    then: wake Conductor
+    why: open work that nobody holds, that nothing gives out and that names nothing it waits on
+    text: &quot;{issue} is open with nobody to move it, as the watch has found since {since}. {lacks} Write on it what it waits on, naming a day, an issue or a person. Or move it on, or close it.&quot;
+    after_min: 60
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, after own, set date]
+    title: Work with no mover
+    does: Wakes the Conductor on open work nobody moves an hour on, to write on it what it waits on.
+  unclear_host:
+    when: [finding_open, finding is unclear, route is host, not paused, not on_hold]
+    then: put back
+    why: host-session work the session that took it left, which only a person&#x27;s session moves
+    after_min: 60
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [after own, set date]
+    title: Host work a session left
+    does: Puts host-session work a session took and left back on the owner&#x27;s Inbox an hour on, to take again.
+  failed_steps:
+    when: [finding_open, finding is failed_steps, not paused, not on_hold]
+    then: wake filer
+    why: a person&#x27;s step ran on their machine and did not work, so its command needs fixing
+    text: &quot;{step}, the step you filed for {request}, ran on its person&#x27;s machine and did not work: {exit}. It expected {expected}. Its command:{command}Its output never leaves its person&#x27;s machine: they can run the command in their own terminal to see what it prints. Fix the command, file the step again with the `step` tool, and cancel {step} on the board, so its person runs only the new one. The watch has found this since {since}.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Step that did not work
+    does: Wakes the agent that filed a step whose run did not work, with its command, its exit code and what it expected. Its output stays on its person&#x27;s machine.
+  unstarted:
+    when: [finding_open, finding is unstarted, not paused]
+    then: escalate
+    why: an agent was given work or mentioned, and no run started after every try
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, look again]
+    title: Run never started
+    does: Sends a wake that started no run an hour on to the doctor, then the owner&#x27;s daily digest.
+  repeated_asks:
+    when: [finding_open, finding is repeated_asks, not paused]
+    then: escalate
+    why: the same question was asked again on one issue
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [close ask]
+    title: Question asked again
+    does: Sends a question asked again on one issue to the doctor, then the owner&#x27;s daily digest.
+  idle_with_work:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: give work
+    why: an agent with a free slot has no run while work waits that nothing a person set holds
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Idle with work waiting
+    does: Frees the places in progress held by work that waits on no agent and admits the next requests, so the pass gives out their items.
+  idle_wake:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: wake Conductor
+    why: the agent is still idle with work waiting after the places in progress were freed and the next requests admitted
+    text: &quot;{subject} is idle with work waiting, as the watch has found since {since}. Freeing places in progress and admitting the next requests gave it none. Give it the work, or record what the work waits on.&quot;
+    after_min: 30
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Agent still idle with work
+    does: Wakes the Conductor about an agent still idle with work half an hour after the first heal.
+  own_item_waits:
+    when: [finding_open, finding is own_item_waits, not paused, not on_hold]
+    then: after own
+    why: a person&#x27;s wait names an item under the work, which its after names better, and an open ask in its after is the wait itself
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [after own, clear wait]
+    title: Wait on its own item
+    does: Makes the items a wait names under the work its after, and takes the wait off when it names nothing else. A wait on the person an open ask in the after asked stays, and is found no more.
+  stale_waits:
+    when: [finding_open, finding is stale_waits, not paused, not on_hold]
+    then: clear wait
+    why: the reason a person&#x27;s wait was written ended, and its words still hold the work
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [clear wait]
+    title: Wait whose reason ended
+    does: Takes off a wait whose reason ended, so its words hold the work no more.
+  dated_waits:
+    when: [finding_open, finding is dated_waits, not paused, not on_hold]
+    then: set date
+    why: a person&#x27;s wait names a day still to come that no open work holds, and only a wait that opens with its day waits for it
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [set date, wake Conductor, clear wait]
+    title: Day in a person&#x27;s wait
+    does: Opens a person&#x27;s wait with the one day still to come it names, so the work waits for that day.
+  dated_wait_days:
+    when: [finding_open, finding is dated_waits, not paused, not on_hold]
+    then: wake Conductor
+    why: a person&#x27;s wait names days still to come, and the first heal picked none of them
+    text: &quot;{issue}&#x27;s wait on a person names {dates}, still to come, and no open work holds it, as the watch has found since {since}. Mandately picks no day for it. If it waits for a day, open the wait with that day, as 2026-12-10: and its words. If it waits on a person, take the days out of its words.&quot;
+    after_min: 30
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, set date, clear wait]
+    title: Days in a person&#x27;s wait
+    does: Wakes the Conductor on a person&#x27;s wait that names several days, or a person beside its day, half an hour after the first heal.
+  finished_open:
+    when: [finding_open, finding is finished_open, not paused, not on_hold]
+    then: wake Conductor
+    why: every item of a released request closed, and something still holds its close
+    text: &quot;{issue}&#x27;s items are all closed, and the watch has found its close held since {since}. {holds} Do what it names, or say on it what it waits on.&quot;
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Finished, still open
+    does: Wakes the Conductor on a request whose items are all closed, with what holds its close.
+  idle_wakes:
+    when: [finding_open, finding is idle_wakes, not paused]
+    then: escalate
+    why: a row woke the same work again, and nothing but Mandately recorded anything on it since
+    after_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Wake that moved nothing
+    does: Sends a wake that moved nothing on to the doctor half an hour on, then the owner&#x27;s daily digest.
+  ask_issues:
+    when: [finding_open, finding is ask_issues, not paused]
+    then: close ask
+    why: an ask closed and its own issue is still open
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [close ask]
+    title: Ask and its issue out of step
+    does: Closes the issue of an ask that closed. An open ask whose issue closed goes on to the doctor.
+  held_admissions:
+    when: [finding_open, finding is held_admissions, not paused]
+    then: escalate
+    why: a selection.yml row needs a fact Mandately cannot read, so the request waits to start
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [look again, wake Conductor]
+    title: Start held on an unread fact
+    does: Sends a request held for a fact Mandately cannot read on to the doctor an hour on, then the owner&#x27;s daily digest.
+  asked_again:
+    when: [finding_open, finding is asked_again, not paused]
+    then: escalate
+    why: a person answered the same question before, or it is open on another issue too
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [close ask, wake Conductor]
+    title: Answered question asked again
+    does: Sends a question a person answered before on to the doctor an hour on, then the owner&#x27;s daily digest.
+  freed_waits:
+    when: [finding_open, finding is freed_waits, not paused, not on_hold]
+    then: give work
+    why: a request gave its place in progress up, its wait ended, and it has no place back
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Wait ended, no place back
+    does: Admits the next requests, so a request whose wait ended takes a place in progress back.
+  agents_differ:
+    when: [finding_open, finding is agents_differ, not paused]
+    then: run agents_push
+    why: the agents on the board differ from their files on main
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [look again]
+    title: Agents differ from their files
+    does: Pushes the agent files on main to the board as the doctor, under its grant. Your own rules ask a person.
+  unpushed_lands:
+    when: [finding_open, finding is unpushed_lands, not paused, not on_hold]
+    then: run land_push
+    why: your git connection may not push a passed commit, and a person was asked to land it
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: []
+    title: Land your git connection may not push
+    does: Lands it as the doctor, under its grant. Its change still waits for any go it needs.
+  other_kinds:
+    when: [finding_open, finding is other, not paused]
+    then: escalate
+    why: no other row reads it
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [look again, wake Conductor]
+    title: Any other finding
+    does: Sends a finding no other row reads on to the doctor once it outlasts its kind&#x27;s normal time, at least an hour, then the owner&#x27;s daily digest.</code></pre></figure>
+</main>
+<nav class="toc" aria-label="On this page"><p>On this page</p><ul><li><a href="#change-it-in-the-app">Change it in the app</a></li><li><a href="#what-mandately-finds-about-itself">What Mandately finds about itself</a></li><li><a href="#what-happens-to-a-finding">What happens to a finding</a></li><li><a href="#blocked-work-with-no-open-ask">Blocked work with no open ask</a></li><li><a href="#a-step-that-did-not-work">A step that did not work</a></li><li><a href="#an-agent-idle-with-work">An agent idle with work</a></li><li><a href="#work-that-does-not-flow">Work that does not flow</a></li><li><a href="#a-finding-no-row-reads">A finding no row reads</a></li><li><a href="#the-doctor-s-grants">The doctor's grants</a></li><li><a href="#the-doctor-sorts-it">The doctor sorts it</a></li><li><a href="#the-daily-digest">The daily digest</a></li><li><a href="#settings">Settings</a></li><li><a href="#the-default">The default</a></li></ul></nav>
+</div>
+<footer class="in foot"><a href="https://mandately.ai">mandately.ai</a><!--email_off--><a href="mailto:hello@mandately.ai">hello@mandately.ai</a><!--/email_off--><span class="legal"><span>Q. Khan Consulting, trading as Mandately</span> · <span>Box G4192, Keurenplein 41, 1069 CD Amsterdam</span> · <span>KvK 97664766</span> · <span>VAT NL003528046B27</span></span></footer>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+ "name": "overview",
+ "views": {
+  "area:overview": {
+   "path": "/overview",
+   "menu": {
+    "area": "Now",
+    "label": "Overview",
+    "at": 10,
+    "phoneAt": 20,
+    "icon": "grid"
+   },
+   "home": "team"
+  }
+ }
+}

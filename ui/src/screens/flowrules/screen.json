@@ -1,0 +1,23 @@
+{
+ "name": "flowrules",
+ "views": {
+  "area:flows-pull-requests": {
+   "path": "/flows/pull-requests",
+   "menu": {
+    "area": "Flows",
+    "label": "Pull requests",
+    "at": 30
+   },
+   "fills": "The states show from your rules now. The wait for a first review fills as the watch reads your pull requests, from its first pass."
+  },
+  "area:flows-incidents": {
+   "path": "/flows/incidents",
+   "menu": {
+    "area": "Flows",
+    "label": "Incidents",
+    "at": 50
+   },
+   "fills": "The states show from your rules now. Incidents fill as the watch reads your alert sources, from its first pass."
+  }
+ }
+}

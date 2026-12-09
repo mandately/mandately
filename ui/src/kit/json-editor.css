@@ -1,0 +1,93 @@
+/* json-editor's own fields (its "html" theme draws plain elements) in the kit's field look: role tokens only. The phone's
+   layout of a list's table reads the theme's `wide` breakpoint (theme.css), as every other part does. */
+@reference "../theme.css";
+.kit-form { display: grid; gap: var(--role-space-stack); min-width: 0; color: var(--role-text); }
+/* today's admin.css `.form` containers: no panel of json-editor's own (its #ddd edge), nested objects set off by a
+   hairline, and its controls row (edit JSON, properties: switched off) not drawn */
+.kit-form .je-indented-panel { border: 0 !important; padding: 0 !important; margin: 0 !important; }
+.kit-form .je-object__container { display: grid; gap: var(--role-space-gap); min-width: 0; }
+.kit-form .je-object__container .je-object__container { border-top: var(--role-line-hairline) solid var(--role-border);
+  padding-top: var(--role-space-stack); margin-top: var(--role-space-gap); }
+.kit-form .je-object__controls, .kit-form .je-header-button-holder { display: none; }
+.kit-form .je-header:empty, .kit-form .je-object__title:has(> span:empty:last-child) { display: none; }
+.kit-form .form-control { display: grid; gap: var(--role-space-inline); margin: 0 0 var(--role-space-stack); min-width: 0; }
+.kit-form .row > * { flex: 1 1 auto; min-width: 0; }
+.kit-form label, .kit-form .je-header, .kit-form b, .kit-form strong { font-weight: 500; }
+.kit-form input[type="checkbox"], .kit-form input[type="radio"] { accent-color: var(--role-accent);
+  width: var(--role-size-check); height: var(--role-size-check); margin: 0 var(--role-space-gap) 0 0; vertical-align: middle; }
+.kit-form input:not([type="checkbox"]):not([type="radio"]), .kit-form select, .kit-form textarea {
+  box-sizing: border-box; width: 100%; min-height: var(--role-size-control);
+  padding: var(--role-space-control-y) var(--role-space-control-x);
+  border: var(--role-line-hairline) solid var(--role-input-border); border-radius: var(--role-radius-control);
+  background: var(--role-input); color: var(--role-text); font: inherit; }
+.kit-form input:focus, .kit-form select:focus, .kit-form textarea:focus {
+  outline: var(--role-line-ring) solid var(--role-focus-ring); outline-offset: 0; border-color: var(--role-focus-ring); }
+.kit-form :disabled { background: var(--role-disabled); border-color: var(--role-border); color: var(--role-disabled-text); cursor: not-allowed; }
+.kit-form [readonly] { background: var(--role-read-only); border-style: dashed; border-color: var(--role-read-only-border); }
+.kit-form button { min-height: var(--role-size-control); padding: 0 var(--role-space-card);
+  border: var(--role-line-hairline) solid var(--role-border); border-radius: var(--role-radius-button);
+  background: var(--role-card); color: var(--role-text); font: inherit; cursor: pointer; }
+.kit-form .je-table { border-collapse: collapse; width: 100%; }
+.kit-form .je-table td, .kit-form .je-table th { padding: var(--role-space-inline) var(--role-space-gap); vertical-align: top; }
+.kit-form p, .kit-form .je-desc { margin: 0; color: var(--role-muted); font-size: var(--type-small-size); }
+/* what json-editor would draw that the page never shows: its JSON editing, folding and property picker */
+.kit-form .json-editor-btn-edit, .kit-form .json-editor-btn-edit_properties,
+.kit-form .je-modal, .kit-form .json-editor-btntype-deleteall, .kit-form .property-selector { display: none !important; }
+/* a top-level key's fold (rules-form `foldsTop`; json-editor hides every other toggle itself): its Show or Hide at the
+   end of the key's heading, as the kit's Fold draws it */
+.kit-form .je-header:has(> [data-fold]) { display: flex; align-items: center; gap: var(--role-space-gap); }
+.kit-form [data-folded]:not(.je-object__container) { border-top: var(--role-line-hairline) solid var(--role-border);
+  padding-top: var(--role-space-stack); margin-top: var(--role-space-gap); }        /* set off as a folded mapping is */
+/* a key of several shapes: its fold is its shape's, under the shape picker; its Show or Hide stands on the key's own
+   heading line, as every other key's does */
+.kit-form [data-folded]:not(.je-object__container):has(> div > .je-child-editor-holder) { position: relative; }
+.kit-form [data-folded]:has(> div > .je-child-editor-holder) > b:first-child { display: block;
+  padding: var(--role-space-inline) calc(2 * var(--role-size-control)) var(--role-space-inline) 0; }   /* as tall as its Show, clear of it */
+.kit-form .je-child-editor-holder > .je-header > [data-fold] { position: absolute; top: var(--role-space-stack); right: 0; }
+.kit-form .je-header > [data-fold] { order: 9; margin-left: auto; flex-shrink: 0; min-height: 0;
+  padding: var(--role-space-inline) var(--role-space-control-x); border-color: var(--role-input-border);
+  font-size: var(--type-small-size); line-height: var(--type-small-leading); font-weight: 500; }
+.kit-form .je-header > [data-fold]:hover { color: var(--role-accent); }
+.kit-form .je-header > [data-fold]:focus-visible { outline: var(--role-line-ring) solid var(--role-focus-ring); outline-offset: var(--role-line-ring-offset); }
+/* a list of more than five mappings, one entry at a time (json-editor's `tabs-top`): its tabs as the kit's Tabs, wrapping
+   onto more lines where they are many; json-editor marks the chosen one by its style, which these words replace */
+.kit-form .je-tabholder--top { display: flex; flex-wrap: wrap; gap: 0 var(--role-space-inline); margin-bottom: var(--role-space-stack);
+  border-bottom: var(--role-line-hairline) solid var(--role-border); }
+.kit-form .je-tab--top { margin-bottom: calc(-1 * var(--role-line-hairline)); padding: var(--role-space-control-y) var(--role-space-control-x);
+  border: 0; border-bottom: calc(2 * var(--role-line-hairline)) solid transparent; border-radius: 0; font-size: var(--type-small-size); line-height: var(--type-small-leading); font-weight: 500;
+  color: var(--role-muted); white-space: nowrap; cursor: pointer; opacity: 1 !important; background: none !important; }
+.kit-form .je-tab--top:hover { color: var(--role-text); }
+.kit-form .je-tab--top[aria-selected="true"] { color: var(--role-text); border-bottom-color: var(--role-accent); }
+.kit-form .je-tab--top:focus-visible { outline: var(--role-line-ring) solid var(--role-focus-ring); outline-offset: calc(-1 * var(--role-line-ring)); }
+.kit-form div, .kit-form table { min-width: 0; max-width: 100%; }
+.kit-form .json-editor-btn-add { color: var(--role-accent); border-color: var(--role-accent); }
+.kit-form .json-editor-btn-delete, .kit-form .json-editor-btn-subtract { color: var(--role-danger); }
+/* a value of one of several shapes: its picker under its field's name, as in a narrow field */
+.kit-form select.je-switcher { display: block; }
+/* a long text value is a text box that grows with its text (json-editor sets .je-textarea tall) */
+.kit-form textarea[data-wraps] { field-sizing: content; height: auto; min-height: 0; max-width: var(--role-size-dialog); resize: vertical; }
+/* a list's table scrolls in its own box; each cell's field is named by its column */
+.kit-form table.je-table { display: block; overflow-x: auto; }
+.kit-form .je-table td .form-control { margin: 0; }
+.kit-form .je-table td p.je-form-input-label, .kit-form .je-table td label.je-form-input-label { display: none; }
+.kit-form .je-table input, .kit-form .je-table select { min-width: var(--role-size-number); max-width: none; }
+.kit-form .je-table td:last-child { white-space: nowrap; }
+.kit-form .je-table th { font-size: var(--type-label-size); font-weight: 600; text-transform: uppercase; color: var(--role-muted); text-align: left; }
+/* a long help's Show all, in its line (shortHelp) */
+.kit-form button.help-all { all: unset; cursor: pointer; color: var(--role-accent); font-weight: 500; text-decoration: underline;
+  text-underline-offset: var(--role-line-ring); }
+.kit-form button.help-all:focus-visible { outline: var(--role-line-ring) solid var(--role-focus-ring); outline-offset: var(--role-line-ring-offset); }
+/* At a phone's width a list's table draws each row as a line that wraps, its field over its buttons and each field named
+   where a row holds two or more, never a row that scrolls in its box with a value or a button cut at its edge (Files'
+   lifecycle.yml on a real team's rules: "after_closec", "Move dow", STK-4079). */
+@variant max-wide {
+  .kit-form table.je-table, .kit-form .je-table tbody { display: block; overflow-x: visible; }
+  .kit-form .je-table thead { display: none; }
+  .kit-form .je-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--role-space-inline) var(--role-space-gap);
+    padding: var(--role-space-inline) 0; border-bottom: var(--role-line-hairline) solid var(--role-border); }
+  .kit-form .je-table td { display: block; flex: 1 1 var(--role-size-tile); min-width: 0; padding: 0; border-bottom: 0; }
+  .kit-form .je-table td:last-child { flex: 0 1 auto; white-space: normal; }
+  .kit-form .je-table td:last-child button { margin-bottom: 0; }
+  .kit-form .je-table tr:has(> td:nth-child(3)) td label.je-form-input-label { display: block; }
+  .kit-form .je-table input, .kit-form .je-table select { min-width: 0; max-width: 100%; }
+}

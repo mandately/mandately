@@ -1,0 +1,118 @@
+# Mandately's tools
+
+Mandately's MCP server gives your agents tools for what only an agent can do: read its brief, check a path, ask a
+person, leave its note. The tools are Mandately's own code, so no rules file adds one. Who may call `plan`, `review`
+and `heal` is your register's: each role's `may` in `roles/<role>.md`.
+
+## Add Mandately's tools to Multica
+
+Multica keeps a library of MCP servers for your workspace, and each agent gets the ones you give it. Once your rules
+are on, one command does it all:
+
+```bash
+mand agents push
+```
+
+It adds Mandately's server to the library when the library lacks it, then gives it to each agent in
+`.mandately/agents/`. It makes each agent your board lacks, too: read [Your agents' definitions](agents-as-files.md#your-agents-definitions).
+`mand ready` names each agent that still lacks the server.
+
+It needs `writes: true` for the board, and a Multica login with the rights for each change. A workspace owner or admin
+makes agents and adds a server to the library. An agent's owner or an admin changes that agent: its instructions,
+its skills and its servers. So the install guide makes the Mandately account an admin.
+
+You need `mand` installed on the machine where Multica's daemon runs your agents, on the daemon's PATH. The server reads
+your rules as merged on main, from the repository Multica clones for each run, and it reads the issue with the run's own
+Multica login. Where the watch's ledger is on that machine, the tools also hear the words people gave on your stack's
+page, which never reach the board: a `release` there counts for `brief` and `plan` as one on the board. The runner
+counts a `release` there the same way before it starts a job.
+
+In the watch week, Mandately changes nothing on your board, so the push waits. To give your agents the tools before
+then, add the server by hand:
+
+::: steps
+::: step Write the server's entry
+Save this as `mandately-mcp.json`:
+
+```json title="mandately-mcp.json"
+{"command": "mand", "args": ["mcp"]}
+```
+:::
+
+::: step Add it to your workspace's library
+A workspace owner or admin runs:
+
+```bash
+multica workspace mcp add mandately --server-config-file mandately-mcp.json
+```
+
+Then find its id:
+
+```bash
+multica workspace mcp list
+```
+:::
+
+::: step Give it to each agent
+For each agent, with its id from `multica agent list`:
+
+```bash
+multica agent mcp add <agent-id> <server-id>
+```
+
+Its next run starts the server with the run. Until your rules are on, each tool answers that they are off.
+:::
+:::
+
+If your `connections.yml` names a board `server`, it must be the Multica server your agents' runs use.
+
+## The tools
+
+Each tool checks its input against its schema first. A call that does not fit says why and does nothing. Each tool
+works on the issue it is given, or the issue the branch names. In the watch week, every tool answers that your rules
+are not on yet, and does nothing.
+
+| tool | what it does | what it returns |
+|---|---|---|
+| `brief` | Reads the issue from your board and your rules for it. | Its state, its impact class and whose word it needs to start and to merge, whether it waits for a `release` or is on hold, its consent, the paths that always need the owner's go, and the asks on it with their replies. The consent is the one its release bound, read from the line each release posts ([Consent at release](../intake/consent.md#consent-at-release)). |
+| `bounds` | Checks paths before the agent changes them. | For each path: inside the issue's consent, outside it, or always needing the owner's go. |
+| `ask` | Asks a person to decide, in the one ask shape: what to decide, why it is theirs, the replies with what each does, the one it recommends, and what happens with no answer. It goes to one person whose work it is, when they hold the ask's kind as a right in `people.yml`, else to one who holds it, as an ask issue under the issue, assigned to them. Read [Ask](../intake/asks.md#when-mandately-asks) and [People and rights](../workspace-management/people-and-rights.md#ask-to). | Who it asked, the ask issue and the comment it posted. |
+| `step` | Files one thing only a person can do as a step for them, under the issue: what to do, the command that does it on their machine, what its output shows when it worked, the files it sends back (`returns`), and the word they reply. It goes to the owner unless the agent names another person your rules name. The step is filed with nobody assigned and names its person, so it is on their [Inbox](../workspace-management/the-app.md#inbox) on the stack and stays out of their board Inbox, which holds asks only. | The step's key. The person does it with `mand runner steps`. |
+| `note` | Posts the agent's end note on the issue: what it did, what it changed, what it checked, and what is still unchecked. | The comment it posted. |
+| `propose` | Proposes new text for one file under `skills/` or `docs/`, with why it should change. It opens a pull request on a new branch, with one commit that sets the file to exactly that text, and names the issue in its title. It writes nothing to main. | The pull request, its address and its branch. It says when the file is outside the issue's consent, and whether the merge check then fails until a person adds a scope line for it ([`consent_scope`](../reference/rules/classes.md#consent-scope)). It also says when the file always needs the owner's go. |
+| `inbox` | Lists what waits on a person: the owner, unless the agent names another person your rules name. It reads the ledger the watch keeps and changes nothing. | Their open asks with the replies each takes, each exception's ask marked with its kind (check, appetite, cost, rework or shift), their open steps, the issues waiting for their release, and the issues assigned to them that are neither an ask nor a step. Then, apart under `Reads:`, the reads of the last 7 days, for a person who may `release`: they never count as what waits. Read [Zoom and exceptions](../planning/appetite-and-zoom.md). |
+| `review` | For the Reviewer's or the Steward's run: posts its review of a change on the change's issue, at the commit it reviewed, by its full 40-character hash: `pass`, or `changes` with its findings. The merge check counts it only from your Reviewer or your Steward, and only while that commit is the change's latest. Work with nothing to land, such as a read, is passed with `lands: none` and no commit: it closes once nothing on it is open, and it is refused while a change names the issue or a builder's branch of it has a commit main lacks. Read [Pass work with nothing to land](../reviews/the-reviewer.md#pass-work-with-nothing-to-land), [Merge after the Reviewer's check](../reviews/how-a-change-merges.md#merge-after-the-reviewer-s-check) and [The Steward](../reviews/the-steward.md). | The comment it posted, and the commit it names. |
+| `plan` | Before a request is released, posts the Planner's draft of it: its playbook, class, kind of work and consent, each with what it was proposed from. Once it is released, files its plan: each item a sub-issue under it, with a title, the brief it is built from, the role it goes to, the items it waits on (with `after_kind: code`, for their code live where it runs, not their close: its `after_kind` mark), whom or what else it waits on (its `waits_on` mark: a brief's first line holds nothing) and what it serves. Then it posts the plan on the request. It also files new work the run found, with `request`, its `## Consent` block written from the call's values. Only the agent of a role that may `plan` calls it, from its run on the issue. | The draft it posted, the keys it filed and the plan in order, with a line for each 2 items that name the same file and wait on neither, or the new issue's key. Read [The Planner's draft](../intake/write-a-request.md#the-planner-s-draft), [New work, filed with its consent](../intake/write-a-request.md#new-work-an-agent-files) and [How a plan becomes work](../planning/plans-and-items.md). |
+| `explain` | Records why your rows and your control plane differed on the issue's admission or class, when the difference is no fault of the rows. It goes on the watch's ledger beside the comparison, and the [widening on evidence](../work-and-ships/who-starts-first.md#widening-on-evidence) counts that difference as explained. It names the issue's one difference without an explanation, or the comparison the agent names by its event. A run explains only on its own issue. | The difference it explained, or who explained it already. With several waiting and none named, the refusal lists their events. |
+| `heal` | For the doctor's run, on a finding that went on to its role: sorts it. `wait` records what the work waits on in its `waits_on` mark; `upkeep` does one act the finding's [heals.yml row](../reference/rules/heals.md#by-hand) lets a role do by hand; `person` says what a person must do; `defect` gives its escape class: `one-off`, `repeated` with its two real instances, or `design`. A person's piece and a defect go into the next [daily digest](../reference/rules/heals.md#digest-at) with its words. Only the agent of a role that may `heal` calls it, from its run on the finding's issue. Read [The doctor](roles/doctor.md). | What it did. A `wait` or an `upkeep` is a heal on the finding, which [`repeats`](../reference/rules/lifecycle.md#repeats) counts. |
+| `rerun` | Asks the Integrator to run the failed jobs of the agent's change again at its latest commit, when the agent reads the red as flaky. The Integrator does so on its next pass while a required check is red there and the commit has re-runs left: [`reruns`](../reference/rules/lifecycle.md#change), 2 by default, its own re-runs counted. An update of the change spends none. Read [A required check that is red](../work-and-ships/landing.md#a-required-check-that-is-red). | That it asked, and which re-run of the commit it is. Once the commit's re-runs are spent, it says so and asks nothing. |
+
+`inbox`, `explain`, `heal` and `rerun` use the ledger that `mand watch` keeps in the state folder:
+`~/.local/share/mandately/<owner>-<repo>/`, or `$MANDATELY_HOME`, or the folder `--state` names. None makes a ledger of
+its own. Where the server holds that ledger, the watch's machine or `mand mcp --state` set to the watch's folder, they
+read and write it directly, and `explain` posts nothing on the board.
+
+An agent's run usually holds no ledger: Multica's daemon runs it on another machine, or in a container that reaches
+your board and never your stack's database. There, `explain`, `heal` and `rerun` first make every check they can from
+the board, then post the call on the run's issue, as the run's own login. The watch's next pass reads that comment,
+runs the same tool as that agent with its own ledger, and says on the issue what it did or why it did not. It counts
+only from an agent's login: the same comment from a person does nothing. `inbox` only reads, so with no ledger it says
+so and reads nothing. In a session you start by hand with no ledger, all four say there is none and do nothing.
+
+An ask is refused, with the reason, unless it is clear: one decision, exact replies, one of them recommended or
+none with the reason, and at most 150 words before its details. An ask for `go`, `ship` or `release` offers a reply
+that begins with that word. An equal ask that is still open is not posted again.
+
+A review is refused, with the reason, and posts nothing when its commit is not a full 40-character hash, when `changes`
+comes without findings, when a finding looks like it holds a credential, or when the run is not your Reviewer's.
+
+The tools that post, `ask`, `step`, `note`, `review` and `plan`, post as the run's own Multica login, and a run posts
+only on its own issue. `heal` writes as that login too, on the finding's issue only: a mark, a wake or a closed ask's
+issue, as the finding's row allows. A call the watch runs for a run with no ledger writes as the watch's login. None of them posts a credential: a text that looks like one is refused. A step's command reads its secret on
+the person's machine.
+
+## Read more
+
+- [Agents as files](agents-as-files.md): the three layers, and the push that gives each agent the tools.
+- [The wake hook and the brief](the-wake-hook-and-the-brief.md): the same brief in a session a person starts.
+- [What a role may do](roles/index.md#what-a-role-may-do): the words of `may`.

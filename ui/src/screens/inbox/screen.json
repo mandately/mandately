@@ -1,0 +1,20 @@
+{
+ "name": "inbox",
+ "views": {
+  "area:inbox": {
+   "path": "/inbox",
+   "menu": {
+    "area": "Now",
+    "label": "Inbox",
+    "at": 20,
+    "phoneAt": 10,
+    "icon": "tray"
+   },
+   "count": {
+    "one": "{n} needs you",
+    "other": "{n} need you",
+    "badge": true
+   }
+  }
+ }
+}

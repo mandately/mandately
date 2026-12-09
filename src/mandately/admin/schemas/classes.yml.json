@@ -1,0 +1,480 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Impact classes",
+  "description": "Whose word each class of work needs, and when. It names whose word starts the work, whose go its change needs before it merges, and whose ship its deploy waits for.",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "default": {
+      "type": "string",
+      "title": "Default class",
+      "description": "The class of work that carries none. The default pack uses C, one class above internal work."
+    },
+    "classes": {
+      "type": "array",
+      "title": "Classes",
+      "description": "One entry per class, highest first. When someone is unsure of a class, the work counts one class higher.",
+      "x-map": "class",
+      "items": {
+        "type": "object",
+        "title": "Class",
+        "description": "One impact class and the words its work needs.",
+        "properties": {
+          "class": {
+            "type": "string",
+            "title": "Class",
+            "description": "The class's key, such as A. Labels, standing rows and the board's impact field name a class by it."
+          },
+          "name": {
+            "type": "string",
+            "title": "What it covers",
+            "description": "What the class covers, in a few words, such as internal and reversible."
+          },
+          "start": {
+            "type": "string",
+            "title": "Who starts the work",
+            "description": "Whose word starts work in this class. `alone` for no one's, or a right from people.yml, such as `owner` or `release`."
+          },
+          "merge": {
+            "type": "string",
+            "title": "Who lets its change merge",
+            "description": "Whose go lets a change of this class merge. `alone`, or `review` for the passes of every review step in lifecycle.yml. Or a state of lifecycle.yml for the review steps before it, such as `approved`, or a right from people.yml, such as `go`."
+          },
+          "ship": {
+            "type": "string",
+            "title": "Whose ship it waits for",
+            "description": "Optional: whose ship a deploy that carries the class's work waits for, alone or a right from people.yml. Without it, the class ships alone."
+          },
+          "consent": {
+            "type": "array",
+            "title": "Consent lines it needs",
+            "description": "Optional: the kinds of line an issue's Consent block must hold in this class. Without it, nothing is checked.",
+            "format": "checkbox",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "title": "Consent lines it needs",
+              "description": "Optional: the kinds of line an issue's Consent block must hold in this class. Without it, nothing is checked.",
+              "enum": [
+                "scope",
+                "keys",
+                "visual",
+                "copy",
+                "check",
+                "spend",
+                "action",
+                "decide",
+                "test",
+                "go"
+              ],
+              "options": {
+                "enum_titles": [
+                  "scope: the paths it may change",
+                  "keys: the credentials it may use",
+                  "visual: how it looks",
+                  "copy: the words people read",
+                  "check: the check it must pass",
+                  "spend: what it may cost",
+                  "action: the exact action it takes",
+                  "decide: a decision agreed beforehand",
+                  "test: a test agreed beforehand",
+                  "go: a go agreed beforehand"
+                ]
+              },
+              "x-says": "{parent}: `{value}` is not a consent kind (scope, keys, visual, copy, check, spend, action, decide, test, go)"
+            },
+            "x-says": "{at} is a list of consent kinds, such as [scope, keys]"
+          },
+          "depth": {
+            "type": "string",
+            "title": "How much is read",
+            "description": "How much of this class the release holders read. Optional: `full` for every point, `accept` for its release and its acceptance, `result` for its merged change and its close. Without it, the default pack's class of the same name's, else result.",
+            "enum": [
+              "full",
+              "accept",
+              "result"
+            ],
+            "options": {
+              "enum_titles": [
+                "full: every point",
+                "accept: its release and its acceptance",
+                "result: its merged change and its close"
+              ]
+            },
+            "x-says": "{path} is full, accept or result"
+          },
+          "autogo_on_check": {
+            "type": "boolean",
+            "title": "Automatic go only on its box check",
+            "description": "Automatic go waits for a passed box check. Optional: an autogo level that names the class covers it once the box check its issue asks for passed at the change's head. Without it, the default pack's class of the same name's, else false.",
+            "x-says": "{path} is true or false"
+          },
+          "sensitive_reads_as": {
+            "type": "string",
+            "title": "On sensitive paths it reads as",
+            "description": "The class a unit reads as on sensitive paths. Optional: it applies once playbooks.yml `zoom.sensitive_d` or more of the unit's items of this class merged on a sensitive path. Without it, the default pack's class of the same name's, else none.",
+            "x-says": "{path} is a class's key, such as C"
+          }
+        },
+        "required": [
+          "class",
+          "start",
+          "merge"
+        ],
+        "x-says": {
+          "type": "{at} must be a mapping"
+        }
+      }
+    },
+    "labels": {
+      "type": "array",
+      "title": "Board labels",
+      "description": "A board label that marks a class. The board's impact field comes first.",
+      "x-map": "label",
+      "items": {
+        "type": "object",
+        "title": "Label",
+        "description": "One label and the class it marks.",
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "The label's name on your board, such as impact-a."
+          },
+          "value": {
+            "type": "string",
+            "title": "Class",
+            "description": "The class the label marks, by its key."
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "value"
+    },
+    "levels": {
+      "type": "array",
+      "title": "Automatic go and ship levels",
+      "description": "The levels the autogo and autoship words take. Each takes the classes it covers on the control issue, such as D+C: [D, C]. A level with no classes covers none, as off does. Without it, the default pack's, less the classes your file does not have.",
+      "x-unset": "The default pack's levels: off, D and D+C, less any class your file lacks.",
+      "x-map": "level",
+      "items": {
+        "type": "object",
+        "title": "Level",
+        "description": "One word and the classes it covers.",
+        "properties": {
+          "level": {
+            "type": "string",
+            "title": "Word",
+            "description": "The word a person says after autogo or autoship, such as D+C. Quote off: YAML reads a bare off as false.",
+            "pattern": "^[^\\s#=]+$",
+            "x-says": "{path}: a level is one word, without spaces, # or ="
+          },
+          "covers": {
+            "type": "array",
+            "title": "Classes it covers",
+            "description": "The classes it covers, by their keys.",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "title": "Class",
+              "description": "A class's key."
+            },
+            "x-says": "{at} is a list of classes, such as [D, C]"
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "format": "table",
+      "x-map-value": "covers"
+    },
+    "text": {
+      "type": "string",
+      "title": "Class on the first line",
+      "description": "A pattern that reads the class from an issue. Optional: a regular expression with exactly one group, read on the first line of the issue's description.",
+      "x-says": "`text` is a regular expression, written as text"
+    },
+    "standing": {
+      "type": "array",
+      "format": "table",
+      "title": "Standing work",
+      "description": "Optional: work that takes a class without anyone setting one. The first row that matches gives the class.",
+      "items": {
+        "type": "object",
+        "title": "Row",
+        "description": "One issue by its key, or who files the work and under what title, with an optional name.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Optional: the work's name, as Impact classes lists it, such as Incident triage.",
+            "minLength": 1,
+            "x-says": "{parent}.name: the work's name, as text, such as Incident triage",
+            "x-page": "the work's name, which Settings > Company lists the row by; no loader reads it"
+          },
+          "issue": {
+            "type": "string",
+            "title": "Issue",
+            "description": "The key of one issue, such as WX-12. A row by issue takes only a class beside it.",
+            "pattern": "^[A-Z][A-Z0-9_]*-[0-9]+$",
+            "x-says": "{parent}.issue: `{value}` is not an issue key, such as STK-353"
+          },
+          "creator": {
+            "type": "string",
+            "title": "Filed by",
+            "description": "Who files the work, written the way people.yml writes a person or an agent. A row without an issue needs it."
+          },
+          "project": {
+            "type": "string",
+            "title": "Project",
+            "description": "Optional: the board project the work must be in.",
+            "x-says": "{parent}.project: the board project's name, as text"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title pattern",
+            "description": "A regular expression that finds the work by its title. A row without an issue needs it."
+          },
+          "class": {
+            "type": "string",
+            "title": "Class",
+            "description": "The class the work takes, by its key."
+          },
+          "own_agent": {
+            "type": "boolean",
+            "title": "Has an agent of its own",
+            "description": "Optional: when true, the work this row finds has its own agent. As with a row by issue key, Mandately never plans it or gives it out, and never names it as work nobody moves. False unless you set it. A row by issue takes no such key.",
+            "x-says": "{path} is true or false"
+          }
+        },
+        "additionalProperties": false,
+        "x-says": {
+          "additionalProperties": "{at}: `{key}` is not a key here (class, creator, issue, name, own_agent, project, title)",
+          "type": "{at} is a mapping, such as {issue: STK-353, class: E}"
+        }
+      },
+      "x-says": "`standing` is a list of rows, each with a `class`"
+    },
+    "released_with_parent": {
+      "type": "boolean",
+      "title": "A release covers sub-issues",
+      "description": "When true, a release on an issue also releases its sub-issues, and theirs, up to ten levels down. False unless you set it.",
+      "x-says": "`released_with_parent` is true or false"
+    },
+    "consent_stands_for_go": {
+      "type": "boolean",
+      "title": "Consent stands for a go",
+      "description": "Consent inside its scope stands for a go. When true, a change whose class needs a go merges without one while every path it touches is inside its issue's consent. False unless you set it.",
+      "x-says": "`consent_stands_for_go` is true or false"
+    },
+    "consent_stands_for_owner_go": {
+      "type": "boolean",
+      "title": "Consent stands for the owner's go",
+      "description": "The owner's consent stands for the owner's go. When true, a path in go_paths has that go already where the consent released by the owner names its file. A folder that only covers it, a release by someone else and the paths in never_consent do not. False unless you set it.",
+      "x-says": "`consent_stands_for_owner_go` is true or false"
+    },
+    "consent_scope": {
+      "type": "string",
+      "title": "What consent's scope binds",
+      "description": "held: a scope line binds only the paths that always need the owner's go; all: every path a change touches. Without it, held.",
+      "enum": [
+        "held",
+        "all"
+      ],
+      "options": {
+        "enum_titles": [
+          "held: only the owner's paths",
+          "all: every path"
+        ]
+      },
+      "x-says": "`consent_scope` is `held` or `all`"
+    },
+    "consent_with_parent": {
+      "type": "boolean",
+      "title": "Bound by its parents' consent",
+      "description": "Whether a sub-issue is bound by its parents' consent too. Without it, true.",
+      "x-says": "`consent_with_parent` is true or false"
+    },
+    "own_go": {
+      "type": "boolean",
+      "title": "The opener's own go counts",
+      "description": "Whether the go of the person who opened a change passes it. Without it, true.",
+      "x-says": "`own_go` is true or false"
+    },
+    "consent_delegated": {
+      "type": "array",
+      "title": "What a release by delegation agrees to",
+      "description": "The kinds of consent line a release by delegation may agree to. Work whose block holds another line, or a scope line on a path that needs the owner's go, gets one release ask instead. Scope and keys unless you set it.",
+      "items": {
+        "type": "string",
+        "title": "Kind of line",
+        "description": "A kind of consent line, such as scope.",
+        "enum": [
+          "scope",
+          "keys",
+          "visual",
+          "copy",
+          "check",
+          "spend",
+          "action",
+          "decide",
+          "test",
+          "go"
+        ]
+      },
+      "format": "table",
+      "x-says": "`consent_delegated` is a list of consent kinds a release by delegation agrees to, such as [scope, keys] (scope, keys, visual, copy, check, spend, action, decide, test, go)"
+    },
+    "consent_enforce": {
+      "type": "string",
+      "title": "A release of an incomplete block",
+      "description": "What a release of an incomplete block does. `refuse`: a release whose consent block lacks a line its class needs is refused, naming each line. `off`: it stands. `refuse` unless you set it.",
+      "enum": [
+        "refuse",
+        "off"
+      ],
+      "x-says": "`consent_enforce` is `refuse` or `off`: whether a person's release of work whose `## Consent` block lacks a line its class needs is refused"
+    },
+    "consent_enforce_since": {
+      "type": "string",
+      "format": "date",
+      "title": "Consent enforced since",
+      "description": "Optional: the day consent_enforce began, such as 2026-11-02. A release said before it is not refused.",
+      "x-says": "`consent_enforce_since` is the day `consent_enforce` began, such as 2026-11-02: a release said before it is not refused"
+    },
+    "consent_fix": {
+      "type": "object",
+      "title": "Who writes missing consent lines",
+      "description": "The role whose agent is woken on work filed without the consent lines its class needs, to write them. Without it, a comment names them.",
+      "properties": {
+        "role": {
+          "type": "string",
+          "title": "Role",
+          "description": "A role of your register, such as Planner.",
+          "x-unset": "No agent is woken: a comment on the work names the lines it lacks, and whoever filed it is told.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false,
+      "x-says": "`consent_fix` names the role whose agent writes the lines a filing lacks, such as {role: Planner}"
+    },
+    "review_rounds": {
+      "type": "integer",
+      "title": "Rounds of changes a review may ask for",
+      "description": "How many rounds of changes a review may ask for before a person decides. Without it, 2.",
+      "minimum": 1,
+      "x-says": "`review_rounds` is a whole number of rounds, 1 or more"
+    },
+    "update_keeps": {
+      "type": "array",
+      "title": "What stands over an update",
+      "description": "What stands when a change is brought up to date with its base and its own files did not move: review, go. Without it, both. Empty: nothing does.",
+      "items": {
+        "type": "string",
+        "title": "What stands",
+        "description": "A review or a go.",
+        "enum": [
+          "review",
+          "go"
+        ]
+      },
+      "format": "table",
+      "x-says": "`update_keeps` is a list of what stands when a change is brought up to date and its own files did not move: review, go. Leave it empty and nothing does"
+    },
+    "built": {
+      "type": "array",
+      "format": "table",
+      "title": "Built files",
+      "description": "Files a command builds from their sources, which your repo commits. A bundled app is one, and so are pages written from Markdown. Each row names its set, the built paths, their sources, the command that builds them and the check that proves them. A change whose only difference is its built files keeps what update_keeps names, and its passed box check.",
+      "x-unset": "No file counts as built: every file is part of a change.",
+      "items": {
+        "type": "object",
+        "title": "Built files",
+        "description": "One set of built files, from its sources, with its build command and its check.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The set's name, such as app. A refusal names it."
+          },
+          "paths": {
+            "type": "array",
+            "title": "Built paths",
+            "description": "The built files, each a path or a glob. Write <repo>:<glob> for one repository, such as mandately:src/mandately/admin/app/*.",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "title": "Path",
+              "description": "A path or a glob."
+            },
+            "x-says": "{parent} names no built path. Give it one or more, such as [app/dist/*]"
+          },
+          "from": {
+            "type": "array",
+            "title": "Sources",
+            "description": "The files they are built from, each a path or a glob, such as mandately:ui/*. A source is never a built path.",
+            "items": {
+              "type": "string",
+              "title": "Path",
+              "description": "A path or a glob."
+            },
+            "x-says": "{at} is a list of paths or globs, such as [ui/*]"
+          },
+          "build": {
+            "type": "string",
+            "title": "Build command",
+            "description": "The command that builds them, run from the repository's root. For example, cd ui && npm run build. The builder runs it when a change conflicts only in these files.",
+            "minLength": 1
+          },
+          "check": {
+            "type": "string",
+            "title": "Check command",
+            "description": "The command your CI runs to prove the built files match their sources. For example, python3 scripts/ui_build.py --check.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "paths",
+          "from",
+          "build",
+          "check"
+        ],
+        "additionalProperties": false
+      },
+      "x-says": {
+        "type": "`built` is a list of rows, each with a name, paths, from, build and check"
+      }
+    },
+    "work_classes": {
+      "type": "array",
+      "title": "Classes of work a word sets",
+      "description": "The classes of work a person sets with a word, such as class expedite. None unless you set it.",
+      "items": {
+        "type": "string",
+        "title": "Class of work",
+        "description": "One word in lower case, two joined by _, such as fixed_date.",
+        "pattern": "^[a-z]+(?:_[a-z]+)*$"
+      },
+      "format": "table",
+      "x-says": "`work_classes` lists the classes of work a word may set, each one word in lower case, such as [expedite, standard]"
+    }
+  },
+  "required": [
+    "classes",
+    "default"
+  ]
+}

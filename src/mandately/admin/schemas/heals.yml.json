@@ -1,0 +1,318 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Heals",
+  "description": "What Mandately fixes by itself when the watch finds something wrong. Each row reads one kind of finding and takes one action, at most a number of times while the finding stands. A file of your own adds its rows to the default pack's, a row of the same name replacing it, and may name commands of its own a row runs.",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "digest_at": {
+      "type": "string",
+      "title": "Daily digest at",
+      "description": "When the daily digest goes to your team chat. It is \"HH:MM\" in your rules' time zone, and names each finding that went on to the people its row's `escalate` names since the last one.",
+      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "x-unset": "The default pack's time, 09:00.",
+      "x-says": "{at} is a time of day, such as \"09:00\""
+    },
+    "heals": {
+      "type": "array",
+      "title": "Heals",
+      "description": "The rows, each by its name. Without the file, the default pack's rows; with it, yours beside them, and one of the same name in place of the default pack's.",
+      "x-map": "name",
+      "items": {
+        "type": "object",
+        "title": "Heal",
+        "description": "One row: when a finding of its kind stands, what Mandately does about it, at most `max` times.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The row's own name, such as dated_after."
+          },
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The terms that must all hold, starting with `finding_open` and the finding's kind. The kind is `finding is <kind>` or `finding in [<kinds>]`, as `mand health` names them. Optionally `work is` or `in` the state of the finding's issue, `route is` or `in` how intake routed it (request, item, host, ask, step), `held is`, `in` or `only` what holds the close of the work that landed, and the holds it waits behind, each after `not`: paused, on_hold, unreleased, waits_elsewhere, run_going, run_since, usage_stopped, control_cancelled, left_something, moved_since, reviewed_at_head, passed_at_head, lands_again, items_open, seat_out, no_slot, waits_slot, parked, after_open, ask_open, command, red_elsewhere, box_due, box_queued, passed_newer, person_waits, waits_admission, quiet_time, head_on_main.",
+            "minItems": 2,
+            "items": {
+              "type": "string",
+              "title": "Term",
+              "description": "One of them.",
+              "pattern": "^(?:finding_open|(?:finding|work|route) (?:is|in) \\S.*|held (?:is|in|only) \\S.*|(?:not )?(?:paused|on_hold|unreleased|waits_elsewhere|run_going|run_since|usage_stopped|control_cancelled|left_something|moved_since|reviewed_at_head|passed_at_head|lands_again|items_open|seat_out|no_slot|waits_slot|parked|after_open|ask_open|command|red_elsewhere|box_due|box_queued|passed_newer|person_waits|waits_admission|quiet_time|head_on_main))$",
+              "x-says": "{parent}: `{value}` is no term of a heal: `finding_open`, `finding is <kind>`, `finding in [<kinds>]`, `work is <state>`, `work in [<states>]`, `route is <route>`, `route in [<routes>]`, `held in [<holds>]`, or a hold after `not`"
+            },
+            "x-says": "{path} lists the terms of a heal, starting with finding_open and the finding's kind"
+          },
+          "then": {
+            "type": "string",
+            "title": "Then",
+            "description": "The one action it takes. It is `wake <whom>` (a role of your register, `holder`, `assignee` or `filer`, the agent that filed the finding's issue, told the row's text), `run <command>` (a command of `commands`), `clear wait`, `after own`, `set date`, `close ask`, `cancel step`, `look again`, `rerun check`, `give work`, `put back` (host-session work a session took and left, back on the owner's Inbox to take again), or `escalate`: no heal of its own, the finding goes straight to who `escalate` names.",
+            "pattern": "^(?:wake \\S.*|run [A-Za-z0-9_\\-]+|clear wait|after own|set date|close ask|cancel step|look again|rerun check|give work|put back|escalate)$",
+            "x-says": "{path}: `{value}` is no heal: wake <whom>, run <command>, clear wait, after own, set date, close ask, cancel step, look again, rerun check, give work, put back or escalate"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row does it, in a few words.",
+            "pattern": "\\S",
+            "x-unset": "The rules refuse to load the row: each row says why.",
+            "x-says": "{path} says why, in a few words"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "For `wake`: what the woken are told. It may name {issue}, {kind}, {subject}, {since}, {attempt}, {max} or a name the finding's facts give, such as {holds} for `machine_held`.",
+            "minLength": 1,
+            "x-unset": "A wake says the finding's kind and its issue.",
+            "x-says": "{path} is what a wake says, such as {issue} has held its slot"
+          },
+          "after_min": {
+            "title": "Minutes after",
+            "description": "Optional: how long after the finding was first seen it acts, and between two of its heals. A number of minutes, or normal: the kind's normal time from its own history (lifecycle.yml repeats.normal), at least repeats.min_open_min. The row of finding is other waits each kind's normal time, at least its own minutes. Without it, at once.",
+            "x-unset": "It acts on the first pass that reads the finding.",
+            "oneOf": [
+              {
+                "type": "number",
+                "title": "Minutes",
+                "description": "The minutes it waits, 0 or more.",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "title": "Normal time",
+                "description": "normal: the kind's normal time from its own history.",
+                "enum": [
+                  "normal"
+                ]
+              }
+            ],
+            "x-says": "{at} is a number of minutes, 0 or more, or normal"
+          },
+          "max": {
+            "type": "integer",
+            "title": "Times",
+            "minimum": 1,
+            "description": "Optional: at most this many heals while the finding stands. Without it, once.",
+            "x-unset": "It heals once.",
+            "x-says": "{at} is a whole number of times, 1 or more"
+          },
+          "verify_min": {
+            "type": "number",
+            "title": "Minutes to verify",
+            "minimum": 0,
+            "description": "Optional: how long after a heal the finding must be gone. Until then no heal comes again; from then a finding still there is healed again, up to `max`, and then it goes to who `escalate` names. It is also how long the roles it goes to have before its people read it.",
+            "x-unset": "The next pass reads whether it cleared.",
+            "x-says": "{at} is a number of minutes, 0 or more"
+          },
+          "escalate": {
+            "type": "array",
+            "title": "Who it goes to next",
+            "description": "Optional: who a finding still there after the row's last heal goes to, in order. A role of your register an agent acts as, such as doctor, is woken on it; a right of people.yml, such as owner, reads it in the daily digest.",
+            "items": {
+              "type": "string",
+              "title": "Role or right",
+              "description": "A role of your register or a right of people.yml.",
+              "minLength": 1
+            },
+            "x-unset": "A finding the row did not heal goes to nobody: it stays on mand health.",
+            "x-says": "{path} lists roles and rights, such as [owner]"
+          },
+          "by_hand": {
+            "type": "array",
+            "title": "What a role may do by hand",
+            "description": "Optional: what a role it goes to may do by hand. It takes `wake <role>` (a role of your register, told what the doctor says), `clear wait`, `after own`, `set date`, `close ask`, `look again` or `rerun check`, through Mandately's heal tool. A person's step is never cancelled that way.",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "title": "Act",
+              "description": "One act of the heals, done by hand.",
+              "pattern": "^(?:wake \\S.*|clear wait|after own|set date|close ask|look again|rerun check)$",
+              "x-says": "{path}: `{value}` is no act a role does by hand: wake <role>, clear wait, after own, set date, close ask, look again or rerun check"
+            },
+            "x-unset": "The row's own action, when a role may do it by hand.",
+            "x-says": "{path} lists acts, such as [clear wait, wake Conductor]"
+          },
+          "off": {
+            "type": "boolean",
+            "title": "Off",
+            "description": "Optional: true turns the default pack's row of the same name off.",
+            "x-unset": "The row runs.",
+            "x-says": "{at} is true or false"
+          },
+          "title": {
+            "type": "string",
+            "title": "Name in words",
+            "description": "Optional: the row's name as a person reads it, such as Date in an after. Without it, the row's own name.",
+            "minLength": 1,
+            "x-unset": "The row is shown by its own name.",
+            "x-says": "{path} is the row's name in words, like Date in an after"
+          },
+          "does": {
+            "type": "string",
+            "title": "What it does",
+            "description": "Optional: one line on what the row does. Without it, its action says it.",
+            "minLength": 1,
+            "x-unset": "The row is described from its action.",
+            "x-says": "{path} says in one line what the row does"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "x-says": "{at} takes `when`, `then` and `why`, and `text`, `after_min`, `max`, `verify_min`, `escalate`, `by_hand`, `off`, `title`, `does`"
+      }
+    },
+    "commands": {
+      "type": "array",
+      "title": "Commands",
+      "description": "Optional: your own commands a heal may run, each by its name. Each says what it may act on, whether it can be undone and who may run it. Mandately's stack runs each as a job, never in an agent's container.",
+      "x-map": "name",
+      "items": {
+        "type": "object",
+        "title": "Command",
+        "description": "One command a `run <command>` heal runs on a finding's subject.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The command's own name, such as box_down.",
+            "pattern": "^[A-Za-z0-9_\\-]+$",
+            "x-says": "{path} is a name of letters, digits, _ and -, such as box_down"
+          },
+          "run": {
+            "type": "string",
+            "title": "Command",
+            "minLength": 1,
+            "description": "The command, run in your rules' checkout as written, with no shell. A word may name {subject}, {issue}, {kind} or a name the finding's facts give, such as {name}, filled in for each finding.",
+            "x-says": "{path} is the command it runs, such as tools/box.sh down {name}"
+          },
+          "object": {
+            "type": "array",
+            "title": "What it acts on",
+            "minItems": 1,
+            "description": "The kinds of finding it may act on, as `mand health` names them: the finding's subject is its object. A command that only reads may leave it out, and then acts on any kind.",
+            "items": {
+              "type": "string",
+              "title": "Kind of finding",
+              "description": "One kind, such as orphan_boxes.",
+              "minLength": 1
+            },
+            "x-says": "{path} lists the kinds of finding it acts on, such as [orphan_boxes]"
+          },
+          "undo": {
+            "type": "boolean",
+            "title": "Can be undone",
+            "description": "Optional: true when what it does can be undone, so it runs without asking. Otherwise it runs only where `consents` names it and its object, and asks once anywhere else.",
+            "x-unset": "It cannot be undone: it runs where a row of consents names it, or as the doctor under its grant, and asks once anywhere else.",
+            "x-says": "{at} is true or false"
+          },
+          "by": {
+            "type": "string",
+            "title": "Who may run it",
+            "minLength": 1,
+            "description": "Optional: the right of people.yml whose holders may run it, such as owner. They are asked when it asks.",
+            "x-unset": "The owner runs it, and is asked.",
+            "x-says": "{path} is a right of people.yml, such as owner"
+          },
+          "prod": {
+            "type": "boolean",
+            "title": "Acts in production",
+            "description": "Optional: true when it acts in production. It then always asks, a standing consent or not.",
+            "x-unset": "It acts outside production.",
+            "x-says": "{at} is true or false"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "minLength": 1,
+            "description": "Optional: what it is for, in a few words, said when it asks.",
+            "x-unset": "An ask names the command and its object only.",
+            "x-says": "{path} says in a few words what it is for"
+          },
+          "cost": {
+            "type": "string",
+            "title": "Cost a run",
+            "minLength": 1,
+            "pattern": "\\d",
+            "description": "Optional: what one run costs, such as 0.30 USD. It runs unasked only as the doctor, by hand or by a row, under its grant and within a spend line a person set in its standing consent. Anywhere else it asks.",
+            "x-unset": "A run costs nothing, so whether it can be undone and the consents decide whether it asks.",
+            "x-says": "{path} is what one run costs, such as 0.30 USD"
+          },
+          "grant_only": {
+            "type": "boolean",
+            "title": "Only under a grant",
+            "description": "Optional: true when only the doctor runs it, under its grant. It never runs as your stack and never asks a person, as your own rules ask them already. With no grant, its heal says nothing ran, and the finding goes on as its row says.",
+            "x-unset": "It runs as your stack where it can be undone or a consent names it, as the doctor under its grant, and asks once anywhere else.",
+            "x-says": "{at} is true or false"
+          },
+          "reads": {
+            "type": "boolean",
+            "title": "Only reads",
+            "description": "Optional: true when it only reads. It runs `mand` with health, ledger, headline or report, never with --push. It may act on any kind of finding, the doctor's grant may name it on any, and the doctor may add words of its own, such as ledger --kind ask.",
+            "x-unset": "It may change something, so it acts only on the kinds its object names, with its words as written.",
+            "x-says": "{at} is true or false"
+          }
+        },
+        "required": [
+          "name",
+          "run"
+        ],
+        "additionalProperties": false,
+        "x-says": "{at} takes `run` and `object`, and `undo`, `by`, `prod`, `why`, `cost`, `grant_only` and `reads`"
+      }
+    },
+    "consents": {
+      "type": "array",
+      "format": "table",
+      "title": "Standing consents",
+      "description": "Optional: what a person agreed to once, so a command that cannot be undone runs without asking. Each row names one command and the one kind of finding it may act on.",
+      "items": {
+        "type": "object",
+        "title": "Consent",
+        "description": "One command on one kind of finding.",
+        "properties": {
+          "command": {
+            "type": "string",
+            "title": "Command",
+            "minLength": 1,
+            "description": "A command of `commands`, by its name.",
+            "x-says": "{path} names a command of `commands`"
+          },
+          "object": {
+            "type": "string",
+            "title": "On",
+            "minLength": 1,
+            "description": "The one kind of finding it may act on unasked, one the command's `object` names.",
+            "x-says": "{path} is one kind of finding, such as orphan_boxes"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "minLength": 1,
+            "description": "Optional: what was agreed, in words, such as a test box with no open box row, up over an hour.",
+            "x-page": "words for a person; no loader reads them"
+          }
+        },
+        "required": [
+          "command",
+          "object"
+        ],
+        "additionalProperties": false,
+        "x-says": "{at} takes `command` and `object`, and `why`"
+      },
+      "x-says": "`consents` is a list of rows, each with a `command` and an `object`"
+    }
+  },
+  "required": [
+    "heals"
+  ],
+  "additionalProperties": false,
+  "x-says": {
+    "additionalProperties": "heals.yml takes `heals`, `commands`, `consents` and `digest_at`: {key} is no key of it"
+  }
+}

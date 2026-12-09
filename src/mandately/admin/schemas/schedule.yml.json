@@ -1,0 +1,275 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Schedule",
+  "description": "Every job Mandately runs again and again, and how often, in the machine's time. Your own file replaces the default pack's whole.",
+  "properties": {
+    "jobs": {
+      "type": "array",
+      "title": "Jobs",
+      "description": "Each job by its name. A job takes one of: a command, the issue that builds it, or the job that does it.",
+      "x-map": "job",
+      "items": {
+        "type": "object",
+        "title": "Job",
+        "description": "One job, how often it runs and what it runs.",
+        "properties": {
+          "job": {
+            "type": "string",
+            "title": "Job",
+            "description": "The job's name in lower case letters, digits and hyphens, such as merge-check.",
+            "pattern": "^[a-z][a-z0-9\\-]*$",
+            "x-says": "{path}: a job's name is lower case letters, digits and hyphens, like merge-check"
+          },
+          "title": {
+            "type": "string",
+            "title": "Name",
+            "description": "Optional: the job's name as a person reads it on Loops, such as Weekly report. Without it, the job's own name.",
+            "x-unset": "Loops shows the job's own name.",
+            "minLength": 1,
+            "x-says": "{path} is the job's name in words, like Weekly report"
+          },
+          "does": {
+            "type": "string",
+            "title": "What it does",
+            "description": "Optional: one line on what the job does, as Loops shows it. Without it, Loops shows the command it runs.",
+            "x-unset": "Loops shows its command, or the job whose pass does it.",
+            "minLength": 1,
+            "x-says": "{path} says in one line what the job does"
+          },
+          "every": {
+            "type": "string",
+            "title": "How often",
+            "description": "One of 10 seconds, minute, 10 minutes, hour, 2 hours, day, week or month. Seconds divide the minute evenly and are 5 at least, minutes divide the hour, and hours the day.",
+            "x-unset": "It runs when the job it is done with runs. Any other job is refused without it.",
+            "enum": [
+              "5 seconds",
+              "6 seconds",
+              "10 seconds",
+              "12 seconds",
+              "15 seconds",
+              "20 seconds",
+              "30 seconds",
+              "minute",
+              "2 minutes",
+              "3 minutes",
+              "4 minutes",
+              "5 minutes",
+              "6 minutes",
+              "10 minutes",
+              "12 minutes",
+              "15 minutes",
+              "20 minutes",
+              "30 minutes",
+              "hour",
+              "2 hours",
+              "3 hours",
+              "4 hours",
+              "6 hours",
+              "8 hours",
+              "12 hours",
+              "day",
+              "week",
+              "month"
+            ],
+            "x-says": "{path}: `{value}` is not a cadence (N seconds, minute, N minutes, hour, N hours, day, week or month)"
+          },
+          "at": {
+            "type": "string",
+            "title": "At what time",
+            "description": "For a day, a week or a month: the time, such as 09:00, in the machine's time. 00:00 unless you say otherwise.",
+            "x-unset": "Midnight in the machine's time, for a job that runs each day, week or month.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "x-says": "{path} is a time in quotes, like \"09:00\""
+          },
+          "day": {
+            "title": "On which day",
+            "description": "For a week, the weekday in lower case, monday unless you say otherwise. For a month, the day from 1 to 28, 1 unless you say otherwise.",
+            "x-unset": "Monday for a weekly job, and day 1 for a monthly one.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "monday",
+                  "tuesday",
+                  "wednesday",
+                  "thursday",
+                  "friday",
+                  "saturday",
+                  "sunday"
+                ],
+                "x-says": "{path} is a weekday in lower case, like friday"
+              },
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                  20,
+                  21,
+                  22,
+                  23,
+                  24,
+                  25,
+                  26,
+                  27,
+                  28
+                ],
+                "x-says": "{path} is a day of the month from 1 to 28, so it comes every month"
+              }
+            ]
+          },
+          "run": {
+            "type": "string",
+            "title": "Command",
+            "description": "The command the job runs. For example, `mand watch --once`, or a command of your own, such as scripts/nightly.sh, run in the rules' checkout. No shell syntax: a job that needs it runs a script.",
+            "x-unset": "The job runs no command of its own: another job's pass does it, or an issue builds it later.",
+            "minLength": 1,
+            "x-says": "{path} is text"
+          },
+          "later": {
+            "type": "string",
+            "title": "Built by issue",
+            "description": "For a job with no command yet: the issue that builds it. Nothing runs the job until then.",
+            "x-unset": "No issue is named to build it: the job has a command, or runs with another job.",
+            "minLength": 1,
+            "x-says": "{path} is text"
+          },
+          "with": {
+            "type": "string",
+            "title": "Done by job",
+            "description": "For a job another job's pass does: that job's name. It runs when that job runs.",
+            "x-unset": "The job runs at its own times, not as part of another job's pass.",
+            "minLength": 1,
+            "x-says": "{path} is text"
+          },
+          "unless": {
+            "type": "string",
+            "title": "Unless",
+            "description": "Optional: recorded runs the job only while no baseline is recorded. Only the job that runs mand baseline takes it.",
+            "x-unset": "The job runs at every due time, whether or not a baseline is recorded.",
+            "enum": [
+              "recorded"
+            ],
+            "options": {
+              "enum_titles": [
+                "A baseline is recorded"
+              ]
+            },
+            "x-says": "{path}: `{value}` is not a condition (recorded)"
+          },
+          "must": {
+            "type": "string",
+            "title": "Must-have",
+            "description": "For a job the engine needs: one sentence on why. The page locks it, and a draft may not remove it.",
+            "x-unset": "A draft may remove it, unless the default pack marks a job of the same name a must-have.",
+            "minLength": 1,
+            "x-says": "{path} says in one sentence why the job is a must-have"
+          },
+          "empty": {
+            "type": "integer",
+            "title": "Nothing-to-do exit code",
+            "description": "The exit code that means nothing was done. Optional, for a job with a command: from 1 to 255, for a run that had nothing to do though it should have. It is told at once.",
+            "x-unset": "Only exit code 0 counts as a run that did its work: any other code is a failure.",
+            "minimum": 1,
+            "maximum": 255,
+            "x-says": "{path} is the exit code, from 1 to 255, with which the job's `run` says it had nothing to do though it should have"
+          },
+          "outside": {
+            "type": "boolean",
+            "title": "Also outside the scheduler",
+            "description": "Also run it on a timer of its own. For a job with a command: true, so it still runs, and tells, when the scheduler has stopped. False unless you say otherwise.",
+            "x-unset": "The scheduler alone runs it, so it stops when the scheduler stops.",
+            "x-says": "{path} is true or false, for a job with a `run`"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path} must be a mapping",
+          "additionalProperties": "{path} is not a setting (title, does, every, at, day, run, later, with, unless, must, empty, outside)"
+        }
+      },
+      "format": "table",
+      "minItems": 1,
+      "x-says": {
+        "type": "`jobs` maps each job's name to how often it runs and what it runs",
+        "minItems": "`jobs` maps each job's name to how often it runs and what it runs"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "title": "Limits",
+      "description": "Optional: when a late, failing or slow thing is told. Each one you leave out is 15 minutes, failing 30 minutes and watch_failing 3 passes in 30 minutes.",
+      "properties": {
+        "silent": {
+          "type": "string",
+          "pattern": "^\\s*(0|[1-9][0-9]*) (minute|minutes|hour|hours)\\s*$",
+          "x-says": "{path} is a length of time, like 15 minutes or 2 hours",
+          "title": "Silent after",
+          "description": "A job's run this late after its due time: the job is silent. 15 minutes unless you say otherwise."
+        },
+        "failing": {
+          "type": "string",
+          "pattern": "^\\s*(0|[1-9][0-9]*) (minute|minutes|hour|hours)\\s*$",
+          "x-says": "{path} is a length of time, like 15 minutes or 2 hours",
+          "title": "Failing after",
+          "description": "How long a job fails before it counts as failing. Its runs, the last one too, failed for this long. 30 minutes unless you say otherwise."
+        },
+        "slow": {
+          "type": "string",
+          "pattern": "^\\s*(0|[1-9][0-9]*) (minute|minutes|hour|hours)\\s*$",
+          "x-says": "{path} is a length of time, like 15 minutes or 2 hours",
+          "title": "Slow after",
+          "description": "How long passes run slow before it counts. Passes longer than the watch's cadence, for this long. 15 minutes unless you say otherwise."
+        },
+        "watch": {
+          "type": "string",
+          "pattern": "^\\s*(0|[1-9][0-9]*) (minute|minutes|hour|hours)\\s*$",
+          "x-says": "{path} is a length of time, like 15 minutes or 2 hours",
+          "title": "Watch silent after",
+          "description": "The watch's last pass this old: the watch is silent. 15 minutes unless you say otherwise."
+        },
+        "watch_failing": {
+          "type": "string",
+          "pattern": "^\\s*[1-9][0-9]* (pass|passes) in (0|[1-9][0-9]*) (minute|minutes|hour|hours)\\s*$",
+          "x-says": "{path} is a number of passes in a length of time, like 3 passes in 30 minutes",
+          "title": "Watch failing after",
+          "description": "When the watch counts as failing. This many passes failed whole within this long, good ones between them or not. It stays failing until that long passes with none failed. 3 passes in 30 minutes unless you say otherwise."
+        }
+      },
+      "additionalProperties": false,
+      "x-says": {
+        "type": "`limits` maps silent, failing, slow and watch to a length of time, like 15 minutes, and watch_failing to passes in a length of time, like 3 passes in 30 minutes",
+        "additionalProperties": "{path} is not a limit (silent, failing, slow, watch, watch_failing)"
+      }
+    }
+  },
+  "required": [
+    "jobs"
+  ],
+  "additionalProperties": false,
+  "x-says": {
+    "additionalProperties": "`{key}` is not a setting; the file takes `jobs` and `limits`",
+    "required": "`jobs` maps each job's name to how often it runs and what it runs"
+  }
+}

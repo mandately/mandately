@@ -1,0 +1,14 @@
+# Your own pages: every JSON file under .mandately/grafana/dashboards/ on main, written by each pass of the dashboards
+# service into the team_grafana volume (src/mandately/cli/grafana.py), mounted here read-only. A folder there is a
+# folder in Grafana; a file at the top goes in General. An edit in Grafana is refused: a change is a pull request. A page taken
+# off main goes from Grafana too.
+apiVersion: 1
+providers:
+  - name: Team
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/team/dashboards
+      foldersFromFilesStructure: true

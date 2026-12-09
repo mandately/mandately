@@ -1,0 +1,18 @@
+# The solo founder pack: one person and their agents. Only its changes to the default pack are here; `mand init`
+# writes the default pack's files with each change made in place and every comment kept (cli/init.py `pack_text`).
+# Its README.md, below the default pack's in the pull request, says the same for the team.
+title: Solo founder
+summary: one person and their agents. You are asked for what users see, money and what cannot be undone.
+over: default
+changes:
+  classes.yml:
+    # Money starts on your release, and its change then merges alone: the release was the decision on the spend.
+    classes.B: {name: money, start: release, merge: alone}
+    # Agents start what users see alone. Its change waits for your go, and a deploy that carries it ships alone.
+    classes.C: {name: what users see, start: alone, merge: go}
+  lifecycle.yml:
+    # One ask a day for work that waits on you: a review, or blocked work.
+    request.states.in_review: {owner: reviewer, timeout_h: 24, category: started}
+    request.states.blocked: {owner: assignee, timeout_h: 24, category: started}
+    build.states.in_review: {owner: reviewer, timeout_h: 24, category: started}
+    build.states.blocked: {owner: assignee, timeout_h: 24, category: started}

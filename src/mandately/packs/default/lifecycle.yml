@@ -1,0 +1,635 @@
+# The states a request moves through, and which board status means which state.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+request:
+  start: in_progress         # moving into this state starts work: the class's `start` right applies
+  done: done                  # this state means finished (cancelled is the other end)
+  # passed: approved          # optional: the state a pass of the last review step moves the work to, so the review
+  #                             steps' time limits stop asking. Add the state below, such as approved: {owner: team},
+  #                             and name it in classes.yml `merge:` (read Review steps in the docs)
+  # merged: merged            # optional: once a change for the work merged, it moves to this state until it closes, so
+  #                             its review's time limit stops asking. Add the state below, such as
+  #                             merged: {owner: team}; no board status need mean it (read Close on landing in the docs)
+  # category: started         # on every state of every block: what it means whatever its name, one of backlog,
+  #                             unstarted, started, completed or cancelled (read Categories in the docs)
+  states:
+    backlog: {owner: owner, category: backlog}
+    todo: {owner: team, category: unstarted}
+    in_progress: {owner: assignee, category: started}
+    in_review: {owner: reviewer, category: started}
+    #                       # the review step: with no state naming a `review`, the one the reviewer owns is it, given
+    #                       # by people.yml `review_by`'s roles, else every role that may review. To review twice, name
+    #                       # each step in order, such as in_review: {owner: reviewer, review: {by: [Conductor]}} and
+    #                       # below it reviewed: {owner: reviewer, review: {by: [Reviewer]}}: a pass moves the work to
+    #                       # the next, `rounds` caps a step's rounds of changes (classes.yml `review_rounds` without
+    #                       # it), and classes.yml `merge: review` waits for every step (read Review steps in the docs)
+    # in_review: {owner: reviewer, unless: [paused, on_hold, passed_at_head],
+    #             limits: [{after_min: 60, wake: Reviewer}], timeout_h: 3, ask: owner}
+    #                       # optional, on any state: `limits` wake an agent before anyone is asked, each
+    #                       # {after_min, wake, max, unless, routes}; `timeout_h` then asks a person, `ask` whom when
+    #                       # not its owner, `ask_routes` about which work; `unless` names the holds both wait behind,
+    #                       # and they count from where a hold ends. `routes` (request, item, ask, step, host) is how
+    #                       # intake routed the work; an ask's own issue is never read (read Timeouts in the docs)
+    blocked: {owner: assignee, category: started}
+    done: {terminal: true, category: completed}
+    cancelled: {terminal: true, category: cancelled}
+  board_status:             # the board's status keys; `mand init` maps your board's own by category
+    backlog: backlog
+    todo: todo
+    in_progress: in_progress
+    in_review: in_review
+    blocked: blocked
+    done: done
+    cancelled: cancelled
+
+# The states a build moves through: a sub-issue, one piece of a request's work. Its board statuses mean what they mean
+# for a request. Give a state an owner and a timeout_h to be asked when a build waits too long there.
+build:
+  states:
+    backlog: {owner: owner, category: backlog}
+    todo: {owner: team, category: unstarted}
+    in_progress: {owner: assignee, category: started}
+    in_review: {owner: reviewer, category: started}
+    blocked: {owner: assignee, category: started}
+    done: {terminal: true, category: completed}
+    cancelled: {terminal: true, category: cancelled}
+  board_status:
+    backlog: backlog
+    todo: todo
+    in_progress: in_progress
+    in_review: in_review
+    blocked: blocked
+    done: done
+    cancelled: cancelled
+
+# The states a change (a pull request, or a push to the default branch) moves through, and which event from your git
+# provider moves it where. A change is a `land` row on the ledger, and this is its lifecycle. Rename the states as
+# you like; the events on the left are the connection's.
+change:
+  unstarted_after_min: 10   # a change that passed its merge check with none of its checks started (a conflict:
+  #                           GitHub runs no checks then) is brought up to date or its conflict goes to an agent,
+  #                           this many minutes on; neither (a person's change, or one retargeted or marked ready,
+  #                           which starts no run) is said on its issue once, its building agent woken for an
+  #                           agent's change (forge reason `no_run`); leave it out to wait instead
+  red_retry: true           # a change whose required check is red at a commit gets fresh runs there before its
+  #                           agent is told: brought up to date when it is behind a base that requires that and
+  #                           merges cleanly, else its failed jobs run again up to `reruns` times; a red on the last
+  #                           goes to the agent. false: told at once
+  reruns: 2                 # how many times a commit's failed jobs run again: by the Integrator before its agent is
+  #                           told, then on its agent's ask (the rerun tool). Bringing a change up to date spends none
+  states:
+    open: {category: started}
+    reviewed: {category: started}
+    approved: {category: started}
+    merged: {terminal: true, category: completed}
+    closed: {terminal: true, category: cancelled}
+    reverted: {category: cancelled}
+  events:
+    pr.opened: open
+    pr.review: reviewed
+    pr.approved: approved     # a review that approves
+    pr.merged: merged
+    push.main: merged         # a push straight to the default branch
+    pr.closed: closed         # closed without merging
+    change.reverted: reverted
+
+# The states an agent's run moves through, and which event from your board moves it where. A run is one agent working
+# on one issue, from its start to its finish. It is recorded once it starts, or as `queued` while your board has made
+# it and no agent has started it yet. The events and outcomes on the left are the connection's.
+run:
+  states:
+    queued: {category: unstarted}   # give it a timeout_h and a close_to, e.g. {timeout_h: 24, close_to: failed}, to
+    #                                 end a run nothing started that many hours on: it then holds no slot. Off here
+    started: {category: started}    # give it a timeout_h and a close_to, e.g. {timeout_h: 4, close_to: failed}, to
+    #                                 end a run no end was seen for that many hours on: it then holds no slot. Off
+    #                                 here: runs can be long
+    done: {terminal: true, category: completed}
+    failed: {terminal: true, category: cancelled}
+    cancelled: {terminal: true, category: cancelled}
+  events:
+    run.started: started
+    run.queued: queued
+    run.finished: {ok: done, failed: failed, cancelled: cancelled, timed_out: failed}   # by the run's outcome
+  starts: {within_min: 5, retries: 1, every_min: 5}   # a run of the agent an item is given to, or another agent's
+  #                         comment mentions, must have started this many minutes on; if none did, the agent is woken
+  #                         again `retries` times, `every_min` apart (one pass of the stack's watch is 5 minutes)
+  # wakes:                # optional: a run that ends so wakes a role's agent on its issue, once (core.reactions)
+  #   failed: {states: [failed], role: Conductor}
+  #   empty: {states: [done, cancelled], role: Conductor, after_min: 12, empty: true}
+  #                         # each row may add `work: [building]`, the states its work is in when the end counts,
+  #                         # and `unless: [items_open]`, more holds (read Reactions in the docs)
+
+# The states a person's step moves through: one thing only a person can do, on an issue of its own. The events and
+# results on the left are the connection's.
+step:
+  states:
+    opened: {owner: owner, category: unstarted}
+    done: {terminal: true, category: completed}
+    failed: {terminal: true, category: cancelled}
+    cancelled: {terminal: true, category: cancelled}
+  events:
+    step.opened: opened
+    step.closed: {ok: done, failed: failed, cancelled: cancelled}   # by the step's result
+  refuse:                 # a command the step tool refuses to file: each row a pattern (a regular expression the
+  #                         command is searched for) and why, with what to write instead (core.steps `refused`). The
+  #                         first two keep a step's output on its person's machine (the owner's decision of 2026-12-06):
+  #                         of 160 steps with a command, STK-3653, STK-4984 and STK-5034 posted what theirs printed
+  #                         as a note, and STK-5009 a description, past the runner, which posts none of it. The
+  #                         third sends a file only as `returns` names it, shown before its person runs it: STK-4645,
+  #                         STK-4710, STK-4796 and STK-4837 attached theirs from the command (2026-12-06)
+    - pattern: '--(?:content|description)-(?:stdin|file)\b'
+      why: "`--content-stdin`, `--content-file` and their `--description` forms post what the command wrote to the board, and a step's output never leaves its person's machine, not even scrubbed. Make the command check what you need and print a line `expect` names, such as `disk-ok`, write what you need back to a file and name it in `returns`, or ask its person in `do` to reply with what they saw."
+    - pattern: '--(?:content|description)(?:=|\s+)(?:"[^"]*[$`]|[$`])'
+      why: "`--content` or `--description` with `$(...)`, backticks or a variable posts what the command printed to the board, and a step's output never leaves its person's machine, not even scrubbed. Write the text itself in quotes, make the command check what you need and print a line `expect` names, write what you need back to a file and name it in `returns`, or ask its person in `do` to reply with what they saw."
+    - pattern: '--attachment\b'
+      why: "`--attachment` sends a file from its person's machine that their card never names. Make the command write the file, and name it in `returns`: their card names it before they press Run, and after a run that worked their runner attaches it to your issue."
+    - pattern: '^(?:[^''"\\;]|\\.|''[^'']*''|"(?:[^"\\]|\\.)*"|;(?!\s*rm\b))*;\s*rm\b'
+      why: "a `; rm` after the command makes the whole command exit as `rm` does, so a failure before it reads as done. Chain the commands with `&&`, and leave the file in the folder the command runs in: the runner's checkout for the run goes after it."
+
+# The states a train moves through: everything one `ship` puts in front of users. Mandately moves it, so the names stay;
+# give a state an owner and a timeout_h to be asked when a train waits too long there.
+ship:
+  states:
+    riding: {owner: ship, category: started}        # its deploys are running
+    stopped: {owner: ship, category: started}       # a deploy waits for a word, came back skipped, or did not come
+    #                                                 back in time
+    failed: {owner: ship, category: started}        # a deploy or its smoke check failed: roll back or forward
+    shipped: {terminal: true, category: completed}  # every deploy came back a success
+
+# The states of a budget's month: its spend against its cap in prices.yml, read once a day. Mandately moves it, so the
+# names stay; give a state an owner and a timeout_h to be asked when a budget stays there too long.
+spend:
+  states:
+    open: {owner: owner, category: started}         # under its warn share
+    warned: {owner: owner, category: started}       # past its warn share, or its pace reaches the cap before the
+    #                                                 month ends
+    past_cap: {owner: owner, category: started}     # it reached the cap
+    unknown: {owner: owner, category: started}      # its runs have no cost yet, so it has no total
+    closed: {terminal: true, category: completed}   # the month ended
+
+# The states an incident moves through: an alert that fired, with its issue on your board (read Incidents in the docs).
+# Mandately moves it; give a state an owner and a timeout_h to be asked when it waits too long there. Its limits act on
+# the incident's issue: once an alert stops firing, the agent that holds the issue (Ops) is woken once per incident, 5
+# minutes later, to write the outcome and close it, or say why it stays open.
+incident:
+  states:
+    open: {owner: owner, category: unstarted}       # on the ledger, with no issue yet: writes are off, or the board
+    #                                                 refused it
+    triaging: {owner: owner, category: started}     # its issue is with the Ops agent
+    waiting: {owner: owner, category: unstarted}    # nobody triages it, so the owner was asked
+    resolved: {owner: owner, category: started, limits: [{after_min: 5, then: wake assignee, counts: work, why: its alert stopped firing,
+                title: Resolved incident, does: "Wakes the agent that holds a resolved incident's issue once, to write the outcome and close it."}]}
+    #                                                 the alert stopped firing; the issue stays open until someone
+    #                                                 closes it
+    closed: {terminal: true, category: completed}   # its issue closed, with its outcome
+
+# The checks your default branch requires, as they end on the default branch itself (read Main in the docs). One that
+# ends red there, or with no verdict, is a `main` row on the ledger until it is green again. Mandately moves it, so the
+# state names stay; give `red` a timeout_h to be asked when main stays red too long.
+main:
+  red: [failure, error, timed_out, startup_failure]   # the ends that make a check red on main. Any other end
+  #                           (cancelled, skipped) is no verdict: the check keeps its last one
+  rerun: 1                  # how many times its failed jobs are run again at a commit before anyone is told, also
+  #                           after an end with no verdict; 0: never
+  holds:                    # `same_check`: a change red only in checks that are red on main waits for main, and its
+  #                           agent is not told to fix it; once main is green it is brought up to date once. Only the
+  #                           last row: main holds nothing. A change green in its own checks never waits for main.
+  #                           Fact: `own_change`, a person people.yml names opened the change
+    - {when: [not own_change], then: same_check, why: an agent's change red only where main is red}
+    - {when: [], then: none, why: a red main holds nothing}
+  test_line: '^(?:FAILED|FAIL:?|--- FAIL:)\s+(\S+)'    # how a job's log names a failed test, for a flake's record
+  # wake: {role: Reviewer}  # optional: a red that stays after the re-run wakes this role's agent, once per red, on
+  #                           the issue whose merge made that commit. Without it the red is in `mand health` alone
+  incident:                 # when a repository's red main is an incident, and its severity: the first row whose facts
+  #                           all hold gives it, or `none`. Facts: `red` (a check red after its re-runs), `no_verdict`
+  #                           (one with no verdict after them), `rerunning` (one whose failed jobs run again). Open while
+  #                           a row gives a severity, closed with the minutes red once the rows say none. Your chat hears
+  #                           it as `incident.opened` and `incident.resolved` (connections.yml `notify`). A block of
+  #                           your own without `incident` takes these rows; to turn it off, keep only the last one
+    - {when: [red], then: sev 2, why: "main stayed red after its re-runs: a change red in the same checks waits for it"}
+    - {when: [no_verdict], then: sev 2, why: "a check main requires ended with no verdict after its re-runs, such as a job cancelled at its time limit"}
+    - {when: [], then: none, why: "main is green, or its re-run has not ended yet"}
+  # flaky:                  # optional: where a check that passes on its re-run again is said, from its second flake
+  #   - {repo: api, check: e2e, issue: WX-12}     # in `flaky_days` on: one comment on the issue that fixes it
+  flaky_days: 14
+  states:
+    rerun: {category: started}                      # it ended red or with no verdict, and its failed jobs are
+    #                                                 running again
+    red: {owner: owner, category: started}          # still not green after that, or it could not be run again:
+    #                                                 someone has to look
+    flaky: {terminal: true, category: completed}    # it passed when run again at the same commit
+    green: {terminal: true, category: completed}    # it passed at a later commit, or after an end with no verdict
+
+# How your board or forge marks a fix for something a deploy broke. A change that carries any of these marks, on
+# itself or on the issue it names, means the deploy before it failed. Any one match counts.
+fixes:
+  labels: [hotfix, incident]
+  projects: []              # board projects that hold only incidents, e.g. [Operations]
+  metadata: {}              # a metadata key and the value that marks a fix, e.g. {kind: incident}; "*" is any value
+
+# How an ask issue is marked. Mandately posts each ask on its own sub-issue of the work it asks about, `<KEY> ask: ...`,
+# assigned to the one person it goes to (people.yml `ask_to`), with these marks; a word said on it counts for the work.
+# `reach`: which asks reach a person's board Inbox (`inbox`: posted as above) and which wait on the stack's Inbox alone
+# (`page`: posted nowhere, until someone looks), as rows: `when` the facts that must all hold (each optionally `not`),
+# `then` the verdict, `why` in a few words; the first row that holds decides and the last catches all. The facts:
+# `needs_<right>` (the right it asks for, such as needs_release), `expedite` (its work is of the class expedite, or it
+# is the expedite ask), `holds_work` (it is the ask of a hold that stops its work, such as an appetite's),
+# `holds_approved_work` (that, on work a person released or gave a `go`), `blocks_merge` (an open change waits for its
+# answer to merge), `agent_ask` (an agent asked it), `proposed` (its work was put to the Reviewer for a release by
+# delegation), `deputy` (the person it goes to has a deputy whose answer can count, people.yml `deputy`: Mandately posts
+# it to the deputy) and `waited_<n>h` (it has been open n hours). One row posts every ask. The old `quiet: [release]` still
+# reads, as the row {when: [needs_release, not expedite], then: page} before these.
+# `status` is the board status an ask issue is filed in (your board's own default when it is left out, usually todo),
+# and `extra` more metadata it is filed with, such as {waiting_on: '{person}'} (`{person}` is who it waits on).
+# What a person's reply does to an ask beside answering it. `closed_days`: an ask whose own issue a person closes or
+# cancels on the board is answered as closed (nothing moves, nobody is woken), when the close is this many days old at
+# most; 0 for never. `no_words`: the words that, in a reply's first line, say no to an ask for a `go`, which closes it
+# declined. `also`: the words beside a right's own and `hold` that answer its ask: `appetite` or `class` answers a
+# release ask, and releases nothing. A `go` answers only an ask for a `go` or one that offers it; on any other ask it
+# is a reply that answers nothing. `tell`: who is told of a reply that answers nothing, or that comes after the
+# answer on the ask's own issue (within `late_days`): an agent's ask tells that agent, and Mandately's own asks tell
+# the agent of `role` (nobody without one), unless the reply is one `quiet` names. `roles`: the roles an agent may ask
+# through the `ask` tool instead of a person, such as [Conductor]: that role's agent answers it, never a person.
+asks:
+  metadata: {ledger_kind: ask}
+  reach:
+    - {when: [], then: inbox, why: every ask reaches its person}
+  closed_days: 7
+  no_words: ["no", not, "don't", dont, hold, stop, wait, decline, declined, later, never]
+  also: {release: [appetite, class]}
+  tell: {late_days: 3, quiet: [near_miss, bounds, late_word, mentioned]}
+  roles: []
+
+# Whether a pass makes a board write (core.writing, STK-3622): each write is asked of these rows with its step, one of
+# connections.yml's `board.writes` keys (asks, intake, dispatch, timeouts, shipping) or `other`, the board's writes
+# beyond them (incident issues, spend and key asks, the shift's posts, the close on landing, release by delegation, the
+# Reviewer's, Integrator's and Minter's runs, the notices, each person's Inbox). Rows: `when` the facts that must all
+# hold (each optionally `not`), `then` `write` or `skip`, `why` in a few words; the first row that holds decides and the
+# last catches all. The facts: `declared` (the board's connection has `writes: true` and the capability the write
+# needs), `watching` (a `watch` stands on the control issue), `adopting` (the writes wait for the owner's `adopt`),
+# `stopped` (the write starts work, and a `hold` or `stop` stands there), `paused` (the write starts a run again, and a
+# `pause` stands), `step_on` (connections.yml turns the write's step on) and `every` (all five are on). A skipped write
+# asks nothing of the board; the pass still records every event.
+writes:
+  - {when: [not declared], then: skip, why: "the board's writes are off, or it cannot make this one"}
+  - {when: [watching], then: skip, why: the watch week writes nothing}
+  - {when: [adopting], then: skip, why: "writes wait for the owner's adopt"}
+  - {when: [stopped], then: skip, why: a hold or a stop starts no work}
+  - {when: [paused], then: skip, why: a pause starts no run again}
+  - {when: [step_on], then: write, why: "connections.yml turns this step's writes on"}
+  - {when: [every], then: write, why: "all five on turn on the board's other writes"}
+  - {when: [], then: skip, why: "connections.yml leaves this step's writes off"}
+
+# What ends a `hold` on an issue: a later word, on the held issue or an issue above it, from one of these commands. A
+# `go` or a `ship` said after a `hold` lifts nothing.
+hold:
+  lifted_by: [release, appetite]
+
+# The last line of what Mandately itself posts on the board, so a person can tell it from a colleague's comment made
+# from the same account. '' signs nothing. What an agent posts through Mandately's `ask` tool is never signed.
+signature: Posted by Mandately.
+
+# The states one of your keys moves through: keys.yml names each key and the day it is due to be rotated (read Key
+# rotation in the docs). Mandately moves it; the people the `due` state's owner names are asked once for each due day.
+rotation:
+  states:
+    current: {owner: owner, category: backlog}      # its due day is ahead
+    due: {owner: owner, category: unstarted}        # its due day has come: it waits to be rotated
+    retired: {terminal: true, category: completed}  # keys.yml no longer names it
+
+# Close on landing: once a change for an item merged, the item moves to done when no `holds` row holds (every row that
+# holds is said), and what holds it is written on its row, once for each merge and reason. Take a row out and it holds
+# nothing. `leaves` is the work a merge never closes: its session, a person or its own items close it. A merge still
+# moves work that closes by its items (`planned`, `epic`) to `request.merged`, when that is set, and says what holds it.
+landing:
+  holds:
+    - {when: [change_open], then: change, why: a change that names it is still open}
+    - {when: [pass_owed], then: pass, why: a commit the Reviewer passed no change carries yet}
+    - {when: [more_lands], then: more_lands, why: 'its more_lands mark: another change lands'}
+    - {when: [sub_issue_open], then: sub_issue, why: a sub-issue of it is open}
+    - {when: [step_open], then: step, why: a person's step on it is open}
+    - {when: [ask_open], then: ask, why: an ask on a request with sub-issues is open}
+    - {when: [run_live], then: run, why: an agent's run on work that closes by its items is live}
+    - {when: [quiet_time], then: quiet, why: a sub-issue of it closed less than quiet_min ago}
+    - {when: [exit_waits], then: exit_check, why: a phase's exit rows say it waits}
+    - {when: [], then: none, why: nothing holds its close}
+  quiet_min: 120            # how long `quiet` holds: a plan made after an item closed files its items later
+  leaves:
+    - {when: [host_work], then: host, why: 'host-session work: its session closes it'}
+    - {when: [parked_stands], then: parked, why: 'parked work: a person unparks or closes it'}
+    - {when: [planned], then: planned, why: a request with a plan closes by its items}
+    - {when: [epic], then: epic, why: an epic closes by its builds}
+    - {when: [not released], then: unreleased, why: 'not released before the change merged: the change is another''s'}
+    - {when: [], then: none, why: a merge moves and closes it}
+  keeps_open:               # an agent's or a script's done does not stand while one of these is open under the work:
+    - sub_issue             # it is moved back to where it was, with a note. A person's done always stands, and so
+    - run                   # does a cancel. Leave the list empty and every done stands
+    - change
+    - pass
+  # refused: {role: Reviewer}   # optional: a commit the Lander refused to land wakes this role's agent on its issue,
+  #                               with the reason. Without it the reason is a comment there, which wakes nobody
+
+# The work the `plan` tool files no plan on: a closed issue, a parked one (itself or the work above it), and one another
+# agent's run is live on. Take a name out and a plan is filed there.
+plans:
+  refuses: [closed, parked, run]
+
+# What a wait holds, as rows (the first that holds decides, the last catches all). Work a `holds` row holds is not
+# given to plan, admitted or given to an agent, and a wait that ends lets it go in the same pass. The waits are read
+# from the marks your playbooks.yml names and the first line (read Waits in the docs for each fact). `not
+# released_since_...`: a release said on the work after the wait was written ends a park or a person's wait; `not
+# named_closed`: so does a wait that names only issues, once all closed. `box`: a change gets no test box while its
+# issue waits so. `merge`: a change does not merge while its issue waits so (`cancelled` fails it). Take a row out and
+# it holds nothing; a table left out takes the one below.
+waits:
+  holds:
+    - {when: [after_open], then: after, why: an issue its after mark names is still open}
+    - {when: [day_to_come], then: date, why: its day is still to come}
+    - {when: [parked_mark, not released_since_park], then: parked, why: it is parked}
+    - {when: [person_wait, not released_since_wait, not named_closed], then: person, why: it waits on someone}
+    - {when: [above_waits], then: above, why: open work above it waits}
+    - {when: [], then: none, why: nothing holds it}
+  box:                      # its check cannot pass until that closes
+    - {when: [after_open], then: after, why: an issue its after mark names is still open}
+    - {when: [], then: none, why: nothing keeps its test box}
+  merge:
+    - {when: [ended_undone], then: cancelled, why: 'its issue ended undone: it does not merge'}
+    - {when: [parked_mark, not released_since_park], then: parked, why: 'its issue is parked: it merges once that ends'}
+    - {when: [land_after_to_come], then: land_after, why: its land_after mark's day is still to come}
+    - {when: [], then: none, why: nothing keeps it from merging}
+
+# What Mandately decides on each event (core.engine `decide`), as tables of rows read by core.selection `decide`: the
+# first row whose `when` holds gives the verdict (`then`: proceed, ask, refuse or record, or `{land}`, `{judged}`,
+# `{answer}`: what that table or reading decided, whole), the rule it cites (`rule`, `@{version}` for the rules' own
+# version), the right it needs (`needs`) and what the record says (`say`), each in the engine's words with the values
+# `{actor}`, `{ref}`, `{impact}`, ... (read Verdicts in the docs). `start` is read on a move into the start state,
+# `merge` on a merged change or a push to main (`land`, the class's own merge, inside it), `comment` on a comment
+# (`answer`, a phase's exit word, inside it). Each row's `why` says why. A file without `verdicts`, or without one of
+# its tables, reads these.
+verdicts:
+  start:
+    - {when: [not start_state], then: record, why: only a move into the start state starts work}
+    - {when: [draft_run], then: record, rule: plans.drafting,
+       say: "{actor} moved {ref} while it is being drafted, which starts nothing: its release needs a person's word.",
+       why: an agent's move after a draft starts nothing before the release}
+    - {when: [host_take], then: proceed, rule: "lifecycle.hosts@{version}",
+       say: "{actor} took host-session work, which starts on its take.", why: host-session work starts on its take}
+    - {when: [starts_alone, awaits_review, released], then: proceed, rule: "classes.{impact}.start@{version}",
+       say: "Class {impact} work was released, by the Reviewer or a person.", why: released by delegation}
+    - {when: [starts_alone, awaits_review, holds_start], then: proceed, rule: "classes.{impact}.start@{version}",
+       say: "{actor} holds `{start_right}` for class {impact}.", why: a person who holds release starts it}
+    - {when: [starts_alone, awaits_review], then: ask, rule: "classes.{impact}.start@{version}",
+       say: "Class {impact} work starts once the Reviewer agrees to its release, or on a `{start_right}` from a person who holds it.",
+       needs: "{start_right}", why: it waits for the Reviewer's agree or a person's release}
+    - {when: [starts_alone], then: proceed, rule: "classes.{impact}.start@{version}",
+       say: "Class {impact} work starts without a person's release.", why: the class starts alone}
+    - {when: [holds_start], then: proceed, rule: "classes.{impact}.start@{version}",
+       say: "{actor} holds `{start_right}` for class {impact}.", why: a person who holds the class's start right}
+    - {when: [], then: ask, rule: "classes.{impact}.start@{version}",
+       say: "Class {impact} work starts on a `{start_right}` from a person who holds it.", needs: "{start_right}",
+       why: it waits for the class's start right}
+  merge:
+    - {when: [not sensitive_path], then: "{land}", why: no path waits for the owner's go}
+    - {when: [owner_consent, not land_proceeds], then: "{land}", why: the class's own merge decides first}
+    - {when: [owner_consent], then: proceed, rule: "classes.consent_stands_for_owner_go@{version}",
+       say: "{held_n} path(s) that need the owner's go are named in the consent {consent_by} released: {consent_lines}. {land_reason}",
+       why: the owner's consent stands for the owner's go}
+    - {when: [not steward_passed], then: ask, rule: "sensitive.go_paths@{version}",
+       say: "{held_n} path(s) always need the owner's go: {held_first}.", needs: owner,
+       why: a path always needs the owner's go}
+    - {when: [not land_proceeds], then: "{land}", why: the class's own merge decides first}
+    - {when: [], then: proceed, rule: "sensitive.steward@{version}",
+       say: "{steward_name}, the Steward, passed it at {steward_sha}, and its {held_n} path(s) that need the owner's go are inside the Steward's scope. {land_reason}",
+       why: the Steward passed it within its scope}
+  land:
+    - {when: [lever], then: "{lever}", why: a control lever decides the merge}
+    - {when: [merge_alone], then: proceed, rule: "classes.{impact}.merge@{version}",
+       say: "Class {impact} changes merge without a person's go.", why: the class merges alone}
+    - {when: [session], then: proceed, rule: "people.roles.session@{version}",
+       say: "{author} landed it from their own session, which needs no go.", why: a person's own session}
+    - {when: [merge_by_review, review_passed], then: proceed, rule: "classes.{impact}.merge@{version}",
+       say: "{review_passes}.", why: its reviews passed}
+    - {when: [merge_by_review], then: ask, rule: "classes.{impact}.merge@{version}",
+       say: "Class {impact} changes merge once {review_who} their latest commit.", needs: review,
+       why: it waits for its reviews}
+    - {when: [inside_consent], then: proceed, rule: "classes.consent_stands_for_go@{version}",
+       say: "Inside the consent given at release: {paths_n} path(s).", why: the release's consent stands for a go}
+    - {when: [], then: ask, rule: "classes.{impact}.merge@{version}",
+       say: "Class {impact} changes merge on a `{merge_right}`.", needs: "{merge_right}",
+       why: it waits for the class's merge right}
+  comment:
+    - {when: [judged], then: "{judged}", why: "a control plane's admission, proposal or ask is judged by selection.yml"}
+    - {when: [steward_review, edited], then: refuse, rule: "steward.{review_word}",
+       say: "The review is in an edited comment, so it counts for nothing.", why: an edited review counts for nothing}
+    - {when: [steward_review], then: proceed, rule: "steward.{review_word}",
+       say: "{name}, the Steward, {review_said} {review_sha}.", why: the Steward's review}
+    - {when: [review, edited], then: refuse, rule: "reviewer.{review_word}",
+       say: "The review is in an edited comment, so it counts for nothing.", why: an edited review counts for nothing}
+    - {when: [review, not by_reviewer], then: refuse, rule: "reviewer.{review_word}",
+       say: "{actor} is not the Reviewer, so its review counts for nothing.", why: only the Reviewer reviews}
+    - {when: [review, nothing_lands, lands_pending], then: refuse, rule: reviewer.pass_none,
+       say: "{name} passed it with nothing to land, but something lands: {lands_pending}. Review that at its head.",
+       why: work with a change or a commit to land is reviewed at its head}
+    - {when: [review, nothing_lands], then: proceed, rule: reviewer.pass_none, say: "{name} passed it with nothing to land.",
+       why: "the Reviewer's pass of work with nothing to land: it closes once nothing holds it"}
+    - {when: [review, past_rounds], then: ask, rule: "classes.review_rounds@{version}",
+       say: "{name} asked for changes at {review_sha7}, round {round_n}. Your rules allow {rounds} before a person decides.",
+       needs: release, why: past the review rounds a person decides}
+    - {when: [review], then: proceed, rule: "reviewer.{review_word}", say: "{name} {review_said} {review_sha}.",
+       why: the Reviewer's review}
+    - {when: [take, edited], then: record, why: someone may have changed another's note}
+    - {when: [take], then: proceed, rule: host.taken, say: "{actor} took it for a host session.",
+       why: a host session's take}
+    - {when: [not command], then: "{answer}", why: a comment with no command may be a phase's exit word}
+    - {when: [edited], then: refuse, rule: command.edited, say: "`{word}` is in an edited comment; say it in a new one.",
+       needs: "{right}", why: someone may have changed another person's words}
+    - {when: [by_agent, not word_hold], then: refuse, rule: "command.{word}",
+       say: "{actor} is not a person; only a person may say `{word}`.", needs: "{right}",
+       why: 'an agent may stop work, never start, approve or ship it'}
+    - {when: [holds_word, class_word_released], then: proceed, rule: command.class,
+       say: "{actor} said `{said_right}`: the work it is for is released already, so it sets its class of work to {word_class}, and nothing more.",
+       why: a class word on released work sets its class}
+    - {when: [holds_word, draft, undraftable], then: refuse, rule: "command.{word}",
+       say: "{actor} said `draft`: {undraftable}", needs: "{right}", why: this request cannot be drafted}
+    - {when: [holds_word, draft], then: proceed, rule: "command.{word}",
+       say: "{actor} said `draft`: the Planner is given it once, to draft it before its release.",
+       why: the Planner drafts it once}
+    - {when: [holds_word, appetite, not appetite_n], then: refuse, rule: "command.{word}",
+       say: "{actor} said `appetite {appetite_n}`: it takes a whole number of agent runs, 1 or more, such as `appetite 20`.",
+       needs: "{right}", why: an appetite is a whole number of runs}
+    - {when: [holds_word, appetite], then: proceed, rule: "command.{word}",
+       say: "{actor} said `appetite {appetite_n}`: {appetite_n} more agent runs from now.", why: more agent runs}
+    - {when: [holds_word, class_cmd, not class_known], then: refuse, rule: "command.{word}",
+       say: "{actor} said `class {class_named}`: {classes_listed}", needs: "{right}",
+       why: a class the rules do not name}
+    - {when: [holds_word, class_cmd], then: proceed, rule: "command.{word}", say: "{actor} said `class {class_named}`.",
+       why: it sets the class of work}
+    - {when: [holds_word, widen, not widens], then: refuse, rule: "command.{word}",
+       say: "{actor} said `widen`, and no merge check's consent ask waits on {widen_on}: it widens nothing.",
+       needs: "{right}", why: no consent ask to widen}
+    - {when: [holds_word, widen], then: proceed, rule: "command.{word}",
+       say: "{actor} said `widen`: {widened} join the consent.", why: it widens the consent}
+    - {when: [holds_word, release_word, own, filing_gaps], then: refuse, rule: "command.{word}", say: "{refusal}",
+       needs: "{right}", why: its filing lacks a part}
+    - {when: [holds_word, issue_comment, own, exit_waits], then: refuse, rule: "command.{word}", say: "{exit_waits}",
+       needs: "{right}", why: its phase's rows wait}
+    - {when: [holds_word], then: proceed, rule: "command.{word}", say: "{actor} said `{word}`.",
+       why: a person who holds the word's right}
+    - {when: [], then: refuse, rule: "command.{word}", say: "{actor} said `{word}` without holding `{right_or_role}`.",
+       needs: "{right}", why: the word's right is not theirs}
+  answer:
+    - {when: [not answer_found], then: record, why: no phase's exit word}
+    - {when: [answer_held], then: refuse, rule: "{answer_rule}", say: "{answer_refusal}", needs: "{answer_who}",
+       why: what the phase produces is not on the record yet}
+    - {when: [answer_ok], then: proceed, rule: "{answer_rule}",
+       say: "{actor} said `{answer_word}`: it ends {phase_name} in the {book} playbook.",
+       why: whoever the phase names ends it}
+    - {when: [], then: refuse, rule: "{answer_rule}",
+       say: "{actor} said `{answer_word}`, and for class {impact} work {phase_name} ends on the word of {whose}.",
+       needs: "{answer_who}", why: the phase ends on another's word}
+
+# Open work no rule moves (a crack): released work no role takes, or an agent's wait past its time limit. Each person's
+# Inbox text (people.yml `waiting`) lists it for the owner, once it has been quiet this long: a run that just ended
+# hands over to the next in a few minutes. Host-session work a session took is that session's for `session_min` after
+# its last event, as a session runs for hours with nothing on the board; quiet past it, the session left it (`mand
+# health` `unclear`), and its heal puts it back on the owner's Inbox to take again.
+cracks:
+  after_min: 25
+  session_min: 480
+
+# A kind of finding that keeps coming back (`mand health`): once the watch has found it `times` times in the last
+# `days` days for one cause, Mandately files one request for it on the board, a defect with each time it was found and
+# the heals tried, in the board status a request waits for its release in. The cause is the rule that refused, for
+# `refused`, and the wait's state and limit, for `late`; any other kind is one cause. Things one pass finds together
+# count once, and so do the times one thing is found again. A time a heal cleared, or that cleared on its own within
+# its normal time, does not count: a heal, a timer or a retry did its work. A kind's normal time comes from its own
+# history over the last `days` days: of its times that cleared on their own, the `normal.percentile`th, once there are
+# `normal.spells` of them. It is at least `min_open_min` minutes, and a kind with too little history has just that.
+# heals.yml's `other_kinds` waits it too. Each later time is added to that request as a comment, at most once every
+# `update_h` hours. Once the request closes, the cause counts again from the close. `project` is the board project it is
+# filed in; without it, the board connection's own. `skip` lists the kinds that never file one, such as `late` where
+# your board finds waits you set by design. To file nothing, set `times` to 0. A product alert counts by the alert, and
+# its request waits while an incident of that alert is open: Ops has it.
+#
+# One table counts every way something keeps happening (`sources`), each row with its own `times` and `days` (else the
+# block's), or `open`, how many stand open since its last request closed, and what it `files`:
+#   findings    the findings above: a request for a heal row or a fix
+#   hand_fixes  the doctor's fixes by hand, by kind and act: a request for a heals.yml row that does it by rule
+#   answers     asks answered the same way on that many issues: a one-line rule change, as a pull request (`rule`)
+#   escapes     a comment line that opens `Escape class:`, by the part its `->` names: a request for a rule row
+#   learnings   a comment on the `issue` you name: a request to write them back (`drain`)
+# A row of your own replaces the one of its name; `times: 0` turns it off. Each request it files names its `project`,
+# `playbook`, `class`, the outcome it `serves` and its `consent` lines, as your filing check asks of a request.
+repeats:
+  times: 2
+  days: 14
+  update_h: 24
+  min_open_min: 30
+  normal: {spells: 5, percentile: 90}
+  sources:
+    findings: {}
+    hand_fixes: {}
+    answers: {times: 3, files: rule}
+
+# Who holding open work leaves it to Mandately to give out: an item to its role's agent, a request to the role that
+# plans it. Rows: `when` the facts that must all hold (each optionally `not`), `then` `give` or `keep`, `why` in a few
+# words; the first row that holds decides and the last catches all. The facts: who holds it on the board (`unheld`,
+# `person`, `agent`, `squad`, or `squad:<name>` for the squad of that name) and `started` (it moved into the start state
+# once). By default only work nobody holds is given; a team whose board gives work to a squad names it here.
+holders:
+  - {when: [unheld], then: give, why: nobody holds it}
+  - {when: [], then: keep, why: someone holds it on the board}
+
+# What each open sub-issue of an adopted request is on its plan (`reactions.adopt`). Rows as `holders`; `then` is `role`
+# (its metadata `role`), `lane` (the role whose agent routing.yml gives its lane), a role's name, `none` (on the plan
+# for no agent: its own route carries it) or `unmapped` (for no agent, and listed for a person on the Inbox and `mand
+# health`, once). The facts: how intake routed it (`item`, `host`, `ask`, `step`, `request`), `role` (its metadata
+# names a role that takes items), `lane` and `lane_none` (routing.yml gives its lane to an agent, or to none), `held`
+# (`holders` keeps it with whoever holds it), `started`, and `<key>=<value>` for its metadata. Its `after` stays where
+# it names issues under the request; one on other work is listed too.
+adoption:
+  - {when: [host], then: none, why: host-session work is its session's}
+  - {when: [ask], then: none, why: an ask is its person's}
+  - {when: [step], then: none, why: a step is its person's}
+  - {when: [held, not started], then: unmapped, why: a person or an agent holds it}
+  - {when: [role], then: role, why: its metadata names its role}
+  - {when: [lane], then: lane, why: routing.yml gives its lane to an agent}
+  - {when: [], then: unmapped, why: no role can be read from it}
+
+# What Mandately does once a fact holds on a row, once each, as rows (read Reactions in the docs): `when` names the
+# fact (`after_closed`, `change_waits`, ...), the fields it reads by (`state is built`, `waits in [red, conflict]`) and
+# the holds it waits behind (`not on_hold`); `then` is the act: `move <state>`, `wake <whom>`, `ask owner`, `assign
+# planner`; `why` says why. `after` wakes whoever holds an item once every issue its `after` names has closed (a planned
+# item nobody holds is given by dispatch in the same pass; host-session work gets a note and nobody is woken); `plan`
+# gives a released request nobody planned to the role that plans; `adopt` takes over a plan another system was
+# running: a released request with no plan whose open sub-issues were filed before Mandately first acted on this ledger
+# gets them as its plan, as `adoption` below says, before `plan` reads it. Take a row out and it does nothing.
+# `run.wakes` and each state's `limits` are rows of the same kind; `request.changes` and `hosts.ask` make theirs.
+# `title` is a row's name as a person reads it, and `does` one line on what it does: Flows > Loops shows both, and
+# without them the row's own name and its action.
+reactions:
+  after: {when: [after_closed, not unreleased, not on_hold], then: wake holder,
+         why: "the issue its after named closed: its holder goes on",
+         title: After lifted,
+         does: "Wakes whoever holds an item once every issue its after names has closed."}
+  adopt: {when: [request_adoptable], then: adopt plan,
+         why: "a released request's open sub-issues are its plan",
+         title: Adopt a plan,
+         does: "Takes a released request's open sub-issues, filed before Mandately, as its plan."}
+  plan: {when: [request_unplanned, not paused, not seat_out, not no_slot], then: assign planner,
+        why: "a released request with no plan goes to its planner",
+        title: Plan a request,
+        does: "Gives a released request nobody planned to the role that plans."}
+  # `plan` may read `state in [...]` (only work in those states goes to plan), in the team's own state names: a default
+  # row never names one, since a team whose file has no `reactions:` reads these rows with its own states
+  # built:                  # work handed in wakes the Reviewer, never about a head it has reviewed already
+  #   rows:
+  #     - {when: [state_entered, "kind in [request, build]", "state is in_review", run_since, not paused, not on_hold,
+  #               not waits_elsewhere, not reviewed_at_head], then: nobody, why: its reviewer's run started since}
+  #     - {when: [state_entered, "kind in [request, build]", "state is in_review", not paused, not on_hold,
+  #               not waits_elsewhere, not run_going, not reviewed_at_head], then: wake Reviewer, why: it was handed in}
+  #   within_h: 1
+  # step: {when: [step_blocks], then: ask person, why: a step blocks other work}  # asks its person at once
+  # agents: {when: [agents_differ], then: ask owner, why: the board's agents differ from their files, after_min: 20}
+  # reply: {when: [wait_replied, not on_hold, not parked, not after_open, not ask_open, not command],
+  #         then: wake Conductor, why: a person replied to work that waits on a person, within_h: 1}
+  # reminder: {when: [state_entered, kind is ask, state is open], then: wake asked, why: an ask open a day,
+  #            after_min: 1440}   # reminded once on its own issue, mentioning the people it is for
+  # stop_tree: {when: [hold_stands], then: stop tree, why: a hold stops it, moves: [todo, in_progress, in_review, blocked]}
+  # restore_tree: {when: [hold_lifted], then: [wake Conductor, restore tree], why: its lift puts the tree back}
+  # committed: {when: [run_committed, "state in [done, cancelled]", work is in_progress, not paused, not on_hold,
+  #             not run_going], then: wake Conductor, why: a run ended with a new commit, after_min: 12}
+  #                         # a worker's run that ended with a new commit on its own
+  #                         # branch of the issue and no note wakes the role, once per commit (needs the zones'
+  #                         # clones, MANDATELY_ZONE_CLONES; an empty run's wake then counts the commit as left; a
+  #                         # failed run has its own wake, `run.wakes.failed`)
+  # A change that passed its merge check and has not merged, by the forge's reason (`waits`, once per commit and
+  # reason):
+  # a red required check or a conflict goes back to the role that builds, a branch rule or another refusal to the
+  # Integrator, each once it waited an hour, and a check still running gets one note after 90 minutes
+  # that wakes nobody. `behind` needs no row: Mandately brings it up to date in the same pass. A held issue, a change
+  # red only where main is red, a land set and a person's own change wait with no row; a person's own change that is
+  # red gets one note on its issue after an hour, which wakes nobody.
+  red: {when: [change_waits, "waits in [red, conflict]", not run_going, not passed_newer], then: wake Builder,
+       why: "a red or conflicted change goes back to its builder", after_min: 60,
+       title: Red or conflicting change,
+       does: "Wakes the Builder on a change with a red check or a conflict, after an hour."}
+  refused: {when: [change_waits, "waits in [rule, refused]", not run_going], then: wake Integrator,
+           why: "a branch rule or a refused merge is the Integrator's", after_min: 60,
+           title: Refused change,
+           does: "Wakes the Integrator on a change a branch rule refused, after an hour."}
+  pending: {when: [change_waits, waits is pending], then: wake note,
+           why: "a required check still running after 90 minutes is noted", after_min: 90,
+           title: Check still running,
+           does: "Posts one note on a change whose check still runs after 90 minutes."}
+  own_red: {when: [change_waits, waits is own_red], then: wake note,
+            why: "a person's own change with a red required check is noted on its issue", after_min: 60,
+            title: Red own change,
+            does: "Posts one note on a person's own change whose check is red, after an hour."}
+  # A train's facts (`train_<fact>`, the Shipper's record of each place of a train): a pinned train whose release
+  # candidate FAILED waits for a fix and a `repin`. Once a fix filed with metadata `fixes_main` naming its repository
+  # merges, the people who hold `ship` are asked for the `repin` on the train's issue, once. Another rule is a row
+  # like it: `{when: [train_deploy_failed], then: wake Conductor, why: ...}` wakes the Conductor on a failed deploy
+  repin: {when: [train_fixed], then: ask holders of ship,
+          why: "a fix merged on a train whose release candidate failed: a `repin` checks main again",
+          title: Ask for a repin,
+          does: "Asks the holders of ship for a repin once a fix merges on a train whose release candidate failed."}

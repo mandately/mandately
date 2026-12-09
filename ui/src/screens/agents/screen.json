@@ -1,0 +1,37 @@
+{
+ "name": "agents",
+ "views": {
+  "area:agents": {
+   "path": "/agents",
+   "menu": {
+    "area": "Agents",
+    "label": "All agents",
+    "at": 10
+   }
+  },
+  "area:roles": {
+   "path": "/agents/roles",
+   "menu": {
+    "area": "Agents",
+    "label": "Roles",
+    "at": 20
+   }
+  },
+  "area:skills": {
+   "path": "/agents/skills",
+   "menu": {
+    "area": "Agents",
+    "label": "Skills",
+    "at": 30
+   }
+  },
+  "lib:roles:roles/<file>": {
+   "path": "/agents/roles/<file>",
+   "under": "area:roles"
+  },
+  "lib:agents:agents/<file>": {
+   "path": "/agents/<file>",
+   "under": "area:agents"
+  }
+ }
+}

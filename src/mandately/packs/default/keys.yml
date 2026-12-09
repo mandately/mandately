@@ -1,0 +1,35 @@
+# The stack's own keys (STK-3321): who holds each, by name, never a value. Mandately reads these rows under your own
+# keys.yml, so you never copy them; a row of yours with the same name is laid over its row here, setting by setting.
+# `mand up` writes each key a service holds from your tokens file into that service's env file
+# (deploy/compose.yml `env_file`), and nothing else, but for the keys the stack makes itself (`made`, below).
+keys:
+  # The git connection's credential: its GitHub App (ID, private key, installation) when it has one, else its token.
+  # The watch and the dashboards both read the rules repository and GitHub with it.
+  GITHUB_TOKEN: {held_by: [stack:mandately, stack:dashboards]}
+  MANDATELY_GITHUB_APP_ID: {held_by: [stack:mandately, stack:dashboards]}
+  MANDATELY_GITHUB_APP_KEY: {held_by: [stack:mandately, stack:dashboards]}
+  MANDATELY_GITHUB_APP_INSTALLATION: {held_by: [stack:mandately, stack:dashboards]}
+  # A GitHub token of Mandately's own, for the page's Test on Integrations until an owner chooses to use it.
+  MANDATELY_OWN_GITHUB_TOKEN: {held_by: stack:mandately}
+  # The doctor's own GitHub credential (STK-4666): a narrow one a person makes, that pushes `land/*` branches, workflow
+  # files included, and never main. The stack runs the doctor's granted commands with it in place of its own; without
+  # it the doctor pushes nothing.
+  MANDATELY_DOCTOR_GITHUB_TOKEN: {held_by: stack:mandately}
+  # The board connection's credential, and the folders of the zones' clones the watch lands work from.
+  MULTICA_TOKEN: {held_by: stack:mandately}
+  MANDATELY_ZONE_CLONES: {held_by: stack:mandately}
+  # The board's files: the people's own board tokens and the seats' keys (connections.yml `board`).
+  MANDATELY_INBOX_TOKENS: {held_by: stack:mandately}
+  MANDATELY_SEAT_TOKENS: {held_by: stack:mandately}
+  # The keys the stack makes itself (STK-3860): `mand up` makes each once, as `made` says, into the stack's .env, where
+  # the services that hold it read it (deploy/compose.yml), and never carries it from your tokens file. A key Postgres
+  # holds is in its volume too, so mand up never makes a new one while that volume is there.
+  POSTGRES_PASSWORD: {held_by: stack:postgres, made: {as: hex, bytes: 24}}
+  HATCHET_DB_PASSWORD: {held_by: [stack:postgres, stack:hatchet], made: {as: hex, bytes: 24}}
+  MANDATELY_DB_PASSWORD: {held_by: [stack:postgres, stack:mandately, stack:page, stack:dashboards], made: {as: hex, bytes: 24}}
+  GRAFANA_DB_PASSWORD: {held_by: [stack:postgres, stack:grafana], made: {as: hex, bytes: 24}}
+  # Hatchet's rule for a password: an upper-case letter, a lower-case letter and a digit.
+  HATCHET_ADMIN_PASSWORD: {held_by: stack:hatchet, made: {as: hex, bytes: 12, prefix: Aa1}}
+  GRAFANA_ADMIN_PASSWORD: {held_by: stack:grafana, made: {as: hex, bytes: 16}}
+  # The page's sessions' seal (cli/signin.py), as Fernet reads one: a new one signs everyone out.
+  MANDATELY_SESSION_KEY: {held_by: [stack:mandately, stack:page], made: {as: base64url, bytes: 32}}

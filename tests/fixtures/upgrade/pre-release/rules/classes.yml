@@ -1,0 +1,16 @@
+# Impact classes: how much a piece of work can do, and whose word it needs.
+# start: whose word starts it; merge: whose go its change needs before it merges. `alone` means nobody's.
+# Unsure counts one class higher.
+default: C
+classes:
+  A: {name: irreversible or external, start: release, merge: go}
+  B: {name: money, start: release, merge: go}
+  C: {name: what users see, start: release, merge: go}
+  D: {name: internal and reversible, start: alone, merge: alone}
+  E: {name: reading and reporting, start: alone, merge: alone}
+labels:                   # a board label that marks a class
+  impact-a: A
+  impact-b: B
+  impact-c: C
+  impact-d: D
+  impact-e: E

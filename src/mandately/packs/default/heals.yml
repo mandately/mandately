@@ -1,0 +1,311 @@
+# Heals: what Mandately fixes by itself when the watch finds something wrong. Each finding `mand health` names is kept
+# on the ledger by its kind and subject (an issue, an ask, a step or a change), from when a pass first finds it until a
+# pass finds it no more. A row here reads one kind of finding and takes one action from Mandately's own list, at most
+# `max` times while the finding stands. The finding is `healing` while the action runs, then `verifying`: the watch's
+# passes read whether it cleared, and from `verify_min` minutes after the heal a finding still there is healed again,
+# up to `max`. A finding still there after its row's last heal goes on, once while it stands, to who the row's
+# `escalate` names, in order: a role of your register an agent acts as (the doctor) is woken on it, and the people who
+# hold a right of people.yml (the owner) read it in one digest a day, at `digest_at` in your time zone.
+#
+# A finding no row reads goes on by itself, so none is ever silent: the row `other_kinds` reads `finding is other`, which
+# stands for each finding no other row reads, yours included: one of a kind no row names, such as a new kind, and one
+# whose kind's rows all leave it out by their `when`. It waits the normal time of each one's kind: 9 in 10 of that kind's
+# past times that cleared on their own cleared within it (lifecycle.yml `repeats.normal`). It waits at least its
+# `after_min`, and a kind with too little history waits just that. So a finding that clears by itself stays quiet, and
+# one that outlasts its normal time goes on. A kind a person hears of another way is left out: a product alert, which
+# is Ops', a kind a notice of its own tells (such as a failed job), and a word a person said that stands (such as a
+# `hold`). Turn it off with `off: true`, or read a finding in a row of your own.
+#
+# `after_min` is the minutes a row waits after the finding was first seen, or `normal`: the kind's normal time, at least
+# lifecycle.yml `repeats.min_open_min`. No row here waits `normal`: each row's minutes were chosen for its kind.
+#
+# What a row may do (`then`):
+#   wake <whom>   wake a role of your register, `holder`, `assignee` or `filer` (the agent that filed it) on the
+#                 finding's issue, with the row's `text`
+#   clear wait    take the issue's `waits_on` mark off, so those words hold it no more
+#   after own     make the issue's own items its `waits_on` mark names its `after`, and take the mark off
+#   set date      move the dates its `after` names to its `until` mark, the day it may start, and open a person's
+#                 wait with the one day still to come it names, so it waits for that day
+#   close ask     close an answered ask's own issue
+#   cancel step   cancel a person's step whose reason ended
+#   look again    drop a read Mandately keeps that found nothing, so the next pass reads it again
+#   rerun check   run the box check of the finding's change again at its head
+#   give work     free the places in progress held by work that waits on no agent and admit the next requests; the
+#                 same pass then gives out their items
+#   put back      put host-session work a session took and left back on the owner's Inbox, to take again
+#   run <command> run a command of your own from `commands` on the finding's subject, as a job of your stack
+#   escalate      no heal of its own: the finding goes straight to who `escalate` names
+#
+# A role a finding goes to (the doctor) sorts it with Mandately's `heal` tool, and may do on it by hand only what its
+# row's `by_hand` names, or else the row's own `then`: never `cancel step`, as a person's step is theirs. A `run` by
+# hand is held to the doctor's grant, not to `by_hand`. So `unpushed_lands` names no act: landing the commit is the
+# one thing that clears it, and only `run land_push` under that grant does it.
+#
+# A heals.yml of your own in .mandately/ adds its rows to these: a row of the same name replaces this file's, and
+# `off: true` on it turns that row off. It may name your own `commands`, each with what it acts on, whether it can be
+# undone and who may run it, and `consents`, the commands a person agreed may run unasked on one kind of finding. One
+# that can be undone runs; one that cannot runs under such a consent, else asks once; one in production always asks.
+# A command with `reads: true` runs a `mand` verb that changes nothing: the doctor's grant may name it `on any` kind. One
+# with `grant_only: true` runs only as the doctor under its grant: never as your stack, and it never asks.
+digest_at: "09:00"
+commands:
+  agents_push:
+    run: mand agents push
+    object: [agents_differ]
+    grant_only: true
+    why: the agents on the board run on old instructions until their files on main are pushed
+  land_push:
+    run: mand runner land --issue {issue} --sha {sha} --repository {repo}
+    object: [unpushed_lands]
+    grant_only: true
+    why: a passed commit your git connection may not push waits for a person to land it
+  mand_read:
+    run: mand
+    reads: true
+    why: what Mandately reads now, on the finding's record
+heals:
+  dated_after:
+    when: [finding_open, finding is dated_after, not on_hold]
+    then: set date
+    why: nothing waits on a date written in an after, and the start date keeps an item back
+    escalate: [doctor, owner]
+    by_hand: [set date, after own]
+    title: Date in an after
+    does: Moves the dates an item's after names to its start date, so it waits for that day.
+  slots:
+    when: [finding_open, finding is slots, not paused, not on_hold]
+    then: wake Conductor
+    why: a request has held its slot with no agent's run on it or under it
+    text: "{issue} has held its slot with no agent's run on it or under it, as the watch has found since {since}. Move it on, park it with why, or give its slot back."
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Slot held idle
+    does: Wakes the Conductor on a request that has held its slot with no run.
+  blocked_unasked:
+    when: [finding_open, finding is blocked_unasked, not paused, not on_hold]
+    then: wake assignee
+    why: blocked work no open ask holds, often after the role a `to` ask went to answered it
+    text: "{issue} is blocked with no open ask, as the watch has found since {since}. If a person must decide, ask them with `ask`. If it waits on another issue, set that issue in its `after` and move it out of blocked: that issue's close wakes it. Otherwise move it on."
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, after own, set date]
+    title: Blocked with no ask
+    does: Wakes the agent that holds blocked work with no open ask, with the ways out.
+  late:
+    when: [finding_open, finding is late, not paused, not on_hold]
+    then: escalate
+    why: work past its time limits that no rule moves
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, look again]
+    title: Late work
+    does: Sends work still late an hour on to the doctor, then the owner's daily digest.
+  cracks:
+    when: [finding_open, finding is cracks, not paused, not on_hold]
+    then: escalate
+    why: work nobody moves, with nothing named that it waits on
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait, after own, set date]
+    title: Work nobody moves
+    does: Sends work nobody moved for an hour on to the doctor, then the owner's daily digest.
+  machine_held:
+    when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, run, exit_check, unpassed]', not paused, not on_hold]
+    then: wake Conductor
+    why: work that landed, or work in review no change names, has stood still in a state no person moves, and what holds its close is nothing a person must do
+    text: "{work} has stood still in `{state}`, and no person's Inbox lists it, as the watch has found since {since}. {holds} Do what it names, or say on it what it waits on."
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Work no person moves
+    does: Wakes the Conductor on work that landed, or a read nobody passed, that stood still in a state no person moves, with what holds its close.
+  unclear:
+    when: [finding_open, finding is unclear, 'route in [request, item]', not paused, not on_hold]
+    then: wake Conductor
+    why: open work that nobody holds, that nothing gives out and that names nothing it waits on
+    text: "{issue} is open with nobody to move it, as the watch has found since {since}. {lacks} Write on it what it waits on, naming a day, an issue or a person. Or move it on, or close it."
+    after_min: 60
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, after own, set date]
+    title: Work with no mover
+    does: Wakes the Conductor on open work nobody moves an hour on, to write on it what it waits on.
+  unclear_host:
+    when: [finding_open, finding is unclear, route is host, not paused, not on_hold]
+    then: put back
+    why: host-session work the session that took it left, which only a person's session moves
+    after_min: 60
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [after own, set date]
+    title: Host work a session left
+    does: Puts host-session work a session took and left back on the owner's Inbox an hour on, to take again.
+  failed_steps:
+    when: [finding_open, finding is failed_steps, not paused, not on_hold]
+    then: wake filer
+    why: a person's step ran on their machine and did not work, so its command needs fixing
+    text: "{step}, the step you filed for {request}, ran on its person's machine and did not work: {exit}. It expected {expected}. Its command:{command}Its output never leaves its person's machine: they can run the command in their own terminal to see what it prints. Fix the command, file the step again with the `step` tool, and cancel {step} on the board, so its person runs only the new one. The watch has found this since {since}."
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Step that did not work
+    does: Wakes the agent that filed a step whose run did not work, with its command, its exit code and what it expected. Its output stays on its person's machine.
+  unstarted:
+    when: [finding_open, finding is unstarted, not paused]
+    then: escalate
+    why: an agent was given work or mentioned, and no run started after every try
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, look again]
+    title: Run never started
+    does: Sends a wake that started no run an hour on to the doctor, then the owner's daily digest.
+  repeated_asks:
+    when: [finding_open, finding is repeated_asks, not paused]
+    then: escalate
+    why: the same question was asked again on one issue
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [close ask]
+    title: Question asked again
+    does: Sends a question asked again on one issue to the doctor, then the owner's daily digest.
+  idle_with_work:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: give work
+    why: an agent with a free slot has no run while work waits that nothing a person set holds
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Idle with work waiting
+    does: Frees the places in progress held by work that waits on no agent and admits the next requests, so the pass gives out their items.
+  idle_wake:
+    when: [finding_open, finding is idle_with_work, not paused]
+    then: wake Conductor
+    why: the agent is still idle with work waiting after the places in progress were freed and the next requests admitted
+    text: "{subject} is idle with work waiting, as the watch has found since {since}. Freeing places in progress and admitting the next requests gave it none. Give it the work, or record what the work waits on."
+    after_min: 30
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, clear wait]
+    title: Agent still idle with work
+    does: Wakes the Conductor about an agent still idle with work half an hour after the first heal.
+  own_item_waits:
+    when: [finding_open, finding is own_item_waits, not paused, not on_hold]
+    then: after own
+    why: a person's wait names an item under the work, which its after names better, and an open ask in its after is the wait itself
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [after own, clear wait]
+    title: Wait on its own item
+    does: Makes the items a wait names under the work its after, and takes the wait off when it names nothing else. A wait on the person an open ask in the after asked stays, and is found no more.
+  stale_waits:
+    when: [finding_open, finding is stale_waits, not paused, not on_hold]
+    then: clear wait
+    why: the reason a person's wait was written ended, and its words still hold the work
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [clear wait]
+    title: Wait whose reason ended
+    does: Takes off a wait whose reason ended, so its words hold the work no more.
+  dated_waits:
+    when: [finding_open, finding is dated_waits, not paused, not on_hold]
+    then: set date
+    why: a person's wait names a day still to come that no open work holds, and only a wait that opens with its day waits for it
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [set date, wake Conductor, clear wait]
+    title: Day in a person's wait
+    does: Opens a person's wait with the one day still to come it names, so the work waits for that day.
+  dated_wait_days:
+    when: [finding_open, finding is dated_waits, not paused, not on_hold]
+    then: wake Conductor
+    why: a person's wait names days still to come, and the first heal picked none of them
+    text: "{issue}'s wait on a person names {dates}, still to come, and no open work holds it, as the watch has found since {since}. Mandately picks no day for it. If it waits for a day, open the wait with that day, as 2026-12-10: and its words. If it waits on a person, take the days out of its words."
+    after_min: 30
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor, set date, clear wait]
+    title: Days in a person's wait
+    does: Wakes the Conductor on a person's wait that names several days, or a person beside its day, half an hour after the first heal.
+  finished_open:
+    when: [finding_open, finding is finished_open, not paused, not on_hold]
+    then: wake Conductor
+    why: every item of a released request closed, and something still holds its close
+    text: "{issue}'s items are all closed, and the watch has found its close held since {since}. {holds} Do what it names, or say on it what it waits on."
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Finished, still open
+    does: Wakes the Conductor on a request whose items are all closed, with what holds its close.
+  idle_wakes:
+    when: [finding_open, finding is idle_wakes, not paused]
+    then: escalate
+    why: a row woke the same work again, and nothing but Mandately recorded anything on it since
+    after_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Wake that moved nothing
+    does: Sends a wake that moved nothing on to the doctor half an hour on, then the owner's daily digest.
+  ask_issues:
+    when: [finding_open, finding is ask_issues, not paused]
+    then: close ask
+    why: an ask closed and its own issue is still open
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [close ask]
+    title: Ask and its issue out of step
+    does: Closes the issue of an ask that closed. An open ask whose issue closed goes on to the doctor.
+  held_admissions:
+    when: [finding_open, finding is held_admissions, not paused]
+    then: escalate
+    why: a selection.yml row needs a fact Mandately cannot read, so the request waits to start
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [look again, wake Conductor]
+    title: Start held on an unread fact
+    does: Sends a request held for a fact Mandately cannot read on to the doctor an hour on, then the owner's daily digest.
+  asked_again:
+    when: [finding_open, finding is asked_again, not paused]
+    then: escalate
+    why: a person answered the same question before, or it is open on another issue too
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [close ask, wake Conductor]
+    title: Answered question asked again
+    does: Sends a question a person answered before on to the doctor an hour on, then the owner's daily digest.
+  freed_waits:
+    when: [finding_open, finding is freed_waits, not paused, not on_hold]
+    then: give work
+    why: a request gave its place in progress up, its wait ended, and it has no place back
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [wake Conductor]
+    title: Wait ended, no place back
+    does: Admits the next requests, so a request whose wait ended takes a place in progress back.
+  agents_differ:
+    when: [finding_open, finding is agents_differ, not paused]
+    then: run agents_push
+    why: the agents on the board differ from their files on main
+    verify_min: 30
+    escalate: [doctor, owner]
+    by_hand: [look again]
+    title: Agents differ from their files
+    does: Pushes the agent files on main to the board as the doctor, under its grant. Your own rules ask a person.
+  unpushed_lands:
+    when: [finding_open, finding is unpushed_lands, not paused, not on_hold]
+    then: run land_push
+    why: your git connection may not push a passed commit, and a person was asked to land it
+    verify_min: 60
+    escalate: [doctor, owner]
+    by_hand: []
+    title: Land your git connection may not push
+    does: Lands it as the doctor, under its grant. Its change still waits for any go it needs.
+  other_kinds:
+    when: [finding_open, finding is other, not paused]
+    then: escalate
+    why: no other row reads it
+    after_min: 60
+    escalate: [doctor, owner]
+    by_hand: [look again, wake Conductor]
+    title: Any other finding
+    does: Sends a finding no other row reads on to the doctor once it outlasts its kind's normal time, at least an hour, then the owner's daily digest.

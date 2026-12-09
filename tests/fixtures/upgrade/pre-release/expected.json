@@ -1,0 +1,384 @@
+{
+ "chain": [],
+ "counts": {
+  "erased": 3,
+  "rows": 3,
+  "transitions": 8
+ },
+ "last": [
+  11,
+  "106555a4141969f674786570be416f95228614019b98ebb780607476c9e177a0"
+ ],
+ "meta": {
+  "cursor:watch:board": "2026-11-16T11:00:00+00:00",
+  "cursor:watch:git": "2026-11-16T10:50:00+00:00",
+  "mark:check:wexby-labs/web#7": "go@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ "policy": {
+  "agents": [
+   "claude"
+  ],
+  "aliases": {},
+  "ask_metadata": {},
+  "ask_title": null,
+  "board_status": {
+   "backlog": "backlog",
+   "blocked": "blocked",
+   "cancelled": "cancelled",
+   "done": "done",
+   "in_progress": "in_progress",
+   "in_review": "in_review",
+   "todo": "todo"
+  },
+  "change_events": {
+   "change.reverted": "reverted",
+   "pr.approved": "approved",
+   "pr.closed": "closed",
+   "pr.merged": "merged",
+   "pr.opened": "open",
+   "pr.review": "reviewed",
+   "push.main": "merged"
+  },
+  "change_states": {
+   "approved": {},
+   "closed": {
+    "terminal": true
+   },
+   "merged": {
+    "terminal": true
+   },
+   "open": {},
+   "reverted": {},
+   "reviewed": {}
+  },
+  "class_text": null,
+  "classes": {
+   "A": {
+    "key": "A",
+    "merge": "go",
+    "name": "irreversible or external",
+    "start": "release"
+   },
+   "B": {
+    "key": "B",
+    "merge": "go",
+    "name": "money",
+    "start": "release"
+   },
+   "C": {
+    "key": "C",
+    "merge": "go",
+    "name": "what users see",
+    "start": "release"
+   },
+   "D": {
+    "key": "D",
+    "merge": "alone",
+    "name": "internal and reversible",
+    "start": "alone"
+   },
+   "E": {
+    "key": "E",
+    "merge": "alone",
+    "name": "reading and reporting",
+    "start": "alone"
+   }
+  },
+  "consent_stands_for_go": false,
+  "currency": "USD",
+  "default_class": "C",
+  "done": "done",
+  "fixes": {
+   "labels": [
+    "hotfix",
+    "incident"
+   ],
+   "metadata": {},
+   "projects": []
+  },
+  "go_paths": [
+   ".mandately/*",
+   ".github/workflows/*",
+   "infra/*"
+  ],
+  "labels": {
+   "impact-a": "A",
+   "impact-b": "B",
+   "impact-c": "C",
+   "impact-d": "D",
+   "impact-e": "E"
+  },
+  "owner": [
+   "ann@wexby.test"
+  ],
+  "prices": {
+   "claude-fable-5-1": {
+    "cache_read": 0.25,
+    "cache_write": 12.5,
+    "input": 10.0,
+    "output": 50.0
+   },
+   "claude-haiku-5-5": {
+    "cache_read": 0.01,
+    "cache_write": 0.125,
+    "input": 0.1,
+    "output": 0.5
+   },
+   "claude-opus-5": {
+    "cache_read": 0.5,
+    "cache_write": 6.25,
+    "input": 5.0,
+    "output": 25.0
+   },
+   "claude-opus-5-5": {
+    "cache_read": 0.2,
+    "cache_write": 5.0,
+    "input": 4.0,
+    "output": 20.0
+   },
+   "claude-sonnet-5": {
+    "cache_read": 0.2,
+    "cache_write": 2.5,
+    "input": 2.0,
+    "output": 10.0
+   },
+   "claude-sonnet-5-5": {
+    "cache_read": 0.1,
+    "cache_write": 2.5,
+    "input": 2.0,
+    "output": 10.0
+   }
+  },
+  "released_with_parent": false,
+  "retention": {
+   "request": 30
+  },
+  "roles": {
+   "go": [
+    "bo@wexby.test"
+   ],
+   "release": [],
+   "ship": []
+  },
+  "run_events": {
+   "run.finished": {
+    "cancelled": "cancelled",
+    "failed": "failed",
+    "ok": "done",
+    "timed_out": "failed"
+   },
+   "run.started": "started"
+  },
+  "run_states": {
+   "cancelled": {
+    "terminal": true
+   },
+   "done": {
+    "terminal": true
+   },
+   "failed": {
+    "terminal": true
+   },
+   "started": {}
+  },
+  "start_state": "in_progress",
+  "states": {
+   "backlog": {
+    "owner": "owner"
+   },
+   "blocked": {
+    "owner": "assignee"
+   },
+   "cancelled": {
+    "terminal": true
+   },
+   "done": {
+    "terminal": true
+   },
+   "in_progress": {
+    "owner": "assignee"
+   },
+   "in_review": {
+    "owner": "reviewer"
+   },
+   "todo": {
+    "owner": "team"
+   }
+  },
+  "step_events": {},
+  "step_states": {},
+  "version": "fbcd81ba3bea17529c43a6f87b751d44836b03a23cca44ed245236d09ddfa296"
+ },
+ "rows": [
+  {
+   "closed": null,
+   "consent": {},
+   "cost": null,
+   "data": {
+    "title": "New pricing page"
+   },
+   "id": "board:WX-2",
+   "impact": "C",
+   "kind": "request",
+   "opened": "2026-11-16T09:10:00+00:00",
+   "outcome": null,
+   "owner": null,
+   "refs": [],
+   "state": "in_progress",
+   "updated": "2026-11-16T09:21:00+00:00"
+  },
+  {
+   "closed": "2026-11-16T10:50:00+00:00",
+   "consent": {},
+   "cost": null,
+   "data": {
+    "number": 7,
+    "repo": "wexby-labs/web",
+    "title": "New pricing page"
+   },
+   "id": "git:wexby-labs/web#7",
+   "impact": "C",
+   "kind": "land",
+   "opened": "2026-11-16T10:30:00+00:00",
+   "outcome": "merged",
+   "owner": null,
+   "refs": [
+    "board:WX-2"
+   ],
+   "state": "merged",
+   "updated": "2026-11-16T10:50:00+00:00"
+  },
+  {
+   "closed": null,
+   "consent": {},
+   "cost": null,
+   "data": {
+    "title": "Rotate the deploy key"
+   },
+   "id": "board:WX-3",
+   "impact": "A",
+   "kind": "request",
+   "opened": "2026-11-16T11:00:00+00:00",
+   "outcome": null,
+   "owner": null,
+   "refs": [],
+   "state": "backlog",
+   "updated": "2026-11-16T11:00:00+00:00"
+  }
+ ],
+ "schema": "3",
+ "transitions": [
+  {
+   "actor": "ann@wexby.test",
+   "actor_type": "person",
+   "agrees": null,
+   "at": "2026-11-16T09:10:00+00:00",
+   "event": "board:issue.created:WX-2:2026-11-16T09:10:00+00:00",
+   "from_state": null,
+   "hash": "f8296b8dcab5f70253c9ee62a5d7ec2ae0a45345a2c52ae6d08332346866a38f",
+   "reason": "",
+   "row_id": "board:WX-2",
+   "rule": "",
+   "to_state": "backlog",
+   "verdict": "record"
+  },
+  {
+   "actor": "ann@wexby.test",
+   "actor_type": "person",
+   "agrees": true,
+   "at": "2026-11-16T09:20:00+00:00",
+   "event": "board:issue.comment:WX-2:2026-11-16T09:20:00+00:00",
+   "from_state": "backlog",
+   "hash": "b775e7be47b5f11b5990ebcbb22865cc92b47fbfa1f2421f579922858a86d185",
+   "reason": "ann@wexby.test said `release`.",
+   "row_id": "board:WX-2",
+   "rule": "command.release",
+   "to_state": "backlog",
+   "verdict": "proceed"
+  },
+  {
+   "actor": "claude",
+   "actor_type": "agent",
+   "agrees": true,
+   "at": "2026-11-16T09:21:00+00:00",
+   "event": "board:issue.status:WX-2:2026-11-16T09:21:00+00:00",
+   "from_state": "backlog",
+   "hash": "6b7446dcb87eb4cb9c8e328ac955019247aa8bd54e6ec81d546307ef3064a6de",
+   "reason": "Class C work starts on a `release` from a person who holds it.",
+   "row_id": "board:WX-2",
+   "rule": "classes.C.start@fbcd81ba",
+   "to_state": "in_progress",
+   "verdict": "ask"
+  },
+  {
+   "actor": "claude",
+   "actor_type": "agent",
+   "agrees": null,
+   "at": "2026-11-16T10:30:00+00:00",
+   "event": "git:pr.opened:wexby-labs/web#7:2026-11-16T10:30:00+00:00",
+   "from_state": null,
+   "hash": "06f20d42ee61be82d9accdf2c87278acb422568e02793a11653c45c974f0816c",
+   "reason": "",
+   "row_id": "git:wexby-labs/web#7",
+   "rule": "",
+   "to_state": "open",
+   "verdict": "record"
+  },
+  {
+   "actor": "bo@wexby.test",
+   "actor_type": "person",
+   "agrees": true,
+   "at": "2026-11-16T10:40:00+00:00",
+   "event": "git:pr.comment:wexby-labs/web#7:2026-11-16T10:40:00+00:00",
+   "from_state": "open",
+   "hash": "2ac4ae868c34be1398039e8b861295b2efef0cabcb7ef5405bfbdcc851f334fb",
+   "reason": "bo@wexby.test said `go`.",
+   "row_id": "git:wexby-labs/web#7",
+   "rule": "command.go",
+   "to_state": "open",
+   "verdict": "proceed"
+  },
+  {
+   "actor": "bo@wexby.test",
+   "actor_type": "person",
+   "agrees": true,
+   "at": "2026-11-16T10:50:00+00:00",
+   "event": "git:pr.merged:wexby-labs/web#7:2026-11-16T10:50:00+00:00",
+   "from_state": "open",
+   "hash": "816dcfdcc17ad1424b202a1655376442b3cd9468e747a015791a31025667e8a2",
+   "reason": "Class C changes merge on a `go`.",
+   "row_id": "git:wexby-labs/web#7",
+   "rule": "classes.C.merge@fbcd81ba",
+   "to_state": "merged",
+   "verdict": "ask"
+  },
+  {
+   "actor": "bo@wexby.test",
+   "actor_type": "person",
+   "agrees": null,
+   "at": "2026-11-16T11:00:00+00:00",
+   "event": "board:issue.created:WX-3:2026-11-16T11:00:00+00:00",
+   "from_state": null,
+   "hash": "5f95f89f10acfa45487e99c362ce1aea58fe3e30d32067aff55b8d51d4170eaf",
+   "reason": "",
+   "row_id": "board:WX-3",
+   "rule": "",
+   "to_state": "backlog",
+   "verdict": "record"
+  },
+  {
+   "actor": "mandately",
+   "actor_type": "bot",
+   "agrees": null,
+   "at": "2026-12-17T10:00:00+00:00",
+   "event": "erase:1,2,6",
+   "from_state": "done",
+   "hash": "106555a4141969f674786570be416f95228614019b98ebb780607476c9e177a0",
+   "reason": "Closed for more than 30 days, the retention period for request rows, so it was removed with its transitions.",
+   "row_id": "board:WX-1",
+   "rule": "retention.request@fbcd81ba",
+   "to_state": "erased",
+   "verdict": "record"
+  }
+ ]
+}

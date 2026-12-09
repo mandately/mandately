@@ -1,0 +1,5 @@
+# Paths that always need the owner's go, whatever the class.
+go_paths:
+  - ".mandately/*"          # the policy itself
+  - ".github/workflows/*"   # what CI runs and with which rights
+  - "infra/*"

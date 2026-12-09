@@ -1,0 +1,9 @@
+{
+ "name": "look",
+ "views": {
+  "look:page:<key>": {
+   "path": "/looks/<key>",
+   "under": "area:inbox"
+  }
+ }
+}

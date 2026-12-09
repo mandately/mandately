@@ -1,0 +1,413 @@
+{
+  "uid": "mandately-health",
+  "title": "Health",
+  "description": "What needs a person now, read from the ledger.",
+  "editable": false,
+  "graphTooltip": 1,
+  "tags": [
+    "mandately"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "title": "Mandately",
+      "type": "dashboards",
+      "tags": [
+        "mandately"
+      ],
+      "asDropdown": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Health",
+      "description": "The lines mand health prints: late work, failed runs, runs a person's word woke, refusals, asks, work assigned to the owner that is neither an ask nor a step, incidents, spend, test boxes, the watch and the runner's isolation check. Nothing needs you when it says so. A first line says when the lines were read, once mand dashboards has written nothing for 1 hour.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT line AS \"What needs you\", count AS \"Count\", derived_at AS \"Read at\" FROM ( SELECT 0 AS position, 'These lines were read at ' || to_char(derived_at AT TIME ZONE 'UTC', 'HH24:MI \"UTC on\" FMDD FMMonth YYYY') || ', and nothing has been written since. Check that the dashboards service is running.' AS line, NULL::integer AS count, derived_at FROM health WHERE position = 1 AND derived_at < now() - interval '1 hour' UNION ALL SELECT position, line, count, derived_at FROM health) AS lines ORDER BY position"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "No lines yet: mand dashboards writes them on its first pass.",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Count"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "special",
+                    "options": {
+                      "match": "null",
+                      "result": {
+                        "text": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Scheduled jobs",
+      "description": "Each job of your schedule and its last run, as mand schedule --list says it: when, its exit code, how many runs in a row were not done, and the last lines it printed. The jobs that are failing come first.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT label AS \"Job\", note AS \"Last run\", n AS \"Not done in a row\" FROM measures WHERE period = 'job' ORDER BY (n > 0) DESC, label"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "none",
+          "noValue": "No job has run yet.",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "The watch's pass, seconds",
+      "description": "How long a pass of the watch took, for each hour: the average and the longest. A pass longer than the watch's cadence in schedule.yml starts the next one late; when that lasts, a line above says so.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'hour' AND key = 'pass.seconds' AND $__timeFilter(since) ORDER BY since"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label || CASE WHEN unit = '' THEN '' ELSE ', ' || unit END AS metric, value FROM measures WHERE period = 'hour' AND key = 'pass.longest' AND $__timeFilter(since) ORDER BY since"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "s",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Average pass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4fa385"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Longest pass"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e0a84c"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Steps of the pass, seconds",
+      "description": "Each step's average time in a pass, for each hour, stacked. A step that takes most of a pass can take a cadence of its own in schedule.yml.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "mandately"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "mandately"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT since AS \"time\", label AS metric, value FROM measures WHERE period = 'hour' AND key LIKE 'pass.step.%' AND $__timeFilter(since) ORDER BY since"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4fa385"
+          },
+          "unit": "s",
+          "noValue": "not measured",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "not measured"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#4fa385",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 60,
+            "showPoints": "always",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ]
+}

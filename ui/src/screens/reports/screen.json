@@ -1,0 +1,14 @@
+{
+ "name": "reports",
+ "views": {
+  "area:reports": {
+   "path": "/reports",
+   "menu": {
+    "area": "Reports",
+    "label": "All reports",
+    "at": 10
+   },
+   "fills": "Your baseline fills when the schedule measures your history, in minutes. Your first week shows beside it once the week ends."
+  }
+ }
+}

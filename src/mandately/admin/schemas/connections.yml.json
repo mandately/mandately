@@ -1,0 +1,2065 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Connections",
+  "description": "The board and the repositories Mandately reads, and the cloud your test boxes run in. It holds no credentials.",
+  "properties": {
+    "board": {
+      "type": "object",
+      "title": "Board",
+      "description": "The board Mandately reads. Name a board, a git provider, or both.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Connection",
+          "description": "The board's connection, such as multica.",
+          "x-unset": "No board is read or written: Mandately reads your git provider alone.",
+          "minLength": 1,
+          "x-says": "`board.kind` names the connection, for example multica or github"
+        },
+        "workspace": {
+          "type": "string",
+          "title": "Workspace",
+          "description": "Your workspace's id or slug.",
+          "x-unset": "The board connection refuses to start: it needs your workspace."
+        },
+        "server": {
+          "type": "string",
+          "title": "Server",
+          "description": "The Multica server you expect, as a check: a token goes only to the server it came with.",
+          "x-unset": "No check: the server your Multica token came with is used, else Multica Cloud.",
+          "format": "url"
+        },
+        "project": {
+          "type": "string",
+          "title": "Project",
+          "description": "One project to read, by id or name. Without it, every project.",
+          "x-unset": "Every project is read."
+        },
+        "profile": {
+          "type": "string",
+          "title": "Command line profile",
+          "description": "The multica command line profile whose sign-in to use. Without it, the default one.",
+          "x-unset": "The default sign-in of the multica command line is used, unless MULTICA_TOKEN is set."
+        },
+        "writes": {
+          "title": "Writes",
+          "description": "False in the watch week. True lets Mandately post its asks and its other writes on the board, or turn each one on by itself.",
+          "oneOf": [
+            {
+              "type": "boolean",
+              "title": "All or none",
+              "description": "True turns every write on, false none."
+            },
+            {
+              "type": "object",
+              "title": "Each write",
+              "description": "Each write you turn on. One left out is off. Every other write of the board comes on only with all five.",
+              "properties": {
+                "asks": {
+                  "type": "boolean",
+                  "x-says": "`board.writes.{key}` is true or false, not {value}",
+                  "title": "Asks",
+                  "description": "The asks the rules raise.",
+                  "x-unset": "Off: the asks your rules raise are not posted on the board."
+                },
+                "intake": {
+                  "type": "boolean",
+                  "x-says": "`board.writes.{key}` is true or false, not {value}",
+                  "title": "Intake",
+                  "description": "Intake's comments.",
+                  "x-unset": "Off: intake posts no comments on the board."
+                },
+                "dispatch": {
+                  "type": "boolean",
+                  "x-says": "`board.writes.{key}` is true or false, not {value}",
+                  "title": "Dispatch",
+                  "description": "Planned items given to their agents.",
+                  "x-unset": "Off: no planned item is given to its agent."
+                },
+                "timeouts": {
+                  "type": "boolean",
+                  "x-says": "`board.writes.{key}` is true or false, not {value}",
+                  "title": "Timeouts",
+                  "description": "Late work chased.",
+                  "x-unset": "Off: late work is not chased on the board."
+                },
+                "shipping": {
+                  "type": "boolean",
+                  "x-says": "`board.writes.{key}` is true or false, not {value}",
+                  "title": "Shipping",
+                  "description": "A person's ship run.",
+                  "x-unset": "Off: Mandately ships nothing on a person's ship word."
+                }
+              },
+              "additionalProperties": false,
+              "x-says": {
+                "additionalProperties": "`board.writes.{key}` is not a write of the board (it takes asks, intake, dispatch, timeouts and shipping)"
+              }
+            }
+          ],
+          "x-says": {
+            "oneOf": "`board.writes` is true, false, or each of asks, intake, dispatch, timeouts and shipping set to true or false, not {value}"
+          }
+        },
+        "control": {
+          "type": "string",
+          "title": "Control issue",
+          "description": "Your control issue's key, such as ACME-1: the one issue where a person steers Mandately with a word.",
+          "pattern": "^\\s*[A-Za-z][A-Za-z0-9_]*-[0-9]+\\s*$",
+          "x-says": "`board.control` is the key of your control issue, such as WX-1"
+        },
+        "steps": {
+          "type": "array",
+          "title": "Step marks",
+          "description": "The issue metadata that marks a step only a person can do. ledger_kind: step unless you say otherwise.",
+          "x-map": "key",
+          "items": {
+            "type": "object",
+            "title": "Field",
+            "description": "One metadata key and the value that marks a step.",
+            "properties": {
+              "key": {
+                "type": "string",
+                "title": "Field",
+                "description": "The metadata key, such as ledger_kind."
+              },
+              "value": {
+                "type": "string",
+                "title": "Value",
+                "description": "The value that marks a step, such as step."
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "format": "table",
+          "x-map-value": "value"
+        },
+        "adopt": {
+          "type": "boolean",
+          "title": "Adopt",
+          "description": "True keeps the board's writes off until a person who holds release says adopt on the control issue. False unless you say otherwise.",
+          "x-unset": "Writes start as soon as they are on, with no adopt word needed.",
+          "x-says": "`board.adopt` is true or false: true keeps the board's writes off until a person who holds `release` says `adopt` on the control issue"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "x-says": {
+        "type": "`board.kind` names the connection, for example multica or github",
+        "required": "`board.kind` names the connection, for example multica or github"
+      }
+    },
+    "git": {
+      "type": "object",
+      "title": "Git",
+      "description": "The git provider and the repositories Mandately reads.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Connection",
+          "description": "The git provider's connection, such as github.",
+          "x-unset": "No git provider is read: Mandately reads your board alone.",
+          "minLength": 1,
+          "x-says": "`git.kind` names the connection, for example multica or github"
+        },
+        "repos": {
+          "type": "array",
+          "title": "Repositories",
+          "description": "The repositories to read, as owner/name. The github connection needs at least one.",
+          "x-unset": "The github connection refuses to start: it needs at least one repository.",
+          "items": {
+            "type": "string",
+            "title": "Repository",
+            "description": "One repository, such as acme/api.",
+            "pattern": "^[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+$"
+          },
+          "format": "table"
+        },
+        "issue_prefix": {
+          "type": "string",
+          "title": "Issue key",
+          "description": "Your board's issue key, such as ACME: a pull request naming ACME-12 belongs to that issue."
+        },
+        "api": {
+          "type": "string",
+          "title": "GitHub API",
+          "description": "The GitHub API you expect, as a check, such as https://github.acme.dev/api/v3 for GitHub Enterprise.",
+          "x-unset": "The git connection reads api.github.com, and a token for another host is refused.",
+          "format": "url"
+        },
+        "agent_markers": {
+          "type": "array",
+          "title": "Agent markers",
+          "description": "Words that mark an agent's work in a commit's co-author line.",
+          "x-unset": "Mandately's own 9 words mark an agent's commit, such as claude, codex, cursor and [bot].",
+          "items": {
+            "type": "string",
+            "title": "Word",
+            "description": "A word, such as claude."
+          },
+          "format": "table"
+        },
+        "deploys": {
+          "type": "string",
+          "title": "What counts as a deploy",
+          "description": "Where Mandately reads your deploys: GitHub deployments unless you say otherwise.",
+          "enum": [
+            "deployments",
+            "releases",
+            "workflow",
+            "none"
+          ],
+          "options": {
+            "enum_titles": [
+              "GitHub deployments",
+              "GitHub releases",
+              "GitHub Actions workflow runs",
+              "Nothing"
+            ]
+          }
+        },
+        "environments": {
+          "type": "array",
+          "title": "Environments",
+          "description": "The deployment environments that count. Only production unless you say otherwise.",
+          "items": {
+            "type": "string",
+            "title": "Environment",
+            "description": "An environment's name, such as production."
+          },
+          "format": "table"
+        },
+        "workflows": {
+          "type": "array",
+          "title": "Workflows",
+          "description": "With workflow runs as your deploys: the workflows that deploy, by name or file. Each finished run on your main branch counts. Left out, the deploy workflows below count.",
+          "items": {
+            "type": "string",
+            "title": "Workflow",
+            "description": "A workflow's name or file, such as deploy or deploy.yml."
+          },
+          "format": "table"
+        },
+        "writes": {
+          "type": "boolean",
+          "title": "Writes",
+          "description": "False in the watch week. True lets Mandately post the merge check and its asks on pull requests."
+        },
+        "check_context": {
+          "type": "string",
+          "title": "Merge check name",
+          "description": "The merge check's name, which branch protection can require. mandately/merge-check unless you say otherwise.",
+          "x-unset": "The merge check posts as mandately/merge-check."
+        },
+        "merges": {
+          "type": "string",
+          "title": "Merges",
+          "description": "Left out, Mandately merges nothing. A method merges each pull request whose check passed, by that method. It needs writes.",
+          "enum": [
+            "squash",
+            "merge",
+            "rebase"
+          ],
+          "options": {
+            "enum_titles": [
+              "Squash",
+              "Merge commit",
+              "Rebase"
+            ]
+          }
+        },
+        "deploy_workflows": {
+          "type": "array",
+          "title": "Deploy workflows",
+          "description": "The workflow that deploys each repository, or several chosen by the paths a change touches. A person's ship starts it on the main branch. It needs writes, here and on the board.",
+          "x-map": "repo",
+          "items": {
+            "type": "object",
+            "title": "Repository",
+            "description": "One repository and what deploys it.",
+            "properties": {
+              "repo": {
+                "type": "string",
+                "title": "Repository",
+                "description": "One of the repositories above, as owner/name."
+              },
+              "value": {
+                "title": "Deploys with",
+                "description": "One workflow's file, or several workflows.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "One workflow",
+                    "description": "The workflow's file, such as deploy.yml."
+                  },
+                  {
+                    "type": "array",
+                    "title": "Several workflows",
+                    "description": "Workflows chosen by the paths a change touches. With more than one, each names its environment.",
+                    "items": {
+                      "type": "object",
+                      "title": "Workflow",
+                      "description": "One workflow, the paths that choose it and what it starts with.",
+                      "properties": {
+                        "workflow": {
+                          "type": "string",
+                          "title": "Workflow file",
+                          "description": "The workflow's file, such as deploy.yml."
+                        },
+                        "paths": {
+                          "type": "array",
+                          "title": "Paths",
+                          "description": "Optional: the path patterns that choose it. A ship starts it when a change touches one. Without them, it takes the paths no other workflow names.",
+                          "items": {
+                            "type": "string",
+                            "title": "Path",
+                            "description": "A path pattern, such as app/*."
+                          },
+                          "format": "table"
+                        },
+                        "inputs": {
+                          "type": "array",
+                          "title": "Inputs",
+                          "description": "Optional: what the workflow starts with, each a value or a command whose output is the value.",
+                          "x-map": "name",
+                          "items": {
+                            "type": "object",
+                            "title": "Input",
+                            "description": "One input and its value.",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "title": "Input",
+                                "description": "The input's name, such as channel."
+                              },
+                              "value": {
+                                "title": "Value",
+                                "description": "A value, or a command whose output is the value.",
+                                "oneOf": [
+                                  {
+                                    "type": "string",
+                                    "title": "A value",
+                                    "description": "The value, such as production. {sha} becomes the commit it deploys."
+                                  },
+                                  {
+                                    "type": "object",
+                                    "title": "A command",
+                                    "description": "A command whose output is the value.",
+                                    "properties": {
+                                      "run": {
+                                        "type": "string",
+                                        "title": "Command",
+                                        "description": "The command, such as .mandately/scripts/services.sh. It runs with no shell, on the machine that runs mand."
+                                      }
+                                    },
+                                    "required": [
+                                      "run"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ]
+                          },
+                          "x-map-value": "value"
+                        },
+                        "environment": {
+                          "type": "string",
+                          "title": "Environment",
+                          "description": "The deployment environment its deploy comes back from, such as production. With more than one workflow, each names its own."
+                        },
+                        "after": {
+                          "type": "string",
+                          "title": "After",
+                          "description": "Another workflow of this repository that this one starts after, such as deploy.yml. One ship starts this one once that one has shipped, at its commit, so an input here carries {sha}."
+                        }
+                      },
+                      "required": [
+                        "workflow"
+                      ]
+                    },
+                    "not": {
+                      "minItems": 2,
+                      "not": {
+                        "items": {
+                          "required": [
+                            "environment"
+                          ],
+                          "properties": {
+                            "environment": {
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "options": {
+                      "error_messages": {
+                        "en": {
+                          "error_not": "With more than one workflow, each names its environment."
+                        }
+                      }
+                    },
+                    "x-says": {
+                      "not": "{path}: with more than one workflow, each names its environment"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "repo",
+              "value"
+            ]
+          },
+          "x-map-value": "value"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "x-says": {
+        "type": "`git.kind` names the connection, for example multica or github",
+        "required": "`git.kind` names the connection, for example multica or github"
+      }
+    },
+    "notify": {
+      "type": "object",
+      "title": "Team chat",
+      "description": "Optional: the team chat that gets a notice when something needs a person, and the rules for what is pushed.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Connection",
+          "description": "Your team chat: slack or googlechat.",
+          "x-unset": "No team chat is connected, and no notice is pushed.",
+          "minLength": 1,
+          "x-says": "`notify.kind` names your team chat, slack or googlechat"
+        },
+        "webhook": {
+          "type": "string",
+          "title": "Webhook variable",
+          "description": "The variable on the machine that holds the webhook's address, never the address itself.",
+          "x-unset": "Read from SLACK_WEBHOOK_URL for Slack, GOOGLE_CHAT_WEBHOOK_URL for Google Chat."
+        },
+        "writes": {
+          "type": "boolean",
+          "title": "Writes",
+          "description": "False until you want notices. True lets Mandately post them.",
+          "x-unset": "Nothing is pushed to the team chat."
+        },
+        "link": {
+          "type": "string",
+          "title": "Link to an issue",
+          "description": "The address of an issue on your board. Optional: {ref} stands where its key goes, such as https://multica.acme.example/acme/issues/{ref}.",
+          "x-unset": "A notice names its issue's key, with no link to open it."
+        },
+        "quiet": {
+          "type": "object",
+          "title": "Quiet hours",
+          "description": "Optional: the hours a notice waits, in your rules' time zone, such as from 22:00 until 07:00.",
+          "x-unset": "Notices push at any hour; a person's own quiet hours still hold their asks.",
+          "properties": {
+            "from": {
+              "type": "string",
+              "title": "From",
+              "description": "The time quiet hours start, such as 22:00."
+            },
+            "until": {
+              "type": "string",
+              "title": "Until",
+              "description": "The time they end, such as 07:00."
+            }
+          },
+          "x-says": {
+            "type": "`notify.quiet` is {from: \"22:00\", until: \"07:00\"}, in your rules' time zone"
+          }
+        },
+        "other_every_h": {
+          "type": "number",
+          "title": "Hours between other notices",
+          "description": "Optional: how often a notice no rule names is pushed again while it stands.",
+          "x-unset": "Pushed again every 6 hours while it stands."
+        },
+        "rules": {
+          "type": "array",
+          "title": "Rules",
+          "description": "Optional: read top to bottom; the first rule that holds for a notice decides whether it is pushed or held.",
+          "items": {
+            "type": "object",
+            "title": "Rule",
+            "description": "One rule.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "title": "Id",
+                "description": "Its own id, such as prod-down, in lower case."
+              },
+              "when": {
+                "type": "array",
+                "title": "When",
+                "description": "The notices this rule applies to. Optional: its kind, as kind_ask or a pattern such as kind_incident.*, with not before it where it must not hold. Without it, any kind.",
+                "items": {
+                  "type": "string",
+                  "title": "Fact",
+                  "description": "kind_ and a kind or a pattern of kinds, with not before it or without."
+                }
+              },
+              "then": {
+                "type": "string",
+                "title": "Then",
+                "description": "push or hold: what the first rule that holds does with the notice."
+              },
+              "route": {
+                "type": "string",
+                "title": "Route (first form)",
+                "description": "The first form of then: push or hold. mand upgrade --apply writes it as then."
+              },
+              "kind": {
+                "type": "string",
+                "title": "Kind (first form)",
+                "description": "The older form of When: a kind of notice. The kind, or a pattern such as incident.*. `mand upgrade --apply` writes it as when: [kind_incident.*]."
+              },
+              "match": {
+                "type": "string",
+                "title": "Match",
+                "description": "Optional: a regular expression over the notice's text."
+              },
+              "why": {
+                "type": "string",
+                "title": "Why",
+                "description": "Why it is pushed or held, for the person who reads it later."
+              },
+              "quiet": {
+                "type": "boolean",
+                "title": "Waits for quiet hours to end",
+                "description": "Optional: false pushes it in quiet hours too."
+              },
+              "every_h": {
+                "type": "number",
+                "title": "Hours between pushes",
+                "description": "Optional, for a rule that pushes: how often it is pushed again while the notice stands."
+              }
+            },
+            "x-says": {
+              "type": "`notify.rules` {n} is {id, when, match, then, why}"
+            }
+          },
+          "format": "table",
+          "x-says": {
+            "type": "`notify.rules` is a list, read top to bottom; the first rule that holds decides"
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "x-says": {
+        "type": "`notify.kind` names your team chat, slack or googlechat",
+        "required": "`notify.kind` names your team chat, slack or googlechat"
+      }
+    },
+    "alerts": {
+      "title": "Alerts",
+      "description": "Where Mandately reads the alerts that open incidents. Optional: an alert that fires becomes an incident with its issue on your board. It needs a board.",
+      "oneOf": [
+        {
+          "type": "array",
+          "title": "Sources",
+          "description": "Each source keeps its own incidents and settings. Name each kind once.",
+          "items": {
+            "type": "object",
+            "title": "Source",
+            "description": "One alerts source and its settings. A setting that names a kind is read by that kind only.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "title": "Connection",
+                "description": "The source's connection: grafana, sentry or probe.",
+                "x-says": "`{parent}.kind` names the alerts source, for example grafana",
+                "minLength": 1
+              },
+              "project": {
+                "type": "string",
+                "title": "Project",
+                "description": "The board project each incident's issue is filed in. Without it, the board's project.",
+                "x-unset": "Filed in the board connection's project, else in no project."
+              },
+              "triage": {
+                "type": "string",
+                "title": "Triage guide",
+                "description": "The triage guide the note on each issue names: a path in your repository, such as a skill.",
+                "x-unset": "The triage note names no guide and says how to add one."
+              },
+              "resolve_after": {
+                "type": "integer",
+                "title": "Passes before it stops",
+                "description": "Passes without the alert before its incident stops. In a row. 2 unless you say otherwise.",
+                "x-unset": "Stops after 2 passes in a row without the alert.",
+                "minimum": 1
+              },
+              "metadata": {
+                "type": "array",
+                "title": "Issue metadata",
+                "description": "Metadata set on each incident's issue, such as impact: E, so the work takes your reading class.",
+                "x-map": "key",
+                "items": {
+                  "type": "object",
+                  "title": "Field",
+                  "description": "One metadata key and its value.",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "title": "Field",
+                      "description": "The metadata key, such as impact."
+                    },
+                    "value": {
+                      "type": "string",
+                      "title": "Value",
+                      "description": "The value it gets, such as E."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value"
+                  ]
+                },
+                "format": "table",
+                "x-map-value": "value"
+              },
+              "down_after": {
+                "type": "integer",
+                "title": "Passes before it opens",
+                "description": "Passes of firing before its incident opens. In a row, to open its incident or wake one that stopped. 1 unless you say otherwise.",
+                "x-unset": "Opens on the first pass that sees it firing.",
+                "minimum": 1
+              },
+              "reask_min": {
+                "type": "integer",
+                "title": "Minutes before asking again",
+                "description": "Minutes before the owner is asked again. Asked about an incident nobody triages, while it fires and the last ask has no answer. Leave it out to ask once.",
+                "x-unset": "The owner is asked once.",
+                "minimum": 1
+              },
+              "reopen_min": {
+                "type": "integer",
+                "title": "Minutes it may reopen",
+                "description": "Minutes in which a new firing reopens the incident. Counted from when its issue closes. A reopened incident has a note that it is flapping. Leave it out to open a new incident each time.",
+                "x-unset": "A firing after the issue closes opens a new incident, linking the old one.",
+                "minimum": 1
+              },
+              "refire_new_h": {
+                "type": "number",
+                "title": "Hours before a new incident",
+                "description": "Hours before a new firing opens a new incident. Counted from when the incident stopped firing. The new incident links the old one. Leave it out for no limit.",
+                "x-unset": "A new firing goes back to the same incident, however long ago it stopped.",
+                "minimum": 0,
+                "exclusiveMinimum": true
+              },
+              "max_open": {
+                "type": "integer",
+                "title": "New incidents in one pass",
+                "description": "How many new incidents this source may open in one pass. More than that open as one incident that lists every alert. Leave it out for no limit.",
+                "x-unset": "Each new alert opens its own incident, however many fire in one pass.",
+                "minimum": 1
+              },
+              "server": {
+                "type": "string",
+                "title": "Server",
+                "description": "The Hetzner server this source's incidents are about: its id, such as 12345, or its public IPv4 address. Each incident then asks the people who hold prod to reset or start it, or wait. Leave it out for none.",
+                "x-unset": "Incidents are about no server, and nobody is asked to reset or start one."
+              },
+              "url": {
+                "type": "string",
+                "title": "Address",
+                "description": "Grafana and Sentry: the server you expect, as a check. A token goes only to the server it came with.",
+                "x-unset": "No check: the server named on the machine is read, GRAFANA_URL for Grafana, SENTRY_URL or sentry.io for Sentry.",
+                "format": "url"
+              },
+              "key_labels": {
+                "type": "array",
+                "title": "Key labels",
+                "description": "Grafana only: the labels that tell one alert of a rule from another, such as environment. Without them, every label but Grafana's own.",
+                "x-unset": "Every label but Grafana's own tells one alert from another.",
+                "items": {
+                  "type": "string",
+                  "title": "Label",
+                  "description": "A label's name, such as environment."
+                },
+                "format": "table"
+              },
+              "org": {
+                "type": "string",
+                "title": "Organisation",
+                "description": "Sentry only: your Sentry organisation, by its slug.",
+                "x-unset": "The Sentry source is refused, and the watch leaves it out and says so."
+              },
+              "environment": {
+                "type": "string",
+                "title": "Environment",
+                "description": "Sentry only: the environment read. production unless you say otherwise. A development, test or local environment stops the connection.",
+                "x-unset": "The production environment is read."
+              },
+              "projects": {
+                "type": "array",
+                "title": "Sentry projects",
+                "description": "Sentry only: the projects read, by slug. Without them, every project in the organisation.",
+                "x-unset": "Every project in the organisation is read.",
+                "items": {
+                  "type": "string",
+                  "title": "Project",
+                  "description": "A project's slug, such as api."
+                },
+                "format": "table"
+              },
+              "since": {
+                "type": "string",
+                "title": "Since",
+                "description": "Sentry only: a date or a time. An issue that began firing before it opens nothing until it regresses or escalates. Set it to the day you start.",
+                "x-unset": "Every issue firing now opens an incident, however long ago it began.",
+                "x-date": true
+              },
+              "probes": {
+                "type": "array",
+                "title": "Probes",
+                "description": "Probe only: the addresses to probe, each an address or the address and the answer you expect.",
+                "items": {
+                  "title": "Probe",
+                  "description": "One address to probe.",
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "title": "An address",
+                      "description": "The address, starting with https://.",
+                      "format": "url"
+                    },
+                    {
+                      "type": "object",
+                      "title": "An address and its answer",
+                      "description": "The address and the answer you expect.",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "title": "Address",
+                          "description": "The address, starting with https://.",
+                          "format": "url"
+                        },
+                        "status": {
+                          "type": "integer",
+                          "title": "Status",
+                          "description": "The answer you expect. 200 unless you say otherwise.",
+                          "minimum": 100,
+                          "maximum": 599
+                        },
+                        "expect": {
+                          "type": "string",
+                          "title": "Text it holds",
+                          "description": "Optional: text the answer must hold, such as healthy."
+                        },
+                        "name": {
+                          "type": "string",
+                          "title": "Incident name",
+                          "description": "Optional: what its incident is called. Without it, the address is down."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "control": {
+                "title": "Control address",
+                "description": "Probe only: an address outside your own, probed when one of yours fails. When it fails too, this machine reaches nothing, so the pass counts nothing. Without it, every failure counts.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "An address",
+                    "description": "The address, starting with https://.",
+                    "format": "url"
+                  },
+                  {
+                    "type": "object",
+                    "title": "An address and its answer",
+                    "description": "The address and the answer you expect.",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "title": "Address",
+                        "description": "The address, starting with https://.",
+                        "format": "url"
+                      },
+                      "status": {
+                        "type": "integer",
+                        "title": "Status",
+                        "description": "The answer you expect. 200 unless you say otherwise.",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      "expect": {
+                        "type": "string",
+                        "title": "Text it holds",
+                        "description": "Optional: text the answer must hold, such as healthy."
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                ]
+              },
+              "tries": {
+                "type": "integer",
+                "title": "Tries in one pass",
+                "description": "Failed tries in one pass before a probe fires. Probe only: in a row, 5 seconds apart. 3 unless you say otherwise.",
+                "x-unset": "A probe fires after 3 failed tries in a row, 5 seconds apart.",
+                "minimum": 1
+              },
+              "timeout": {
+                "type": "integer",
+                "title": "Seconds each try waits",
+                "description": "Probe only: how many seconds each try waits for an answer. 10 unless you say otherwise.",
+                "x-unset": "Each try waits 10 seconds for an answer.",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "x-says": {
+              "type": "`{at}.kind` names the alerts source, for example grafana",
+              "required": "`{at}.kind` names the alerts source, for example grafana"
+            }
+          },
+          "minItems": 1,
+          "x-says": {
+            "minItems": "`alerts` lists no source. Name one, for example grafana, or leave it out"
+          }
+        },
+        {
+          "type": "object",
+          "title": "One source",
+          "description": "One alerts source and its settings.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "title": "Connection",
+              "description": "The source's connection: grafana, sentry or probe.",
+              "x-says": "`{parent}.kind` names the alerts source, for example grafana",
+              "minLength": 1
+            },
+            "project": {
+              "type": "string",
+              "title": "Project",
+              "description": "The board project each incident's issue is filed in. Without it, the board's project.",
+              "x-unset": "Filed in the board connection's project, else in no project."
+            },
+            "triage": {
+              "type": "string",
+              "title": "Triage guide",
+              "description": "The triage guide the note on each issue names: a path in your repository, such as a skill.",
+              "x-unset": "The triage note names no guide and says how to add one."
+            },
+            "resolve_after": {
+              "type": "integer",
+              "title": "Passes before it stops",
+              "description": "Passes without the alert before its incident stops. In a row. 2 unless you say otherwise.",
+              "x-unset": "Stops after 2 passes in a row without the alert.",
+              "minimum": 1
+            },
+            "metadata": {
+              "type": "array",
+              "title": "Issue metadata",
+              "description": "Metadata set on each incident's issue, such as impact: E, so the work takes your reading class.",
+              "x-map": "key",
+              "items": {
+                "type": "object",
+                "title": "Field",
+                "description": "One metadata key and its value.",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "title": "Field",
+                    "description": "The metadata key, such as impact."
+                  },
+                  "value": {
+                    "type": "string",
+                    "title": "Value",
+                    "description": "The value it gets, such as E."
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ]
+              },
+              "format": "table",
+              "x-map-value": "value"
+            },
+            "down_after": {
+              "type": "integer",
+              "title": "Passes before it opens",
+              "description": "Passes of firing before its incident opens. In a row, to open its incident or wake one that stopped. 1 unless you say otherwise.",
+              "x-unset": "Opens on the first pass that sees it firing.",
+              "minimum": 1
+            },
+            "reask_min": {
+              "type": "integer",
+              "title": "Minutes before asking again",
+              "description": "Minutes before the owner is asked again. Asked about an incident nobody triages, while it fires and the last ask has no answer. Leave it out to ask once.",
+              "x-unset": "The owner is asked once.",
+              "minimum": 1
+            },
+            "reopen_min": {
+              "type": "integer",
+              "title": "Minutes it may reopen",
+              "description": "Minutes in which a new firing reopens the incident. Counted from when its issue closes. A reopened incident has a note that it is flapping. Leave it out to open a new incident each time.",
+              "x-unset": "A firing after the issue closes opens a new incident, linking the old one.",
+              "minimum": 1
+            },
+            "refire_new_h": {
+              "type": "number",
+              "title": "Hours before a new incident",
+              "description": "Hours before a new firing opens a new incident. Counted from when the incident stopped firing. The new incident links the old one. Leave it out for no limit.",
+              "x-unset": "A new firing goes back to the same incident, however long ago it stopped.",
+              "minimum": 0,
+              "exclusiveMinimum": true
+            },
+            "max_open": {
+              "type": "integer",
+              "title": "New incidents in one pass",
+              "description": "How many new incidents this source may open in one pass. More than that open as one incident that lists every alert. Leave it out for no limit.",
+              "x-unset": "Each new alert opens its own incident, however many fire in one pass.",
+              "minimum": 1
+            },
+            "server": {
+              "type": "string",
+              "title": "Server",
+              "description": "The Hetzner server this source's incidents are about: its id, such as 12345, or its public IPv4 address. Each incident then asks the people who hold prod to reset or start it, or wait. Leave it out for none.",
+              "x-unset": "Incidents are about no server, and nobody is asked to reset or start one."
+            },
+            "url": {
+              "type": "string",
+              "title": "Address",
+              "description": "Grafana and Sentry: the server you expect, as a check. A token goes only to the server it came with.",
+              "x-unset": "No check: the server named on the machine is read, GRAFANA_URL for Grafana, SENTRY_URL or sentry.io for Sentry.",
+              "format": "url"
+            },
+            "key_labels": {
+              "type": "array",
+              "title": "Key labels",
+              "description": "Grafana only: the labels that tell one alert of a rule from another, such as environment. Without them, every label but Grafana's own.",
+              "x-unset": "Every label but Grafana's own tells one alert from another.",
+              "items": {
+                "type": "string",
+                "title": "Label",
+                "description": "A label's name, such as environment."
+              },
+              "format": "table"
+            },
+            "org": {
+              "type": "string",
+              "title": "Organisation",
+              "description": "Sentry only: your Sentry organisation, by its slug.",
+              "x-unset": "The Sentry source is refused, and the watch leaves it out and says so."
+            },
+            "environment": {
+              "type": "string",
+              "title": "Environment",
+              "description": "Sentry only: the environment read. production unless you say otherwise. A development, test or local environment stops the connection.",
+              "x-unset": "The production environment is read."
+            },
+            "projects": {
+              "type": "array",
+              "title": "Sentry projects",
+              "description": "Sentry only: the projects read, by slug. Without them, every project in the organisation.",
+              "x-unset": "Every project in the organisation is read.",
+              "items": {
+                "type": "string",
+                "title": "Project",
+                "description": "A project's slug, such as api."
+              },
+              "format": "table"
+            },
+            "since": {
+              "type": "string",
+              "title": "Since",
+              "description": "Sentry only: a date or a time. An issue that began firing before it opens nothing until it regresses or escalates. Set it to the day you start.",
+              "x-unset": "Every issue firing now opens an incident, however long ago it began.",
+              "x-date": true
+            },
+            "probes": {
+              "type": "array",
+              "title": "Probes",
+              "description": "Probe only: the addresses to probe, each an address or the address and the answer you expect.",
+              "items": {
+                "title": "Probe",
+                "description": "One address to probe.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "An address",
+                    "description": "The address, starting with https://.",
+                    "format": "url"
+                  },
+                  {
+                    "type": "object",
+                    "title": "An address and its answer",
+                    "description": "The address and the answer you expect.",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "title": "Address",
+                        "description": "The address, starting with https://.",
+                        "format": "url"
+                      },
+                      "status": {
+                        "type": "integer",
+                        "title": "Status",
+                        "description": "The answer you expect. 200 unless you say otherwise.",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      "expect": {
+                        "type": "string",
+                        "title": "Text it holds",
+                        "description": "Optional: text the answer must hold, such as healthy."
+                      },
+                      "name": {
+                        "type": "string",
+                        "title": "Incident name",
+                        "description": "Optional: what its incident is called. Without it, the address is down."
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                ]
+              }
+            },
+            "control": {
+              "title": "Control address",
+              "description": "Probe only: an address outside your own, probed when one of yours fails. When it fails too, this machine reaches nothing, so the pass counts nothing. Without it, every failure counts.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "title": "An address",
+                  "description": "The address, starting with https://.",
+                  "format": "url"
+                },
+                {
+                  "type": "object",
+                  "title": "An address and its answer",
+                  "description": "The address and the answer you expect.",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "title": "Address",
+                      "description": "The address, starting with https://.",
+                      "format": "url"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "title": "Status",
+                      "description": "The answer you expect. 200 unless you say otherwise.",
+                      "minimum": 100,
+                      "maximum": 599
+                    },
+                    "expect": {
+                      "type": "string",
+                      "title": "Text it holds",
+                      "description": "Optional: text the answer must hold, such as healthy."
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              ]
+            },
+            "tries": {
+              "type": "integer",
+              "title": "Tries in one pass",
+              "description": "Failed tries in one pass before a probe fires. Probe only: in a row, 5 seconds apart. 3 unless you say otherwise.",
+              "x-unset": "A probe fires after 3 failed tries in a row, 5 seconds apart.",
+              "minimum": 1
+            },
+            "timeout": {
+              "type": "integer",
+              "title": "Seconds each try waits",
+              "description": "Probe only: how many seconds each try waits for an answer. 10 unless you say otherwise.",
+              "x-unset": "Each try waits 10 seconds for an answer.",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "x-says": {
+            "required": "`{at}.kind` names the alerts source, for example grafana"
+          }
+        }
+      ],
+      "x-says": {
+        "oneOf": "`alerts.kind` names the alerts source, for example grafana"
+      }
+    },
+    "cloud": {
+      "type": "object",
+      "title": "Test boxes",
+      "description": "Optional: the cloud your test boxes run in. It needs writes, here and on the board.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Connection",
+          "description": "The cloud connection. This version ships none, so name one you add.",
+          "x-unset": "No test boxes start: Mandately has no cloud to start them in.",
+          "minLength": 1,
+          "x-says": "`cloud.kind` names the cloud your test boxes run in, for example hetzner"
+        },
+        "writes": {
+          "type": "boolean",
+          "title": "Writes",
+          "description": "False until you want boxes. True lets Mandately start boxes, run the checks on them, post the verdicts and delete the boxes."
+        },
+        "compose": {
+          "type": "string",
+          "title": "Compose file",
+          "description": "Your compose file's path in the repository. Without it, the first of compose.yml, compose.yaml, docker-compose.yml and docker-compose.yaml.",
+          "x-unset": "The first of compose.yml, compose.yaml, docker-compose.yml and docker-compose.yaml at the top of the repository.",
+          "minLength": 1,
+          "x-says": "`cloud.{key}` must be a path or a name, as text"
+        },
+        "web": {
+          "type": "string",
+          "title": "Web service",
+          "description": "The service and port the shots read, as service:port, such as web:3000. Without it, the first port a service publishes.",
+          "x-unset": "The shots read the first port a service publishes on a fixed host port.",
+          "pattern": "^[A-Za-z0-9_.\\-]+:[0-9]+$",
+          "x-says": {
+            "pattern": "`cloud.web` is {value}; write it as <service>:<port>, like web:3000",
+            "*": "`cloud.{key}` must be a path or a name, as text"
+          }
+        },
+        "env_file": {
+          "type": "string",
+          "title": "Test env file",
+          "description": "A test env file in your repository that Compose reads on the box. A credential with a value in it stops the check.",
+          "x-unset": "Compose reads the .env beside the compose file, when the repository has one.",
+          "minLength": 1,
+          "x-says": "`cloud.{key}` must be a path or a name, as text"
+        },
+        "idle_hours": {
+          "type": "number",
+          "title": "Hours unused",
+          "description": "How long a box may sit unused before it is deleted. 1 unless you say otherwise.",
+          "x-unset": "A box unused for 1 hour is deleted.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "`cloud.{key}` must be a number of hours above 0"
+        },
+        "max_hours": {
+          "type": "number",
+          "title": "Most hours",
+          "description": "How old a box may get before it is deleted, used or not. 48 unless you say otherwise.",
+          "x-unset": "A box is deleted 48 hours after it starts, used or not.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "`cloud.{key}` must be a number of hours above 0"
+        },
+        "max_boxes": {
+          "type": "integer",
+          "title": "Most boxes",
+          "description": "How many boxes may run at once. 2 unless you say otherwise.",
+          "x-unset": "At most 2 at once; a change waits for a free box.",
+          "minimum": 1,
+          "x-says": "`cloud.max_boxes` must be a whole number, 1 or more"
+        },
+        "hold_hours": {
+          "type": "number",
+          "title": "Hours a person holds a box",
+          "description": "How long a box a person said ready on stays theirs. 4 unless you say otherwise.",
+          "x-unset": "Theirs for 4 hours from when the box is up.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "`cloud.{key}` must be a number of hours above 0"
+        },
+        "grace_hours": {
+          "type": "number",
+          "title": "Hours of grace",
+          "description": "How long a box stays after its person's hold ends, before it is deleted. 1 unless you say otherwise.",
+          "x-unset": "The box goes down 1 hour after the reminder that the hold ran out.",
+          "minimum": 0,
+          "exclusiveMinimum": true,
+          "x-says": "`cloud.{key}` must be a number of hours above 0"
+        },
+        "look": {
+          "type": "string",
+          "title": "How a person reaches a box",
+          "description": "Optional: a sentence on how a person reaches a box, shown with its address.",
+          "x-unset": "The note names the box, with no word on how to reach it.",
+          "minLength": 1,
+          "x-says": "`cloud.look` is a sentence on how a person reaches a box, as text"
+        },
+        "repos": {
+          "type": "array",
+          "title": "Repositories a box readies",
+          "description": "Optional: the repositories your box readies, as owner/name. Each is one the git connection lists, and a change in another repository gets no box check.",
+          "x-unset": "A box readies every repository the git connection lists.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "title": "Repository",
+            "description": "One repository, such as acme/api.",
+            "pattern": "^[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+$"
+          },
+          "format": "table",
+          "x-says": "`cloud.repos` lists the repositories a box readies, as owner/name, such as acme/api"
+        },
+        "parts": {
+          "type": "array",
+          "title": "Checks a change's paths run",
+          "description": "Optional: rows of paths and issues. The box check of a change that touches one of a row's paths runs each of its issues' own part, its fixture and verify, once, as if the change's issue named them in verify_with, but never the issues their own verify_with names.",
+          "x-unset": "A change's box check runs only what its issue asks.",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "title": "Paths and the checks they run",
+            "description": "One row: the paths, and the issues whose own part a change touching one of them runs.",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "title": "Paths",
+                "description": "Path patterns, read as go_paths are. A star matches any characters, slashes included, and a pattern that starts with a repository's name and a colon, such as api:app/*, holds in that repository only.",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "title": "Path pattern",
+                  "description": "A path pattern, such as api:app/*.",
+                  "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+                  "minLength": 1,
+                  "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:app/*"
+                },
+                "format": "table",
+                "x-says": "{path} is a list of path patterns, such as [api:app/*]"
+              },
+              "issues": {
+                "type": "array",
+                "title": "Issues whose part runs",
+                "description": "The issues whose own part runs, by key, such as WX-12. Each part runs once, whatever else names it.",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "title": "Issue",
+                  "description": "An issue's key, such as WX-12.",
+                  "pattern": "^[A-Za-z][A-Za-z0-9]*-[0-9]+$",
+                  "x-says": "`{parent}` entry \"{value}\" is an issue's key, such as WX-12"
+                },
+                "format": "table",
+                "x-says": "{path} is a list of issue keys, such as [WX-12]"
+              }
+            },
+            "required": [
+              "paths",
+              "issues"
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{path} is a row of `paths` and `issues`, such as {paths: [api:app/*], issues: [WX-12]}",
+              "required": "{path} names its `paths` and its `issues`",
+              "additionalProperties": "{at}: `{key}` is not a key here (paths, issues)"
+            }
+          },
+          "x-says": "`cloud.parts` is a list of rows of `paths` and `issues`"
+        },
+        "unboxed": {
+          "type": "array",
+          "title": "Paths no box check reads",
+          "description": "Optional: path patterns no box check reads, such as docs. A change that touches only these asks no box check, and its paths ask no other issue's.",
+          "x-unset": "Every path a change touches may ask a box check.",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "title": "Path pattern",
+            "description": "A path pattern, read as go_paths are, such as docs/* or api:README.md.",
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+            "minLength": 1,
+            "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:docs/*"
+          },
+          "format": "table",
+          "x-says": "`cloud.unboxed` is a list of path patterns, such as [docs/*]"
+        },
+        "cost": {
+          "type": "string",
+          "title": "Cost tag",
+          "description": "Optional: the cost tag on every box, such as acme-test-boxes. Without it, mandately-test-boxes.",
+          "x-unset": "Every box is tagged mandately-test-boxes.",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_.\\-]{0,61}[A-Za-z0-9])?$",
+          "x-says": "`cloud.cost` is the cost tag on every box, such as acme-test-boxes: letters, digits, '-', '_' and '.', starting and ending with a letter or a digit, at most 63 characters"
+        },
+        "setup": {
+          "type": "string",
+          "title": "Setup command",
+          "description": "Optional: a shell command that readies a box made from your own image, in place of a compose file.",
+          "x-unset": "A box is readied from your compose file.",
+          "minLength": 1,
+          "x-says": "`cloud.setup` is a shell command, as text, that readies a box made from your own image"
+        },
+        "folder": {
+          "type": "string",
+          "title": "Folder on the box",
+          "description": "Optional, with a setup command: the absolute path on the box where verify runs, such as /srv/app.",
+          "x-unset": "The check runs verify in the commit's folder."
+        },
+        "setup_timeout": {
+          "type": "integer",
+          "title": "Seconds setup may run",
+          "description": "How long the setup command may run. Optional, with a setup command: from 60 to 7,200 seconds. 1,800 unless you say otherwise.",
+          "x-unset": "A setup command still running after 1,800 seconds is a setup failure.",
+          "minimum": 60,
+          "maximum": 7200,
+          "x-says": "`cloud.setup_timeout` is a whole number of seconds, from 60 to 7,200"
+        },
+        "merged": {
+          "type": "boolean",
+          "title": "Test the merged change",
+          "description": "Optional: true tests the change merged into its base, as it will land.",
+          "x-unset": "A box tests the change's head alone, not merged into its base.",
+          "x-says": "`cloud.{key}` is true or false"
+        },
+        "carry": {
+          "type": "boolean",
+          "title": "Carry the box on",
+          "description": "Optional: true keeps a change's box for its next commit.",
+          "x-unset": "On: a clean update of a change keeps its pass, and no new box starts.",
+          "x-says": "`cloud.{key}` is true or false"
+        },
+        "before": {
+          "type": "boolean",
+          "title": "Frame the base too",
+          "description": "Optional: true frames a visual change's shots at its base commit too. Its look then shows each frame beside the frame before, and each such check readies its box twice.",
+          "x-unset": "Off: a look's frames before are the frames its last look was answered on.",
+          "x-says": "`cloud.{key}` is true or false"
+        },
+        "tokens": {
+          "type": "string",
+          "title": "Design tokens file",
+          "description": "Optional: the path of your design tokens' file in the repository. The shots name each colour a frame uses that the file does not hold.",
+          "x-unset": "The shots measure contrast and spacing, and no colour against your tokens.",
+          "minLength": 1,
+          "x-says": "`cloud.tokens` is the path of your design tokens' file in the repository, such as design/tokens.json"
+        },
+        "grid": {
+          "type": "integer",
+          "title": "Spacing unit",
+          "description": "Optional: your spacing unit in pixels, 1 to 64. The shots name each margin, padding and gap off it. 4 unless you say otherwise.",
+          "x-unset": "The shots measure spacing against 4 pixels, Mandately's own default (core/boxes.py GRID).",
+          "minimum": 1,
+          "maximum": 64,
+          "x-says": "`cloud.grid` is your spacing unit, a whole number of pixels from 1 to 64"
+        },
+        "reruns": {
+          "type": "array",
+          "title": "Checks run again",
+          "description": "Optional: a check that failed in one of these ways runs again, such as on a network error.",
+          "items": {
+            "type": "object",
+            "title": "Run again",
+            "description": "One way a check fails, and how it runs again.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "Name",
+                "description": "What failed, such as a network error.",
+                "minLength": 1
+              },
+              "match": {
+                "title": "Match",
+                "description": "A regular expression over the check's output, or a list of them.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "One",
+                    "description": "A regular expression.",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "title": "Several",
+                    "description": "Regular expressions.",
+                    "items": {
+                      "type": "string",
+                      "title": "Pattern",
+                      "description": "A regular expression.",
+                      "minLength": 1
+                    },
+                    "format": "table"
+                  }
+                ]
+              },
+              "unless": {
+                "title": "Unless",
+                "description": "Optional: output that keeps it from running again.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "title": "One",
+                    "description": "A regular expression.",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "array",
+                    "title": "Several",
+                    "description": "Regular expressions.",
+                    "items": {
+                      "type": "string",
+                      "title": "Pattern",
+                      "description": "A regular expression.",
+                      "minLength": 1
+                    },
+                    "format": "table"
+                  }
+                ]
+              },
+              "after_min": {
+                "type": "number",
+                "title": "Minutes after",
+                "description": "Optional: the wait before it runs again, 0 or more.",
+                "minimum": 0
+              },
+              "times": {
+                "title": "Times",
+                "description": "Optional: how many times, 1 or more, or every. Without it, once.",
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "title": "A number",
+                    "description": "1 or more.",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "string",
+                    "title": "Every time",
+                    "description": "every: each time it matches, with a wait.",
+                    "enum": [
+                      "every"
+                    ]
+                  }
+                ]
+              },
+              "then": {
+                "type": "string",
+                "title": "Then",
+                "description": "Optional: a sentence the run says when it runs again."
+              },
+              "only": {
+                "type": "string",
+                "title": "Only for",
+                "description": "Optional: candidate or change: only on that kind of box.",
+                "enum": [
+                  "candidate",
+                  "change"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "format": "table"
+        },
+        "region": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Region",
+          "description": "AWS: the region, such as eu-central-1. Without it, AWS_REGION."
+        },
+        "type": {
+          "title": "Machine type",
+          "description": "Hetzner and AWS: the machine type, or a list of them, the first with room used.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One name.",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Names, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Name",
+                "description": "A name.",
+                "minLength": 1
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "image": {
+          "title": "Image",
+          "description": "The image a box starts from. Without it, the connection's Ubuntu.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One name.",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Names, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Name",
+                "description": "A name.",
+                "minLength": 1
+              },
+              "format": "table",
+              "minItems": 1
+            },
+            {
+              "type": "object",
+              "title": "A selector",
+              "description": "What picks the image, such as the tags of your newest one: {tags: [role=test-box, golden]}."
+            }
+          ]
+        },
+        "location": {
+          "title": "Location",
+          "description": "Hetzner and Azure: where boxes run, or a list of places, the first with room used.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One name.",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Names, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "Name",
+                "description": "A name.",
+                "minLength": 1
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "subnet": {
+          "title": "Subnet",
+          "description": "AWS and Azure: the subnet a box joins.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "security_group": {
+          "title": "Security group",
+          "description": "AWS: the security group a box joins.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "firewall": {
+          "title": "Firewall",
+          "description": "Hetzner: the firewall a box joins.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "network": {
+          "title": "Network",
+          "description": "Hetzner: the id of a private network of yours, for address: private.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "address": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "title": "Address",
+          "description": "public (the default: SSH reaches the box's public address) or private (only its address in your network)."
+        },
+        "disk_gb": {
+          "type": "integer",
+          "title": "Disk, in GB",
+          "description": "AWS and Azure: the disk size.",
+          "x-unset": "Each box gets 80 GB, and on AWS never less than its image's own disk.",
+          "minimum": 1
+        },
+        "subscription": {
+          "title": "Subscription",
+          "description": "Azure: the subscription boxes run in.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "resource_group": {
+          "title": "Resource group",
+          "description": "Azure: the resource group boxes run in.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        },
+        "size": {
+          "title": "Size",
+          "description": "Azure: the machine size.",
+          "oneOf": [
+            {
+              "type": [
+                "string",
+                "integer"
+              ],
+              "title": "One",
+              "description": "One."
+            },
+            {
+              "type": "array",
+              "title": "Several",
+              "description": "Several, the first that has room is used.",
+              "items": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "title": "One",
+                "description": "One."
+              },
+              "format": "table",
+              "minItems": 1
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "x-says": {
+        "type": "`cloud.kind` names the cloud your test boxes run in, for example hetzner",
+        "required": "`cloud.kind` names the cloud your test boxes run in, for example hetzner"
+      }
+    },
+    "spend": {
+      "title": "Spend",
+      "description": "Where Mandately reads what your work costs. Optional: what your agents and services cost, so each budget in prices.yml counts its bills. Name each kind once.",
+      "oneOf": [
+        {
+          "type": "array",
+          "title": "Sources",
+          "description": "Each source and its settings.",
+          "items": {
+            "$ref": "#/definitions/spend_source"
+          },
+          "minItems": 1,
+          "x-says": {
+            "minItems": "`spend` lists no source. Name one, for example openrouter, or leave it out"
+          }
+        },
+        {
+          "$ref": "#/definitions/spend_source",
+          "title": "One source",
+          "description": "One spend source and its settings.",
+          "x-says": {
+            "required": "`{at}.kind` names the spend source, for example openrouter"
+          }
+        }
+      ],
+      "x-says": {
+        "oneOf": "`spend.kind` names the spend source, for example openrouter"
+      }
+    }
+  },
+  "x-says": {
+    "type": "must be a mapping at the top"
+  },
+  "definitions": {
+    "spend_source": {
+      "type": "object",
+      "title": "Source",
+      "description": "One spend source and its settings.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Connection",
+          "description": "The source's connection, such as openrouter, anthropic, github_actions, aws_costs or gcp_costs.",
+          "minLength": 1,
+          "x-says": "`{parent}.kind` names the spend source, for example openrouter"
+        },
+        "budgets": {
+          "type": "object",
+          "title": "Budgets",
+          "description": "Each budget in prices.yml's caps and what it counts at the source, such as a key, an account or a project.",
+          "additionalProperties": {
+            "type": "string",
+            "title": "What it counts",
+            "description": "What the budget counts at the source, such as a key, an account or a project."
+          }
+        },
+        "url": {
+          "type": "string",
+          "title": "Address",
+          "description": "The source's API you expect, as a check. The token goes only to it.",
+          "x-unset": "No check: the token goes to the address set beside it on the machine, else the source's public API.",
+          "format": "url"
+        },
+        "writes": {
+          "type": "boolean",
+          "title": "Writes",
+          "description": "True lets Mandately set a key's limit at the source. False unless you say otherwise.",
+          "x-unset": "Off: bills are read, and no key's limit is set at the source."
+        },
+        "workspace": {
+          "type": "string",
+          "title": "Workspace",
+          "description": "The source's workspace whose costs are read. Without it, every workspace's.",
+          "x-unset": "Every workspace's costs are read."
+        },
+        "subscription": {
+          "type": "string",
+          "title": "Subscription",
+          "description": "The subscription's id, where the costs are read.",
+          "x-unset": "The source is refused and left out: no Azure OpenAI cost is read."
+        },
+        "currency": {
+          "type": "string",
+          "title": "Currency",
+          "description": "The currency the source bills in, such as EUR. USD unless you say otherwise.",
+          "x-unset": "USD, and a bill in another currency stops the read."
+        },
+        "count": {
+          "type": "string",
+          "title": "Counts",
+          "description": "What a bill counts: after credits and refunds, or before. Billed unless you say otherwise.",
+          "x-unset": "Billed: the account's cost after its credits and refunds.",
+          "enum": [
+            "billed",
+            "usage"
+          ],
+          "options": {
+            "enum_titles": [
+              "Billed, after credits",
+              "Usage, before credits"
+            ]
+          }
+        },
+        "max_requests_month": {
+          "type": "integer",
+          "title": "Most requests a month",
+          "description": "The requests the source may take a UTC month.",
+          "x-unset": "No monthly limit: at most 4 Cost Explorer requests a UTC day.",
+          "minimum": 1
+        },
+        "tokens": {
+          "type": "object",
+          "title": "Tokens",
+          "description": "Each project and the variable on the machine that holds its token.",
+          "additionalProperties": {
+            "type": "string",
+            "title": "Token variable",
+            "description": "The variable on the machine that holds the project's token."
+          }
+        },
+        "databases": {
+          "type": "object",
+          "title": "Databases",
+          "description": "Each database, and the variable that holds its address. Each by a name of your own. The variable is DATABASE_URL, or a name that starts DATABASE_URL_.",
+          "additionalProperties": {
+            "type": "string",
+            "title": "Address variable",
+            "description": "The variable that holds the database's address: DATABASE_URL, or a name that starts DATABASE_URL_.",
+            "pattern": "^DATABASE_URL(_[A-Z0-9_]+)?$"
+          }
+        },
+        "query": {
+          "type": "string",
+          "title": "Query",
+          "description": "One SELECT, run on each database with %(since)s and %(until)s. It gives day, key and cost for each key and UTC day, and any other column as a measure.",
+          "x-unset": "The source is refused and left out: it has no query to run.",
+          "format": "textarea"
+        },
+        "leave_out": {
+          "type": "array",
+          "title": "Left out",
+          "description": "The keys never estimated, as patterns, such as own-model:*.",
+          "x-unset": "Every key the query gives is estimated.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "repos": {
+          "type": "array",
+          "title": "Repositories",
+          "description": "The repositories whose CI jobs are read, as owner/name.",
+          "x-unset": "The source is refused and left out: no CI jobs are read.",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.\\-]+/[A-Za-z0-9_.\\-]+$"
+          }
+        },
+        "runners": {
+          "type": "object",
+          "title": "Your own runners",
+          "description": "Each runner of your own by a name of your own, and the start of its jobs' labels. Every other job ran on GitHub's runners.",
+          "additionalProperties": {
+            "type": "string",
+            "title": "Label start",
+            "description": "The start of the labels of the runner's jobs.",
+            "minLength": 1
+          }
+        },
+        "table": {
+          "type": "string",
+          "title": "Export table",
+          "description": "The BigQuery table your billing export writes, as project.dataset.table.",
+          "x-unset": "The source is refused and left out: no Google Cloud bill is read."
+        },
+        "services": {
+          "type": "object",
+          "title": "Services",
+          "description": "Each key of your own and a regular expression of the services it counts. Every other service counts as google_cloud.",
+          "additionalProperties": {
+            "type": "string",
+            "title": "Services it counts",
+            "description": "A regular expression of the services the key counts, by their names in the bill, in any case.",
+            "minLength": 1
+          }
+        },
+        "parts": {
+          "type": "object",
+          "title": "Parts",
+          "description": "The parts of the bill kept beside it. Each by name, counting the services whose name matches `services` in the resource group `resource_group`, one or both. A name is lower case letters, digits and _.",
+          "additionalProperties": {
+            "type": "object",
+            "title": "Part",
+            "description": "One part of the bill by its name: the resource group it counts, the services it counts, or both.",
+            "properties": {
+              "resource_group": {
+                "type": "string",
+                "title": "Resource group",
+                "description": "The resource group it counts, in any case.",
+                "minLength": 1
+              },
+              "services": {
+                "type": "string",
+                "title": "Services",
+                "description": "A regular expression the services' names match, in any case, such as openai|foundry.",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "streak": {
+          "type": "object",
+          "title": "Streak",
+          "description": "A run of costly days your team counts. At least `services` services, each costing at least `min` a day, for `days` days in a row.",
+          "x-unset": "No run of costly days is counted.",
+          "properties": {
+            "services": {
+              "type": "integer",
+              "title": "Services",
+              "description": "The services that must cost at least `min` each day.",
+              "minimum": 1
+            },
+            "min": {
+              "type": "number",
+              "title": "Least a day",
+              "description": "The least each of those services costs a day, in the source's currency.",
+              "minimum": 0
+            },
+            "days": {
+              "type": "integer",
+              "title": "Days",
+              "description": "The days in a row the run counts to.",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "services",
+            "min",
+            "days"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "x-says": {
+        "type": "`{at}.kind` names the spend source, for example openrouter",
+        "required": "`{at}.kind` names the spend source, for example openrouter"
+      }
+    }
+  }
+}

@@ -1,0 +1,517 @@
+{
+ "[true, false, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": false, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": false, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": true, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": false, \"intake\": true, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": true, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": true, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": true, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": false, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": false, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": true, \"timeouts\": true}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": true, \"shipping\": true, \"timeouts\": false}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, {\"asks\": true, \"dispatch\": true, \"intake\": true, \"shipping\": false, \"timeouts\": true}, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "a341c0051dbd575079172cbdc788bacc2508a8f8874e80888a098914057efaee"
+ },
+ "[true, true, \"none\", false]": {
+  "kept": [
+   [
+    "board",
+    "close_issue",
+    "WX-18",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-105",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-15",
+    ""
+   ],
+   [
+    "board",
+    "comment",
+    "WX-18",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-105",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-15",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "assign",
+    "WX-49",
+    "planner@wexby.test"
+   ]
+  ],
+  "recorded": "f0b5ff187b083e579b8153cdbee2d2e95d8b4f7ce6541d4b92383703a1214192"
+ },
+ "[true, true, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, true, \"held\", false]": {
+  "kept": [
+   [
+    "board",
+    "close_issue",
+    "WX-18",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-105",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-15",
+    ""
+   ],
+   [
+    "board",
+    "comment",
+    "WX-18",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-105",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-15",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ]
+  ],
+  "recorded": "56d1e2c2949f47fab889abbc5897949c748abf807238a60cd1025e831c3826b4"
+ },
+ "[true, true, \"pause\", false]": {
+  "kept": [
+   [
+    "board",
+    "close_issue",
+    "WX-18",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-105",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-15",
+    ""
+   ],
+   [
+    "board",
+    "comment",
+    "WX-18",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-105",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-15",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ]
+  ],
+  "recorded": "56d1e2c2949f47fab889abbc5897949c748abf807238a60cd1025e831c3826b4"
+ },
+ "[true, true, \"stop\", false]": {
+  "kept": [
+   [
+    "board",
+    "close_issue",
+    "WX-18",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-105",
+    ""
+   ],
+   [
+    "board",
+    "close_issue",
+    "WX-15",
+    ""
+   ],
+   [
+    "board",
+    "comment",
+    "WX-18",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-105",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ],
+   [
+    "board",
+    "comment",
+    "WX-15",
+    "Closed: finished work. Every item under it is closed, its work landed, and nothing on it is open."
+   ]
+  ],
+  "recorded": "56d1e2c2949f47fab889abbc5897949c748abf807238a60cd1025e831c3826b4"
+ },
+ "[true, false, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, false, \"held\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, false, \"pause\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, false, \"stop\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"held\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"pause\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"stop\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"held\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"pause\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"stop\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"held\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"pause\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"stop\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"watching\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"held\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"pause\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"stop\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, true, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, false, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": false, \"dispatch\": true, \"intake\": false, \"shipping\": false, \"timeouts\": true}, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[true, {\"asks\": true, \"dispatch\": false, \"intake\": true, \"shipping\": false, \"timeouts\": false}, \"none\", true]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[false, true, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ },
+ "[false, {\"asks\": true, \"dispatch\": false, \"intake\": false, \"shipping\": false, \"timeouts\": false}, \"none\", false]": {
+  "kept": [],
+  "recorded": "49cc6ad65e66cf7a5bfcaf06cda2758357f22d1bc321f9ffa3fdbd382834e092"
+ }
+}

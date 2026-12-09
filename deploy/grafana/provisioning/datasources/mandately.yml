@@ -1,0 +1,19 @@
+# Grafana's one data source: the mandately database, read as the role `grafana`, which may only select from the two
+# tables `mand dashboards` writes (measures and health). Grafana reads GRAFANA_DB_PASSWORD from its environment.
+apiVersion: 1
+datasources:
+  - name: Mandately
+    uid: mandately
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: grafana
+    isDefault: true
+    editable: false
+    jsonData:
+      database: mandately
+      sslmode: disable
+      postgresVersion: 1500
+      timescaledb: false
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

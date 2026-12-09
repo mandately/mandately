@@ -1,0 +1,17 @@
+{
+ "name": "loops",
+ "views": {
+  "area:loops": {
+   "path": "/flows/loops",
+   "menu": {
+    "area": "Flows",
+    "label": "Loops",
+    "at": 60
+   }
+  },
+  "area:loops:<loop>": {
+   "path": "/flows/loops/<loop>",
+   "under": "area:loops"
+  }
+ }
+}

@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Standards",
+  "description": "How your rules support each standard's obligations. Optional: for the EU AI Act, ISO/IEC 42001, NIST AI RMF and SOC 2, shown on Record's Standards tab. A row says how a rule supports an obligation, never that your team meets it.",
+  "additionalProperties": false,
+  "definitions": {
+    "obligations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/obligation"
+      },
+      "x-says": {
+        "type": "{at} is a list of obligations, each with its id, title, source, rules and note"
+      }
+    },
+    "obligation": {
+      "type": "object",
+      "title": "Obligation",
+      "description": "One obligation of the standard: what it is, the rules that support it or its gap, and how.",
+      "required": ["id", "title", "source", "rules", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "Obligation",
+          "description": "The obligation as the standard numbers it, such as Art. 14(1), A.6.2.5, GOVERN 1 or CC1.3. A file written over a pack replaces the pack's row with the same id.",
+          "minLength": 1,
+          "x-says": "{path} is the obligation's number as the standard gives it, such as CC1.3"
+        },
+        "title": {
+          "type": "string",
+          "title": "Title",
+          "description": "The obligation's title, as its source names it, in sentence case.",
+          "minLength": 1,
+          "x-says": "{path} is the obligation's title, such as Effective human oversight"
+        },
+        "source": {
+          "type": "string",
+          "title": "Source",
+          "description": "Where the row comes from. For example, microsoft (the Microsoft Agent Governance Toolkit) or draft (the draft mapping).",
+          "minLength": 1,
+          "x-says": "{path} names where the row comes from, such as draft"
+        },
+        "rules": {
+          "title": "Supported by",
+          "description": "The rules files and keys that support it. Each file with its keys, dotted, such as {classes.yml: [classes.A.start]}; or gap, where no rule does.",
+          "oneOf": [
+            {
+              "type": "string",
+              "title": "Gap",
+              "description": "No rule supports it.",
+              "enum": ["gap"]
+            },
+            {
+              "type": "object",
+              "title": "Files and keys",
+              "description": "Each rules file, such as classes.yml or roles/reviewer.md, with its keys.",
+              "not": {
+                "const": {}
+              },
+              "additionalProperties": {
+                "type": "array",
+                "title": "Keys",
+                "description": "The file's keys, dotted, such as classes.A.start.",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "title": "Key",
+                  "description": "A key of the file, dotted, such as classes.A.start.",
+                  "minLength": 1
+                }
+              }
+            }
+          ],
+          "x-says": "{at} maps each rules file to a list of its keys, such as {classes.yml: [classes.A.start]}, or is gap"
+        },
+        "note": {
+          "type": "string",
+          "title": "How",
+          "description": "How the rules support the obligation, in a sentence or two. Say supports, maps to or follows the practice of, never meets.",
+          "minLength": 1,
+          "x-says": "{path} says how the rules support the obligation"
+        },
+        "to_check": {
+          "type": "boolean",
+          "title": "To check",
+          "description": "True where the row is checked against the standard's own text before anything is published.",
+          "enum": [true],
+          "x-says": "{path} is true, or leave it out"
+        }
+      }
+    }
+  },
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "over": {
+      "type": "string",
+      "title": "Read over",
+      "description": "The pack whose mapping this file changes. For example, default: every row of the pack's stands, and each row here takes the place of the row with the same standard and id.",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "x-says": "`over` names a pack, such as default"
+    },
+    "rows": {
+      "type": "object",
+      "title": "Obligations",
+      "description": "Each standard's obligations, in the order Record shows them.",
+      "additionalProperties": false,
+      "x-says": {
+        "type": "`rows` maps each standard to its list of obligations"
+      },
+      "properties": {
+        "eu_ai_act": {
+          "$ref": "#/definitions/obligations",
+          "title": "EU AI Act",
+          "description": "Regulation (EU) 2024/1689, by article."
+        },
+        "iso_42001": {
+          "$ref": "#/definitions/obligations",
+          "title": "ISO/IEC 42001",
+          "description": "ISO/IEC 42001:2023 Annex A, by control number and title only."
+        },
+        "nist_ai_rmf": {
+          "$ref": "#/definitions/obligations",
+          "title": "NIST AI RMF",
+          "description": "NIST AI 100-1, version 1.0, by category or subcategory."
+        },
+        "soc2": {
+          "$ref": "#/definitions/obligations",
+          "title": "SOC 2",
+          "description": "The Trust Services Criteria, by criterion."
+        }
+      }
+    }
+  }
+}

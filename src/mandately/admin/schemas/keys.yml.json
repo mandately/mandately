@@ -1,0 +1,152 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Keys",
+  "description": "Optional: the keys your team holds, by name only, each with the day it is due to be rotated and who holds it. You are asked once when that day comes. Never a key's value.",
+  "properties": {
+    "keys": {
+      "type": "array",
+      "title": "Keys",
+      "description": "Each key, and when it is due for rotation. By its name, with the day it was last rotated and the days between rotations, or a due day of its own.",
+      "x-map": "name",
+      "items": {
+        "type": "object",
+        "title": "Key",
+        "description": "One key, when it is due to be rotated (rotated and every, or due) and who holds it (held_by). A key with a holder may have no due day.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The setting's name that holds the key, such as OPENROUTER_API_KEY. Never its value.",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.\\-]*$",
+            "x-says": "a key's name is a setting's name, such as OPENROUTER_API_KEY, never its value"
+          },
+          "rotated": {
+            "type": "string",
+            "title": "Last rotated",
+            "description": "The day it was last rotated, such as 2026-11-16. Give every with it.",
+            "x-unset": "Due only on its own due day, if it has one. Days between rotations without it are refused.",
+            "format": "date",
+            "x-says": "{path} is a day, such as 2026-11-16"
+          },
+          "every": {
+            "type": "integer",
+            "title": "Days between rotations",
+            "description": "The days between rotations, such as 90: it is due that many days after the day it was last rotated.",
+            "x-unset": "Due only on its own due day, if it has one. A last rotated day without it is refused.",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "x-says": "{path} is a whole number of days above 0"
+          },
+          "due": {
+            "type": "string",
+            "title": "Due on",
+            "description": "A due day of its own, such as 2027-01-31, in place of last rotated and every.",
+            "x-unset": "Due the days in every after its last rotated day. A key with holders alone is never due.",
+            "format": "date",
+            "x-says": "{path} is a day, such as 2026-11-16"
+          },
+          "held_by": {
+            "title": "Held by",
+            "description": "Who holds the key: the stack, a zone or outside. `stack:<service>`: a service of the stack that `mand up` carries it into. `runner:<zone>`: a zone of zones.yml that lists it. `outside:<holder>`: held where Mandately carries nothing. One, or a list.",
+            "x-unset": "Nothing carries it: it is named for its rotation alone. A row the default pack also names keeps the pack's holders.",
+            "oneOf": [
+              {
+                "type": "string",
+                "title": "One holder",
+                "description": "Such as stack:mandately or runner:worker.",
+                "pattern": "^(stack|runner|outside):[A-Za-z0-9_.\\-]+$"
+              },
+              {
+                "type": "array",
+                "title": "Holders",
+                "description": "Each holder, such as runner:worker.",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "title": "Holder",
+                  "description": "Such as stack:mandately or runner:worker.",
+                  "pattern": "^(stack|runner|outside):[A-Za-z0-9_.\\-]+$"
+                }
+              }
+            ],
+            "x-says": "{at} is stack:<service>, runner:<zone> or outside:<holder>, or a list of them"
+          },
+          "made": {
+            "type": "object",
+            "title": "Made by the stack",
+            "description": "The stack makes this key itself. Mandately's own rows only: once, into its .env, as random bytes, never carried from your tokens file.",
+            "properties": {
+              "as": {
+                "type": "string",
+                "title": "Written as",
+                "description": "hex, or base64url.",
+                "enum": [
+                  "hex",
+                  "base64url"
+                ],
+                "x-says": "{path} is hex or base64url"
+              },
+              "bytes": {
+                "type": "integer",
+                "title": "Random bytes",
+                "description": "How many random bytes, such as 24.",
+                "minimum": 1,
+                "x-says": "{path} is a whole number of bytes above 0"
+              },
+              "prefix": {
+                "type": "string",
+                "title": "Before it",
+                "description": "Optional: what goes before the random part, for a service's password rule, such as Aa1.",
+                "pattern": "^[A-Za-z0-9]*$",
+                "x-says": "{path} is letters and digits"
+              }
+            },
+            "required": [
+              "as",
+              "bytes"
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{path} takes `as` and `bytes`, and may take `prefix`",
+              "required": "{path} takes `as` and `bytes`, and may take `prefix`",
+              "additionalProperties": "{path} takes `as` and `bytes`, and may take `prefix`, and no other setting"
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path} takes `rotated` and `every`, or `due`",
+          "additionalProperties": "{at} takes `rotated` and `every`, or `due`, and `held_by`, and `made` in Mandately's own rows, and no other setting"
+        }
+      },
+      "format": "table",
+      "x-says": {
+        "type": "`keys` maps each key's name to its rotation"
+      }
+    },
+    "scan": {
+      "type": "array",
+      "title": "Where leaks are looked for",
+      "description": "Optional: the files and folders mand leaks reads for a credential, such as ~/.claude/projects.",
+      "x-unset": "Nothing is read by mand leaks, unless a person names the files and folders when running it.",
+      "items": {
+        "type": "string",
+        "title": "Path",
+        "description": "A file or a folder on the machine.",
+        "minLength": 1,
+        "x-says": "`scan` is a list of files and folders"
+      },
+      "format": "table",
+      "x-says": "`scan` is a list of files and folders"
+    }
+  },
+  "additionalProperties": false,
+  "x-says": {
+    "type": "must be a mapping at the top",
+    "additionalProperties": "at the top it takes `keys` and `scan`, and nothing else"
+  }
+}

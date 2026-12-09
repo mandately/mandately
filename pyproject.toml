@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77"]   # PEP 639 licence expressions
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mandately"
+version = "0.1.0"
+description = "The operating model as code: decision rights per piece of work, one ledger, derived reports."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BUSL-1.1 AND Apache-2.0 AND 0BSD"   # core, adapters, packs: see LICENSING.md
+license-files = ["LICENSE", "src/mandately/adapters/LICENSE", "src/mandately/packs/LICENSE"]
+authors = [{ name = "Qasim Khan", email = "hello@mandately.ai" }]
+dependencies = ["PyYAML>=6"]
+
+[project.urls]
+Homepage = "https://mandately.ai"
+Documentation = "https://mandately.dev"
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-xdist>=3", "cryptography>=42"]   # CI runs pytest at `-n 4` on 4 vCPU (.github/workflows/ci.yml, STK-3758)
+# pinned: playwright 1.65's driver needs libatomic.so.1, which the CI runner lacks; agents use 1.62's Chromium
+# the website's browser check (tests/test_site.py); axe-core (MPL-2.0, in an MIT wrapper) for the app's accessibility check
+site = ["playwright==1.62.0", "axe-playwright-python==0.1.8"]
+postgres = ["psycopg[binary]>=3.1"]   # the ledger in Postgres (adapters/postgres.py); SQLite needs nothing
+sessions = ["cryptography>=42"]   # the page's sessions kept across a restart, sealed (cli/signin.py); else in memory
+hatchet = ["hatchet-sdk>=1.45"]   # Hatchet as the scheduler (adapters/hatchet.py); the default queue needs nothing
+
+[project.scripts]
+mandately = "mandately.cli:main"
+mand = "mandately.cli:main"
+
+# The packages by name, so the central stack's files in deploy/ ship as `mandately.stack`: `mand up` writes them out on
+# a server with nothing but the installed package (cli/up.py). tests/test_up.py holds this list to every package in src/.
+[tool.setuptools]
+packages = ["mandately", "mandately.adapters", "mandately.cli", "mandately.core", "mandately.evidence",
+            "mandately.runner", "mandately.packs", "mandately.admin", "mandately.stack"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+"mandately.stack" = "deploy"
+
+[tool.setuptools.package-data]
+mandately = ["packs/*/*.yml", "packs/*/*.md", "packs/*/roles/*.md", "packs/*/skills/*.yml", "packs/*/skills/*/*",
+             "packs/LICENSE", "adapters/LICENSE",
+             "admin/*.css", "admin/*.svg", "admin/fonts/*", "admin/vendor/*",
+             "admin/schemas/*.json", "admin/reads.json",                  # the keys the loaders read (5.3)
+             "admin/app/index.html", "admin/app/assets/*",                # the app on the kit,
+             "admin/app/LICENSES.md"]                  # built (ui/), and its packages' licences
+"mandately.stack" = ["*.yml", "*.sh", "Dockerfile", "Dockerfile.dockerignore", "git-credential-env", "README.md",
+                     ".env.example", "mandately-backup.*", "grafana/provisioning/*/*.yml", "grafana/dashboards/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["pages: a browser case, a test that uses the `browser` fixture (tests/conftest.py); CI runs them in its pages lane"]

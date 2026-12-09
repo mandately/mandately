@@ -1,0 +1,284 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Shift",
+  "description": "Optional: which kinds of work start first while something agreed beforehand is wrong, and when that ends. A trigger raises it, its exit ends it, and a person can say shift or shift end on your control issue.",
+  "additionalProperties": false,
+  "x-says": "`{key}` is not a key here (services, triggers, starts_first, keeps, quiet)",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "services": {
+      "type": "array",
+      "title": "Services",
+      "description": "What your team measures, each with its owner.",
+      "x-map": "service",
+      "format": "table",
+      "x-says": "`services` maps each service's name to what it measures and its owner",
+      "items": {
+        "type": "object",
+        "title": "Service",
+        "description": "One service, what it measures and its owner.",
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at}: a mapping of `measures`, `target`, `window`, `owner`, `alert`",
+          "additionalProperties": "{path}: not a key of a service (measures, target, window, owner, alert)",
+          "required": "{at}: every service says what it measures, its target, its window and its owner, a person in people.yml, such as `window: 28 days`"
+        },
+        "properties": {
+          "service": {
+            "type": "string",
+            "title": "Service",
+            "description": "The service's name, in lower case letters, digits, - and _, such as api.",
+            "pattern": "^[a-z0-9][a-z0-9_\\-]*$",
+            "x-says": "{path}: a service's name is lower case letters, digits, `-` and `_`, such as api"
+          },
+          "measures": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "title": "Measures",
+            "description": "What it measures, such as share of api requests answered under 500 ms.",
+            "minLength": 1,
+            "x-says": "{path}: every service says what it measures, its target and its window, such as `window: 28 days`"
+          },
+          "target": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "title": "Target",
+            "description": "Its target, such as 99.5%.",
+            "minLength": 1,
+            "x-says": "{path}: every service says what it measures, its target and its window, such as `window: 28 days`"
+          },
+          "window": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "title": "Window",
+            "description": "The window the target is read over, such as 28 days.",
+            "minLength": 1,
+            "x-says": "{path}: every service says what it measures, its target and its window, such as `window: 28 days`"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "description": "Its owner: a person in people.yml, or someone with a right there, never an agent.",
+            "minLength": 1,
+            "x-says": "{path}: every service names its owner, a person in people.yml"
+          },
+          "alert": {
+            "type": "string",
+            "title": "Alert",
+            "description": "The alert that means the budget is spent. Optional: its key or name as your alerts connection gives it. A budget trigger needs it.",
+            "x-unset": "No alert marks its budget spent. A trigger that reads this service's budget is refused.",
+            "minLength": 1,
+            "x-says": "{path}: the alert's key or name, as your alerts connection gives it"
+          }
+        },
+        "required": [
+          "service",
+          "measures",
+          "target",
+          "window",
+          "owner"
+        ]
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "title": "Triggers",
+      "description": "The events that raise the shift, each a trigger of rows with its exit.",
+      "x-map": "trigger",
+      "format": "table",
+      "x-says": "`triggers` maps each trigger's name to its `rows`",
+      "items": {
+        "type": "object",
+        "title": "Trigger",
+        "description": "What raises the shift, and when it ends. One trigger: rows over incidents and items, and when what one raised reaches its exit.",
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at}: a mapping with `rows`",
+          "additionalProperties": "{path}: not a key of a trigger (rows, starts_first)",
+          "required": "{at}: every trigger has its `rows`: the rows that raise it, the rows that end it, and a last row that catches all"
+        },
+        "properties": {
+          "trigger": {
+            "type": "string",
+            "title": "Trigger",
+            "description": "The trigger's name, in lower case letters, digits, - and _, such as sev1.",
+            "pattern": "^[a-z0-9][a-z0-9_\\-]*$",
+            "x-says": "{path}: a trigger's name is lower case letters, digits, `-` and `_`, such as sev1"
+          },
+          "rows": {
+            "type": "array",
+            "title": "Rows",
+            "description": "Rows read top to bottom: the first that holds decides. Read for each open incident and item, and for each one that raised the shift. The last row catches all.",
+            "items": {
+              "type": "object",
+              "title": "Row",
+              "description": "When all its facts hold, the row gives its verdict for one incident or item.",
+              "properties": {
+                "when": {
+                  "type": "array",
+                  "title": "When these hold",
+                  "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+                  "items": {
+                    "type": "string",
+                    "title": "Fact",
+                    "description": "One fact about the incident or item. `incident`, `request`, `resolved`, `closed`, a field and its value such as severity=critical, budget_ and a service such as budget_api, has_ and a mark such as has_compliance, or due_within_ and days such as due_within_14d, each as the fact or as not and the fact.",
+                    "pattern": "^(?:not )?(?:incident|request|resolved|closed|budget_[a-z0-9][a-z0-9_\\-]*|has_[A-Za-z_][\\w\\-]*|due_within_[0-9]+d|[A-Za-z_][\\w\\-]*=\\S(?:[^=]*\\S)?)$",
+                    "x-says": "{parent}: facts of a trigger's rows: incident, request, resolved, closed, a field and its value such as severity=critical, budget_ and a service such as budget_api, has_ and a mark such as has_compliance, or due_within_ and days such as due_within_14d"
+                  },
+                  "x-says": {
+                    "type": "{path}: facts of a trigger's rows: incident, request, resolved, closed, a field and its value such as severity=critical, budget_ and a service such as budget_api, has_ and a mark such as has_compliance, or due_within_ and days such as due_within_14d"
+                  }
+                },
+                "then": {
+                  "type": "string",
+                  "title": "Then",
+                  "description": "The verdict the row gives: the incident or item raises the shift, it reached the trigger's exit, or neither.",
+                  "enum": [
+                    "raise",
+                    "end",
+                    "none"
+                  ],
+                  "options": {
+                    "enum_titles": [
+                      "Raises the shift",
+                      "Reached its exit: the shift it raised ends",
+                      "Neither"
+                    ]
+                  },
+                  "x-says": "{path}: one of raise, end, none"
+                },
+                "why": {
+                  "type": "string",
+                  "title": "Why",
+                  "description": "Why the row decides so, in a few words. A raise row's why names what raised the shift, and may say {name}, {ref}, {due}, {again} or any field of it in braces, such as {severity}; the first end row's why says when the shift ends.",
+                  "minLength": 1,
+                  "x-says": "{path}: say why"
+                }
+              },
+              "required": [
+                "then",
+                "why"
+              ],
+              "additionalProperties": false,
+              "x-says": {
+                "type": "{path}: a row takes `when`, `then` and `why`",
+                "additionalProperties": "{at}: a row takes `when`, `then` and `why`"
+              }
+            },
+            "minItems": 1,
+            "x-says": {
+              "type": "{path}: a list of rows",
+              "minItems": "{path}: a list of rows"
+            }
+          },
+          "starts_first": {
+            "type": "array",
+            "title": "Starts first",
+            "description": "Optional: the kinds of work this trigger's shift starts first. Without it, the file's own.",
+            "x-unset": "The file's own starts_first, else defects and risks.",
+            "format": "table",
+            "x-says": "{path}: a list, from feature, defect, risk, debt",
+            "items": {
+              "type": "string",
+              "title": "Kind",
+              "description": "A kind of work.",
+              "enum": [
+                "feature",
+                "defect",
+                "risk",
+                "debt"
+              ],
+              "x-says": "{parent}: `{value}` is not a kind of work (feature, defect, risk, debt)"
+            }
+          }
+        },
+        "required": [
+          "trigger",
+          "rows"
+        ]
+      }
+    },
+    "starts_first": {
+      "type": "array",
+      "title": "Starts first",
+      "description": "The kinds of work a shift starts first. Unless a trigger names its own. defect and risk unless you say otherwise.",
+      "x-unset": "Defects and risks start first, unless a trigger names its own kinds.",
+      "format": "table",
+      "x-says": "{path}: a list, from feature, defect, risk, debt",
+      "items": {
+        "type": "string",
+        "title": "Kind",
+        "description": "A kind of work.",
+        "enum": [
+          "feature",
+          "defect",
+          "risk",
+          "debt"
+        ],
+        "x-says": "{parent}: `{value}` is not a kind of work (feature, defect, risk, debt)"
+      }
+    },
+    "keeps": {
+      "type": "array",
+      "title": "Keeps its place",
+      "description": "The classes of service that keep their place. Ahead of the shifted kinds of work. expedite unless you say otherwise.",
+      "x-unset": "Expedite keeps its place ahead of the kinds a shift starts first.",
+      "format": "table",
+      "x-says": "{path}: a list, from expedite, fixed_date, standard, intangible",
+      "items": {
+        "type": "string",
+        "title": "Class",
+        "description": "A class of service.",
+        "enum": [
+          "expedite",
+          "fixed_date",
+          "standard",
+          "intangible"
+        ],
+        "x-says": "{parent}: `{value}` is not a class (expedite, fixed_date, standard, intangible)"
+      }
+    },
+    "quiet": {
+      "type": "object",
+      "title": "Quiet period",
+      "description": "When a quiet spell asks what starts next. Optional: released work under this share of capacity, for this many passes in a row. Then the owner is asked: the next project or a push on debt.",
+      "additionalProperties": false,
+      "x-says": "`quiet` takes `below`, a share of capacity, and `passes`, such as {below: 0.3, passes: 6}",
+      "properties": {
+        "below": {
+          "type": "number",
+          "title": "Below",
+          "description": "A share of capacity above 0 and at most 1, such as 0.3.",
+          "x-unset": "No quiet period is measured, and the owner is never asked to choose a project or debt.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "x-says": "{path}: a share of capacity above 0 and at most 1, such as 0.3"
+        },
+        "passes": {
+          "type": "integer",
+          "title": "Passes in a row",
+          "description": "How many passes of the watch in a row, such as 1440: a day at one pass a minute.",
+          "x-unset": "No quiet period is measured, and the owner is never asked to choose a project or debt.",
+          "minimum": 1,
+          "x-says": "{path}: a whole number of passes, 1 or more"
+        }
+      },
+      "required": [
+        "below",
+        "passes"
+      ]
+    }
+  }
+}

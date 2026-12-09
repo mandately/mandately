@@ -1,0 +1,314 @@
+// Work > Incidents (the canvas's AppIncidents, redrawn on the Work pages' one pattern, STK-5188): a line of numbers, the
+// shift that stands (what raised it and what starts first, with End the shift as a person's word), then what is open
+// now beside a table by source, then the incidents closed in the last 30 days by the week they opened, each week a group
+// that folds. An incident open now is a card: its severity, issue and name, what to say of it now, who holds it and its
+// source, and its path through its states. With none open, the card says so and what the watch reads; with no alerts
+// source, where to connect one. The table counts each source's closed incidents, their median time open and how many had
+// a fix, under it the change fail rate this week. A closed incident is one line: its severity and name, its source, its
+// path as five dots, how long it was open and how it ended; its chevron opens its summary, its path with the time it
+// entered each state, when it opened and closed, who held it, the rules it reads, its issue and its fix. A fix is marked
+// so the change fail rate counts it. An incident that fired again says how often, at the severity it last fired at, and
+// one that reopened after its close says when (STK-4502). Everything comes from /api/incidents (cli/incidents.py), read
+// from the ledger as of the time it says; mand admin with no stack says it is not read.
+import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
+import { AppLink } from "@/kit/link";
+import { ReadScreen, type Kept } from "@/kit/page";
+import { Badge, Card, Hint, IssueRef, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
+import { PathView } from "@/kit/path";
+import { Who } from "@/kit/people";
+import { Word } from "@/kit/word";
+import { cn } from "@/lib/cn";
+import { byWeek } from "@/lib/weeks";
+import { andList, clockOf, pluralOf, whenShort } from "@/lib/words";
+import { PATHS, type ScreenProps } from "@/shell/screens";
+
+type Now = { kind: string; min?: number; key?: string; where?: string; passes?: number; checks?: string[]; rule?: Rule };
+type Holder = { name?: string | null; role?: string | null; kind?: "person" | "agent" } | null;
+type PathStep = { state: string; on?: boolean; at?: string | null };
+type Incident = {
+  id: string; state: string; severity?: string | null; issue?: string | null; name: string; summary?: string | null; now: Now;
+  latest_severity?: string | null; again?: number; reopened?: string | null; opened?: string;
+  holder?: Holder; source: { kind: string; name: string };
+  path: PathStep[]; state_rule?: Rule; source_rule?: Rule;
+};
+type Closed = Incident & { closed: string; outcome: string; open_min: number; fix?: { key: string; where: string } | null };
+type Shift = {
+  raised: { trigger?: string; by: string; severity?: string | null; at: string; exit?: string | null; rule?: Rule; starts_rule?: Rule }[];
+  word?: { by: string; at: string; rule?: Rule } | null; keeps: string[]; starts_first: string; issue?: string | null;
+  said_at?: string | null; right?: string | null; rule?: Rule; keeps_rule?: Rule; end_rule?: Rule; right_rule?: Rule;
+};
+type Data = Kept & {
+  shift?: Shift | null; incidents: Incident[]; sources: { kind: string; name: string }[]; closed?: Closed[]; closed_days?: number;
+  fail_rate: { rate: number | null; open_because?: string | null; failed: number; deploys: number; rule?: Rule };
+  rules: { sources?: Rule; closed?: Rule; states?: Rule; fixes?: Rule };
+};
+
+const STATES: Record<string, string> = { open: "Open", triaging: "Triaging", waiting: "Waiting", resolved: "Resolved", closed: "Closed" };
+const OUTCOMES: Record<string, string> = { cancelled: "Cancelled", green: "Green again" };
+// A severity in words, and its colour where it is one that broke something: never the colour alone.
+const SEVERE: Record<string, string> = { fatal: "text-danger", critical: "text-danger", error: "text-warning" };
+const openFor = (min: number) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// A card's small heading, in capitals, as the Work pages draw it
+const LABEL = "m-0 font-text text-label font-semibold uppercase text-muted";
+// The list's column heads, laid out as a row lays out its parts: the lead after the chevron, then each part's width
+const UNDER_CHEVRON = "ps-[calc(var(--spacing-control)-var(--spacing-inline)+var(--spacing-gap))]";
+
+export default function Incidents(_: ScreenProps) {
+  return (
+    <ReadScreen<Data> route="/api/incidents" kicker="Work" title="Incidents" localLead="Each incident from its alert or its filing to closed."
+      lead="Each incident from its alert or its filing to closed. A fix is marked so the change fail rate counts it."
+      hook="incidents" className="incidents" again="incidents-read" skeleton={6}>
+      {(d) => {
+        const closed = d.closed || [];
+        return (
+          <>
+            <Summary figures={figures(d)} />
+            {d.shift ? <ShiftCard s={d.shift} /> : null}
+            <div className={cn("in-top grid min-w-0 gap-card", !d.incidents.length && "roomy:grid-cols-[2fr_3fr]")} data-in-top="">
+              <OpenNow d={d} />
+              <BySource d={d} />
+            </div>
+            {closed.length ? <ClosedList list={closed} days={d.closed_days || 0} rules={d.rules} /> : null}
+          </>
+        );
+      }}
+    </ReadScreen>
+  );
+}
+
+// The line of numbers: how many incidents are open now (not resolved, as the menu counts them, cli/incidents.py
+// `counted`), how many resolved that have not closed yet when any, how many closed in the window, and how many of
+// those had a fix.
+function figures(d: Data): Figure[] {
+  const closed = d.closed || [];
+  const fixed = closed.filter((i) => i.fix).length;
+  const open = d.incidents.filter((i) => i.state !== "resolved").length;
+  const closing = d.incidents.length - open;
+  return [
+    { n: open, words: "open now", tone: open ? "warn" : undefined, hooks: { "data-figure": "open" } },
+    ...(closing ? [{ n: closing, words: "resolved, not closed yet", hooks: { "data-figure": "closing" } }] : []),
+    { n: closed.length, words: `closed in the last ${d.closed_days || 0} days`, hooks: { "data-figure": "closed" } },
+    { n: fixed, words: "of them had a fix", hooks: { "data-figure": "fixed" } },
+  ];
+}
+
+// The shift that stands: what raised it and when, what starts first, when it ends, and End the shift.
+function ShiftCard({ s }: { s: Shift }) {
+  const raised = s.raised.map((r) => `Raised by ${r.by}${r.severity ? ` (${r.severity})` : ""} at ${clockOf(r.at)}${r.trigger ? `, by the ${r.trigger} trigger` : ""}`);
+  if (s.word) raised.push(`Started by ${s.word.by} at ${clockOf(s.word.at)}`);
+  const keeps = s.keeps.length ? `, behind ${s.keeps.map((k) => `${k} work`).join(" and ")}` : "";
+  const ends = s.raised.filter((r) => r.exit).map((r) => `${r.by} is ${r.exit}`);
+  const until = s.word ? "someone says shift end" : ends.length ? ends.join(" and ") : "someone says shift end";
+  return (
+    <Card className="in-card in-shift" data-shift="" aria-label="A shift stands">
+      <Row className="in-h justify-between">
+        <Badge tone="warn">A shift stands</Badge>
+        {s.issue ? <Word word="shift end" label="End the shift" target={s.issue} issue={s.issue} text="shift end" said={s.said_at}
+          does="Admission goes back to its usual order, and what raised the shift does not raise it again." right={s.right} keep="incidents shift" /> : null}
+      </Row>
+      <p className="m-0" data-shift-said="">{raised.join("; ")}: {s.starts_first[0].toLowerCase()}{s.starts_first.slice(1)} first{keeps}. It ends when {until}.</p>
+      <RuleRefs rules={[...s.raised.flatMap((r) => [r.rule, r.starts_rule]), s.word?.rule, s.rule, s.keeps_rule, s.end_rule, s.right_rule]} />
+    </Card>
+  );
+}
+
+// What is open now: each open incident's card; with none, that none is open and what the watch reads, or, with no
+// alerts source in the rules, where to connect one.
+function OpenNow({ d }: { d: Data }) {
+  const read = [...d.sources.map((s) => s.name), "main's checks"];
+  return (
+    <section className={cn("in-open grid min-w-0 content-start gap-stack", !d.incidents.length && "rounded-card border border-solid border-border bg-card p-card wide:p-card-wide")}
+      aria-label="Open now" data-open-now={String(d.incidents.length)}>
+      <h2 className={LABEL}>Open now</h2>
+      {d.incidents.length ? d.incidents.map((i) => <IncidentCard key={i.id} i={i} />) : (
+        <div className="grid min-w-0 gap-inline" data-none="">
+          <p className="m-0 flex items-center gap-gap text-subheading">
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="size-icon shrink-0 text-accent"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            No incident is open
+          </p>
+          {d.sources.length ? (
+            <Hint data-reads="">The watch reads {andList(read)}. A new one opens here with its holder and its path. <RuleRef rule={d.rules.sources} /></Hint>
+          ) : (
+            <div className="grid min-w-0 gap-inline" data-no-source="">
+              <Hint>Your rules name no alerts source, so incidents are filed on the board by people.</Hint>
+              <Row><AppLink to={PATHS["area:integrations"]} data-connect="">Connect Grafana, Sentry or a probe</AppLink><RuleRef rule={d.rules.sources} /></Row>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
+
+// Each source's incidents closed in the window: how many, their median time open and how many had a fix; a source the
+// rules name that closed none says so. Under it, the change fail rate this week.
+function BySource({ d }: { d: Data }) {
+  const closed = d.closed || [];
+  const by = new Map<string, Closed[]>();
+  for (const i of closed) by.set(i.source.name, [...(by.get(i.source.name) || []), i]);
+  const rows = [...by.entries()].sort((a, b) => b[1].length - a[1].length)
+    .map(([name, xs]) => ({ name, n: xs.length, median: openFor(median(xs.map((x) => x.open_min)) ?? 0), fixed: xs.filter((x) => x.fix).length }))
+    .concat(d.sources.filter((s) => !by.has(s.name)).map((s) => ({ name: s.name, n: 0, median: "none", fixed: 0 })));
+  const f = d.fail_rate;
+  const rate = f.rate === null && f.open_because ? `Change fail rate this week: open, ${f.open_because}.`
+    : f.deploys ? `Change fail rate this week: ${f.failed} of ${pluralOf(f.deploys, "deploy", "deploys")}.` : "Change fail rate this week: no deploy yet.";
+  const th = "px-0 py-inline text-right font-normal text-muted";
+  return (
+    <Card className="in-sources content-start" aria-label={`By source, last ${d.closed_days || 0} days`} data-by-source="">
+      <h2 className={LABEL}>By source, last {d.closed_days || 0} days</h2>
+      {rows.length ? (
+        <table className="w-full border-collapse text-small">
+          <thead><tr><th className={cn(th, "text-left")}>Source</th><th className={th}>Closed</th><th className={th}>Median time open</th><th className={th}>With a fix</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className="border-0 border-t border-solid border-border" data-source-row={r.name}>
+                <td className="py-gap">{r.name}</td><td className="text-right tabular-nums">{r.n}</td>
+                <td className="text-right tabular-nums">{r.median}</td><td className="text-right tabular-nums">{r.fixed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <Hint>Nothing closed in the last {d.closed_days || 0} days.</Hint>}
+      <Hint data-fail-rate="">{rate} <RuleRef rule={f.rule} /></Hint>
+    </Card>
+  );
+}
+
+// What to say of an incident now, with its tone: untriaged, its fix, the quiet passes, or its state.
+function nowOf(n: Now): [Tone, string] {
+  if (n.kind === "untriaged") return ["warn", `untriaged ${n.min} min`];
+  if (n.kind === "fix") return [n.where === "closed" ? "neutral" : "ok", `fix ${n.key} ${n.where}`];
+  if (n.kind === "quiet") return ["ok", `watched ${pluralOf(n.passes || 0, "quiet pass", "quiet passes")}`];
+  if (n.kind === "red") return ["bad", n.checks && n.checks.length ? `red: ${n.checks.join(", ")}` : "main is red"];
+  if (n.kind === "filed") return ["warn", `filed ${n.min} min ago`];
+  if (n.kind === "waiting") return ["warn", "waits for someone to triage it"];
+  return ["neutral", STATES[n.kind] ? STATES[n.kind].toLowerCase() : n.kind];
+}
+
+// Fired again after it resolved, or reopened soon after its close: said in one line, or nothing.
+function againOf(i: Incident): string {
+  return [i.again ? `Fired again ${pluralOf(i.again, "time", "times")} after it resolved` : "",
+    i.reopened ? `reopened at ${clockOf(i.reopened)}, soon after its close` : ""].filter(Boolean).join("; ").replace(/^./, (c) => c.toUpperCase());
+}
+
+// One incident open now: severity, issue and name, what to say of it now; who holds it and its source; its path.
+function IncidentCard({ i }: { i: Incident }) {
+  const [tone, said] = nowOf(i.now);
+  const steps = i.path.map((p) => ({ kind: p.on ? "Now" : p.at ? "Was" : "", name: STATES[p.state] || p.state,
+    sub: p.at ? clockOf(p.at) : p.on && i.holder ? i.holder.role || i.holder.name || "" : "", on: !!p.on }));
+  const again = againOf(i);
+  return (
+    <Card className="in-card" data-incident={i.id} data-state={i.state} aria-label={`${i.issue || i.name}: ${STATES[i.state] || i.state}`}>
+      <Row className="in-h justify-between">
+        <Row className="in-t">
+          {i.severity ? <Badge data-severity={i.severity}>{i.severity}</Badge> : null}
+          {i.latest_severity ? <Badge data-latest-severity={i.latest_severity}>{`now ${i.latest_severity}`}</Badge> : null}
+          <IssueRef issue={i.issue} /><span className="strong font-semibold">{i.name}</span>
+        </Row>
+        <Badge tone={tone} data-now={i.now.kind}>{said}</Badge>
+      </Row>
+      {i.summary ? <Hint>{i.summary}</Hint> : null}
+      {again ? <Hint data-again={i.again || 0}>{again}.</Hint> : null}
+      <Row className="in-who">
+        <span data-holder={i.holder ? i.holder.kind || "agent" : "none"}>
+          {i.holder ? <Who name={i.holder.name || i.holder.role || ""} kind={i.holder.kind || "agent"} sub="holds it" />
+            : <Hint as="span" data-nobody="">Nobody holds it yet</Hint>}
+        </span>
+        <Hint as="span" data-source={i.source.kind}>{i.source.name}</Hint>
+      </Row>
+      <PathView steps={steps} label={`${i.issue || i.name}: its states`} mini className="in-path" />
+      <RuleRefs rules={[i.state_rule, i.source_rule, i.now.rule]} />
+    </Card>
+  );
+}
+
+// How a closed incident ended, in words: by its fix, cancelled, main green again, or its issue's outcome.
+const endedOf = (i: Closed) => (i.fix ? `Fixed by ${i.fix.key}` : OUTCOMES[i.outcome] || upper(i.outcome));
+// The path as five dots: filled for a state it entered, outlined for one it skipped; said in words for a screen reader.
+const DOT = "size-gap shrink-0 rounded-full";
+
+function Dots({ i }: { i: Closed }) {
+  const been = i.path.filter((p) => p.at).map((p) => (STATES[p.state] || p.state).toLowerCase());
+  return (
+    <span role="img" aria-label={`Went through ${been.join(", ")}`} title={`Went through ${been.join(", ")}`}
+      className="in-dots flex items-center gap-inline wide:w-number" data-path={been.join(" ")}>
+      {i.path.map((p) => <span key={p.state} className={cn(DOT, p.at ? "bg-accent" : "border-2 border-solid border-muted/60")} />)}
+    </span>
+  );
+}
+
+// The incidents closed in the last `days` days, by the week each opened, the newest week first, each a group that folds
+// and says how many had a fix; each incident one line that opens in place; under them the rules the list reads.
+function ClosedList({ list, days, rules }: { list: Closed[]; days: number; rules: Data["rules"] }) {
+  const groups: Group[] = byWeek(list, (i) => i.opened || i.closed).map(({ week, rows }) => ({
+    key: week.key, name: week.name, count: rows.length, says: `${rows.filter((i) => i.fix).length} with a fix`,
+    hooks: { "data-week-group": week.key }, children: rows.map((i) => <ClosedRow key={i.id} i={i} />) }));
+  return (
+    <section className="in-closed grid min-w-0 gap-stack" aria-label={`Closed in the last ${days} days`} data-closed={String(list.length)}>
+      <Groups scope="incidents" groups={groups} label={`Closed in the last ${days} days, by week`} head={(
+        <>
+          <span className={cn("min-w-0 grow basis-0", UNDER_CHEVRON)}>Closed incident</span>
+          <span className="flex shrink-0 items-center gap-x-card">
+            <span className="w-number">Source</span><span className="w-number">Path</span>
+            <span className="w-number text-right">Open for</span><span className="w-tile-small">Ended</span>
+          </span>
+        </>
+      )} />
+      <Row className="text-small text-muted" data-closed-rules="">
+        <span>Closed in the last {days} days.</span>
+        <RuleRefs rules={[rules.closed, rules.states, list.some((i) => i.fix) ? rules.fixes : null]} />
+      </Row>
+    </section>
+  );
+}
+
+function ClosedRow({ i }: { i: Closed }) {
+  const sev = i.severity || "";
+  const again = againOf(i);
+  const held = i.holder ? i.holder.name || i.holder.role || "" : i.source.kind === "main" ? "The watch, from main's checks" : "Nobody held it";
+  return (
+    <OpenRow id={i.issue || i.id} label={`${i.issue || i.name}: its path`} className="in-line" data-closed-incident={i.id}
+      lead={(
+        <>
+          {sev ? <span className={cn("w-[calc(var(--spacing-number)*2/3)] shrink-0 truncate text-small font-semibold wide:w-number", SEVERE[sev.split(",")[0].trim().toLowerCase()] || "text-text")}
+            data-severity={sev} title={upper(sev)}>{upper(sev)}</span> : null}
+          <span className="min-w-0 truncate text-text" title={i.name}>{i.name}</span>
+        </>
+      )}
+      meta={(
+        <>
+          <span className="hidden w-number truncate wide:inline" data-source={i.source.kind}>{i.source.name}</span>
+          <Dots i={i} />
+          <span className="w-[calc(var(--spacing-number)/2)] shrink-0 tabular-nums text-text wide:w-number wide:text-right" data-open-for={String(i.open_min)}>{openFor(i.open_min)}</span>
+          <span className={cn("truncate wide:w-tile-small", i.fix ? "text-accent" : "text-muted")} data-outcome={i.outcome}
+            {...(i.fix ? { "data-fix": i.fix.key } : {})}>{endedOf(i)}</span>
+        </>
+      )}>
+      <div className="in-more grid min-w-0 gap-stack text-small" data-closed-detail="">
+        {i.summary ? <p className="m-0 text-body [overflow-wrap:anywhere]">{i.summary}</p> : null}
+        {again ? <Hint data-again={i.again || 0}>{again}.</Hint> : null}
+        <ol className="m-0 flex list-none flex-wrap gap-x-section gap-y-gap p-0" aria-label="Its path">
+          {i.path.map((p) => (
+            <li key={p.state} className={cn("flex items-center gap-gap", p.at ? "text-text" : "text-muted")} data-step-state={p.state}>
+              <span aria-hidden="true" className={cn(DOT, p.at ? "bg-accent" : "border-2 border-solid border-muted/60")} />
+              <span>{STATES[p.state] || p.state}</span>{p.at ? <span className="tabular-nums text-muted">{clockOf(p.at)}</span> : <span className="sr-only">skipped</span>}
+            </li>
+          ))}
+        </ol>
+        <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-card gap-y-inline">
+          <dt className="text-muted">Opened</dt><dd className="m-0">{i.opened ? whenShort(i.opened) : ""}</dd>
+          <dt className="text-muted">Closed</dt><dd className="m-0" data-closed-at="">{whenShort(i.closed)}, {i.fix ? `fixed by ${i.fix.key}` : endedOf(i).toLowerCase()}</dd>
+          <dt className="text-muted">Held by</dt><dd className="m-0">{held}</dd>
+          <dt className="text-muted">Rules</dt><dd className="m-0"><RuleRefs rules={[i.state_rule, i.source_rule, i.now.rule]} /></dd>
+        </dl>
+        <Row className="gap-x-card">
+          {i.issue ? <span data-closed-issue="">Its issue: <IssueRef issue={i.issue} /></span> : null}
+          {i.fix ? <span data-closed-fix="">Its fix: <IssueRef issue={i.fix.key} />, {i.fix.where}</span> : null}
+        </Row>
+      </div>
+    </OpenRow>
+  );
+}

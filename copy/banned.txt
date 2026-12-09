@@ -1,0 +1,39 @@
+# Words Mandately never uses in public copy, one per line; the copy lint matches whole words, any case.
+# They promise what the product exists to limit, or they are hype this audience distrusts.
+autonomous
+autonomously
+agentic
+unleash
+supercharge
+seamless
+seamlessly
+effortless
+effortlessly
+magic
+magical
+revolutionary
+revolutionize
+game-changer
+game-changing
+10x
+blazing
+best-in-class
+enterprise-grade
+cutting-edge
+ai-powered
+ai era
+babysit
+babysitting
+tireless
+AI employee
+copilot
+simply
+leverage
+empower
+empowers
+robust
+unlock
+next-level
+frictionless
+deliver value
+24/7

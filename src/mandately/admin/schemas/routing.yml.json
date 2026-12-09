@@ -1,0 +1,225 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Routing",
+  "description": "Which agent takes each item, on which seat. Optional: by its role, kind of work, lane and repository, and the seat each agent's runs use. Without it, an item goes to the agent of the role its plan names.",
+  "additionalProperties": false,
+  "x-says": "`{key}` is not a key here (lane, routes, seats, other_seat, no_seat, lend)",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "lane": {
+      "type": "object",
+      "title": "Lane",
+      "description": "Where an item's lane is read.",
+      "additionalProperties": false,
+      "x-says": "`lane` takes `metadata` and `titles`",
+      "properties": {
+        "metadata": {
+          "type": "string",
+          "title": "Metadata key",
+          "description": "The item's metadata key that holds its lane. lane unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is the metadata key an item's lane is read from"
+        },
+        "titles": {
+          "type": "array",
+          "title": "Lanes by title",
+          "description": "A title that starts with this text, in any case, is on that lane, whatever the metadata says.",
+          "x-map": "start",
+          "x-map-value": "value",
+          "format": "table",
+          "x-says": "lane.titles maps the start of a title to the lane it puts the item on",
+          "items": {
+            "type": "object",
+            "title": "Title",
+            "description": "One title start and its lane.",
+            "x-says": "lane.titles maps the start of a title to the lane it puts the item on",
+            "properties": {
+              "start": {
+                "type": "string",
+                "title": "Title starts with",
+                "description": "The text a title starts with, such as shape:.",
+                "minLength": 1,
+                "x-says": "lane.titles maps the start of a title to the lane it puts the item on"
+              },
+              "value": {
+                "type": "string",
+                "title": "Lane",
+                "description": "The lane it puts the item on, such as planner.",
+                "minLength": 1,
+                "x-says": "lane.titles maps the start of a title to the lane it puts the item on"
+              }
+            },
+            "required": [
+              "start",
+              "value"
+            ]
+          }
+        }
+      }
+    },
+    "routes": {
+      "type": "array",
+      "title": "Routes",
+      "description": "The first row whose facts all hold names the agent. A fact is `role`, `kind`, `lane` or `repository` with `is <value>` or `in [a, b]`, each optionally with not first, compared in any case. An item no row matches goes to its role's own agent.",
+      "x-says": "`routes` is a list of rows, each with `when`, `then` and `why`",
+      "items": {
+        "type": "object",
+        "title": "Route",
+        "description": "One row: the facts that must all hold, at least one, so it is not every item; the agent; why.",
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at} is a mapping, such as {when: [lane is runner], then: Runner, why: mechanical work}",
+          "additionalProperties": "{at}: `{key}` is not a key here (when, then, why)",
+          "required": "{at} takes `when`, `then` (the agent, or `none` for no agent) and `why`"
+        },
+        "properties": {
+          "when": {
+            "type": "array",
+            "title": "When these hold",
+            "description": "The facts that must hold for this route. Each `role`, `kind`, `lane` or `repository` with `is <value>` or `in [a, b]`, optionally with not first.",
+            "minItems": 1,
+            "x-says": "{path} lists at least one fact, so the row is not every item",
+            "items": {
+              "type": "string",
+              "title": "Fact",
+              "description": "One fact, such as lane is runner or not kind in [defect, risk].",
+              "pattern": "^(?:not )?(?:role|kind|lane|repository) (?:is|in|starts) \\S.*$",
+              "x-says": "{path} is a fact such as lane is runner, role is Lander, kind in [defect, risk] or repository is acme/app, optionally with not first"
+            }
+          },
+          "then": {
+            "type": "string",
+            "title": "Goes to",
+            "description": "The agent that takes the item, or none for no agent.",
+            "minLength": 1
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "Why the row sends the item there.",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "when",
+          "then",
+          "why"
+        ]
+      }
+    },
+    "seats": {
+      "type": "array",
+      "title": "Seats",
+      "description": "The seat each agent's runs use, by the agent's name. A seat is a name a run carries, so a usage limit can be read per seat; never a token or a key. An agent's runs use one seat.",
+      "x-map": "seat",
+      "x-map-value": "value",
+      "format": "table",
+      "x-says": "`seats` maps a seat's name to the agents whose runs use it",
+      "items": {
+        "type": "object",
+        "title": "Seat",
+        "description": "One seat and the agents whose runs use it.",
+        "properties": {
+          "seat": {
+            "type": "string",
+            "title": "Seat",
+            "description": "The seat's name, such as build.",
+            "minLength": 1,
+            "x-says": "seats: a seat's name is text, such as build"
+          },
+          "value": {
+            "type": "array",
+            "title": "Agents",
+            "description": "The agents whose runs use it.",
+            "format": "table",
+            "x-says": "{path} is a list of agents' names",
+            "items": {
+              "type": "string",
+              "title": "Agent",
+              "description": "An agent's name on the board, or the name people.yml's aliases give its id.",
+              "minLength": 1,
+              "x-says": "{parent} is a list of agents' names"
+            }
+          }
+        },
+        "required": [
+          "seat",
+          "value"
+        ]
+      }
+    },
+    "other_seat": {
+      "type": "string",
+      "title": "Other seat",
+      "description": "Optional: the seat of an agent no seat lists, such as lead. Without it, such an agent's runs use no seat.",
+      "x-unset": "An agent no seat lists runs on no seat.",
+      "minLength": 1,
+      "x-says": "other_seat is the seat of an agent no seat lists, such as lead"
+    },
+    "no_seat": {
+      "type": "array",
+      "title": "No seat",
+      "description": "Agents that run on no seat, whatever the other seat says.",
+      "x-unset": "Every agent runs on a seat: its own, else the other seat where one is named.",
+      "format": "table",
+      "x-says": "no_seat is a list of agents' names",
+      "items": {
+        "type": "string",
+        "title": "Agent",
+        "description": "An agent's name on the board, or the name people.yml's aliases give its id.",
+        "minLength": 1,
+        "x-says": "no_seat is a list of agents' names"
+      }
+    },
+    "lend": {
+      "type": "array",
+      "title": "Lend",
+      "description": "An idle seat runs the agents of a seat at its usage limit, and gives them back at that limit's reset. The rows are tried in order, and a seat is lent to one seat at a time.",
+      "x-says": "`lend` is a list of rows, each with `from` and `to`, such as {from: ops, to: lead}",
+      "items": {
+        "type": "object",
+        "title": "Lend",
+        "description": "One seat lent to another.",
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at} is a mapping, such as {from: ops, to: lead}",
+          "additionalProperties": "{at}: `{key}` is not a key here (from, to, max_hours)",
+          "required": "{at} names a seat in `from` and one in `to`, such as {from: ops, to: lead}"
+        },
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "The seat lent, while it is idle: a seat this file names, such as ops.",
+            "minLength": 1,
+            "x-says": "{path} names a seat, such as ops"
+          },
+          "to": {
+            "type": "string",
+            "title": "To",
+            "description": "The seat whose agents it runs while that seat sits out its limit: another seat this file names, such as lead.",
+            "minLength": 1,
+            "x-says": "{path} names a seat, such as lead"
+          },
+          "max_hours": {
+            "type": "number",
+            "title": "Within hours",
+            "description": "Lend a seat only for a limit this short. Hours within which the limit resets. 5 unless you say otherwise, so a weekly limit is never lent.",
+            "exclusiveMinimum": 0,
+            "x-says": "{path} is a number of hours above 0, such as 5"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      }
+    }
+  }
+}

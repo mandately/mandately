@@ -1,0 +1,132 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Role",
+  "description": "One role Mandately plays behind your board: what it may do, who acts as it, where it runs and on which model.",
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "Name",
+      "description": "The role's name. Its file is the name in lower case with hyphens for spaces, such as chief-of-staff.md."
+    },
+    "does": {
+      "type": "string",
+      "title": "What it does",
+      "description": "One line: what the role is for.",
+      "x-unset": "A role file is refused without it, unless the file only retires the default pack's role."
+    },
+    "may": {
+      "type": "array",
+      "title": "What it may do",
+      "description": "What the role may do. A role never holds a person's word: release, go or ship.",
+      "x-unset": "A role file is refused without it, unless the file only retires the default pack's role.",
+      "format": "checkbox",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "title": "What it may do",
+        "description": "What the role may do. A role never holds a person's word: release, go or ship.",
+        "enum": [
+          "file",
+          "plan",
+          "brief",
+          "dispatch",
+          "build",
+          "review",
+          "check",
+          "land",
+          "deploy",
+          "mint",
+          "read",
+          "ask",
+          "heal"
+        ],
+        "options": {
+          "enum_titles": [
+            "file: open issues on the board",
+            "plan: split a request into items, each with its order and dates",
+            "brief: write the brief an item is built from",
+            "dispatch: give released work to an agent",
+            "build: change files and commit them on a branch",
+            "review: read a change, then approve it or ask for changes",
+            "check: post the merge check on each change",
+            "land: resolve what stops a change from merging once its check passed",
+            "deploy: run the deploy of a change once a person says ship",
+            "mint: start a test box for a change, run its checks there, and stop it after",
+            "read: read what runs in production and change nothing",
+            "ask: ask a person to decide, in the one ask shape",
+            "heal: sort a finding no heal fixed, as its row allows"
+          ]
+        }
+      }
+    },
+    "identity": {
+      "type": [
+        "object",
+        "string"
+      ],
+      "title": "Who acts as it",
+      "description": "The agent in agents/ that acts as the role, or the word mandately when Mandately itself does it, as code.",
+      "x-unset": "A role file is refused without it, unless the file only retires the default pack's role.",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "title": "Agent",
+          "description": "The name of the agent in .mandately/agents/ that acts as the role."
+        }
+      },
+      "pattern": "^mandately$"
+    },
+    "model": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "title": "Model",
+      "description": "Optional, for a role an agent acts as: one model, such as claude-opus-5-5, or one per lane. Without it, the board's default.",
+      "x-unset": "Its agent's own model, else the board's default.",
+      "x-map": "lane",
+      "x-map-value": "value",
+      "format": "table",
+      "items": {
+        "type": "object",
+        "title": "Lane",
+        "description": "One lane and the model the role runs on there.",
+        "properties": {
+          "lane": {
+            "type": "string",
+            "title": "Lane",
+            "description": "The runtime that runs the agent, such as claude."
+          },
+          "value": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model in that lane, such as claude-opus-5-5."
+          }
+        },
+        "required": [
+          "lane",
+          "value"
+        ]
+      }
+    },
+    "zone": {
+      "type": "string",
+      "title": "Zone",
+      "description": "Optional: where the role runs, a zone of zones.yml.",
+      "x-unset": "No zone: zones.yml checks nothing for it."
+    },
+    "capacity": {
+      "type": "integer",
+      "title": "Items at once",
+      "description": "How many items its agent works on at once. Optional, for a role that may build or plan. 1 unless you say otherwise.",
+      "minimum": 1
+    },
+    "retired": {
+      "type": "boolean",
+      "title": "Retired",
+      "description": "True retires the default pack's role of the same file name. The file then holds only this and the name.",
+      "x-unset": "The file is a role of its own. It replaces the default pack's role of the same file name, or adds one."
+    }
+  }
+}

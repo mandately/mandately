@@ -1,0 +1,1 @@
+var e={open:[`Open`,`warn`],healing:[`Healing`,`neutral`],verifying:[`Checking`,`neutral`],escalated:[`Went on`,`bad`],resolved:[`Cleared`,`ok`]},t=e=>e.replace(/^(board|git|found|agent):/,``),n=e=>`/findings/${encodeURIComponent(e)}`,r=e=>e<120?`${Math.round(e)} min`:`${Math.round(e/6)/10} h`;export{t as i,n,r,e as t};

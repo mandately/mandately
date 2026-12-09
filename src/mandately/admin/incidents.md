@@ -1,0 +1,30 @@
+<!-- area: 440 Work Incidents -->
+<!-- counted: 50 Incidents -->
+<!-- count says: 30 Beside Incidents, it is the incidents open and not yet resolved. -->
+<!-- in docs/workspace-management/the-app.md: app 80 -->
+## Incidents
+
+Incidents, under Work, shows each incident open now, from its alert or its filing to closed, and those closed in the
+last 30 days. It reads your ledger, so
+it comes from your stack, on its page or through `mand admin`, and says when it was read: "As of 10:42", with Read again. Every row names the rule
+that decides it, with its file, such as `lifecycle.yml incident.states` or `shift.yml triggers.sev1`.
+
+From the top:
+
+| part | what it shows | the rule |
+|---|---|---|
+| A shift stands | what raised the shift and when, by which trigger, such as "Raised by WX-61 (critical) at 09:58, by the sev1 trigger", which kinds of work start first and which classes keep their place, and when it ends. End the shift says `shift end` on your control issue. | `shift.yml` `triggers.<name>` and its `starts_first` (for a shift a trigger raised), `starts_first` (for a person's `shift`) and `keeps`, `core/control.py` `control.shift_end`, `people.yml` `roles.release` |
+| Each incident | the most severe first, Sentry's `fatal` before `critical`: its severity, and "now high" where it last fired at another; its issue and name, who holds it (the Ops agent) and where it came from: Sentry, a Grafana alert, an uptime probe, your main's checks or the board. An incident that fired again after it resolved says how often, and one that reopened soon after its close says when. Then its state on the path, Open, Triaging, Waiting, Resolved and Closed, with the time it entered each. | `lifecycle.yml` `incident.states`, `connections.yml` `alerts` (its source's own entry, such as `alerts[1]`), `lifecycle.yml` `main.incident` |
+| What is true of it now | "untriaged 40 min" while no triage note is on its issue; "fix WX-59 in review" once a change or an issue names it as its fix; "watched 2 quiet passes" once its alert stopped firing. | `core/health.py` `health.untriaged`, `core/incidents.py` `fixes_incident`, `connections.yml` `alerts.resolve_after` |
+| No incident is open | the change fail rate this week: "Change fail rate this week: 1 of 2 deploys." While an incident waits for its fix, it says the rate is open, and why. | `core/metrics.py` `dora` |
+| Closed in the last 30 days | folded under the open incidents, with how many: "Closed in the last 30 days (3)". Open it for one line per incident that closed in those days, the newest first. Each line has its severity, issue and name, source, how long it was open, the day it closed, how it ended and its fix. How it ended is done or cancelled, as its issue closed, or main green again. The issue holds the rest. With none closed, there is no fold. | `cli/incidents.py` `CLOSED_DAYS` (Mandately's own default), `lifecycle.yml` `incident.states`, `core/incidents.py` `fixes_incident` |
+| No alerts source | "Your rules name no alerts source, so incidents are filed on the board by people.", with a link to Integrations. | `connections.yml` `alerts` |
+
+An issue a person files on the board under the `incident` playbook shows here too, held by whoever it is assigned to.
+A fix is marked so the change fail rate counts it: Ops sets `fixes_incident` on the fix's issue to the incident's issue,
+and the deploy that was live when the incident opened counts as failed once the fix ships.
+
+End the shift follows the pattern for a word above: kept on the ledger as you, said on your control issue, and recorded
+on the watch's next pass. A word you said shows as said at once. Only a person who holds `release` in `people.yml` may
+say `shift end`. For anyone else the button is switched off, naming who may. How an incident moves is in
+[Incidents](../work-and-ships/incidents.md), and what raises a shift in [The shift](../work-and-ships/the-shift.md).

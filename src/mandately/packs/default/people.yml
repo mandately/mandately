@@ -1,0 +1,22 @@
+# Who is accountable, and who holds each right. `mand init` fills this from the interview.
+# An agent's `test` (`accept`) or `decide` ask goes to whoever filed or released its work when they hold that right,
+# else to everyone who does, the owner always among them.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+owner: [owner]            # the accountable person or people: they hold every right below
+roles:
+  release: []             # may start work that needs a person's release
+  go: []                  # may say go: a held change then merges
+  ship: []                # may ship to users
+  # accept: []            # may answer an agent's `test` ask: look at or try its work; unnamed: the owner
+  # decide: []            # may answer an agent's `decide` ask: choose between its options; unnamed: the owner
+ask_to: {}                # the one person each right's asks go to, `*` for every right: {"*": owner}; unnamed: the
+                          # owner. Everyone who holds the right may still answer
+agents: []                # actor ids that are agents (bots are recognised from the source)
+aliases: {}               # the other ids one person has: a board email -> their GitHub login
+# waiting: {owner: WX-9}  # the issue a person's Inbox is written to as text, for a standup (mand inbox --write)
+waiting_order: [Answer, Host session, Release, Decide, Hand-work]   # that text's Needs you, move by move in this order,
+                          # then what holds the most first
+# waiting_link: https://grafana.acme.example/d/flow   # what its first line links for what waits on others
+session_hours: 12         # how long a sign-in to the stack's page lasts, in hours: a working day, then sign in again
+session_recheck_min: 10   # how often the page asks Multica about a signed-in person's token again, in minutes: a
+                          # token revoked there ends its session within this time

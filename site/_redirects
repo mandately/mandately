@@ -1,0 +1,4 @@
+# mandately.ai's old addresses, for Cloudflare Pages: one line per address that moved, `<from> <to> 301`.
+# The change that moves a page adds its line and removes the page. tests/test_site.py holds each <to> to a page of
+# the list and each <from> to an address no page has.
+/home / 301

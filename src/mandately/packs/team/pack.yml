@@ -1,0 +1,17 @@
+# The small team pack: 2 to 10 people and their agents. Only its changes to the default pack are here; `mand init`
+# writes the default pack's files with each change made in place and every comment kept (cli/init.py `pack_text`).
+# Its README.md, below the default pack's in the pull request, says the same for the team.
+title: Small team
+summary: 2 to 10 people and their agents. The people you name may release, go and ship.
+over: default
+changes:
+  classes.yml:
+    # What cannot be undone ships on the owner's word only, whoever else holds `ship`.
+    classes.A: {name: irreversible or external, start: release, merge: go, ship: owner}
+  lifecycle.yml:
+    # A review is due within a working day, then asked again a day later.
+    request.states.in_review: {owner: reviewer, timeout_h: 8, repeat_h: 24, category: started}
+    build.states.in_review: {owner: reviewer, timeout_h: 8, repeat_h: 24, category: started}
+    # Blocked work asks its assignee after a day, again a day later, then the owner.
+    request.states.blocked: {owner: assignee, timeout_h: 24, repeat_h: 24, escalate_to: owner, category: started}
+    build.states.blocked: {owner: assignee, timeout_h: 24, repeat_h: 24, escalate_to: owner, category: started}

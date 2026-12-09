@@ -1,0 +1,13 @@
+{
+ "name": "incidents",
+ "views": {
+  "area:incidents": {
+   "path": "/work/incidents",
+   "menu": {
+    "area": "Work",
+    "label": "Incidents",
+    "at": 40
+   }
+  }
+ }
+}

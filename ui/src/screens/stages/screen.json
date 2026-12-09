@@ -1,0 +1,14 @@
+{
+ "name": "stages",
+ "views": {
+  "area:flows-projects": {
+   "path": "/flows/projects",
+   "menu": {
+    "area": "Flows",
+    "label": "Projects",
+    "at": 10
+   },
+   "fills": "The stages show from your rules now. How each one went fills as the watch reads your projects, from its first pass."
+  }
+ }
+}

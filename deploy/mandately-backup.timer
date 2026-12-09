@@ -1,0 +1,10 @@
+# Runs mandately-backup.service every night at 02:30 UTC. Persistent: a night the server was off runs at boot.
+[Unit]
+Description=Nightly Mandately stack backup at 02:30 UTC
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

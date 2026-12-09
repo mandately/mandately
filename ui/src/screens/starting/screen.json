@@ -1,0 +1,13 @@
+{
+ "name": "starting",
+ "views": {
+  "area:starting": {
+   "path": "/work/starting",
+   "menu": {
+    "area": "Work",
+    "label": "Starting",
+    "at": 10
+   }
+  }
+ }
+}

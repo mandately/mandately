@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Zones",
+  "description": "The places your agents run, and what each place may hold. The runner check compares each place with it.",
+  "properties": {
+    "zones": {
+      "type": "array",
+      "title": "Zones",
+      "description": "Each zone by a name you choose, such as agents.",
+      "x-unset": "No zones: mand runner check has nothing to check, and a job queued in a zone is refused.",
+      "x-map": "zone",
+      "items": {
+        "type": "object",
+        "title": "Zone",
+        "description": "One place your agents run, and what it may hold.",
+        "properties": {
+          "zone": {
+            "type": "string",
+            "title": "Zone",
+            "description": "The zone's name, such as agents. Roles and agents name it as their zone."
+          },
+          "match": {
+            "type": "object",
+            "title": "Which containers",
+            "description": "Which containers are the zone: give a Docker label or a name pattern, one of the two.",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Docker label",
+                "description": "Every container that carries this label, as key=value, such as mandately.zone=agents.",
+                "pattern": "=",
+                "x-says": "{path} is key=value, like mandately.zone={key}"
+              },
+              "name": {
+                "type": "string",
+                "title": "Name pattern",
+                "description": "Containers by name, a star matching any characters, such as multica-daemon*.",
+                "minLength": 1,
+                "x-says": "{parent} is one of {label: key=value} or {name: <glob>}"
+              }
+            },
+            "additionalProperties": false,
+            "x-says": "{at} is one of {label: key=value} or {name: <glob>}"
+          },
+          "keys": {
+            "type": "array",
+            "title": "Credentials it may hold",
+            "description": "The credentials the zone may hold, by name. No value is ever written here.",
+            "items": {
+              "type": "string",
+              "title": "Credential",
+              "description": "A credential's name, such as MULTICA_TOKEN.",
+              "minLength": 1,
+              "x-says": "{parent} is a list of names"
+            },
+            "format": "table",
+            "x-says": "{path} is a list of names"
+          },
+          "writes": {
+            "type": "array",
+            "title": "Places it may write",
+            "description": "The only places inside its containers that the zone may write.",
+            "items": {
+              "type": "string",
+              "title": "Path",
+              "description": "A path inside the container, starting with /.",
+              "pattern": "^/",
+              "minLength": 1,
+              "x-says": {
+                "pattern": "{parent} names paths inside the container, each starting with /",
+                "*": "{parent} is a list of names"
+              }
+            },
+            "format": "table",
+            "x-says": "{path} is a list of names"
+          },
+          "push": {
+            "type": "boolean",
+            "title": "May push",
+            "description": "True when the zone may hold a credential that pushes to git, such as GITHUB_TOKEN. False unless you say otherwise.",
+            "x-says": "{path} is true or false"
+          }
+        },
+        "required": [
+          "zone",
+          "match"
+        ],
+        "x-says": {
+          "type": "{path} must be a mapping",
+          "required": "{path}.match is one of {label: key=value} or {name: <glob>}"
+        }
+      },
+      "minItems": 1,
+      "x-says": {
+        "type": "`zones` maps each zone's name to what it may hold",
+        "minItems": "`zones` maps each zone's name to what it may hold"
+      }
+    }
+  },
+  "required": [
+    "zones"
+  ],
+  "x-says": {
+    "type": "`zones` maps each zone's name to what it may hold",
+    "required": "`zones` maps each zone's name to what it may hold"
+  }
+}

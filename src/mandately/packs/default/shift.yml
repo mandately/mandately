@@ -1,0 +1,33 @@
+# The shift: which kinds of work start first while something agreed beforehand is wrong, and when that ends. A trigger's
+# rows raise it and end it, and a person can say `shift` or `shift end` on your control issue. While it stands,
+# admission takes the classes in `keeps` first, then the kinds of work in `starts_first`, then the rest. The WIP stays
+# the same and nothing is dropped. Each step is recorded on the control issue.
+#
+# A shift.yml of your own in .mandately/ replaces this file whole. Without one, no trigger raises a shift.
+format: 5                 # the layout this file is written in: `mand upgrade` moves it on
+services: {}              # what you measure, each with its owner, a person in people.yml:
+#  api:
+#    measures: share of api requests answered under 500 ms
+#    target: 99.5%
+#    window: 28 days
+#    owner: owner
+#    alert: api-error-budget        # the alert whose firing means the budget is spent
+triggers:                 # each a table of rows, read for each incident and item: the first whose facts all hold
+  sev1:                   # an incident of severity 1, until it is resolved
+    starts_first: [defect, risk]
+    rows:                 # `severity=` the severity your alerts give it
+      - {when: [incident, resolved], then: end, why: the incident is resolved}
+      - {when: [incident, closed], then: end, why: the incident is closed}
+      - {when: [incident, severity=sev1], then: raise, why: "the incident {name} ({severity}){again}"}
+      - {when: [incident, severity=critical], then: raise, why: "the incident {name} ({severity}){again}"}
+      - {when: [], then: none, why: any other incident or item raises nothing}
+#  api-budget:            # a service that spent its error budget
+#    rows:
+#      - {when: [incident, resolved], then: end, why: the incident is resolved}
+#      - {when: [incident, closed], then: end, why: the incident is closed}
+#      - {when: [budget_api], then: raise, why: "the api service has spent its budget: {name} fired"}
+#      - {when: [], then: none, why: any other incident or item raises nothing}
+keeps: [expedite]         # the classes that keep their place ahead of the shifted kinds of work
+quiet:                    # released work under this share of capacity, for this many passes of the watch in a row,
+  below: 0.3              # asks the owner what starts next: the next project or a push on debt
+  passes: 1440            # a day, at one pass a minute

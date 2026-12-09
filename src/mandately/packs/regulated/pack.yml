@@ -1,0 +1,29 @@
+# The regulated team pack: a team that must show a person's word on every change. Only its changes to the default
+# pack are here; `mand init` writes the default pack's files with each change made in place and every comment kept
+# (cli/init.py `pack_text`). Its README.md, below the default pack's in the pull request, says the same for the team.
+title: Regulated team
+summary: a team that must show a person's word on every change. Internal changes wait for a go too.
+over: default
+changes:
+  classes.yml:
+    # Work with no class waits for every word: release, go and ship.
+    default: B
+    # What cannot be undone and money ship on the owner's word only, whoever else holds `ship`.
+    classes.A: {name: irreversible or external, start: release, merge: go, ship: owner}
+    classes.B: {name: money, start: release, merge: go, ship: owner}
+    # Internal changes start alone and merge on a person's go. Reading and reporting stays alone.
+    classes.D: {name: internal and reversible, start: alone, merge: go}
+  sensitive.yml:
+    # Everything under .github/ (code owners and dependency updates too) and database migrations need the owner's go.
+    go_paths: [".mandately/*", ".github/*", "infra/*", "migrations/*", "skills/*",
+               ".claude/skills/*"]
+  lifecycle.yml:
+    # A review is asked for after 4 hours, again 4 hours later, then the owner.
+    request.states.in_review: {owner: reviewer, timeout_h: 4, repeat_h: 4, escalate_to: owner, category: started}
+    build.states.in_review: {owner: reviewer, timeout_h: 4, repeat_h: 4, escalate_to: owner, category: started}
+    # Blocked work asks its assignee after 8 hours, again 8 hours later, then the owner.
+    request.states.blocked: {owner: assignee, timeout_h: 8, repeat_h: 8, escalate_to: owner, category: started}
+    build.states.blocked: {owner: assignee, timeout_h: 8, repeat_h: 8, escalate_to: owner, category: started}
+    # A failed deploy and an incident nobody triages are asked about within the hour, then the owner.
+    ship.states.failed: {owner: ship, timeout_h: 1, repeat_h: 1, escalate_to: owner, category: started}
+    incident.states.waiting: {owner: owner, timeout_h: 1, repeat_h: 1, category: unstarted}

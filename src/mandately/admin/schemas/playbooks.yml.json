@@ -1,0 +1,902 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Playbooks",
+  "description": "How each kind of item gets to done. Each playbook's phases, what each leaves behind and the words that end it, a project's stages and the board metadata Mandately reads.",
+  "additionalProperties": false,
+  "x-says": {
+    "additionalProperties": "`{key}` is not a key here (marks, kinds, checks, default, playbooks, projects, mix, zoom)",
+    "required": "`playbooks` maps each playbook's name to its `when` and `phases`"
+  },
+  "properties": {
+    "format": {
+      "type": "integer",
+      "title": "File format",
+      "description": "The layout this file is written in. Leave it as it is: mand upgrade --apply changes it when a new version of Mandately changes the layout.",
+      "minimum": 1
+    },
+    "marks": {
+      "type": "object",
+      "title": "Board marks",
+      "description": "The board metadata keys Mandately reads from each item, each optional.",
+      "additionalProperties": false,
+      "x-says": "`marks` takes `kind`, `playbook`, `serves`, `due`, `after`, `waits_on`, `parked`, `until`, `more_lands`, `land_after`, `after_kind`, `zoom`, `type`, `released_at`, `held_at`, `release_pos`, `signature`, `severity`, `ship` and `host`: each the board metadata key it is read from, and for `ship` and `host` the values that mark one",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "title": "Kind of work",
+          "description": "The key that holds an item's kind of work. kind unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as kind"
+        },
+        "playbook": {
+          "type": "string",
+          "title": "Playbook",
+          "description": "The key that holds an item's playbook. playbook unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as playbook"
+        },
+        "serves": {
+          "type": "string",
+          "title": "Outcome item served",
+          "description": "The key that holds the outcome item served. Its number in its project's outcome list, or a standing issue's key. serves unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as serves"
+        },
+        "due": {
+          "type": "string",
+          "title": "Due",
+          "description": "The key that holds a due date when the board's own due date is empty. due unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as due"
+        },
+        "after": {
+          "type": "string",
+          "title": "After",
+          "description": "The key that lists the issues an item waits on: each one owns the wait. after unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as after"
+        },
+        "waits_on": {
+          "type": "string",
+          "title": "Waits on",
+          "description": "The key that says whom or what an item waits on. waiting_on unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as waiting_on"
+        },
+        "parked": {
+          "type": "string",
+          "title": "Parked",
+          "description": "The key that says why an item is parked. parked unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as parked"
+        },
+        "until": {
+          "type": "string",
+          "title": "Until",
+          "description": "The key that holds the day an item may start. start_date unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as start_date"
+        },
+        "more_lands": {
+          "type": "string",
+          "title": "More lands",
+          "description": "The key that says more changes will land. It holds the item's close. more_lands unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as more_lands"
+        },
+        "land_after": {
+          "type": "string",
+          "title": "Lands after",
+          "description": "The key that holds the day before which an item's change does not merge. land_after unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as land_after"
+        },
+        "after_kind": {
+          "type": "string",
+          "title": "Waits for",
+          "description": "The key that says what an item waits for. Of the issues its after names: code, for their code live where it runs, else their close. A waits row in lifecycle.yml reads it. after_kind unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as after_kind"
+        },
+        "zoom": {
+          "type": "string",
+          "title": "Zoom",
+          "description": "The key that holds a request's zoom, when its project has none. zoom unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as zoom"
+        },
+        "type": {
+          "type": "string",
+          "title": "Product or harness",
+          "description": "The key that says product or harness work. `selection.yml`'s split reads it. type unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as type"
+        },
+        "released_at": {
+          "type": "string",
+          "title": "Released at",
+          "description": "The key that holds when an item was released. Set by another system: the admission order and its release state read it before Mandately's own record. released_at unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as released_at"
+        },
+        "held_at": {
+          "type": "string",
+          "title": "Held at",
+          "description": "The key that holds when an item was held. Set by another system: its release state reads it before Mandately's own record. held_at unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as held_at"
+        },
+        "release_pos": {
+          "type": "string",
+          "title": "Release order",
+          "description": "The key that holds an item's release order. Its place in another system's order, which the admission order can read. release_pos unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as release_pos"
+        },
+        "signature": {
+          "type": "string",
+          "title": "Fault signature",
+          "description": "The key that holds an issue's fault signature. Two issues that read alike with different signatures are two pieces of work. signature unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as signature"
+        },
+        "severity": {
+          "type": "string",
+          "title": "Severity",
+          "description": "The key that holds an incident's severity. For an incident a person filed on the board, as Incidents orders them. severity unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as severity"
+        },
+        "ship": {
+          "type": "array",
+          "title": "Ship marks",
+          "description": "The board fields that mark a ship. A metadata key and the value, or values, it holds. playbook: rollout unless you say otherwise.",
+          "x-map": "key",
+          "x-map-value": "value",
+          "format": "table",
+          "x-says": "{path} maps a board metadata key to the value, or values, that mark one, such as {ledger_kind: ship}",
+          "items": {
+            "type": "object",
+            "title": "Field",
+            "description": "One metadata key and the values that mark one.",
+            "x-says": "marks.ship maps a board metadata key to the value, or values, that mark one, such as {ledger_kind: ship}",
+            "properties": {
+              "key": {
+                "type": "string",
+                "title": "Field",
+                "description": "The board metadata key, such as ledger_kind.",
+                "minLength": 1
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "integer",
+                  "array"
+                ],
+                "title": "Values",
+                "description": "The value, or a list of the values, that mark one, such as ship.",
+                "minLength": 1,
+                "minItems": 1,
+                "x-says": "{path} is the value, or a list of the values, that mark one, such as ship. Put true or false in quotes",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ],
+                  "title": "Value",
+                  "description": "One value that marks one, such as ship.",
+                  "minLength": 1,
+                  "x-says": "{parent} is the value, or a list of the values, that mark one, such as ship. Put true or false in quotes"
+                }
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          }
+        },
+        "host": {
+          "type": "array",
+          "title": "Host marks",
+          "description": "The board fields that mark a host's item. A person's or the machine's item builds nothing. A metadata key and the value, or values, it holds.",
+          "x-map": "key",
+          "x-map-value": "value",
+          "format": "table",
+          "x-says": "{path} maps a board metadata key to the value, or values, that mark one, such as {ledger_kind: ship}",
+          "items": {
+            "type": "object",
+            "title": "Field",
+            "description": "One metadata key and the values that mark one.",
+            "x-says": "marks.host maps a board metadata key to the value, or values, that mark one, such as {ledger_kind: ship}",
+            "properties": {
+              "key": {
+                "type": "string",
+                "title": "Field",
+                "description": "The board metadata key, such as ledger_kind.",
+                "minLength": 1
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "integer",
+                  "array"
+                ],
+                "title": "Values",
+                "description": "The value, or a list of the values, that mark one, such as ship.",
+                "minLength": 1,
+                "minItems": 1,
+                "x-says": "{path} is the value, or a list of the values, that mark one, such as ship. Put true or false in quotes",
+                "items": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ],
+                  "title": "Value",
+                  "description": "One value that marks one, such as ship.",
+                  "minLength": 1,
+                  "x-says": "{parent} is the value, or a list of the values, that mark one, such as ship. Put true or false in quotes"
+                }
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          }
+        }
+      }
+    },
+    "kinds": {
+      "type": "array",
+      "title": "Kinds of work",
+      "description": "Optional: the kinds of work, Mandately's own. Written, it names all 4.",
+      "format": "table",
+      "x-says": "`kinds` lists the kinds of work: feature, defect, risk, debt",
+      "items": {
+        "type": "string",
+        "title": "Kind",
+        "description": "A kind of work.",
+        "enum": [
+          "feature",
+          "defect",
+          "risk",
+          "debt"
+        ],
+        "x-says": "kinds: `{value}` is not a kind of work. The kinds are Mandately's own: feature, defect, risk and debt"
+      }
+    },
+    "checks": {
+      "type": "array",
+      "title": "Plan checks",
+      "description": "Optional: the plan checks' table, the rows read on each issue a check finds something on. The first row whose fact holds decides which check asks there, and the last row asks nothing. Written, it asks each of the 3 checks, Mandately's own. A file written before the rows names the 3 checks instead.",
+      "format": "table",
+      "x-says": "`checks` lists the checks every plan change runs: the plan checks' rows, or the names serves_outcome, live_path, build_waits_on_building",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "title": "Check",
+            "description": "A check every plan change runs, as a file written before the rows names it.",
+            "enum": [
+              "serves_outcome",
+              "live_path",
+              "build_waits_on_building"
+            ],
+            "x-says": "checks: `{value}` is not a check. The checks are Mandately's own: serves_outcome, live_path and build_waits_on_building"
+          },
+          {
+            "type": "object",
+            "title": "Row",
+            "description": "When its fact holds, the row says which check asks on the issue, or that nothing is asked.",
+            "properties": {
+              "when": {
+                "type": "array",
+                "title": "When this holds",
+                "description": "A check that found something on the issue, as not and the check. The last row has none, so it catches all.",
+                "maxItems": 1,
+                "items": {
+                  "type": "string",
+                  "title": "Fact",
+                  "description": "A check that found something: not serves_outcome, not live_path or not build_waits_on_building.",
+                  "enum": [
+                    "not serves_outcome",
+                    "not live_path",
+                    "not build_waits_on_building"
+                  ],
+                  "x-says": "{parent}: the fact of a plan check's row: not serves_outcome, not live_path or not build_waits_on_building"
+                },
+                "x-says": {
+                  "type": "{path}: the fact of a plan check's row: not serves_outcome, not live_path or not build_waits_on_building",
+                  "maxItems": "{path}: a plan check's row reads one check"
+                }
+              },
+              "then": {
+                "type": "string",
+                "title": "Then",
+                "description": "The check that asks on the issue, or none.",
+                "enum": [
+                  "ask_serves",
+                  "ask_live",
+                  "ask_builds",
+                  "none"
+                ],
+                "options": {
+                  "enum_titles": [
+                    "Asks serves_outcome: every item serves the outcome",
+                    "Asks live_path: every outcome item has a live path",
+                    "Asks build_waits_on_building: building waits only on building",
+                    "Asks nothing"
+                  ]
+                },
+                "x-says": "{path}: one of ask_serves, ask_live, ask_builds, none"
+              },
+              "why": {
+                "type": "string",
+                "title": "Why",
+                "description": "Why the row decides so, in a few words.",
+                "x-unset": "A row is refused without one. With no checks rows at all, Mandately's own rows run, each with its reason.",
+                "minLength": 1,
+                "x-says": "{path}: say why"
+              }
+            },
+            "required": [
+              "then",
+              "why"
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{path}: a row takes `when`, `then` and `why`",
+              "additionalProperties": "{at}: a row takes `when`, `then` and `why`"
+            }
+          }
+        ]
+      }
+    },
+    "default": {
+      "type": "string",
+      "title": "Default playbook",
+      "description": "Optional: the playbook of an item that has none, one of your playbooks. Without it, such an item stays without one.",
+      "x-unset": "An item with no playbook stays without one.",
+      "minLength": 1
+    },
+    "playbooks": {
+      "type": "array",
+      "title": "Playbooks",
+      "description": "Each playbook: when an item runs it, and its phases in order.",
+      "x-map": "name",
+      "minItems": 1,
+      "x-says": "`playbooks` maps each playbook's name to its `when` and `phases`",
+      "items": {
+        "type": "object",
+        "title": "Playbook",
+        "description": "One playbook.",
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{at} is a mapping of when, standing, done, phases",
+          "additionalProperties": "{at}: `{key}` is not a key here (when, standing, done, phases)",
+          "required": "{at}: a playbook has `when`, one line on when an item runs it, and `phases`, in order"
+        },
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The playbook's name, one word in lower case letters, such as change.",
+            "pattern": "^[a-z][a-z_]*$",
+            "x-says": "{path}: a playbook's name is one word in lower case letters, such as change"
+          },
+          "when": {
+            "type": "string",
+            "title": "When",
+            "description": "One line: when an item runs this playbook.",
+            "minLength": 1,
+            "pattern": "^\\s*[^\\n]*\\s*$",
+            "x-says": "{path} is one line: when an item runs this playbook"
+          },
+          "standing": {
+            "type": "boolean",
+            "title": "Standing",
+            "description": "True: it starts without a release, as an incident does.",
+            "x-unset": "Its items start only on a release, unless a classes.yml standing row names them.",
+            "x-says": "{path} is true or false"
+          },
+          "done": {
+            "type": "array",
+            "title": "Definition of done",
+            "description": "The matrix columns for this playbook's items. Optional: the columns every project starts from, one word each, such as tests. A project's block adds its own under `done:` and drops one under `dropped:` with why.",
+            "x-unset": "A project's matrix has only the columns its own block adds under done.",
+            "format": "table",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "title": "Column",
+              "description": "One word in lower case, such as docs.",
+              "pattern": "^[a-z][a-z_]*$",
+              "x-says": "{parent} lists the matrix's columns, each one word in lower case, such as [tests, docs]"
+            },
+            "x-says": "{path} lists the matrix's columns, each one word in lower case, such as [tests, docs]"
+          },
+          "phases": {
+            "type": "array",
+            "title": "Phases",
+            "description": "Its phases, in order.",
+            "minItems": 1,
+            "x-says": "{path} is a list of phases, in order",
+            "items": {
+              "type": "object",
+              "title": "Phase",
+              "description": "One phase: what it leaves behind and the words that end it.",
+              "additionalProperties": false,
+              "x-says": {
+                "type": "{at} is a mapping, such as {name: build, produces: [a pull request], appetite: 12}",
+                "additionalProperties": "{at}: `{key}` is not a key here (name, produces, appetite, exit, who, optional, exit_check, again)",
+                "required": "{at}: each phase has a `name`, one word in lower case letters, and `produces`, what it leaves behind, such as {name: build, produces: [a pull request]}"
+              },
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "title": "Name",
+                  "description": "The phase's name, one word in lower case letters, such as build. Each phase has its own.",
+                  "pattern": "^[a-z][a-z_]*$",
+                  "x-says": "{path}: each phase has a name, one word in lower case letters, such as build"
+                },
+                "produces": {
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "title": "Produces",
+                  "description": "What the phase leaves behind, such as a pull request.",
+                  "format": "table",
+                  "minLength": 1,
+                  "minItems": 1,
+                  "x-says": "{path} lists what the phase leaves behind, such as [a pull request]",
+                  "items": {
+                    "type": "string",
+                    "title": "Result",
+                    "description": "One thing it leaves behind.",
+                    "minLength": 1,
+                    "x-says": "{parent} lists what the phase leaves behind, such as [a pull request]"
+                  }
+                },
+                "appetite": {
+                  "type": "integer",
+                  "title": "Appetite",
+                  "description": "Optional: how many agent runs the squad may spend on it before a person is asked.",
+                  "x-unset": "Its runs count against no limit, so this phase never holds its request.",
+                  "minimum": 1,
+                  "x-says": "{path} is a whole number of agent runs, 1 or more"
+                },
+                "exit": {
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "title": "Exit words",
+                  "description": "Optional: the words that end the phase. Without them, it ends on its result.",
+                  "x-unset": "It ends on its result where the ledger records one, or when a later phase ends.",
+                  "format": "table",
+                  "pattern": "^[a-z][a-z_]*$",
+                  "x-says": "{path} lists the words that end the phase, each one word in lower case, such as [ok, changes]",
+                  "items": {
+                    "type": "string",
+                    "title": "Word",
+                    "description": "One word in lower case, such as ok.",
+                    "pattern": "^[a-z][a-z_]*$",
+                    "x-says": "{parent} lists the words that end the phase, each one word in lower case, such as [ok, changes]"
+                  }
+                },
+                "who": {
+                  "type": [
+                    "string",
+                    "array"
+                  ],
+                  "title": "Who says them",
+                  "description": "Who says the exit words, by impact class: alone, a right in people.yml, or a role of your register. One name for every class, or a class (or * for every other class) mapped to one. Only with exit words.",
+                  "x-map": "class",
+                  "x-map-value": "value",
+                  "format": "table",
+                  "minLength": 1,
+                  "minItems": 1,
+                  "x-says": "{path} maps an impact class, or `*` for every other, to who says the exit words",
+                  "items": {
+                    "type": "object",
+                    "title": "Class",
+                    "description": "One impact class and who says the words for it.",
+                    "properties": {
+                      "class": {
+                        "type": "string",
+                        "title": "Class",
+                        "description": "An impact class of classes.yml, such as C, or * for every other class."
+                      },
+                      "value": {
+                        "type": "string",
+                        "title": "Who",
+                        "description": "alone, a right in people.yml, or a role of your register.",
+                        "minLength": 1,
+                        "x-says": "{path}: `alone`, a right in people.yml or a role of the register"
+                      }
+                    },
+                    "required": [
+                      "class",
+                      "value"
+                    ]
+                  }
+                },
+                "optional": {
+                  "type": "string",
+                  "title": "Turned on by",
+                  "description": "Optional: the condition that turns the phase on, such as a surface people see. Without it, the phase always runs.",
+                  "x-unset": "The phase always runs.",
+                  "minLength": 1,
+                  "x-says": "{path} says what turns the phase on, such as: a surface people see"
+                },
+                "exit_check": {
+                  "type": "array",
+                  "title": "Exit check",
+                  "description": "When the phase's exit word may end it. What the phase produces must be on the record: its exit word or its result ends it only when the rows say end. A refused word names the row's why. The first row whose facts all hold decides, and the last row catches all. Optional: without rows the phase ends as before.",
+                  "options": {
+                    "collapsed": true
+                  },
+                  "items": {
+                    "type": "object",
+                    "title": "Row",
+                    "description": "When all its facts hold, the row gives its verdict.",
+                    "properties": {
+                      "when": {
+                        "type": "array",
+                        "title": "When these hold",
+                        "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+                        "items": {
+                          "type": "string",
+                          "title": "Fact",
+                          "description": "One fact about the phase. `before_rule`, `filed`, `matrix_named`, `matrix_full`, `matrix_cells_full`, `box_passed`, `box_asked`, `items_shipped`, `watch_listed`, `planned`, `body_changed`, `matrix_moved`, or ended_ and an earlier phase, such as ended_check, each as the fact or as not and the fact.",
+                          "pattern": "^(?:not )?(?:before_rule|filed|matrix_named|matrix_full|matrix_cells_full|box_passed|box_asked|items_shipped|watch_listed|planned|body_changed|matrix_moved|ended_[a-z][a-z_]*)$",
+                          "x-says": "{parent}: facts of a phase's rows: before_rule, filed, matrix_named, matrix_full, matrix_cells_full, box_passed, box_asked, items_shipped, watch_listed, planned, body_changed, matrix_moved, or ended_ and a phase before this one"
+                        },
+                        "x-says": {
+                          "type": "{path}: facts of a phase's rows: before_rule, filed, matrix_named, matrix_full, matrix_cells_full, box_passed, box_asked, items_shipped, watch_listed, planned, body_changed, matrix_moved, or ended_ and a phase before this one"
+                        }
+                      },
+                      "then": {
+                        "type": "string",
+                        "title": "Then",
+                        "description": "The verdict the row gives.",
+                        "enum": [
+                          "end",
+                          "wait"
+                        ],
+                        "options": {
+                          "enum_titles": [
+                            "Ends: what it produces is on the record",
+                            "Waits: its word is refused"
+                          ]
+                        },
+                        "x-says": "{path}: one of end, wait"
+                      },
+                      "why": {
+                        "type": "string",
+                        "title": "Why",
+                        "description": "Why the row decides so, in a few words: a refused word says it.",
+                        "minLength": 1,
+                        "x-says": "{path}: say why"
+                      }
+                    },
+                    "required": [
+                      "then",
+                      "why"
+                    ],
+                    "additionalProperties": false,
+                    "x-says": {
+                      "type": "{path}: a row takes `when`, `then` and `why`",
+                      "additionalProperties": "{at}: a row takes `when`, `then` and `why`"
+                    }
+                  },
+                  "minItems": 1,
+                  "x-says": {
+                    "type": "{path}: a list of rows",
+                    "minItems": "{path}: a list of rows"
+                  }
+                },
+                "again": {
+                  "type": "array",
+                  "title": "Sent back",
+                  "description": "Whether a later change sends work back here. A change after its plan sends it back, and its exit check and exit word apply again. Read on every pass. The first row whose facts all hold decides, and the last row catches all. Optional.",
+                  "options": {
+                    "collapsed": true
+                  },
+                  "items": {
+                    "type": "object",
+                    "title": "Row",
+                    "description": "When all its facts hold, the row gives its verdict.",
+                    "properties": {
+                      "when": {
+                        "type": "array",
+                        "title": "When these hold",
+                        "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+                        "items": {
+                          "type": "string",
+                          "title": "Fact",
+                          "description": "One fact about the phase. `before_rule`, `filed`, `matrix_named`, `matrix_full`, `matrix_cells_full`, `box_passed`, `box_asked`, `items_shipped`, `watch_listed`, `planned`, `body_changed`, `matrix_moved`, or ended_ and an earlier phase, such as ended_check, each as the fact or as not and the fact.",
+                          "pattern": "^(?:not )?(?:before_rule|filed|matrix_named|matrix_full|matrix_cells_full|box_passed|box_asked|items_shipped|watch_listed|planned|body_changed|matrix_moved|ended_[a-z][a-z_]*)$",
+                          "x-says": "{parent}: facts of a phase's rows: before_rule, filed, matrix_named, matrix_full, matrix_cells_full, box_passed, box_asked, items_shipped, watch_listed, planned, body_changed, matrix_moved, or ended_ and a phase before this one"
+                        },
+                        "x-says": {
+                          "type": "{path}: facts of a phase's rows: before_rule, filed, matrix_named, matrix_full, matrix_cells_full, box_passed, box_asked, items_shipped, watch_listed, planned, body_changed, matrix_moved, or ended_ and a phase before this one"
+                        }
+                      },
+                      "then": {
+                        "type": "string",
+                        "title": "Then",
+                        "description": "The verdict the row gives.",
+                        "enum": [
+                          "again",
+                          "stay"
+                        ],
+                        "options": {
+                          "enum_titles": [
+                            "Sends the work back to this phase",
+                            "Leaves it where it is"
+                          ]
+                        },
+                        "x-says": "{path}: one of again, stay"
+                      },
+                      "why": {
+                        "type": "string",
+                        "title": "Why",
+                        "description": "Why the row decides so, in a few words: a refused word says it.",
+                        "minLength": 1,
+                        "x-says": "{path}: say why"
+                      }
+                    },
+                    "required": [
+                      "then",
+                      "why"
+                    ],
+                    "additionalProperties": false,
+                    "x-says": {
+                      "type": "{path}: a row takes `when`, `then` and `why`",
+                      "additionalProperties": "{at}: a row takes `when`, `then` and `why`"
+                    }
+                  },
+                  "minItems": 1,
+                  "x-says": {
+                    "type": "{path}: a list of rows",
+                    "minItems": "{path}: a list of rows"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "produces"
+              ]
+            }
+          }
+        },
+        "required": [
+          "name",
+          "when",
+          "phases"
+        ]
+      }
+    },
+    "projects": {
+      "type": "object",
+      "title": "Projects",
+      "description": "Optional: a project's stages, in order. Without it, new development, business as usual and retire, turning nothing on.",
+      "additionalProperties": false,
+      "x-says": "`projects` takes `stages`: a project's stages in order, each with its `name`, `exit`, `who` and `turns_on`",
+      "properties": {
+        "stages": {
+          "type": "array",
+          "title": "Stages",
+          "description": "A path from the first stage to the last, in order.",
+          "minItems": 1,
+          "x-says": "{path} lists a project's stages in order, such as [{name: new_development, exit: [live], who: owner}, {name: retire}]",
+          "items": {
+            "type": "object",
+            "title": "Stage",
+            "description": "One stage: the words that move a project on, whose words they are and what it turns on.",
+            "additionalProperties": false,
+            "x-says": {
+              "type": "{at} is a mapping, such as {name: new_development, exit: [live], who: owner}",
+              "additionalProperties": "{at}: `{key}` is not a key here (name, exit, who, turns_on, stay)",
+              "required": "{at}.name: each stage has a name, one word in lower case letters, such as business_as_usual"
+            },
+            "properties": {
+              "name": {
+                "type": "string",
+                "title": "Name",
+                "description": "The stage's name, one word in lower case letters, such as business_as_usual.",
+                "pattern": "^[a-z][a-z_]*$",
+                "x-says": "{path}: each stage has a name, one word in lower case letters, such as business_as_usual"
+              },
+              "exit": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "title": "Exit words",
+                "description": "The words that move a project on to the next stage. The last stage has none.",
+                "x-unset": "No word moves a project on from this stage, and mand health names a project there. The last stage needs none.",
+                "format": "table",
+                "pattern": "^[a-z][a-z_]*$",
+                "x-says": "{path} lists the words that move a project on, each one word in lower case, such as [live]",
+                "items": {
+                  "type": "string",
+                  "title": "Word",
+                  "description": "One word in lower case, such as live.",
+                  "pattern": "^[a-z][a-z_]*$",
+                  "x-says": "{parent} lists the words that move a project on, each one word in lower case, such as [live]"
+                }
+              },
+              "who": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "title": "Who says them",
+                "description": "Who says the exit words, by the project's class, as a phase's. Only with exit words.",
+                "x-map": "class",
+                "x-map-value": "value",
+                "format": "table",
+                "minLength": 1,
+                "minItems": 1,
+                "x-says": "{path} maps an impact class, or `*` for every other, to who says the exit words",
+                "items": {
+                  "type": "object",
+                  "title": "Class",
+                  "description": "One impact class and who says the words for it.",
+                  "properties": {
+                    "class": {
+                      "type": "string",
+                      "title": "Class",
+                      "description": "An impact class of classes.yml, such as C, or * for every other class."
+                    },
+                    "value": {
+                      "type": "string",
+                      "title": "Who",
+                      "description": "alone, a right in people.yml, or a role of your register.",
+                      "minLength": 1,
+                      "x-says": "{path}: `alone`, a right in people.yml or a role of the register"
+                    }
+                  },
+                  "required": [
+                    "class",
+                    "value"
+                  ]
+                }
+              },
+              "turns_on": {
+                "type": "array",
+                "title": "Turns on",
+                "description": "The optional phases this stage turns on. In every piece of work under it: a phase's name, or playbook.phase, such as epic.switch_on.",
+                "x-unset": "This stage turns on no optional phase.",
+                "format": "table",
+                "items": {
+                  "type": "string",
+                  "title": "Phase",
+                  "description": "An optional phase, such as check.",
+                  "x-says": "{parent} lists optional phases, such as [check, epic.switch_on]"
+                },
+                "x-says": "{path} lists optional phases, such as [check, epic.switch_on]"
+              },
+              "stay": {
+                "type": "integer",
+                "title": "Days it may stay",
+                "description": "Optional, for a stage before the last: the days a project may stay before its who is asked to move it on. Without it, nobody is asked.",
+                "x-unset": "Nobody is asked to move the project on, however long it stays.",
+                "minimum": 1,
+                "x-says": "{path} is a whole number of days, 1 or more, such as 21: how long a project may stay before it asks"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "stages"
+      ]
+    },
+    "mix": {
+      "type": "object",
+      "title": "Mix of work",
+      "description": "Optional: the mix of work you intend.",
+      "additionalProperties": false,
+      "x-says": "`mix` takes `intent`: the share of run cost you intend for each kind of work, such as {intent: {feature: 60}}",
+      "properties": {
+        "intent": {
+          "type": "array",
+          "title": "Intent",
+          "description": "The share of run cost you intend for each kind of work, in percent. The report shows it beside the mix it measures; it limits nothing. The shares add up to 100 at most.",
+          "x-map": "kind",
+          "x-map-value": "share",
+          "format": "table",
+          "x-says": "mix.intent maps a kind of work to a share in percent, such as {feature: 60}",
+          "items": {
+            "type": "object",
+            "title": "Kind",
+            "description": "One kind of work and its share.",
+            "x-says": "mix.intent maps a kind of work to a share in percent, such as {feature: 60}",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "title": "Kind",
+                "description": "A kind of work.",
+                "enum": [
+                  "feature",
+                  "defect",
+                  "risk",
+                  "debt"
+                ],
+                "x-says": "{path}: `{key}` is not a kind of work. The kinds are feature, defect, risk and debt"
+              },
+              "share": {
+                "type": "number",
+                "title": "Share",
+                "description": "Its share of run cost, in percent, such as 60.",
+                "minimum": 0,
+                "maximum": 100,
+                "x-says": "{path} is a share in percent, a number from 0 to 100, such as 60"
+              }
+            },
+            "required": [
+              "kind",
+              "share"
+            ]
+          }
+        }
+      }
+    },
+    "zoom": {
+      "type": "object",
+      "title": "Zoom lines",
+      "description": "When a unit reads as a higher class. Optional: by its items on a sensitive path. It holds the rework line of each playbook too. Without it, nothing rolls up and no rework line asks.",
+      "additionalProperties": false,
+      "x-says": "`zoom` takes `sensitive_d` and `rework`, such as {sensitive_d: 3, rework: {window: 20, change: 0.28}}",
+      "properties": {
+        "sensitive_d": {
+          "type": "integer",
+          "title": "Items on a sensitive path",
+          "description": "Items on a sensitive path that raise the class. Merged items of a class with sensitive_reads_as in classes.yml make their unit read as that class.",
+          "x-unset": "No unit reads as a higher class for its items on a sensitive path.",
+          "minimum": 1,
+          "x-says": "{path} is a whole number of items, 1 or more"
+        },
+        "rework": {
+          "type": "object",
+          "title": "Rework lines",
+          "description": "The share of rework that asks, by playbook. A window of closed items, and the share with rework for each playbook named, such as change: 0.28.",
+          "x-says": "zoom.rework takes a `window` of closed items and a share for each playbook, such as {window: 20, change: 0.28}",
+          "properties": {
+            "window": {
+              "type": "integer",
+              "title": "Window",
+              "description": "How many of a playbook's last closed items are read.",
+              "x-unset": "No rework line asks: no playbook's rework rate is read.",
+              "minimum": 1,
+              "x-says": "{path} is a whole number of closed items, 1 or more"
+            }
+          },
+          "additionalProperties": {
+            "type": "number",
+            "title": "Share",
+            "description": "A playbook's rework line: a share above 0 and below 1.",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1,
+            "x-says": "{path} is a share above 0 and below 1, such as 0.28"
+          },
+          "required": [
+            "window"
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "playbooks"
+  ]
+}

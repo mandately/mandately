@@ -1,0 +1,45 @@
+{
+ "name": "record",
+ "views": {
+  "area:record": {
+   "path": "/record",
+   "menu": {
+    "area": "Reports",
+    "label": "Record",
+    "at": 30
+   },
+   "opens": "/record/ledger",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:ledger": {
+   "path": "/record/ledger",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:export": {
+   "path": "/record/export",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:retention": {
+   "path": "/record/retention",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:keys": {
+   "path": "/record/keys",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:training": {
+   "path": "/record/training",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  },
+  "area:record:standards": {
+   "path": "/record/standards",
+   "under": "area:record",
+   "fills": "The chain fills as the watch records each move and word. The word that started your watch week is its first row."
+  }
+ }
+}

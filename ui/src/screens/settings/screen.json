@@ -1,0 +1,45 @@
+{
+ "name": "settings",
+ "views": {
+  "area:you": {
+   "path": "/settings/you",
+   "menu": {
+    "area": "Settings",
+    "label": "You",
+    "at": 10,
+    "icon": "person"
+   },
+   "fills": "Your settings are yours from your first sign-in. Asks reach you once your rules are on, after the watch week."
+  },
+  "area:setup-check": {
+   "path": "/settings/setup-check",
+   "menu": {
+    "area": "Setup",
+    "label": "Setup check",
+    "at": 10
+   }
+  },
+  "area:upgrade": {
+   "path": "/settings/upgrade",
+   "menu": {
+    "area": "Setup",
+    "label": "Upgrade",
+    "at": 30
+   },
+   "fills": "Read from your ledger and your rules now. A new version shows here what it changes once you install it."
+  },
+  "area:files": {
+   "path": "/settings/files",
+   "menu": {
+    "area": "Setup",
+    "label": "Files",
+    "at": 40
+   },
+   "fills": "Every rules file shows now, as merged on main. Each file's versions fill as you merge changes to it."
+  },
+  "file:<path>": {
+   "path": "/settings/files/<path>",
+   "under": "area:files"
+  }
+ }
+}
