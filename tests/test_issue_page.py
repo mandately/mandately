@@ -647,6 +647,24 @@ def test_an_answer_from_someone_the_ask_does_not_ask_is_refused_naming_who_may(s
         page.close()
 
 
+def test_an_owner_the_ask_was_not_given_to_is_told_their_answer_counts(stack, browser):
+    """STK-5443: WX-2's ask given to Bo (`to`), as STK-5412's was, with Ann the owner among those who may answer it
+    (`who`): it asks Bo, and Ann's answer is recorded, not refused."""
+    led = SQLiteLedger(stack.ledger)
+    (row,) = led.rows(kind="ask")
+    row.data.update({"to": BO.id, "who": [ANN.id, BO.id]})
+    led.put(row)
+    led.db.close()
+    page = _page(stack, browser)
+    try:
+        open_view(page, stack.url, "issue:page:WX-2")
+        said = _open(page, "WX-2").locator(".ip-ask").inner_text()
+        assert f", to {BO.id}." in said and "Your answer is recorded on the ledger as you" in said
+        assert "An answer from you is refused" not in said and page.errors == []
+    finally:
+        page.close()
+
+
 def test_overviews_record_of_words_opens_the_issue_each_was_said_on(stack, browser):
     page = _page(stack, browser)
     try:

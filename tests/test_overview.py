@@ -23,6 +23,7 @@ from mandately.core import asks, engine, health, metrics, policy, shipper, words
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core import lines as core_lines
+from mandately.core import overview_reads
 from mandately.core import names as core_names
 from fake_http import T0
 from screens.held import push, read_lands_under, say_under_a_read
@@ -269,7 +270,7 @@ def test_the_grafana_link_counts_what_grafana_serves_where_the_stack_mounts_it(t
 def test_overview_and_the_watch_are_the_stacks_only(team, repo):  # noqa: F811
     assert call(team, "GET", "/api/overview")[0] == 401                                 # signed out
     h, _ = sign_in(team, "tok-ann")
-    status, _, w = call(team, "GET", "/api/watch", headers=h)                    # the header's (cli/overview `header`)
+    status, _, w = call(team, "GET", "/api/watch", headers=h)         # the header's (core.overview_reads `header`)
     assert status == 200 and (w["badge"], w["sub"], w["late"]) == ("Rules on", "the watch has not read the board yet",
                                                                    True)
     assert [b["key"] for b in w["banners"]] == ["watch", "writes"]                   # connections.yml: writes off
@@ -393,7 +394,7 @@ def test_overview_fires_every_control_and_names_the_issue_of_each_switched_off_o
         refused = ov.locator("[data-off=refused] .in-acts [data-issue]")   # its one action: the issue's page
         assert refused.inner_text() == "Open WX-9"
         assert ov.locator("[data-off=refused] [data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)") == [
-            "heals.yml heals.other_kinds", "core/health.py health.refused"]          # what comes next, then its row
+            "heals.yml heals.refused", "core/health.py health.refused"]   # its own row (STK-5255), then its kind
         assert "core/health.py" not in ov.locator("[data-off=refused]").inner_text()   # no rule path printed
         assert "The schedule measures your history on its next run" in ov.locator("[data-baseline]").inner_text()
         for key, label in NOT_BUILT.items():                         # switched off, each naming its issue
@@ -561,14 +562,14 @@ def test_each_word_said_says_it_once_with_the_person_by_name(team):
         aliased = dataclasses.replace(pol, aliases={"Cara Diaz": "cara@wexby.test", "cara-gh": "cara@wexby.test"})
         # an alias that is a name, never a login
         assert core_names.names(aliased, led) == {"cara@wexby.test": "Cara Diaz"}
-        named = {w["id"]: w for w in overview.said(words.trail(led, now()), core_names.names(aliased, led))}
+        named = {w["id"]: w for w in core_names.said(words.trail(led, now()), core_names.names(aliased, led))}
         assert (named["multica:c-cara"]["name"], named["multica:c-hold"]["name"]) == ("Cara Diaz", OWNER)
         assert named["multica:c-cara"]["reason"] == cara["reason"]
     finally:
         led.db.close()
-    assert overview._rest("bo said `go`, which is the owner's answer, so it changes nothing.", "bo") == \
+    assert core_names._rest("bo said `go`, which is the owner's answer, so it changes nothing.", "bo") == \
         "It is the owner's answer, so it changes nothing."
-    assert overview._rest("Agents get no new items: bo said `hold` on WX-1.", "bo") == \
+    assert core_names._rest("Agents get no new items: bo said `hold` on WX-1.", "bo") == \
         "Agents get no new items: bo said `hold` on WX-1."                   # only where it opens the reason
 
 
@@ -844,32 +845,42 @@ def test_what_is_off_says_each_kinds_normal_time_what_comes_next_and_its_open_re
     way) and its repeat request while one is open."""
     from mandately.core import repeats
     pol, led = policy.load(policy.DEFAULT_PACK), SQLiteLedger()
-    kept = {"unreleased_work": {"": {"min": 42.4, "spells": 21, "own": 21, "longest": 90.0}},
+    kept = {"unfound_passes": {"": {"min": 42.4, "spells": 21, "own": 21, "longest": 90.0}},
             "refused": {"command.widen": {"min": None, "spells": 3, "own": 2, "longest": 60.0},
                         "command.release": {"min": 1440.0, "spells": 12, "own": 11, "longest": 1440.0}},
             "twins": {"": {"min": None, "spells": 4, "own": 4, "longest": 230.0}}}
     led.put(Row(id="repeat:slots/1", kind="repeat", state=repeats.OPEN, opened=T0, updated=T0, refs=["board:WX-77"],
                 data={"issue": "WX-77"}))
-    got = overview.history(pol, led, "unreleased_work", kept)
+    got = overview_reads.history(pol, led, "unfound_passes", kept)
     assert got["normal"] == "Normal time 42 min: 21 of 21 times in the last 14 days cleared on their own."
     assert got["next"].startswith("Next: Sends a finding no other row reads on to the doctor")
     assert got["next_rule"] == {"file": "heals.yml", "key": "heals.other_kinds"} and got["repeat"] is None
-    assert overview.history(pol, led, "refused", kept)["normal"] == ("Normal time 24 h: 13 of 15 times in the last 14 "
-                                                                      "days cleared on their own.")    # the cause seen most
-    assert overview.history(pol, led, "twins", kept)["normal"] == ("No normal time yet: 4 of 4 times in the last 14 "
-                                                                    "days cleared on their own, and a normal time needs 5.")
-    slots = overview.history(pol, led, "slots", kept)
+    assert overview_reads.history(pol, led, "refused", kept)["normal"] == (
+        "Normal time 24 h: 13 of 15 times in the last 14 days cleared on their own.")    # the cause seen most
+    assert overview_reads.history(pol, led, "twins", kept)["normal"] == (
+        "No normal time yet: 4 of 4 times in the last 14 days cleared on their own, and a normal time needs 5.")
+    slots = overview_reads.history(pol, led, "slots", kept)
     assert slots["normal"] == "No normal time yet: not found before in the last 14 days."
     assert slots["repeat"] == "WX-77" and slots["next_rule"] == {"file": "heals.yml", "key": "heals.slots"}
-    assert overview.history(pol, led, "alerts", kept)["next"] == "Next: Ops has it, through the incidents connection."
-    assert overview.history(pol, led, "failed_jobs", kept) | {"normal": ""} == {
+    assert overview_reads.history(pol, led, "alerts", kept)["next"] == \
+        "Next: Ops has it, through the incidents connection."
+    assert overview_reads.history(pol, led, "failed_jobs", kept) | {"normal": ""} == {
         "normal": "", "next": "Next: A notice of its own tells a person.", "repeat": None, "next_rule": None}
+    from mandately.core import health                                   # STK-5240: the row that acts on it
+    led.put(Row(id="board:WX-5", kind="request", state="merged", opened=T0, updated=T0, data={"held": ["change"]}))
+    rid = health.finding_id("machine_held", "board:WX-5")
+    led.put(Row(id=rid, kind="finding", state="open", opened=T0, updated=T0,
+                data={"kind": "machine_held", "subject": "board:WX-5", "since": T0.isoformat()}))
+    assert overview_reads.history(pol, led, "machine_held", kept, T0)["next_rule"]["key"] == "heals.machine_held"
+    led.put(Row(id="board:WX-5", kind="request", state="merged", opened=T0, updated=T0, data={"held": ["ship"]}))
+    got = overview_reads.history(pol, led, "machine_held", kept, T0)          # its row's `held in [...]` leaves it out
+    assert got["next_rule"]["key"] == "heals.other_kinds" and got["next"].startswith("Next: Sends a finding no other")
     from mandately.core import schema                                   # STK-5035: the window the normal times are
     conf = schema.over(pol.repeats, days=30, sources={"findings": {"days": 7}})   # worked out over, not a row's own
     own = dataclasses.replace(pol, repeats=conf, repeat_sources=policy._repeat_sources(
         conf, policy._default_block("lifecycle.yml", "repeats")))
     assert own.repeat_sources["findings"].days == 7
-    assert overview.history(own, led, "unreleased_work", kept)["normal"] == (
+    assert overview_reads.history(own, led, "unfound_passes", kept)["normal"] == (
         "Normal time 42 min: 21 of 21 times in the last 30 days cleared on their own.")
 
 

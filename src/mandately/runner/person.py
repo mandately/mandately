@@ -367,71 +367,66 @@ def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | Non
     steps = board.open_steps(person, closed=closed)
     if not steps and ask is not None:
         say("No steps wait for you.")
-    lines = policy.standing_consent.get(for_person or policy.person(person), ())
+    whose = for_person or policy.person(person)
+    lines = policy.standing_consent.get(whose, ())
     wanted = {str(k).upper(): v for k, v in (runs or {}).items()}
-    for st in steps:
-        ref = st["ref"]
-        mark = wanted.get(ref.upper()) if runs is not None else None
-        asked = mark is not None
 
-        def end(o: Outcome, run_from_page: bool = asked) -> None:
-            out.append(o)
-            if run_from_page and told is not None:
-                told(o)
+    def end(o: Outcome, run_from_page: bool) -> None:
+        out.append(o)
+        if run_from_page and told is not None and o.result != "skipped":   # a Run left for later is no news for it
+            told(o)
+
+    def refused(ref: str, said: str, why: str) -> Outcome:
+        say(f"  Not run: {said}")
+        return Outcome(ref, "refused", why=why)
+
+    def one(st: dict, mark: dict | None) -> Outcome:
+        ref, asked = st["ref"], mark is not None
         # a standing consent runs a command, never sends a file: one its person sees named first (`sends_back`)
         line = deputies.run_line(lines, st.get("command")) if auto and not returned(st.get("returns")) else None
         if ask is None and not asked and line is None:
-            out.append(Outcome(ref, "skipped"))
-            continue
+            return Outcome(ref, "skipped")
         if asked and take is not None:
             take(ref)                           # taken first: it runs once, whatever happens next
         say(f"\n{ref}: {st['what']}")
-        filed = f"  Filed by {st.get('filed_by') or 'someone the board does not name'}"
-        say(filed + (f"; its description was last changed by {st['edited_by']}." if st.get("edited_by") else "."))
+        say(f"  Filed by {st.get('filed_by') or 'someone the board does not name'}" +
+            (f"; its description was last changed by {st['edited_by']}." if st.get("edited_by") else "."))
         outsider = changed_by_outsider(st, policy)
         if outsider:
-            say(f"  Not run: {outsider}, who holds no role in your rules, changed it after it was filed. Ask "
-                f"{st.get('filed_by') or 'whoever filed it'} to check the step, then run this again.")
-            end(Outcome(ref, "refused", why=f"{outsider}, who holds no role in your rules, changed the step after it "
-                                            "was filed"))
-            continue
+            return refused(ref, f"{outsider}, who holds no role in your rules, changed it after it was filed. Ask "
+                                f"{st.get('filed_by') or 'whoever filed it'} to check the step, then run this again.",
+                           f"{outsider}, who holds no role in your rules, changed the step after it was filed")
         if asked and mark.get("command") != digest(st.get("command"), st.get("returns")):
             if line is None:
                 what = "its command or what it sends back is" if returned(st.get("returns")) else "its command is"
-                say(f"  Not run: {what} not the one pressed Run on, on the stack's page. Check the step, then "
-                    "press Run again.")
-                end(Outcome(ref, "refused", why=f"{what} not the one you pressed Run on"))
-                continue
+                return refused(ref, f"{what} not the one pressed Run on, on the stack's page. Check the step, then "
+                                    "press Run again.", f"{what} not the one you pressed Run on")
             asked = False                       # its standing consent runs it, whatever the Run was on
         if st.get("command"):
             say(f"  Command:\n    {st['command']}")
             wrong = unreadable(st["command"])
             if wrong:
-                say(f"  Not run: the shell cannot read this command ({wrong}). Ask "
-                    f"{st.get('filed_by') or 'whoever filed it'} to fix the step's `run:` line, then run this again.")
-                end(Outcome(ref, "refused", why=f"the shell cannot read its command ({wrong})"))
-                continue
+                return refused(ref, f"the shell cannot read this command ({wrong}). Ask "
+                                    f"{st.get('filed_by') or 'whoever filed it'} to fix the step's `run:` line, then "
+                                    "run this again.", f"the shell cannot read its command ({wrong})")
             if st.get("expected"):
                 say(f"  It worked if the output contains: {st['expected']}")
             back = returned(st.get("returns"))
             if back:
                 say("  " + sends_back(st.get("returns"), st.get("request"), ref))
-            how = (" --watch", f", on {for_person or policy.person(person)}'s Run from the page") if asked else \
+            how = (" --watch", f", on {whose}'s Run from the page") if asked else \
                 (" --auto", f", under the standing consent line `{line}`") if line else ("", "")
             if how[0]:
                 say("  Running it: " + ("its person asked on the page." if asked else f"`{line}` runs it."))
             elif ask is None or ask("  Type yes to run it here, or press Enter to leave it: ").strip().lower() != "yes":
-                out.append(Outcome(ref, "skipped"))
-                continue
+                return Outcome(ref, "skipped")
             got: list[tuple[dict[str, bytes], str | None]] = []
             try:
                 code, output = run(st["command"], keep=lambda where: got.append(collect(back, where))) if back else \
                     run(st["command"])
             except NoCheckout as e:
-                say(f"  Not run: no checkout could be made for it ({e}). Check that git works in your repository, "
-                    "then run this again.")
-                end(Outcome(ref, "refused", why=f"no checkout could be made for it ({e})"))
-                continue
+                return refused(ref, f"no checkout could be made for it ({e}). Check that git works in your "
+                                    "repository, then run this again.", f"no checkout could be made for it ({e})")
             if output.strip():
                 say(output.rstrip())               # here only: never posted
             matched = None if not st.get("expected") else st["expected"] in output
@@ -441,13 +436,10 @@ def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | Non
                 ok, unsent = False, unsent or "the runner could not read what it sends back"
         else:
             word = st.get("reply") or "done"
-            if ask is None:                         # a step with no command is a person's hand: never run unasked
-                out.append(Outcome(ref, "skipped"))
-                continue
-            answer = ask(f"  Type {word} once you have done it, or press Enter to leave it: ")
-            if answer.strip().lower() != word.lower():
-                out.append(Outcome(ref, "skipped"))
-                continue
+            # a step with no command is a person's hand: never run unasked
+            if ask is None or ask(f"  Type {word} once you have done it, or press Enter to leave it: "
+                                  ).strip().lower() != word.lower():
+                return Outcome(ref, "skipped")
             ok, code, matched, how = True, None, None, ("", "")
             files, unsent = {}, None
         sent = None
@@ -455,9 +447,8 @@ def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | Non
             if ok and files:                    # the request's own: its agent reads its own issue
                 target, names = str(st.get("request") or ref), named(list(files))
                 try:
-                    board.comment_files(target, f"/note {ref} sent back {names} from "
-                                        f"{for_person or policy.person(person)}'s machine, after its command worked.",
-                                        files)
+                    board.comment_files(target, f"/note {ref} sent back {names} from {whose}'s machine, after its "
+                                        "command worked.", files)
                     sent = f"It sent back {names} to {target}."
                 except WritesOff:
                     raise
@@ -472,10 +463,10 @@ def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | Non
             say(f"  Your board connection does not post yet (`writes: true` in connections.yml), so " + (
                 "what it sends back was not sent: turn writes on, then run it again." if ok and files else
                 f"reply on {ref} yourself: {text.splitlines()[0]}"))
-            end(Outcome(ref, "unposted", code, matched, why="your board connection does not post yet"))
-            continue
+            return Outcome(ref, "unposted", code, matched, why="your board connection does not post yet")
         except Exception as e:
-            end(Outcome(ref, "unposted", code, matched, why=f"the board did not take its reply ({type(e).__name__})"))
+            end(Outcome(ref, "unposted", code, matched, why=f"the board did not take its reply ({type(e).__name__})"),
+                mark is not None)
             raise
         say(f"  Replied on {ref}: {text.splitlines()[0]}")
         if ok and offers(board, "issues"):
@@ -483,5 +474,9 @@ def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | Non
                 board.close_step(ref)           # the reply closed it on the ledger; the board shows it done too
             except Exception as e:              # the reply is posted and the ledger closed it: only the board lags
                 say(f"  The board kept {ref} open ({type(e).__name__}): move it to done there.")
-        end(Outcome(ref, "ok" if ok else "failed", code, matched, why=unsent))
+        return Outcome(ref, "ok" if ok else "failed", code, matched, why=unsent)
+
+    for st in steps:
+        mark = wanted.get(st["ref"].upper()) if runs is not None else None
+        end(one(st, mark), mark is not None)
     return out

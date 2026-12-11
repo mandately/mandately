@@ -458,7 +458,7 @@ def test_mand_ready_signin_proves_the_sign_in_and_keeps_it_beside_the_whole_chec
     lines, failed_ = ready.signins(state, refused, at + timedelta(hours=1))
     assert failed_ is True and lines[0].startswith("missing  Claude Code's sign-in: Claude refused the daemon's "
                                                    "sign-in (401)")
-    assert lines[1] == ready.SIGN_IN                                          # the fix
+    assert lines[1] == ready.READY["signin:refused"]                                          # the fix
 
 
 def test_mand_ready_signin_where_no_daemon_runs_spends_nothing_and_keeps_nothing(daemon, tmp_path):

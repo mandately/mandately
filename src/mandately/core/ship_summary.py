@@ -40,7 +40,8 @@ def _ref(change: Row) -> str:
     return change.id.removeprefix("git:")
 
 
-def _day(at: datetime) -> str:
+def at_time(at: datetime) -> str:
+    """A time as the ship texts say it: 16 November 09:11 UTC."""
     at = at.astimezone(timezone.utc)
     return f"{at.day} {at:%B %H:%M} UTC"
 
@@ -125,7 +126,7 @@ def _named(what: str, paths: list[str]) -> str:
 
 def _look_line(x: dict) -> str:
     said = [f"`{y['word']}` by {y['by']}" + (f"'s deputy, {y['deputy']}," if y["deputy"] else "")
-            + f" on {y['on']}, {_day(datetime.fromisoformat(y['at']))}" for y in x["looks"]]
+            + f" on {y['on']}, {at_time(datetime.fromisoformat(y['at']))}" for y in x["looks"]]
     head = x["request"] if x["request"] == x["change"] else f"{x['request']} ({x['change']})"
     if not said:
         return f"{head}: no reply to its look yet" + (f", {x['open']} open" if x["open"] else "")
@@ -152,7 +153,7 @@ def lines(s: dict) -> list[str]:
     said = (f"in the last {e['days']} days, {e['escaped']} of {e['merged']} merged changes came back: {_some(came)}"
             if came else f"no change merged in the last {e['days']} days came back ({e['merged']} merged)")
     deps = [f"{d['person']}'s deputy was set back"
-            + (f" {_day(datetime.fromisoformat(d['at']))}" if d.get("at") else "")
+            + (f" {at_time(datetime.fromisoformat(d['at']))}" if d.get("at") else "")
             + (f": {d['why']}" if d.get("why") else "")
             + {"changed": ", and acts again since its row in people.yml changed",
                "gone": ", and people.yml names no deputy for them now"}.get(d.get("stands"), "")
@@ -164,5 +165,5 @@ def lines(s: dict) -> list[str]:
 
 def text(s: dict) -> str:
     """The summary as a ship ask's details: its lines under one heading line that says when the ledger was read."""
-    at = f" at {_day(datetime.fromisoformat(s['at']))}" if s.get("at") else ""
+    at = f" at {at_time(datetime.fromisoformat(s['at']))}" if s.get("at") else ""
     return f"What this `ship` deploys, as the ledger read{at}:\n" + "\n".join(lines(s))

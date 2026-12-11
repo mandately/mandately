@@ -880,6 +880,27 @@ def test_changed_names_a_new_job_on_main_and_its_own_code(merged, monkeypatch):
     assert changed() == "its own code changed"
 
 
+def test_changed_names_a_new_job_when_another_rules_file_is_newer_than_the_worker(merged):
+    """STK-5258: a worker reads the rules with the code it started with. Once lifecycle.yml held what only a newer
+    Mandately reads, the whole rules no longer read, and a job merged since waited 3 hours for a change to the worker's
+    own code."""
+    args = cli.parser().parse_args(["-C", str(merged), "schedule", "--with", "hatchet"])
+    changed = schedule_cli._changed(args, merged, schedule_cli._jobs(args, merged))
+    sh(merged, "git", "checkout", "--quiet", "-B", "main", "origin/main")
+    rules = merged / ".mandately"
+    lines = (rules / "lifecycle.yml").read_text().splitlines(keepends=True)
+    at = next(i for i, line in enumerate(lines) if line.startswith("format:"))
+    lines[at] = "format: 999\n"                         # a layout only a newer Mandately reads
+    (rules / "lifecycle.yml").write_text("".join(lines))
+    (rules / "schedule.yml").write_text("jobs:\n  lean-docker:\n    every: hour\n    run: mand --version\n")
+    sh(merged, "git", "add", ".mandately")
+    sh(merged, "git", "commit", "--quiet", "-m", "lean-docker, and rules only a newer Mandately reads")
+    sh(merged, "git", "push", "--quiet", "origin", "HEAD:main")
+    with pytest.raises(local.CliError):
+        schedule_cli._jobs(args, merged)                # the whole rules: refused by this code
+    assert "lean-docker new" in changed()
+
+
 def test_remove_and_timers_drop_the_jobs_a_worker_held(merged, system, capsys):
     """A worker's held jobs, left on the ledger after it was removed, would name every later job as one it lacks."""
     args = cli.parser().parse_args(["-C", str(merged), "schedule"])

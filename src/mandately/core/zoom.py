@@ -54,7 +54,11 @@ are. One held back is still recorded, and posted on the first pass that may post
 - Cost passes its line: a task's runs past its budget's `task` cap ask once already (core.spend). Nothing is added; the
   inbox marks that ask `cost`.
 - Rework passes its line: an item had rework when the Reviewer asked for changes on it or a review asked for changes
-  on its pull request, it went back into review a second time, or it was reopened (`rework`). With playbooks.yml
+  on its pull request, it went back into review a second time, or it was reopened (`rework`), by a person or a role:
+  the repeats loop opening a request again for its class is no rework (`_own_reopens`, STK-5330). Only work counts
+  (`work_of`): a playbook's requests and the items planned under them, each by its own playbook, else its request's,
+  never the pack's default for an item that has none (STK-5330: build items counted as `change` under an `epic`). An
+  ask's own issue, a step and host-session work are no playbook's items. With playbooks.yml
   `zoom.rework`, a playbook's rate over its last `window` closed items that passes its line asks once per crossing, on
   the control issue (core.control), else on the item that crossed it. Its reply `zoom` reads each plan change of that
   playbook's items while a crossing stands; `ok` changes nothing. A reply stands for its playbook up to the rate it
@@ -76,6 +80,7 @@ the shadow read `would_ask`; `reads` gives the reads by depth and zoom.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -203,13 +208,16 @@ def unit_of(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] | 
     return Unit(kind, key, tuple(items), own, klass, sum(counts.values()), zoom)
 
 
+def book_name(row: Row, policy: PolicySet, ledger: Ledger) -> str:
+    """The name of the item's playbook: its own, else the nearest one above it in its own work (its request's), else
+    the pack's `default`; "" for none."""
+    return book_of(next((r.data["playbook"] for r in checks._own(checks._lineage(row, ledger))
+                         if r.data.get("playbook")), None), policy.playbooks)
+
+
 def playbook_of(row: Row, policy: PolicySet, ledger: Ledger) -> Playbook | None:
-    """The item's playbook, else the nearest one above it, else the pack's `default`; None for one the pack does not
-    name."""
-    name = next((r.data["playbook"] for r in checks._own(checks._lineage(row, ledger)) if r.data.get("playbook")),
-                None)
-    name = book_of(name, policy.playbooks)
-    return policy.playbooks.playbooks.get(name) if policy.playbooks and name else None
+    """The item's playbook (`book_name`); None for one the pack does not name."""
+    return policy.playbooks.playbooks.get(book_name(row, policy, ledger)) if policy.playbooks else None
 
 
 def is_class(zoom: tuple[str, ...], policy: PolicySet) -> bool:
@@ -425,8 +433,8 @@ def runs_by_phase(policy: PolicySet, ledger: Ledger, register: list[Role]) -> di
 
 def rework(row: Row, policy: PolicySet, ledger: Ledger, changes: dict[str, list[Row]] | None = None) -> tuple[str, ...]:
     """The rework the item had, each signal once: `changes` (the Reviewer asked for changes, or a review on its pull
-    request did), `review again` (it went back into review a second time) and `reopened`. () for none. The one
-    definition every read of rework takes."""
+    request did), `review again` (it went back into review a second time) and `reopened` (by anyone but the repeats
+    loop, `_own_reopens`). () for none. The one definition every read of rework takes."""
     changes = _changes(ledger) if changes is None else changes
     ts = engine.history(row.id, ledger)
     review = policy.state_for(REVIEW_STATUS) or REVIEW_STATUS
@@ -436,14 +444,39 @@ def rework(row: Row, policy: PolicySet, ledger: Ledger, changes: dict[str, list[
         out.append("changes")
     if sum(1 for t in ts if t.to_state == review and t.from_state != review) >= 2:
         out.append("review again")
-    if row.data.get("reopened"):
+    if int(row.data.get("reopened") or 0) > _own_reopens(ledger).get(_key(row).upper(), 0):
         out.append("reopened")
     return tuple(out)
 
 
+def _own_reopens(ledger: Ledger) -> Counter:
+    """How often the repeats loop opened each request again for its class (core.repeats: `findings.repeat_reopened`,
+    and `findings.repeat_refused`, a close it moved back), by the request's key: the engine counts each move back from
+    a close in `reopened`, and these are Mandately's own, no rework."""
+    from mandately.core import repeats     # it reads this module's neighbours: imported when read
+    return read_side.memo(ledger, "zoom.own_reopens", lambda: Counter(
+        str(r.data.get("issue")).upper() for r in read_side.peek(ledger, repeats.KIND)
+        for t in ledger.transitions(r.id) if t.rule in (repeats.REOPENED, repeats.REFUSED)))
+
+
+def work_of(row: Row, policy: PolicySet, ledger: Ledger) -> str:
+    """The playbook whose work the issue is, for the rework read: a request's or an item's playbook (`book_name`: an
+    item with none of its own takes its request's). "" for an ask's own issue, a step or host-session work, which no
+    playbook plans: core.intake's route, read through the pack's marks (`asks.is_issue`, `is_host`)."""
+    return "" if intake.kind_of(row) not in ("request", "item") or asks.is_issue(row, policy) or \
+        policy.is_host(row.data) else book_name(row, policy, ledger)
+
+
+def _works(policy: PolicySet, ledger: Ledger) -> dict[str, str]:
+    """Each board row's `work_of`, by its id."""
+    return read_side.kept(ledger, "zoom.works", policy, lambda: {r.id: work_of(r, policy, ledger)
+                                                                 for r in _boards(ledger)})
+
+
 def _closed(playbook: str, policy: PolicySet, ledger: Ledger) -> list[Row]:
-    """The playbook's closed items, in the order they closed."""
-    return sorted((r for r in _boards(ledger) if r.closed is not None and book_of(r.data.get("playbook"), policy.playbooks) == playbook),
+    """The playbook's closed work (`work_of`), in the order it closed."""
+    works = _works(policy, ledger)
+    return sorted((r for r in _boards(ledger) if r.closed is not None and works[r.id] == playbook),
                   key=lambda r: (r.closed, r.id))
 
 
@@ -463,9 +496,11 @@ def _over(k: int, window: int, line: float, policy: PolicySet) -> bool:
 
 def _asked_at(playbook: str, policy: PolicySet, ledger: Ledger) -> dict[str, Row]:
     """The playbook's items by the event id a rework crossing at each asks under (`_rework`): an ask is found by its
-    whole id, never by reading the playbook or the item back out of it (STK-3335)."""
+    whole id, never by reading the playbook or the item back out of it (STK-3335). An ask from before STK-5330 named
+    any issue by its own playbook, else the pack's default, and its answer still stands."""
+    works = _works(policy, ledger)
     return {f"{REWORK}{playbook}:{_key(r)}": r for r in _boards(ledger)
-            if book_of(r.data.get("playbook"), policy.playbooks) == playbook}
+            if playbook in (works[r.id], book_of(r.data.get("playbook"), policy.playbooks))}
 
 
 def answered(playbook: str, policy: PolicySet, ledger: Ledger) -> Row | None:

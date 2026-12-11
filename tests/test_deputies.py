@@ -809,6 +809,16 @@ def test_a_deputys_comment_with_no_word_on_its_ask_is_a_left_act_and_anywhere_el
         "- WX-1: left for ann: This changes .github/workflows/ci.yml, which needs Ann's own push.")
 
 
+def test_stk_5303_a_comment_a_tool_posted_on_its_ask_is_no_left_act(tmp_path):
+    """A plan, a matrix, a draft or an ask the deputy posts through Mandately's tools is the tool's, never a decline."""
+    from mandately.core import asks, plans
+    pol, led, board, row = deputy_ask(tmp_path)
+    for n, mark in enumerate((plans.MARK, plans.MATRIX_MARK, plans.DRAFT_MARK, asks.TOOL_MARK)):
+        e = said(row.data["child"], f"Plan for WX-1, in order:\n1. WX-1 for Lander\n\n{mark}", 5 + n)
+        assert deputies.stand_in(e, pol, led) is e
+    assert list(led.rows(kind="deputy")) == [] and led.get(row.id).closed is None
+
+
 def test_a_decline_said_before_the_watch_read_it_is_caught_once_from_the_asks_history(tmp_path):
     pol, led, board, row = deputy_ask(tmp_path)
     child, reads = row.data["child"], []
@@ -864,3 +874,34 @@ def test_what_a_deputy_did_reads_each_ask_in_its_state_newest_first(tmp_path):
     later = deputies.record(pol, led, "ann", at(20) + deputies.SHOWN)   # past the week: only what still waits
     assert [(x.state, x.ask.refs[0]) for x in later] == [("left", "board:WX-3"), ("refused", "board:WX-2"),
                                                          ("with", "board:WX-4")]
+
+
+def test_stk_5242_route_says_why_an_ask_stays_off_the_deputy_and_routed_is_its_deputy(tmp_path):
+    """core.deputies `route`: the deputy an ask goes to, or why it stays with its person, which the Inbox shows on the
+    ask's card (`kept_from`): a word only a person gives, class A, a scope line that covers a `never_deputy` path
+    (named), a consent outside the standing consent, or the deputy set back. `routed` is its first half."""
+    pol = rules(tmp_path)
+    s = tmp_path / ".mandately" / "sensitive.yml"
+    s.write_text(s.read_text() + 'never_deputy:\n  - "wx/api:src/admin/*"\n')
+    pol = policy.load(tmp_path / ".mandately")
+    led = SQLiteLedger()
+    POL[:] = [pol]
+    filed(led, "WX-1", "scope: wx/api:src/a.py")
+    filed(led, "WX-2", "scope: wx/api:docs/a.md")
+    filed(led, "WX-3", "scope: wx/api:src/*")
+    d = deputies.of_person(pol, "ann")
+    cases = {("release", "C", "WX-1"): None,
+             ("ship", "C", "WX-1"): "it asks for `ship`, a word only a person gives",
+             ("release", "A", "WX-1"): "it is class A work, the highest, whose words are always a person's",
+             ("release", "C", "WX-2"): "`scope: wx/api:docs/a.md` is outside its person's standing consent",
+             ("release", "C", "WX-3"): "WX-3's consent has `scope: wx/api:src/*`, which covers a path only a person "
+                                       "agrees to (sensitive.yml `never_deputy`, or the rules' power files)"}
+    for (needs, klass, key), why in cases.items():
+        assert deputies.route(pol, led, "ann", needs, klass, key) == (d if why is None else None, why), key
+        assert deputies.routed(pol, led, "ann", needs, klass, key) == (d if why is None else None)
+    assert deputies.route(pol, led, "bea", "release", "C", "WX-1") == (None, None)      # nobody stands for her
+    led.set_mark(deputies.BACK + "ann", json.dumps({"at": at(5).isoformat(), "why": "ann's `hold` on WX-1.",
+                                                    "row": d.text()}))
+    assert deputies.route(pol, led, "ann", "release", "C", "WX-1") == (None, (
+        "the deputy was set back after an escape (ann's `hold` on WX-1) until its row in people.yml changes"))
+

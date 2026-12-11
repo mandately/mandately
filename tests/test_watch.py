@@ -104,8 +104,11 @@ def started() -> Board:
 
 
 def a_pass(pol: policy.PolicySet, writes: Writes | None) -> tuple[watch.PassResult, Board, SQLiteLedger]:
+    """A pass over the started issue, then one with no event of it, which tells its filing's notice (core.intake
+    `post`, STK-5343): the first pass's result, with the comments both posted."""
     board, led = started(), SQLiteLedger()
     res = watch.run_once(pol, led, board, start=T0 - timedelta(minutes=5), now=mins(10), writes=writes)
+    res.intake.commented += watch.run_once(pol, led, board, now=mins(11), writes=writes).intake.commented
     return res, board, led
 
 

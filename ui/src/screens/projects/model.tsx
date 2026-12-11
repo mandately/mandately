@@ -2,13 +2,13 @@
 // as the list counts it, a project's health read from its outcome items (never typed), its next named event, and the
 // change a person gives on the page (the list, the zoom, a move), kept on the ledger as their word.
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/kit/controls";
 import type { Kept } from "@/kit/page";
 import { Hint, IssueRef, Row, type Rule } from "@/kit/parts";
 import { toasts } from "@/kit/overlays";
 import { api } from "@/lib/api";
 import type { Obj } from "@/lib/obj";
+import { useInPlace } from "@/lib/query";
 import { clockOf, dayOf, pluralOf } from "@/lib/words";
 
 export type Phase = { name: string; on: boolean; state: string; optional?: boolean };
@@ -39,6 +39,11 @@ export type Data = Kept & { read: boolean; projects: Project[]; stages: Stage[];
   week?: { since: string; until: string; runs: number; cost: number; unpriced: number; currency: string; rule: Rule };
   rules?: { stages?: Rule; change?: Rule; moved?: Rule; item?: Rule; matrix?: Rule; zoom?: Rule; burnup?: Rule; week?: Rule;
     checks?: Record<string, Rule> } };
+
+/** A change to a project's list, as its line says it. */
+export const changeTitle = (c: Project["changes"][number]) => c.rule === "outcomes.agreed" ? (c.by ? `${c.by} agreed the list` : "The list was agreed")
+  : c.rule === "projects.dropped" ? "A change from this page was not written"
+  : c.by ? `${c.by} changed the list on this page` : "The list changed on the board";
 
 export const PLAYBOOKS_DOCS = "https://mandately.dev/reference/rules/playbooks#projects-on-your-board";
 export const RECORDS = "Mandately records the move on its next pass.";
@@ -120,17 +125,11 @@ export function waitSaid(w: string): React.ReactNode {
 // A change to the project, kept as the person's word: a toast says it was said, as a word's does (kit/word.tsx), the
 // control shows its new state, and the project is read again, which says what waits for the next pass.
 export function useProjectChange(said: (at: string) => [string, string], onDone: (at: string) => void) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (body: Obj) => api<{ at: string }>("/api/project", body),
-    meta: { inPlace: true },
-    onSuccess: (r) => {
-      const [title, description] = said(clockOf(r.at));
-      toasts.add({ title, description });
-      onDone(r.at);
-      void client.invalidateQueries({ queryKey: ["/api/projects"] });
-    },
-  });
+  return useInPlace((body: Obj) => api<{ at: string }>("/api/project", body), (r) => {
+    const [title, description] = said(clockOf(r.at));
+    toasts.add({ title, description });
+    onDone(r.at);
+  }, ["/api/projects"]);
 }
 
 // --- a change to the list or the zoom, as the person's word (STK-3106): its button, then the change and its

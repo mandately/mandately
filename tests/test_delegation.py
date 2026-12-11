@@ -357,8 +357,9 @@ def test_d_work_the_rows_never_propose_waits_in_the_releasers_inbox(tmp_path):
     run(pol, led, b, 25)
     at = T0 + timedelta(minutes=25)
     assert [r.id for r in intake.waiting_release(pol, led, BO, at)] == ["board:WX-1"]
-    got = inbox(pol, led, BO)
+    got = inbox(pol, led, ANN)                                            # the ask was given to the owner (`to`)
     assert [a["issue"] for a in got.data["asks"]] == ["WX-2"] and [r["issue"] for r in got.data["releases"]] == ["WX-1"]
+    assert inbox(pol, led, BO).data["asks"] == []                         # hers alone, STK-5443
     # a person's `release` starts WX-1, and it leaves the inbox
     b.add("issue.comment", 30, "WX-1", Actor(BO, "Bo", "person"), text="release")
     run(pol, led, b, 35)

@@ -393,7 +393,7 @@ def test_each_field_of_ship_yml_makes_its_one_line(tmp_path, key, value, lines):
 
 def test_each_columns_own_default_is_what_the_loader_reads_and_a_row_draws_it(tmp_path):
     """Review 1: a row's column the loader fills where the row leaves it out (core/policy.py `_ship`) draws that value as
-    Mandately's own default (cli/page.py `COLUMN_DEFAULTS`), and the value is the loader's."""
+    Mandately's own default (core/origins.py `COLUMN_DEFAULTS`), and the value is the loader's."""
     from mandately.cli import page
     read = policy._ship("planes: {p: {paths: [x/*]}}\nsmoke: [{url: 'https://a.test/'}]\ncandidate: [{wait_min: 5}]\n"
                         "deploy: {steps: [{job: deploy, is: success}]}\n", {policy.ALONE, "owner"})

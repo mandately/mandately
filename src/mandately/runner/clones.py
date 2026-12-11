@@ -34,7 +34,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from mandately.adapters import gitwork
 
@@ -87,33 +87,26 @@ class Clones:
         """Is commit `sha` on one of `issue`'s agent branches in a clone of one of `repos`? Its branches are fetched
         into the Lander's own repository first. Raises RuntimeError when git cannot read a clone that has them."""
         found = Found()
-        for folder in self.folders:
-            for repo in repos:
-                clone = folder / repo.rsplit("/", 1)[-1]
-                if not ((clone / ".git").exists() or (clone / "HEAD").is_file()):
-                    continue
-                own = self._own(repo)
-                cfg = self._trust(own, clone, clone / ".git")
-                refs = {ref: head for head, ref in _listed(own, clone, cfg)}
-                mine = sorted(r for r in refs if _issue_of(r) == issue.upper())
-                if not mine:
-                    continue
-                found.branches += [r.removeprefix("refs/heads/") for r in mine]
-                ns = f"{OWN}/{hashlib.sha1(str(clone).encode()).hexdigest()[:12]}"
-                specs = [f"+{r}:{ns}/{r.removeprefix('refs/')}" for r in mine]
-                specs += [f"+{BASE}:{ns}/base"] if BASE in refs else []
-                _fetch(own, clone, specs, cfg)
-                if _git(own, "cat-file", "-e", f"{sha}^{{commit}}", check=False, config=cfg).returncode:
-                    continue                            # not in this clone
-                if BASE in refs and landed(own, sha, f"{ns}/base", cfg):
-                    found.on_main = True
+        for repo, clone, own, cfg, ns in self._clones(repos):
+            refs = {ref: head for head, ref in _listed(own, clone, cfg)}
+            mine = sorted(r for r in refs if _issue_of(r) == issue.upper())
+            if not mine:
+                continue
+            found.branches += [r.removeprefix("refs/heads/") for r in mine]
+            specs = [f"+{r}:{ns}/{r.removeprefix('refs/')}" for r in mine]
+            specs += [f"+{BASE}:{ns}/base"] if BASE in refs else []
+            _fetch(own, clone, specs, cfg)
+            if not _has(own, sha, cfg):
+                continue                                # not in this clone
+            if BASE in refs and landed(own, sha, f"{ns}/base", cfg):
+                found.on_main = True
+                return found
+            for r in mine:
+                if _ancestor(own, sha, f"{ns}/{r.removeprefix('refs/')}", cfg):
+                    found.repo, found.source, found.branch = repo, own, r.removeprefix("refs/heads/")
+                    found.base = f"{ns}/base" if BASE in refs else None
+                    found.author = _git(own, "log", "-1", "--format=%ae", sha, config=cfg).stdout.strip() or None
                     return found
-                for r in mine:
-                    if _ancestor(own, sha, f"{ns}/{r.removeprefix('refs/')}", cfg):
-                        found.repo, found.source, found.branch = repo, own, r.removeprefix("refs/heads/")
-                        found.base = f"{ns}/base" if BASE in refs else None
-                        found.author = _git(own, "log", "-1", "--format=%ae", sha, config=cfg).stdout.strip() or None
-                        return found
         return found
 
     def heads(self, issue: str, repos: list[str], agent: str) -> dict[str, dict[str, str]]:
@@ -127,25 +120,17 @@ class Clones:
         Raises RuntimeError when git cannot read a clone."""
         out: dict[str, dict[str, str]] = {}
         mine = branch_name(agent)
-        for folder in self.folders:
-            for repo in repos:
-                clone = folder / repo.rsplit("/", 1)[-1]
-                if not ((clone / ".git").exists() or (clone / "HEAD").is_file()):
-                    continue
-                own = self._own(repo)
-                cfg = self._trust(own, clone, clone / ".git")
-                listed = _listed(own, clone, cfg)
-                base = next((head for head, ref in listed if ref == BASE), None)
-                theirs = [(head, ref) for head, ref in listed
-                          if _issue_of(ref) == issue.upper() and _agent_of(ref) == mine and head != base]
-                if base and theirs and any(_git(own, "cat-file", "-e", f"{h}^{{commit}}", check=False,
-                                                config=cfg).returncode for h in (base, *(h for h, _ in theirs))):
-                    ns = f"{OWN}/{hashlib.sha1(str(clone).encode()).hexdigest()[:12]}"
-                    _fetch(own, clone, [f"+{BASE}:{ns}/base", *(f"+{r}:{ns}/{r.removeprefix('refs/')}"
-                                                                for _, r in theirs)], cfg)
-                for head, ref in theirs:
-                    if not (base and landed(own, head, base, cfg)):
-                        out.setdefault(repo, {})[ref.removeprefix("refs/heads/")] = head
+        for repo, clone, own, cfg, ns in self._clones(repos):
+            listed = _listed(own, clone, cfg)
+            base = next((head for head, ref in listed if ref == BASE), None)
+            theirs = [(head, ref) for head, ref in listed
+                      if _issue_of(ref) == issue.upper() and _agent_of(ref) == mine and head != base]
+            if base and theirs and not all(_has(own, h, cfg) for h in (base, *(h for h, _ in theirs))):
+                _fetch(own, clone, [f"+{BASE}:{ns}/base", *(f"+{r}:{ns}/{r.removeprefix('refs/')}"
+                                                            for _, r in theirs)], cfg)
+            for head, ref in theirs:
+                if not (base and landed(own, head, base, cfg)):
+                    out.setdefault(repo, {})[ref.removeprefix("refs/heads/")] = head
         return out
 
     def strays(self, found: Found, sha: str, covers: Callable[[str], bool] | None) -> list[str]:
@@ -165,16 +150,8 @@ class Clones:
         4532, 4603, STK-2862 twice, 4621; recovering the lost lines cost STK-4664, STK-4717 and STK-4765). Before, the
         range's other commits counted only without a scope. New: the control plane had no stray check. Why an older
         main counts: main changed a copied file again before the check read it, and the copy was named (STK-4862)."""
-        if found.source is None or found.base is None:
-            return []
-        cfg = self.into / "gitconfig"         # as `find` wrote it: it names `found.source`
-        runtime, other = _carried(found.source, f"{found.base}..{sha}", cfg)
-        if not runtime - other:
-            return []
-        moved = set(_git(found.source, "diff", "--no-renames", "--name-only", found.base, sha,
-                         config=cfg).stdout.splitlines())
-        named = sorted(p for p in (runtime - other) & moved if not (covers is not None and covers(p)))
-        echo = echoes_main(found.source, sha, found.base, named, cfg) if named else set()
+        named = sorted(p for p in self._runtime_only(found, sha) if not (covers is not None and covers(p)))
+        echo = echoes_main(found.source, sha, found.base, named, self.into / "gitconfig") if named else set()
         return [p for p in named if p not in echo]
 
     def main_echoes(self, found: Found, sha: str) -> list[str]:
@@ -184,13 +161,8 @@ class Clones:
         file the builder's own commits changed, a revert to an older main included, is the change's. core.lander keeps
         them on the change it lands, and the look's fingerprint leaves them out (core.engine `change_of`). [] without the
         base; nothing is fetched."""
-        if found.source is None or found.base is None:
-            return []
-        cfg = self.into / "gitconfig"         # as `find` wrote it: it names `found.source`
-        runtime, other = _carried(found.source, f"{found.base}..{sha}", cfg)
-        moved = _git(found.source, "diff", "--no-renames", "--name-only", found.base, sha, config=cfg).stdout
-        paths = sorted((runtime - other) & set(moved.splitlines()))
-        return sorted(echoes_main(found.source, sha, found.base, paths, cfg)) if paths else []
+        paths = sorted(self._runtime_only(found, sha))
+        return sorted(echoes_main(found.source, sha, found.base, paths, self.into / "gitconfig")) if paths else []
 
     def without_echoes(self, found: Found, sha: str, echoes: list[str]) -> tuple[str, list[str]]:
         """(the head, the commits taken out) of the branch `found` holds `sha` on (`find`) without its commits in
@@ -256,12 +228,8 @@ class Clones:
         holds `sha` on (`find`): a run's branch left behind a head the change moved to (core.reactions `_behind`, K19).
         A head the Lander's repository lacks (an update the forge made) is passed by. None without `found`'s copy;
         nothing is fetched."""
-        if found.source is None:
-            return None
         cfg = self.into / "gitconfig"         # as `find` wrote it: it names `found.source`
-        return next((h for h in heads if h != sha and not _git(found.source, "cat-file", "-e", f"{h}^{{commit}}",
-                                                               check=False, config=cfg).returncode
-                     and _ancestor(found.source, sha, h, cfg)), None)
+        return next((h for h in self._held(found, sha, heads) if _ancestor(found.source, sha, h, cfg)), None)
 
     def carried_past(self, found: Found, sha: str, heads: list[str]) -> str | None:
         """The first of `heads` (commits of the issue's open change) that `sha` descends from by a board runtime's own
@@ -270,14 +238,41 @@ class Clones:
         builder's own since (its fix after a `changes` round, its merge of main after a conflict) makes `sha` the
         builder's new head, and None. A head the Lander's repository lacks is passed by. None without `found`'s copy;
         nothing is fetched."""
-        if found.source is None:
-            return None
         cfg = self.into / "gitconfig"         # as `find` wrote it: it names `found.source`
-        return next((h for h in heads if h != sha and not _git(found.source, "cat-file", "-e", f"{h}^{{commit}}",
-                                                               check=False, config=cfg).returncode
-                     and _ancestor(found.source, h, sha, cfg)
+        return next((h for h in self._held(found, sha, heads) if _ancestor(found.source, h, sha, cfg)
                      and all(t.startswith(RUNTIME) for t in _git(found.source, "log", "--format=%s", f"{h}..{sha}",
                                                                  config=cfg).stdout.splitlines())), None)
+
+    def _clones(self, repos: list[str]) -> Iterator[tuple[str, Path, Path, Path, str]]:
+        """(repo, the clone, the Lander's own repository for it, the git config that trusts both, the clone's own refs'
+        namespace there) for each clone of `repos` under `folders`, in turn: `find`'s and `heads`' walk."""
+        for folder in self.folders:
+            for repo in repos:
+                clone = folder / repo.rsplit("/", 1)[-1]
+                if not ((clone / ".git").exists() or (clone / "HEAD").is_file()):
+                    continue
+                own = self._own(repo)
+                yield (repo, clone, own, self._trust(own, clone, clone / ".git"),
+                       f"{OWN}/{hashlib.sha1(str(clone).encode()).hexdigest()[:12]}")
+
+    def _held(self, found: Found, sha: str, heads: list[str]) -> Iterator[str]:
+        """Each of `heads` but `sha` that the Lander's repository holds, on the branch `found` holds `sha` on (`find`),
+        in turn: none without `found`'s copy (`behind`, `carried_past`)."""
+        cfg = self.into / "gitconfig"
+        return (h for h in heads if found.source is not None and h != sha and _has(found.source, h, cfg))
+
+    def _runtime_only(self, found: Found, sha: str) -> set[str]:
+        """The files a board runtime's own commits in `<base>..<sha>` changed and no other commit there did, whose
+        content at `sha` differs from the base's, on the branch `found` holds `sha` on (`find`): none without the base
+        (`strays`, `main_echoes`)."""
+        if found.source is None or found.base is None:
+            return set()
+        cfg = self.into / "gitconfig"         # as `find` wrote it: it names `found.source`
+        runtime, other = _carried(found.source, f"{found.base}..{sha}", cfg)
+        if not runtime - other:
+            return set()
+        return (runtime - other) & set(_git(found.source, "diff", "--no-renames", "--name-only", found.base, sha,
+                                            config=cfg).stdout.splitlines())
 
     def _own(self, repo: str) -> Path:
         """The Lander's own bare repository for `repo`, made on first use: no hooks, nothing of an agent's."""
@@ -354,6 +349,11 @@ def _listed(own: Path, clone: Path, config: Path) -> list[tuple[str, str]]:
 def _fetch(own: Path, clone: Path, specs: list[str], config: Path) -> None:
     _git(own, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", str(clone),
          *specs, config=config)
+
+
+def _has(own: Path, sha: str, config: Path) -> bool:
+    """Does the repository `own` hold the commit `sha`?"""
+    return not _git(own, "cat-file", "-e", f"{sha}^{{commit}}", check=False, config=config).returncode
 
 
 def _ancestor(own: Path, sha: str, ref: str, config: Path) -> bool:

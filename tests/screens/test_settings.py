@@ -23,6 +23,8 @@ from mandately.core import policy
 from mandately.core.ledger import SCHEMA_VERSION, SQLiteLedger
 from mandately.core.schema import DIR as SCHEMAS
 from mandately.core import lines as core_lines
+from mandately.core import setup_check as core_setup_check
+from mandately.core import stack_reads
 from stack_page import (HISTORY_CONTROL, SCHEMES, WIDTHS, _call, _Frames, _git,  # noqa: F401 - fixtures
                         _lifecycle_edit, _listed, _shots, _slug, _team_rules, _until, form_at, made_weeks, on_laptop,
                         repo, scenario, scenario_files, server)
@@ -69,6 +71,17 @@ def settings_srv(tmp_path, monkeypatch, multica):  # noqa: F811
     yield srv
     srv.shutdown()
     srv.server_close()
+
+
+def test_the_pages_own_setup_check_runs_in_the_watchs_state_folder_or_a_scratch_one(tmp_path, monkeypatch):
+    """Without a `ready` of its own, the page runs cli/ready.py `check` (admin `_check`): in the watch's state folder,
+    or a scratch folder that goes when the check ends."""
+    ran = []
+    monkeypatch.setattr(ready_cli, "check", lambda root, state, env: ran.append((root, state, state.is_dir())) or
+                        STACK_CHECK)
+    assert admin._check(tmp_path, tmp_path / "state") == admin._check(tmp_path, None) == STACK_CHECK
+    (root, state, made), (_, scratch, there) = ran
+    assert (root, state, made, there, scratch.exists()) == (tmp_path, tmp_path / "state", False, True, False)
 
 
 @contextlib.contextmanager
@@ -130,13 +143,13 @@ def test_setup_check_names_the_piece_it_could_not_read_when_nothing_is_missing()
     from mandately.cli import settings
     at = "2026-11-19T12:00:00+00:00"
     silent = {"key": "multica", "label": "Multica", "state": "unread", "detail": "the board did not answer"}
-    d = settings.setup_check([{"at": at, "where": "host", "pieces": [silent]}])
+    d = core_setup_check.listed([{"at": at, "where": "host", "pieces": [silent]}])
     assert (d["have"], d["of"], d["first"]) == (0, 1, None)
     assert d["unread"]["key"] == "multica" and d["unread"]["rule"] == {"file": "connections.yml", "key": "board"}
     assert d["says"] == "The setup check could not read Multica."
     away = {"key": "signin", "label": "Claude Code's sign-in", "state": "unread", "detail": "no daemon runs on this machine",
             "reason": "no_daemon"}
-    d = settings.setup_check([{"at": at, "where": "stack", "pieces": [away]}])
+    d = core_setup_check.listed([{"at": at, "where": "stack", "pieces": [away]}])
     assert d["unread"] is None and d["says"] == "Nothing is missing."
 
 
@@ -155,7 +168,7 @@ def test_the_stack_reads_each_service_up_stopped_or_waiting_by_its_rule(tmp_path
     ago = lambda **kw: (NOW - timedelta(**kw)).isoformat()                       # noqa: E731
     kept = {"ledger": "postgres", "scheduler": {"beat": ago(minutes=1)},
             "dashboards": {"at": ago(minutes=5), "numbers": 120, "health": 1}}
-    d = settings.stack(kept, NOW - timedelta(minutes=15), LINKS, tmp_path, NOW)  # 15 minutes is not yet past 15
+    d = stack_reads.stack(kept, NOW - timedelta(minutes=15), LINKS, tmp_path, NOW)  # 15 minutes is not yet past 15
     assert [x["key"] for x in d["services"]] == ["postgres", "hatchet", "watch", "dashboards", "grafana"]   # mand up's
     assert _states(d) == {"postgres": "up", "hatchet": "up", "watch": "up", "dashboards": "up", "grafana": "address"}
     assert (d["up"], d["stopped"], d["start"], d["stop"]) == (4, [], "mand up", "mand up --stop")
@@ -172,7 +185,7 @@ def test_the_stack_reads_each_service_up_stopped_or_waiting_by_its_rule(tmp_path
 
     stopped = {"ledger": "postgres", "scheduler": {"beat": ago(minutes=20), "gap": {"since": ago(minutes=20)}},
                "dashboards": {"at": ago(minutes=31), "numbers": 120, "health": 1}}
-    d = settings.stack(stopped, NOW - timedelta(minutes=16), LINKS, tmp_path, NOW)
+    d = stack_reads.stack(stopped, NOW - timedelta(minutes=16), LINKS, tmp_path, NOW)
     assert d["stopped"] == ["hatchet", "watch", "dashboards"] and d["up"] == 1
     by = {x["key"]: x for x in d["services"]}
     assert by["watch"]["says"] == "Its last pass is more than 15 minutes old."      # schedule.yml limits.watch
@@ -180,17 +193,17 @@ def test_the_stack_reads_each_service_up_stopped_or_waiting_by_its_rule(tmp_path
     assert by["hatchet"]["since"] == ago(minutes=20)
     resumed = {**stopped, "scheduler": {"beat": ago(minutes=1), "gap": {"since": ago(minutes=20),
                                                                         "resumed": ago(minutes=1)}}}
-    assert _states(settings.stack(resumed, None, LINKS, tmp_path, NOW))["hatchet"] == "up"
+    assert _states(stack_reads.stack(resumed, None, LINKS, tmp_path, NOW))["hatchet"] == "up"
 
-    d = settings.stack({"ledger": "sqlite"}, None, {}, tmp_path, NOW)             # nothing kept yet: waiting
+    d = stack_reads.stack({"ledger": "sqlite"}, None, {}, tmp_path, NOW)             # nothing kept yet: waiting
     assert _states(d) == {"postgres": "not used", "hatchet": "waiting", "watch": "waiting", "dashboards": "waiting",
                           "grafana": "not named"}
-    d = settings.stack(None, None, LINKS, tmp_path, NOW, down=True)              # the ledger did not answer
+    d = stack_reads.stack(None, None, LINKS, tmp_path, NOW, down=True)              # the ledger did not answer
     assert _states(d)["postgres"] == "stopped" and d["stopped"] == ["postgres"]
 
     (tmp_path / "schedule.yml").write_text((policy.DEFAULT_PACK / "schedule.yml").read_text().replace(
         "  watch: 15 minutes ", "  watch: 5 minutes  "))                        # the team's own limit decides
-    assert _states(settings.stack(kept, NOW - timedelta(minutes=6), LINKS, tmp_path, NOW))["watch"] == "stopped"
+    assert _states(stack_reads.stack(kept, NOW - timedelta(minutes=6), LINKS, tmp_path, NOW))["watch"] == "stopped"
 
 
 def test_setup_check_reads_the_ledger_as_mand_ledger_says_it_and_the_stack_from_what_it_keeps(settings_srv, capsys,

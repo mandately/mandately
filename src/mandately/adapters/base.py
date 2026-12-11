@@ -91,6 +91,16 @@ class Refused(RuntimeError):
         super().__init__(f"{connection}: {ref} was not {what}: {why}")
 
 
+class Conflict(ValueError):
+    """A change that does not merge onto its base branch (`merged_tree`): `files` changed on both sides. A ValueError,
+    so a reader that only knows the change could not be merged reads it as before; core.minter reads the files, and
+    the Integrator's recovery job names them (STK-5233)."""
+
+    def __init__(self, why: str, files: Sequence[str] = ()) -> None:
+        super().__init__(why)
+        self.files = list(files)
+
+
 RUN_GOING = "going"     # NotStarted's kind: a re-run turned away because the run is still going
 
 
@@ -519,8 +529,20 @@ class Stream(Protocol):
         ...
 
 
+class SetProject(Protocol):
+    """`set_project`: a board that puts an issue in one of its projects, the project a request's filing lacked, from the
+    Planner's draft (core.tools `_draft`, STK-5446). A capability of its own, not a method of `issues`, so a board
+    written for 0.1.x that declares `issues` still passes `check_board`; on a board without it the project stays the
+    Planner's to set."""
+
+    def set_project(self, ref: str, project: str) -> None:
+        """Put the issue `ref` in the board project `project` (its name or id). ValueError for a project the board
+        lacks."""
+        ...
+
+
 CAPABILITIES: dict[str, type] = {"issues": Issues, "projects": Projects, "runs": Runs, "inbox": Inbox,
-                                 "agents": Agents, "stream": Stream}
+                                 "agents": Agents, "stream": Stream, "set_project": SetProject}
 # The writes of each capability; every other method of one is a read. Each raises WritesOff until writes are on.
 WRITES: dict[str, tuple[str, ...]] = {
     "issues": ("file_issue", "file_step", "set_metadata", "close_issue", "close_step", "move_issue", "reopen",
@@ -529,7 +551,8 @@ WRITES: dict[str, tuple[str, ...]] = {
     "runs": ("wake", "assign", "cancel_run", "rerun"),
     "inbox": ("archive", "unsubscribe", "unassign"),
     "agents": ("update_agent", "create_agent", "put_skill", "add_repositories", "add_mcp_server", "give_mcp_server"),
-    "stream": ()}
+    "stream": (),
+    "set_project": ("set_project",)}
 BOARD_WRITES = ("comment", *(w for ws in WRITES.values() for w in ws))     # every write a board may make
 # The members of the contract every board has, by part (Board's docstring): what conformance checks and what a board
 # that wraps another passes on (core.rerun `Gated`).
@@ -716,7 +739,8 @@ class MergedTree(Protocol):
     def merged_tree(self, repo: str, number: int, sha: str) -> tuple[BinaryIO, str, str] | None:
         """Change `number` at its head `sha` merged onto its base branch as that branch is now: (its files as `tree`
         gives them, the base branch, the base's commit); None while the forge has not made that merge yet. Raises
-        ValueError when it cannot be made."""
+        Conflict naming the files changed on both sides when the change does not merge, and ValueError when the merge
+        cannot be made for another reason."""
         ...
 
 
@@ -982,6 +1006,17 @@ class LastDeploys(Protocol):
         ...
 
 
+class PastReverts(Protocol):
+    """`past_reverts`: a forge that reads back the reverts that reached each repository before a time (STK-5268)."""
+
+    def past_reverts(self, before: datetime, done: Collection[str] = ()) -> dict[str, list[Event]]:
+        """For each repository the connection names and `done` lacks, the change.reverted `events` gives for each change
+        that reached its default branch in a bounded lookback before `before` (its id, its time); a repository with
+        none is named with []. The watch reads each repository back once, so a revert a newer reading of its form
+        finds (STK-5251's `Reverts <sha>` line) counts though it merged before that reading."""
+        ...
+
+
 class SameAsBase(Protocol):
     """`same_as_base`: a forge that says which of a change's files its base already holds as they are (STK-3403)."""
 
@@ -1017,8 +1052,8 @@ FORGE_CAPABILITIES: dict[str, type] = {
     "merge": Merge, "update_echoes": UpdateEchoes, "behind": Behind, "started": Started, "unmet": Unmet, "main_checks": MainChecks, "failures": Failures,
     "red_jobs": RedJobs, "rerun_failed": RerunFailed, "deploy": Deploy, "workflows": Workflows, "inputs": Inputs,
     "run_workflow": RunWorkflow, "run_jobs": RunJobs, "in_flight": InFlight, "rerun": Rerun,
-    "deployment_run": DeploymentRun, "rollback": Rollback, "last_deploys": LastDeploys, "same_as_base": SameAsBase,
-    "sizes": Sizes, "patches": Patches}
+    "deployment_run": DeploymentRun, "rollback": Rollback, "last_deploys": LastDeploys, "past_reverts": PastReverts,
+    "same_as_base": SameAsBase, "sizes": Sizes, "patches": Patches}
 # The writes of each forge capability that has any; every other method of one is a read. Each raises WritesOff until
 # writes are on.
 FORGE_WRITES: dict[str, tuple[str, ...]] = {

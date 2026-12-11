@@ -127,9 +127,11 @@ import functools
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mandately.core import ends, old_rules, schema
+from mandately.core.lines import and_list
 from mandately.core.playbooks import MARKS, WAIT_MARKS
 from mandately.core.policy import PolicyError, upgraded
 
@@ -404,10 +406,6 @@ def title(*path: str) -> str:
     return str((node or {}).get("title") or path[-1])
 
 
-def _listed(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
 def problems(raw: object) -> list[str]:
     """The control plane's check (cp/selection.py problems) on a parsed selection.yml, plus `params`: first its schema
     (admin/schemas/selection.yml.json: every table, each row's facts and verdict its table's, a `why`, every order key
@@ -436,9 +434,9 @@ def problems(raw: object) -> list[str]:
     present = [t for t in TRAIN_ISSUE if t in raw]
     if present and len(present) != len(TRAIN_ISSUE):
         gone = [title(t) for t in TRAIN_ISSUE if t not in raw]
-        out.append(f"a train's issue takes its four tables together, and {_listed(gone)} "
+        out.append(f"a train's issue takes its four tables together, and {and_list(gone)} "
                    f"{'is' if len(gone) == 1 else 'are'} missing. Add {'it' if len(gone) == 1 else 'them'}, or take out "
-                   f"{_listed([title(t) for t in present])}")
+                   f"{and_list([title(t) for t in present])}")
     for name in [*(t for t in TABLES if t in raw), *(t for t in OWN if t in raw)]:
         rows = raw[name]
         if rows[-1].get("when"):
@@ -541,6 +539,15 @@ def said(row: dict, facts):
                  and v), None)
 
 
+VALUE = re.compile(r"^\{(\w+)\}$")             # a row's text that is one value, given whole
+
+
+def fill(text: str | None, facts):
+    """A row's text (lifecycle.yml `verdicts`' `say`, `change.stands`' `clears`) with the values it names in braces
+    filled from `facts`: one value alone (`{land}`) is that value whole; None stays None."""
+    return None if text is None else facts[v[1]] if (v := VALUE.match(text)) else text.format_map(facts)
+
+
 def given(rows: list[dict], facts: dict) -> tuple[str, str]:
     """A table's rows read by `decide` with every fact the engine supplies (core.shipper names each fact's source, for
     `train_board` and the train issue's tables): (the verdict, the deciding row's `why`). A CONTROL_PLANE_ONLY fact the
@@ -604,10 +611,6 @@ def _md(row) -> dict:
     return dict((row.data if row else {}).get("metadata") or {})
 
 
-def _truthy(v) -> bool:
-    return str(v).strip().lower() in ("true", "yes", "1", "on")
-
-
 def _first_line(text: str) -> str:
     return next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
 
@@ -646,11 +649,14 @@ def worded(rid: str, at: datetime, ledger, policy=None) -> str | None:
     Reviewer's counted agree, or a word that lifted a `hold` (lifecycle.yml `hold.lifted_by`, an `appetite`, or
     Mandately's own lift of its appetite hold, core.engine `hold_word`), which releases the work again as the control
     plane's `unhold` did (cp/rollback.py:34 `release_of`, cp/intake.py:1850-1852: STK-3668, held by its appetite, read
-    as not released after `appetite 70` and never took its slot back, STK-4171); None when there is none."""
+    as not released after `appetite 70` and never took its slot back, STK-4171). A `hold` given as the reply to an ask
+    that its ask's own word lifted since (core.engine `answers`, STK-5335) is passed by, as `held` passes it. None when
+    there is none."""
     from mandately.core import engine
-    last = None
-    for t in engine.history(rid, ledger):
-        if t.at > at:
+    words = [t for t in engine.history(rid, ledger) if t.at <= at]
+    lifted, last = engine.answers(words, policy), None
+    for t in words:
+        if lifted.get(t.event):
             continue
         if t.rule in ("command.release", "command.hold") and t.verdict == "proceed" or t.rule in RELEASES:
             last = t
@@ -932,21 +938,22 @@ def _open_kids(policy, ledger) -> dict[str, list[str]]:
     return kids
 
 
-def _below(kids: dict[str, list[str]], key: str) -> frozenset:
-    """Every key under `key` in `kids` (`_open_kids`), at any depth."""
-    out, todo = set(), list(kids.get(key, []))
+def below(kids: dict[str, list], key: str, key_of: Callable = str) -> dict:
+    """Everything under `key` in `kids` (each key's children: keys, as `_open_kids` gives them, or rows with `key_of`),
+    at any depth, by its key, in the order found."""
+    out, todo = {}, [key]
     while todo:
-        k = todo.pop()
-        if k not in out:
-            out.add(k)
-            todo.extend(kids.get(k, []))
-    return frozenset(out)
+        for k in kids.get(todo.pop(), []):
+            if key_of(k) not in out:
+                out[key_of(k)] = k
+                todo.append(key_of(k))
+    return out
 
 
 def open_below(ref: str, policy, ledger) -> frozenset:
     """The open sub-issues of issue `ref` at any depth, a person's step on one included (`_open_kids`): its own work,
     the `mine` of `row_wait`."""
-    return _below(_open_kids(policy, ledger), ref)
+    return frozenset(below(_open_kids(policy, ledger), ref))
 
 
 def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
@@ -967,9 +974,12 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     included): only for a request that closes by its items, which an ask's own issue is not one of (core.asks
     `is_issue`), and never for one planned onto itself
     (core.plans `names_itself`), whose own build is its work: STK-3956, given to the Lander and building, gave its slot
-    up at 00:20Z on 2026-11-20 when its ask's issue, answered at 00:18Z, read as its last sub-issue closed. One reading
-    for the `lineage_waits` fact of the comparison and the live slot count (core.dispatch), so the two never differ."""
-    from mandately.core import asks, engine, plans
+    up at 00:20Z on 2026-11-20 when its ask's issue, answered at 00:18Z, read as its last sub-issue closed. A request
+    lifecycle.yml `repeats` holds open for its class's quiet days (core.repeats `held_quiet`) waits on Mandately,
+    planned onto itself or not: its work closed done, and core.repeats closes it (STK-5425: every such request is
+    planned onto itself, and held its slot for the 7 days). One reading for the `lineage_waits` fact of the comparison
+    and the live slot count (core.dispatch), so the two never differ."""
+    from mandately.core import asks, engine, plans, repeats
     from mandately.core.waits import held as waits_held
     kids = _open_kids(policy, ledger)
     last: datetime | None = None                # when the newest sub-issue of `ref` that closed, closed
@@ -983,15 +993,19 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
             last = max(last, r.closed) if last else r.closed
     today = at.date().isoformat()
     memo: dict[str, str | None] = {}
+    held_open = repeats.held_quiet(ledger)
 
     def waits(key: str, depth: int = 0) -> str | None:
         if key in memo:
             return memo[key]
         memo[key] = None                        # a cycle reads as an agent's: it holds its slot
-        mine = _below(kids, key)
+        mine = frozenset(below(kids, key))
         why = row_wait(key, at, policy, ledger, mine)
         if why is None and not mine:            # with open sub-issues its changes are read through them, as a state is
             why = change_wait(key, policy, ledger, today)
+        if why is None and key.upper() in held_open:
+            why = f"lifecycle.yml `repeats` closes it once its class reads zero for " \
+                f"{(policy.repeats or {}).get('quiet_days')} days since its work closed"
         row = ledger.get(f"board:{key}")
         for rid in engine.lineage(f"board:{key}", row.data.get("parent") if row else None, ledger)[1:]:
             who = engine.held([rid], ledger, policy) if why is None else None

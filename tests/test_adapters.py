@@ -226,6 +226,27 @@ def test_multica_writes_a_projects_outcomes_block_in_place_and_keeps_the_rest_of
         b.project_block("No such project")
 
 
+def wakes(enabled: bool) -> list[dict]:
+    """GET /api/system-wakeups as Multica 0.8.1 answers it (server/internal/handler/issue_system_wakeup.go:248)."""
+    return [{"rule": "child_done", "enabled": enabled, "instruction": "", "customized": 0,
+             "builtin_instruction": "Sub-issues of this issue have closed."}]
+
+
+@pytest.mark.parametrize("enabled,writes", [(True, [("PUT", "/api/system-wakeups/child_done", {"enabled": False})]),
+                                            (False, [])], ids=["on: one write turns it off", "off: no write"])
+def test_multica_turns_off_its_child_done_wake_through_the_rules_own_write_once(enabled, writes):
+    """STK-5500: the rule's own write, which Multica merges into the workspace's settings, never a PATCH of them."""
+    routes = {**multica_routes(), "/api/system-wakeups": wakes(enabled)}
+    off, fake = board(routes)
+    with pytest.raises(WritesOff):
+        off.child_done_off()
+    assert fake.sent == [] and fake.calls == []                 # refused before any read
+    b, fake = board(routes, writes=True)
+    assert b.child_done_off() is enabled
+    assert [(m, p, body) for m, p, _, body in fake.sent] == writes
+    assert all(q.get("workspace_id") == WS for _, _, q, _ in fake.sent)
+
+
 def test_multica_events_carry_the_consent_block_as_written():
     b, _ = board()
     evs = list(b.events(SINCE, UNTIL))
@@ -236,6 +257,18 @@ def test_multica_events_carry_the_consent_block_as_written():
     assert multica.consent_block("Ready\n\n## Pre-approved\nscope: a:b") == "scope: a:b"    # the older heading
     assert multica.consent_block("## Consent\n## Next\nscope: a:b") is None
     assert multica.consent_block(None) is None and multica.consent_block("scope: a:b") is None
+
+
+def test_multica_events_carry_the_paths_a_brief_names_outside_its_consent_block():
+    """`brief_paths` (core.plans `paths_in`): what a wildcard `scope:` line asks another issue's box check for before a
+    change is open (core.intake `_covered`, STK-5306); the block's own text is its request's, so it names none."""
+    b, _ = board()
+    desc = ("Ready to release.\n\nFix `compiler/tests/test_a.py:12` and `README.md`, not `--all`.\n\n"
+            "scope: acme:compiler/tests/*\n\n## Consent\nscope: acme:compiler/*\nSee `api/app/x.py`.\n")
+    got = b._common({"id": "i-1", "identifier": "WX-9", "title": "T", "description": desc})
+    assert got["brief_paths"] == ["compiler/tests/test_a.py", "README.md"]
+    assert got["brief_scope"] == "scope: acme:compiler/tests/*"
+    assert "brief_paths" not in b._common({"id": "i-2", "identifier": "WX-8", "title": "T", "description": "None."})
 
 
 def test_multica_events_carry_the_first_line_and_the_parents_key():
@@ -1782,7 +1815,8 @@ def test_a_watch_adopted_after_the_last_deploy_owes_only_what_merged_since(tmp_p
     for e in f.events(SINCE, UNTIL):
         if e.kind != "deploy.finished":
             engine.apply(e, pol, led)
-    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, f)] == [M7, D1, V1, M6]   # all of it
+    # all of it but D1 and V1, which reverts it: neither shipped, so no deploy carries either (STK-5251)
+    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, f)] == [M7, M6]
     asked = []
     real = f.last_deploys
     f.last_deploys = lambda before, done=(): asked.append((before, sorted(done))) or real(before, done)
@@ -1790,8 +1824,9 @@ def test_a_watch_adopted_after_the_last_deploy_owes_only_what_merged_since(tmp_p
     led.set_cursor("watch:git", late)
     watch.run_once(pol, led, forge=f, now=late + timedelta(minutes=5))
     assert asked == [(late - watch.OVERLAP, [])]
-    # the deploy at M7 began at 305: M7 merged at 300 is shipped; D1 reached main at 350 here, so it is still owed
-    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, f)] == [D1, V1, M6]
+    # the deploy at M7 began at 305: M7 merged at 300 and D1 at 150 are shipped, so V1, which reverts D1, undoes what
+    # runs and is owed (before STK-5251 the revert moved D1's row to 350, which read as owed)
+    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, f)] == [V1, M6]
     watch.run_once(pol, led, forge=f, now=late + timedelta(minutes=10))
     assert asked[1][1] == ["wx/api"] and real(*asked[1]) == {}     # read once per repository
 
@@ -1927,6 +1962,20 @@ def test_github_reads_a_revert_as_the_reverted_changes_event():
     assert button == {"repo": "wx/api", "by": "wx/api#6", "by_sha": M6, "reverted_sha": M5, "opened": at(-900)}
     merged6 = next(e for e in evs if e.kind == "pr.merged" and e.ref == "wx/api#6")
     assert merged6.data["labels"] == ["hotfix"] and merged6.data["sha"] == M6
+
+
+@pytest.mark.parametrize("graphql", [False, True], ids=["rest", "graphql"])
+def test_github_reads_back_the_reverts_before_a_time_as_its_events_gave_them(graphql):
+    """`past_reverts` (STK-5268): the same change.reverted `events` gives, for each change that landed in the LOOKBACK
+    before the time, each repository once; a repository done is not read."""
+    f, _ = dora_forge(graphql=graphql)
+    gave = [e for e in f.events(SINCE, UNTIL) if e.kind == "change.reverted"]
+    g, fake = dora_forge(graphql=graphql)
+    assert g.past_reverts(UNTIL) == {"wx/api": gave} and len(gave) == 2
+    assert g.past_reverts(T0 + timedelta(minutes=355)) == {"wx/api": gave[:1]}     # the button's came after
+    assert g.past_reverts(UNTIL + github.LOOKBACK + timedelta(days=1)) == {"wx/api": []}
+    calls = len(fake.calls)
+    assert g.past_reverts(UNTIL, done=["wx/api"]) == {} and len(fake.calls) == calls
 
 
 def test_github_conforms_with_deploys_and_reverts():

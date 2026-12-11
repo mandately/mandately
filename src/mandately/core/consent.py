@@ -68,11 +68,9 @@ def section(text: str | None) -> str | None:
     return None
 
 
-def brief(text: str | None) -> str | None:
-    """The `scope:` lines of a description outside its `## Consent` sections, a split one joined, one to a line; None
-    when it has none. What the brief itself says its work reaches, apart from the block the `plan` tool copies from
-    its request into each item it files (core.tools `_plan`): read for the box checks an issue is asked for
-    (core.intake `_covered`), never as consent."""
+def outside(text: str | None) -> str:
+    """A description's lines outside its `## Consent` sections, its headings left out: the brief itself, apart from
+    the block the `plan` tool copies from its request into each item it files (core.tools `_plan`)."""
     out, inside = [], False
     for line in (text or "").splitlines():
         if HEADING.match(line) or NEXT_HEADING.match(line):
@@ -80,7 +78,14 @@ def brief(text: str | None) -> str | None:
             continue
         if not inside:
             out.append(line)
-    lines = [x for x in _lines(unescape("\n".join(out))) if (m := LINE.match(x)) and m["kind"].lower() == "scope"]
+    return "\n".join(out)
+
+
+def brief(text: str | None) -> str | None:
+    """The `scope:` lines of a description outside its `## Consent` sections (`outside`), a split one joined, one to a
+    line; None when it has none. What the brief itself says its work reaches: read for the box checks an issue is
+    asked for (core.intake `_covered`), never as consent."""
+    lines = [x for x in _lines(unescape(outside(text))) if (m := LINE.match(x)) and m["kind"].lower() == "scope"]
     return "\n".join(lines) or None
 
 

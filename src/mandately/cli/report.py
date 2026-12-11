@@ -13,8 +13,7 @@ from mandately.adapters.http import BudgetSpent
 from mandately.cli import dashboards, local
 from mandately.cli import up as up_cli
 from mandately.cli.common import (DELIVERY, _day, _err, _fmt, _ledger, _out, _root, _rules, _span, _state, _unit,
-                                  _week, _when, _window, delivery_notes, flow_cell, times_on, training_state,
-                                  window_opts)
+                                  _week, _when, _window, delivery_notes, flow_cell, times_on, training_state)
 from mandately.cli.local import CliError
 from mandately.core.ledger import KINDS
 from mandately.core import lines as core_lines
@@ -445,38 +444,6 @@ def _most(bound) -> str:
     """A quantile kept as the upper bound of its bin (core.passes `EDGES`), in words."""
     from mandately.core import passes
     return f"over {passes.EDGES[-1]:g} s" if bound is None else f"at most {bound:g} s"
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("baseline")
-    p.add_argument("--days", type=int, default=90, help="how far back to measure (default: 90)")
-    p.add_argument("--since", metavar="DATE", help="measure from DATE instead")
-    p.add_argument("--until", metavar="DATE", help="measure up to DATE (default: now)")
-    p.add_argument("--replace", action="store_true", help="measure again and replace the recorded baseline")
-    p.add_argument("--if-none", action="store_true", dest="if_none",
-                   help="measure only when none is recorded, and say so and stop when one is (the schedule's job)")
-    p.add_argument("--budget", type=int, metavar="CALLS",
-                   help="the most calls to GitHub it may make (default: its estimate and a quarter more)")
-    rules_opts(p)
-
-    p = verb("report")
-    window_opts(p)
-    rules_opts(p)
-    p = verb("ledger")
-    p.add_argument("--watched", action="store_true",
-                   help="exit 1 also when the watch's last pass, or its start before one, is older than three of its "
-                        "passes at schedule.yml's watch cadence, and at least 15 minutes (the stack's healthcheck)")
-    p.add_argument("--kind", metavar="KIND", help="list that kind's rows instead, like incident: read-only")
-    p.add_argument("--json", action="store_true", help="with --kind: the rows as JSON, each with id, kind, state, "
-                                                       "opened, updated, closed, owner, refs and data; with "
-                                                       "--passes: the numbers as JSON")
-    p.add_argument("--open", action="store_true", help="with --kind: only the rows not closed")
-    p.add_argument("--since", metavar="DATE", help="with --kind: only the rows updated at or after DATE; with --passes: "
-                                                    "the passes from DATE on (default: the last day)")
-    p.add_argument("--passes", action="store_true",
-                   help="how near real time the watch was: its passes' median and 95th percentile, and the seconds "
-                        "from a change on the board or in git to its record; read-only, with --json as JSON")
-    rules_opts(p)
 
 
 COMMANDS = {"baseline": cmd_baseline, "report": cmd_report, "ledger": cmd_ledger}

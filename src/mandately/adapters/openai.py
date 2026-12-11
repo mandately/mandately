@@ -33,13 +33,13 @@ has a name of its own.
 """
 from __future__ import annotations
 
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Mapping
 
 from mandately.adapters.base import Bill, utc_days
-from mandately.adapters.http import Client, NotConnected, Transport
+from mandately.adapters.http import Client, Transport
+from mandately.adapters.usage import Source, words
 from mandately.adapters import needs
 
 ADAPTER = "OpenAISpend"
@@ -48,7 +48,6 @@ NEEDS = (needs.Variable("OPENAI_ADMIN_KEY"),)   # adapters/needs.py
 API = "https://api.openai.com/v1/organization"
 UNSPLIT = "unsplit"                             # the cost no key's tokens explain
 NO_KEY = "no key"                               # tokens with no api_key_id: the Playground and the dashboard
-MAX_PAGES = 100
 # The kind of token a cost line bills -> the usage field that counts it. A line ends in the kind
 # ("gpt-5.4-mini-2026-03-17, input"); the usage counts cached input inside input_tokens, so "input" is the rest.
 KINDS = {"input": "uncached", "cached input": "input_cached_tokens", "output": "output_tokens"}
@@ -125,30 +124,20 @@ def split(lines: list[tuple], usage: list[tuple], names: Mapping[str, str]) -> d
     return out
 
 
-class OpenAISpend:
-    name = "openai"
+class OpenAISpend(Source):
+    name = kind = "openai"
+    thing = "API key"
     limits = False                              # the Admin API sets no spend limit
+    no_limit = "the Admin API cannot set a project's budget. Set it in the OpenAI dashboard"
     period = "day"                              # a bill per UTC day: the costs API's daily buckets
 
     def __init__(self, budgets: Mapping[str, str] | None = None, token: str | None = None,
                  transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("openai: `budgets` maps each budget to the name of its API key, like "
-                               "{agents: mandately-agents}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("openai: `budgets` names one key for two budgets. Give each budget a key of its own, "
-                               "so each bill counts once")
-        token = token if token is not None else env.get("OPENAI_ADMIN_KEY")
-        if not token:
-            raise NotConnected("openai: no key. Set OPENAI_ADMIN_KEY, an Admin API key, which may read your "
-                               "organization's costs and usage")
-        self.budgets = dict(budgets)
+        env = self._source(budgets, env, clock, "the name of its API key, like {agents: mandately-agents}")
+        token = self._key(token, env, ("OPENAI_ADMIN_KEY",), "no key. Set OPENAI_ADMIN_KEY, an Admin API key, which "
+                          "may read your organization's costs and usage")
         self.http = Client(API, {"Authorization": f"Bearer {token}"}, transport)
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
@@ -157,14 +146,11 @@ class OpenAISpend:
             return []
         window = {"start_time": int(days[0][0].timestamp()),
                   "end_time": int((days[-1][0] + timedelta(days=1)).timestamp()), "bucket_width": "1d"}
-        lines = items(self._buckets("/costs", {**window, "limit": 180, "group_by": "line_item"}, "the costs API"))
-        used = tokens(self._buckets("/usage/completions?group_by=api_key_id&group_by=model", {**window, "limit": 31},
-                                    "the usage API"))
+        lines = items(self._read("/costs", {**window, "limit": 180, "group_by": "line_item"}, "the costs API"))
+        used = tokens(self._read("/usage/completions?group_by=api_key_id&group_by=model", {**window, "limit": 31},
+                                 "the usage API"))
         names = self._names(self._keys())
-        for budget, key in self.budgets.items():
-            if key not in names.values() and any(word.startswith(f"{key}#") for word in names.values()):
-                raise ValueError(f"openai: more than one API key is called {key}, which the {budget} budget names. "
-                                 "Give each key a name of its own")
+        self._one_each(set(names.values()))
         currencies = {c for *_, c in lines}
         if len(currencies) > 1:
             raise RuntimeError(f"openai: the costs API answered in {', '.join(sorted(currencies))}: one currency only")
@@ -177,36 +163,10 @@ class OpenAISpend:
                     for word, c in cost.items()]
         return sorted(out, key=lambda b: (b.since, b.key))
 
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("openai: the Admin API cannot set a project's budget. Set it in the OpenAI "
-                                  "dashboard")
-
     # --- the parts -----------------------------------------------------------------------------------------------
-    def _buckets(self, path: str, params: dict, what: str) -> list[dict]:
-        """Every daily bucket of a paged report (`has_more`, `next_page` passed back as `page`)."""
-        out: list[dict] = []
-        for _ in range(MAX_PAGES):
-            body = self.http.get(path, params) or {}
-            out += [b for b in body.get("data") or [] if isinstance(b, dict)]
-            if not body.get("has_more"):
-                return out
-            if not body.get("next_page"):
-                raise RuntimeError(f"openai: {what} said it has more, with no next page")
-            params = {**params, "page": body["next_page"]}
-        raise RuntimeError(f"openai: {what} ran past {MAX_PAGES} pages")
-
     def _listed(self, path: str, params: dict, what: str) -> list[dict]:
         """Every object of a paged list (`has_more`, `last_id` passed back as `after`)."""
-        out: list[dict] = []
-        for _ in range(MAX_PAGES):
-            body = self.http.get(path, params) or {}
-            out += [o for o in body.get("data") or [] if isinstance(o, dict) and o.get("id")]
-            if not body.get("has_more"):
-                return out
-            if not body.get("last_id"):
-                raise RuntimeError(f"openai: {what} said it has more, with no last id")
-            params = {**params, "after": body["last_id"]}
-        raise RuntimeError(f"openai: {what} ran past {MAX_PAGES} pages")
+        return self._read(path, params, what, "last_id", "after", lambda o: o.get("id"))
 
     def _keys(self) -> list[dict]:
         """Every API key of every project, archived projects too."""
@@ -219,11 +179,4 @@ class OpenAISpend:
     @staticmethod
     def _names(keys: list[dict]) -> dict[str, str]:
         """Each key's word by its id: its name, or `name#<id end>` when two share it; its id when it has none."""
-        count: dict[str, int] = {}
-        for k in keys:
-            count[str(k.get("name") or "")] = count.get(str(k.get("name") or ""), 0) + 1
-        out = {}
-        for k in keys:
-            name = str(k.get("name") or "")
-            out[k["id"]] = k["id"] if not name else name if count[name] == 1 else f"{name}#{str(k['id'])[-8:]}"
-        return out
+        return {k["id"]: word for word, k in words(keys, lambda k: str(k["id"])[-8:], bare=lambda k: k["id"])}

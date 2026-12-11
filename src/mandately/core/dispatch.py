@@ -141,6 +141,7 @@ lets it go on, as it ends a run any other word woke (STK-3312).
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from mandately.core import checks, control, engine, intake, metrics, plans, routing, seats, selection, spend, starts
@@ -666,16 +667,25 @@ def _filing(req: Row, policy: PolicySet, ledger: Ledger) -> bool:
 
 
 def cue(word: str, key: str, agent: Actor, policy: PolicySet, ledger: Ledger, register: list[Role],
-        control_issue: str | None = None) -> Role | None:
+        control_issue: str | None = None, at: datetime | None = None) -> Role | None:
     """The role of `agent` that a person's `word` on issue `key` addresses, or None: the word is Mandately's, and a
     run it woke has nothing to do (cli/wake.py). One word addresses a role: a `release` on a request that waits for its
     plan is the planning role's cue (the plan handoff, core.reactions' `request.unplanned`, gives it to that agent when
-    nobody holds it; when the agent holds it, the board wakes it on the word)."""
+    nobody holds it; when the agent holds it, the board wakes it on the word). The wake hook lets such a run go on, and
+    the engine leaves it unmarked (core.engine `_woken_by_word`): one test for both. `at`: when the word was said, read
+    as the request stood then, so the plan its run filed since is not there yet (`_planned_by`)."""
     req = ledger.get(f"board:{key}")
     role = planning_role(register)
     if word != "release" or req is None or role is None or not plans.acts_as(agent, role, policy):
         return None
-    return role if waits_for_plan(req, policy, ledger, control_issue) else None
+    if at is not None and req.data.get("plan") and not _planned_by(req, ledger, at):
+        req = replace(req, data={**req.data, "plan": None})
+    return role if waits_for_plan(req, policy, ledger, control_issue, at) else None
+
+
+def _planned_by(req: Row, ledger: Ledger, at: datetime) -> bool:
+    """Had `req` a plan at `at`: a plan comment's (core.plans `track`) or an adoption's (`adopt`) record by then?"""
+    return any(t.at <= at for t in engine.history(req.id, ledger) if t.rule in ("plan.filed", plans.ADOPTED))
 
 
 class Unread(Exception):

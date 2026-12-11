@@ -56,21 +56,23 @@ A fine-grained token needs these repository permissions, one row for each part y
 
 | what Mandately does | permissions |
 |---|---|
-| reads your history and pull requests | Contents, Issues and Pull requests: read |
+| reads your history and pull requests | Contents, Issues, Metadata and Pull requests: read. GitHub sets Metadata on every token |
 | posts the merge check and its asks, and opens the pull requests it proposes or lands (`writes: true`) | Commit statuses, Contents and Pull requests: read and write |
 | merges a change whose check passed (`merges`) | Contents: read and write. Administration: read, to see which checks your main branch requires, unless a ruleset requires `mandately/merge-check`. Actions: read, once main requires a check from GitHub Actions besides the merge check |
 | starts your deploy on a person's `ship` (`deploy_workflows`) | Actions: read and write |
 | runs the failed jobs of a red main again, once (`writes: true`) | Actions: read and write. Without it, a red on main is real at once, and its row says why |
-| counts your deploys (`deploys: deployments`) | Deployments: read |
+| counts your deploys (`deploys: deployments`, the default) | Deployments: read, unless `deploys` names another source |
 | counts your deploy workflow's runs (`deploys: workflow`) | Actions: read |
 
 A fine-grained token cannot hold the Checks permission. So Mandately reads a check of GitHub Actions from your
 workflow runs, and a check posted as a commit status needs nothing more. A check another app posts as a check run is
 read with a GitHub App's token only, as [`connections.yml`](../reference/rules/connections.md#tokens) says, and `mand ready` names each one.
 
-Without one, that part does nothing, and each pass of `mand watch` says what it could not do and why. `mand ready`
-checks each permission against a GitHub App's, and names any it lacks with the setting to change. GitHub shows no
-permissions for a fine-grained token, so there the line lists them for you to check.
+Without one, that part does nothing, and each pass of `mand watch` names the permission it lacked and where to add it.
+`mand ready` checks each permission against a GitHub App's, and names any it lacks with the setting to change. GitHub
+shows no permissions for a fine-grained token, so `mand ready` reads with each one your rules need. It names any the
+token lacks, with where to add it. A write shows only when Mandately first writes, so the line lists the writes for you
+to check. The token's Test on [Integrations](../workspace-management/the-app.md#integrations) reads the same list.
 
 ### Require the check from Mandately's App
 
@@ -352,7 +354,7 @@ Kept for your stack's page, as wx-server's check.
 | Git push access | that git on this machine may push to your repository, without a prompt |
 | Your rules | that `.mandately/` is merged on main, and every file in it reads; and which of the board's [writes](../integrations/multica.md#one-write-at-a-time) are on |
 | The GitHub token | that it reads each repository in your rules, and with a GitHub App that its installation covers each one. With Mandately's stack on this machine, it reads with the App or token the stack's watch has, and says so |
-| The GitHub permissions | each permission the git connection uses with your settings, against the App's permissions or a classic token's scopes. A fine-grained token shows none, so the line is unread and lists them |
+| The GitHub permissions | each permission the git connection uses with your settings, against the App's permissions or a classic token's scopes. A fine-grained token shows none, so the line reads with each and names any it lacks. A write shows only when Mandately writes, so the line lists the writes for you to check |
 | git fetch | that git fetches your repository without a prompt |
 | Mandately's stack | when `mand up` set one up on this machine: that each of its 6 services runs and is healthy, that its watch passed in the last 15 minutes, and that every `mand` here reads its ledger |
 | Mandately's tools on each agent | each agent in `.mandately/agents/` on the board, with Mandately's server |

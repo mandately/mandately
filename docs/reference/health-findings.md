@@ -2,7 +2,7 @@
 
 Each kind of thing that needs a person: what Overview and `mand health` say about it, and the one action that clears
 it on Overview. The kinds are `core/health.py` `KINDS`, each line is the one `core/lines.py` `health_line` writes,
-and each action is `cli/overview.py` `ACTIONS`. All three are read when these docs are built, so a new finding arrives
+and each action is `core/overview_reads.py` `ACTIONS`. All three are read when these docs are built, so a new finding arrives
 here with its line. How to read them and act on them is on [What needs you](../insights/what-needs-you.md).
 
 <!-- figure: overview-busy | Overview on a busy week: what is off, one card per subject, each with the one action that clears it. -->

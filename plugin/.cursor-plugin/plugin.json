@@ -1,0 +1,14 @@
+{
+  "name": "mandately",
+  "version": "0.1.1",
+  "description": "Work inside your team's mandate: Mandately's tools, and a skill that says when to ask a person.",
+  "author": {
+    "name": "Mandately",
+    "email": "hello@mandately.ai"
+  },
+  "homepage": "https://mandately.dev",
+  "repository": "https://github.com/mandately/mandately",
+  "keywords": ["mandate", "rules", "ledger", "asks", "board", "agents"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

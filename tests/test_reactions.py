@@ -758,6 +758,25 @@ def test_stk_3335_a_reply_is_read_from_its_records_data_and_an_old_ledger_reads_
         assert [(f.event, f.by, f.data["comment"]) for f in reactions.read(r, pol, lg, mins(3))] == facts
 
 
+@pytest.mark.parametrize("mentions", [[CONDUCTOR], [AGENT, CONDUCTOR], [AGENT], []],
+                         ids=["the conductor", "both", "another agent", "nobody"])
+def test_stk_5358_a_reply_that_mentions_the_agent_it_would_wake_records_no_reply(tmp_path, mentions):
+    """STK-5263: a person's comment on work that waits on them mentioned the Conductor, which woke it, and the `reply`
+    row woke it again 12 s later. The control plane woke nobody when the reply mentions that agent already
+    (cp/intake.py:1433-1437 `person_wait_reply`, :1528-1529 `waker`); a mention of another agent wakes only that one."""
+    pol, led = pol_with(tmp_path, rows=REPLY), SQLiteLedger()
+    board = Wakes([filed("WX-1", 0, "a1", "Waits on: Ann's pick of the two covers",
+                         metadata={"waiting_on": "Ann's pick of the two covers"})])
+    a_pass(pol, led, board, 1, first=True)
+    links = "".join(f"[@{a.name}](mention://agent/{a.id}) " for a in mentions)
+    board.said(reply("WX-1", 2, f"{links}The blue one, and add a dev switch.",
+                     **({"mentions": [{"id": a.id, "name": a.name} for a in mentions]} if mentions else {})))
+    a_pass(pol, led, board, 3)
+    replied = [t for t in led.transitions("board:WX-1") if t.rule == "intake.replied"]
+    woke = [w for w in board.woken if w[1] == CONDUCTOR.id]
+    assert (len(replied), len(woke)) == ((0, 0) if CONDUCTOR in mentions else (1, 1))
+
+
 @pytest.mark.parametrize("case", ["command", "parked", "after", "ask", "answered", "hold", "released",
                                   "closed issue"])
 def test_a_reply_wakes_nobody_while_the_work_is_parked_or_after_open_work_an_ask_waits_or_it_is_a_command(tmp_path,

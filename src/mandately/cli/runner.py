@@ -418,42 +418,4 @@ def mark_of(results, at: datetime) -> str:
                                  sum(len(r.findings) for r in results), seen)
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("runner")
-    p.add_argument("action", choices=["check", "steps", "start", "queue", "land"],
-                   help="check: what each zone's containers hold, by name only; steps: the steps that wait for you, "
-                        "one at a time, each run on your yes; start: start an agent on each job that waits, after "
-                        "refusing any out of bounds; queue: queue a job for start; land: land a passed commit your "
-                        "git connection may not push, with this machine's GitHub key")
-    p.add_argument("--once", action="store_true", help="start: the jobs that wait now, then stop")
-    p.add_argument("--watch", action="store_true",
-                   help="steps: keep looking, and run each step you Run on the stack's page, as your yes")
-    p.add_argument("--auto", action="store_true",
-                   help="steps: run each step your standing consent runs (people.yml `consent`), unasked")
-    p.add_argument("--for", dest="for_person", metavar="PERSON",
-                   help="steps: a person's steps, as their deputy, with its own board token")
-    p.add_argument("--every", default="30s", help="start, steps --watch: time between looks (default: 30s)")
-    p.add_argument("--model-key", action="append", default=[], metavar="NAME",
-                   help="start: a key from this runner's environment that every agent gets, like ANTHROPIC_API_KEY")
-    p.add_argument("--timeout", metavar="INTERVAL", help="start: stop an agent that runs longer, like 2h")
-    p.add_argument("--name", help="start, steps --watch: this runner's name on the ledger (default: the machine's)")
-    p.add_argument("--outbox", metavar="FOLDER",
-                   help="start: the folder where the work of agents that may not push waits for the Reviewer; "
-                        "then your git connection opens its pull request")
-    p.add_argument("--issue", help="queue: the issue the job works on; land: the issue of the commit")
-    p.add_argument("--sha", help="land: the passed commit, by its full sha")
-    p.add_argument("--repository", dest="land_repo", metavar="OWNER/NAME",
-                   help="land: the commit's repository, like wexby/api")
-    p.add_argument("--agent", help="queue: the agent it starts, as your board names it")
-    p.add_argument("--scope", action="append", default=[], metavar="REPO:PATH",
-                   help="queue: a path the job will change, as consent writes it")
-    p.add_argument("--key", action="append", default=[], metavar="NAME",
-                   help="queue: a credential the job is handed for the work, by name")
-    p.add_argument("--zone", help="queue: the zone of zones.yml it runs in")
-    p.add_argument("--run", metavar="COMMAND",
-                   help="start: the command that starts an agent, in quotes; the agent reads its issue from "
-                        "MANDATELY_ISSUE and its brief from MANDATELY_BRIEF")
-    rules_opts(p)
-
-
 COMMANDS = {"runner": cmd_runner}

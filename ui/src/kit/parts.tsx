@@ -6,7 +6,7 @@ import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { cn } from "@/lib/cn";
 import { useShownSession } from "@/lib/rights";
 import { Button } from "./controls";
-import { DocsLink } from "./link";
+import { DocsLink, OutLink } from "./link";
 
 export type Tone = "neutral" | "ok" | "warn" | "bad";
 const TONE_TEXT: Record<Tone, string> = { neutral: "text-muted", ok: "text-accent", warn: "text-warning", bad: "text-danger" };
@@ -385,8 +385,8 @@ export function IssueRef({ issue, className }: { issue?: string | null; classNam
   const link = useShownSession()?.issue_link;
   if (!issue) return null;
   return link
-    ? <a href={link.replace("{ref}", encodeURIComponent(issue))} target="_blank" rel="noopener noreferrer" data-issue={issue}
-      className={cn("whitespace-nowrap", className)}>{issue}</a>
+    ? <OutLink href={link.replace("{ref}", encodeURIComponent(issue))} data-issue={issue}
+      className={cn("whitespace-nowrap", className)}>{issue}</OutLink>
     : <span className={cn("mono whitespace-nowrap font-code text-code", className)} data-issue={issue}>{issue}</span>;
 }
 

@@ -230,6 +230,7 @@
               "title": "Issue",
               "description": "An issue's key, such as WX-2. Without it, the control issue.",
               "x-unset": "The canary asks on the control issue.",
+              "pattern": "^([A-Z][A-Z0-9_]*-\\d+)?$",
               "x-says": "`steward.canary.issue` is an issue's key, such as WX-2"
             },
             "every_days": {

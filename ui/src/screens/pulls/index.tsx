@@ -18,11 +18,11 @@
 import { Metric, Metrics } from "@/kit/figures";
 import { FirstRows } from "@/kit/first-rows";
 import { Groups, OpenRow, Summary, type Figure, type Group, type GroupTone } from "@/kit/groups";
-import { AppLink } from "@/kit/link";
+import { AppLink, OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Badge, Banner, Chip, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
 import { Who } from "@/kit/people";
-import { ClassLetter, ColumnHeads, NoneHere, since, useWaits } from "@/kit/waits";
+import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
 import { useRights } from "@/lib/rights";
@@ -122,8 +122,7 @@ function Numbers({ d, filter, onFilter }: { d: Data; filter: string | null; onFi
   const figures: Figure[] = [
     { n, words: n === 1 ? "open change" : "open changes", hooks: { "data-fig": "open" } },
     { n: m.n, words: "merged today", hooks: { "data-fig": "merged" } },
-    { n: person, words: person === 1 ? "waits on a person" : "wait on a person", filter: "person", tone: person ? "warn" : undefined,
-      hooks: { "data-fig": "person" } },
+    personFigure(person),
   ];
   const unstarted = c.checking.unstarted || 0;
   return (
@@ -240,22 +239,19 @@ function ChangeRow({ c, link }: { c: Change; link?: string | null }) {
         <span className={cn("tabular-nums", COLS.age)} data-age="">{since(c.since)}</span>
         <span className={cn("hidden text-text wide:block", COLS.clears)} data-clears-says="">{clearsSays(c)}</span>
       </>}>
-      <div className="flex min-w-0 flex-wrap gap-x-section gap-y-stack">
-        <div className="pl-why grid min-w-0 grow basis-panel content-start gap-gap">
-          <p className="m-0 text-small" data-says=""><Said text={c.says} /></p>
-          <RuleRef rule={c.rule} />
-          {c.proposal ? <ProposalLine p={c.proposal} /> : null}
-        </div>
-        <dl className="m-0 grid min-w-0 grow basis-tile grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-card gap-y-inline text-small">
-          <dt className="text-muted">Merge check</dt><dd className="m-0">{VERDICT[c.verdict || ""] || "Not judged yet"}</dd>
-          <dt className="text-muted">CI</dt><dd className="m-0">{MARKS.ci[1][c.marks.ci]}{c.ci_how === "unstarted" ? ", not started at this head" : c.ci_how === "refused" ? ", merge refused" : ""}</dd>
-          {c.class_name ? <><dt className="text-muted">Class</dt><dd className="m-0">{c.class && c.class !== c.class_name ? `${c.class}, ${c.class_name}` : c.class_name}</dd></> : null}
-          <dt className={cn("text-muted", c.clears.length && "flex min-h-control items-center self-start")}>Clears it</dt>
-          <dd className="pl-clear m-0 grid min-w-0 justify-items-start gap-gap" data-clears="">
-            {c.clears.length ? c.clears.map((x) => <Who key={x.name} name={x.name} kind={x.kind} />) : <span>{clearsSays(c)}</span>}
-          </dd>
-        </dl>
-      </div>
+      <Opened whyClass="pl-why" why={<>
+        <p className="m-0 text-small" data-says=""><Said text={c.says} /></p>
+        <RuleRef rule={c.rule} />
+        {c.proposal ? <ProposalLine p={c.proposal} /> : null}
+      </>}>
+        <Fact term="Merge check">{VERDICT[c.verdict || ""] || "Not judged yet"}</Fact>
+        <Fact term="CI">{MARKS.ci[1][c.marks.ci]}{c.ci_how === "unstarted" ? ", not started at this head" : c.ci_how === "refused" ? ", merge refused" : ""}</Fact>
+        {c.class_name ? <Fact term="Class">{c.class && c.class !== c.class_name ? `${c.class}, ${c.class_name}` : c.class_name}</Fact> : null}
+        <dt className={cn("text-muted", c.clears.length && "flex min-h-control items-center self-start")}>Clears it</dt>
+        <dd className="pl-clear m-0 grid min-w-0 justify-items-start gap-gap" data-clears="">
+          {c.clears.length ? c.clears.map((x) => <Who key={x.name} name={x.name} kind={x.kind} />) : <span>{clearsSays(c)}</span>}
+        </dd>
+      </Opened>
       {c.word ? (
         <Word word={c.word.word} label={c.word.word} target={c.word.issue} issue={c.word.issue} text={c.word.text} primary
           right={c.word.right} said={c.word.said_at} keep={`pulls ${c.ref}`}
@@ -263,7 +259,7 @@ function ChangeRow({ c, link }: { c: Change; link?: string | null }) {
             : "It counts the same as a go on the pull request. The merge check reads it on the watch's next pass."} />
       ) : null}
       <Row className="gap-x-card">
-        {pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={OUT} data-open-pr={c.ref}>Open the pull request</a> : null}
+        {pr ? <OutLink href={pr} className={OUT} data-open-pr={c.ref}>Open the pull request</OutLink> : null}
         {c.issue ? <AppLink to={`/issues/${encodeURIComponent(c.issue)}`} data-open-issue={c.issue}>Open {c.issue}</AppLink> : null}
       </Row>
     </OpenRow>
@@ -359,7 +355,7 @@ function RecordRow({ x, link }: { x: Rec; link?: string | null }) {
       {x.by ? <Hint data-merged-by={x.by}>Merged {MERGED_BY[x.by]}.</Hint> : null}
       <RuleRef rule={x.rule} />
       <Row className="gap-x-card">
-        {pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={OUT}>Open the pull request</a> : null}
+        {pr ? <OutLink href={pr} className={OUT}>Open the pull request</OutLink> : null}
         {x.issue ? <AppLink to={`/issues/${encodeURIComponent(x.issue)}`}>Open {x.issue}</AppLink> : null}
       </Row>
     </OpenRow>

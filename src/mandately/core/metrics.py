@@ -205,6 +205,16 @@ def _kept(keep: set[str] | None, row: Row) -> bool:
     return keep is None or row.id in keep
 
 
+def above(row: Row | None, requests: dict[str, Row]) -> Iterable[Row]:
+    """`row`, then each request above it by `data.parent` (`requests`, by id), each once."""
+    seen: set[str] = set()
+    while row is not None and row.id not in seen:
+        seen.add(row.id)
+        yield row
+        parent = row.data.get("parent")
+        row = requests.get(f"board:{str(parent).upper()}") if parent else None
+
+
 def sliced(policy: PolicySet, ledger: Ledger, by: Slice) -> set[str]:
     """The ids of the rows a slice keeps, of every kind; `measure`, `verdicts`, `flow` and `dora` count only these.
 
@@ -229,14 +239,6 @@ def sliced(policy: PolicySet, ledger: Ledger, by: Slice) -> set[str]:
     from mandately.core.playbooks import NOT_TYPED
     requests = {r.id: r for r in ledger.rows(kind="request")}
 
-    def above(row: Row) -> Iterable[Row]:
-        seen: set[str] = set()
-        while row is not None and row.id not in seen:
-            seen.add(row.id)
-            yield row
-            parent = row.data.get("parent")
-            row = requests.get(f"board:{str(parent).upper()}") if parent else None
-
     def agent(run: Row) -> str | None:
         return str(run.data.get("agent") or "") or None
 
@@ -254,7 +256,7 @@ def sliced(policy: PolicySet, ledger: Ledger, by: Slice) -> set[str]:
             book = zoom.playbook_of(row, policy, ledger)
             return {book.name if book else None}
         field = (lambda r: r.impact) if by.fact == "class" else (lambda r: r.data.get("project"))
-        return {next((str(field(r)) for r in above(row) if field(r)), None)}
+        return {next((str(field(r)) for r in above(row, requests) if field(r)), None)}
 
     mine = [r for r in requests.values() if by.value in values(r)]
     keys = {r.id.removeprefix("board:").upper() for r in mine}

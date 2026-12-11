@@ -7,9 +7,10 @@ export type RuleAt = { file: string; key: string; rule?: string } | null | undef
 
 export type Node = { key: string; kind: string; issue?: string | null; level: number; here?: boolean; open?: boolean;
   says?: string; state?: string; title?: string; by?: string; rule?: RuleAt; fold?: string | null; who?: string[] };
-export type Ask = { id: string; what: string; open: boolean; who: string[]; agent?: string | null; asked_by?: string;
-  since?: string | null; word?: string | null; by?: string; said_at?: string; state?: string; replies: string[];
-  recommended?: string | null; on?: string | null; rule?: RuleAt; appetite?: { word: string; does: string } | null;
+export type Ask = { id: string; what: string; open: boolean; who: string[]; may: string[]; agent?: string | null;
+  asked_by?: string; since?: string | null; word?: string | null; by?: string; said_at?: string; state?: string;
+  replies: string[]; recommended?: string | null; on?: string | null; rule?: RuleAt;
+  appetite?: { word: string; does: string } | null;
   status?: { state: string; label: string; says: string; rule: RuleAt } | null };
 export type Draft = { playbook: string; playbook_from?: string; class: string; class_from?: string; kind: string;
   kind_from?: string; scope: string[]; keys: string[]; lines: [string, string][]; done?: string | null; name?: string;

@@ -105,6 +105,16 @@ is asked for before any file is read, the commit's files are read once the box t
 last lines on the issue's line. With `cloud.merged`, the files are the change merged onto its base branch as that
 branch is at the check (the git connection's `merged_tree`); a change that does not merge is a setup failure, a merge
 the connection has not made yet (None) is read on a later pass, and the verdict names the base it was merged onto.
+A change that does not merge because it conflicts with its base (the connection's Conflict, naming the files) is a
+setup failure tried once at its head (`Conflicted`): another try cannot fix it. Its issue's line says so, and the
+Integrator's recovery job opens for that head (core.integrator `recover`, the mark `recovery:<ref>`), so the agent of
+a role that may build is woken on the issue with the files and the issue's consent, at once and once, and the
+Integrator opens no second job there; core.health's `box_setup` leaves it out while that job stands (`recovering`).
+The commit that resolves it is a new key, checked as any. A person's own change stays theirs: only the line. STK-5233:
+the box checks of STK-5143's and STK-4677's changes failed 3 tries each, their merge checks waited on the box, so the
+forge never refused a merge and the job never came; the doctor and the Conductor woke the Lander by hand both times.
+The control plane stopped a box at such a conflict and never retried it (tools/boxminter.py:2291-2298, CONFLICT_EXPIRE
+:1311), its land PR's conflict going to the Integrator through the gate's note (:1299-1300).
 
 A person's own box (core.personal) is a `box` row too, marked `personal` in its data, and its machine carries
 base.KEEP: the sweep never deletes either, and neither counts against `max_boxes`.
@@ -153,11 +163,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import BinaryIO, Callable, Iterator, Mapping, Sequence
 
-from mandately.adapters.base import (COST, KEEP, UNTIL, BoxLost, Cloud, NotAllowed, NotReady, Ran, WritesOff, offers,
-                                     stamp, until_of)
+from mandately.adapters.base import (COST, KEEP, UNTIL, BoxLost, Cloud, Conflict, NotAllowed, NotReady, Ran, WritesOff,
+                                     offers, stamp, until_of)
 from mandately.core import asks, boxes, commands, control, spend
 from mandately.core.events import NAMES_ISSUE, Event
 from mandately.core.ledger import Ledger, Row, Transition, made_from
+from mandately.core.lines import said_hours
 from mandately.evidence import redact
 
 BOT = asks.ASKER
@@ -741,9 +752,10 @@ def _text(v) -> str | None:
 
 
 def run_once(ledger: Ledger, board, forge, cloud: Cloud, cfg: boxes.Settings | None = None,
-             now: datetime | None = None, policy=None) -> BoxResult:
+             now: datetime | None = None, policy=None, register=None) -> BoxResult:
     """One pass: post what an earlier pass could not, delete the boxes that are done, then check each change that
-    asks. `policy`: the team's rules, for the time zone a hold's notes give their times in."""
+    asks. `policy`: the team's rules, for the time zone a hold's notes give their times in. `register`: the role
+    register, for the recovery job of a change that does not merge onto its base (`_conflict`)."""
     now, cfg, res = now or datetime.now(timezone.utc), cfg or boxes.Settings(), BoxResult()
     if forge is None or not _writes(cloud) or board is None:     # the board only where the gate writes `other`
         return res
@@ -784,7 +796,7 @@ def run_once(ledger: Ledger, board, forge, cloud: Cloud, cfg: boxes.Settings | N
             want = _netted(wanted(c, ledger, policy) or want, c, forge, tips, res, ledger, policy) or want   # its
             #                                                                                     new `recheck`
         try:
-            _check(want, board, forge, cloud, ledger, cfg, now, res, policy)
+            _check(want, board, forge, cloud, ledger, cfg, now, res, policy, register)
         except (WritesOff, NotImplementedError):
             return res                          # writes turned off: nothing more changes
         except NotAllowed as e:
@@ -977,11 +989,6 @@ def labels(ledger: Ledger, row_id: str | None = None) -> dict[str, str]:
 
 
 # --- deleting ----------------------------------------------------------------------------------------------------
-def _hours(n: float) -> str:
-    n = round(n, 1)
-    return f"{n:g} hour" + ("" if n == 1 else "s")
-
-
 def _sweep(cloud: Cloud, ledger: Ledger, cfg: boxes.Settings, now: datetime, open_refs: set[str] | None,
            res: BoxResult, board=None, policy=None) -> None:
     """Delete each box that is done, retry each delete that failed, then delete the boxes with no open row. A person's
@@ -1017,11 +1024,11 @@ def _sweep(cloud: Cloud, ledger: Ledger, cfg: boxes.Settings, now: datetime, ope
         elif row.state != DELETING and (hold or _owes(row, now)):
             if now < _until(row, cfg):
                 continue                        # held for a person, or for the re-run it owes
-            why = f"up for {_hours(age)}, its limit"
+            why = f"up for {said_hours(age)}, its limit"
         elif idle > cfg.idle_hours and not holds:
-            why = f"unused for {_hours(idle)}, past its limit of {_hours(cfg.idle_hours)}"
+            why = f"unused for {said_hours(idle)}, past its limit of {said_hours(cfg.idle_hours)}"
         elif now >= _until(row, cfg):
-            why = f"up for {_hours(age)}, its limit"
+            why = f"up for {said_hours(age)}, its limit"
         elif row.state == DELETING:
             why = row.data.get("deleting") or "its delete failed before"
         else:
@@ -1226,13 +1233,23 @@ class Setup(Exception):
         self.why, self.tail = why, tail
 
 
+class Conflicted(Setup):
+    """A check that could not run because the change does not merge onto its base (`cloud.merged`): `files` changed
+    on both sides. A later try at the same head cannot fix it, so none is made: its builder gets the Integrator's
+    recovery job instead (`_conflict`)."""
+
+    def __init__(self, why: str, files: Sequence[str]) -> None:
+        super().__init__(why)
+        self.files = list(files)
+
+
 class Later(Exception):
     """The files a check runs on are not ready yet (the forge has not made the change's merge): a later pass reads
     them. Not a setup failure, and nothing is recorded."""
 
 
 def _check(want: Want, board, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Settings, now: datetime,
-           res: BoxResult, policy=None) -> None:
+           res: BoxResult, policy=None, register=None) -> None:
     """One step of the change's check, never a wait: start its box, start the check on it, or collect the check's
     result once the box has written it. A check a pot pays for (prices.yml `box_checks`, core.spend `box_pot`) starts
     neither its box nor its run past the pot's cap (`_refused`)."""
@@ -1241,8 +1258,10 @@ def _check(want: Want, board, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Se
         _look(want, rows, board, forge, cloud, ledger, cfg, now, res)   # a person's word brings its box back
         return
     tries = _setups(want, rows, ledger)
-    if len(tries) >= SETUP_TRIES:
+    if len(tries) >= SETUP_TRIES or tries and tries[-1].data.get("conflict") is not None:
         _forget(rows, ledger)                   # no run will come for this key: the re-run it owed is over
+        if tries[-1].data.get("conflict") is not None:      # a later try cannot fix a conflict: its builder can
+            _conflict(want, tries[-1].data["conflict"], board, ledger, now, res, policy, register)
         return
     if tries and now - tries[-1].at < RETRY_AFTER:
         return
@@ -1297,6 +1316,30 @@ def _check(want: Want, board, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Se
             row.data["job"] = None              # the check of the commit before the update ends with it
             ledger.put(row)
         _setup(want, row, s, len(tries) + 1, board, ledger, now, res)
+        if isinstance(s, Conflicted):
+            _conflict(want, s.files, board, ledger, now, res, policy, register)
+
+
+def _conflict(want: Want, files: list[str], board, ledger: Ledger, now: datetime, res: BoxResult, policy,
+              register) -> None:
+    """The change does not merge onto its base, so no box check can run at its head: the Integrator's recovery job for
+    that head, once (core.integrator `recover`, the mark `recovery:<ref>`), so its builder resolves the conflict and
+    its new head is checked. Asked again on a later pass while the board refused it; never for a release candidate,
+    which is its base's own commit, or without the team's rules."""
+    if want.candidate or policy is None or register is None:
+        return
+    from mandately.core import integrator       # core.integrator reads core.gate, which reads this module
+    _, failed = integrator.recover(want.ref, want.sha, want.issue, files, board, policy, ledger, register, now)
+    res.errors.extend(f"{want.ref}: {line}" for line in failed)
+
+
+def recovering(want: Want, ledger: Ledger) -> bool:
+    """Is the check's last setup failure a conflict with its base, whose recovery job stands at its head (`_conflict`)?
+    Then its builder resolves it: core.health's `box_setup` leaves it out, as nothing waits on Mandately."""
+    tries = setups(want, ledger)
+    from mandately.core import integrator
+    return bool(tries) and tries[-1].data.get("conflict") is not None and \
+        ledger.marks(integrator.RECOVERY + want.ref).get(integrator.RECOVERY + want.ref) == want.sha
 
 
 # --- a failed check that runs again ------------------------------------------------------------------------------
@@ -1504,7 +1547,7 @@ def _hold(row: Row, claim: Claim, hold: tuple[str, datetime | None], cloud: Clou
             row.data["until"] = end.isoformat()
         row.updated = max(row.updated, now)
         ledger.put(row)
-        text = (f"The test box of {issue} is {claim.by}'s until {control.clock(hold[1], tz)}: {_hours(cfg.hold_hours)} "
+        text = (f"The test box of {issue} is {claim.by}'s until {control.clock(hold[1], tz)}: {said_hours(cfg.hold_hours)} "
                 f"from when it was up.{_reach(row, cloud, cfg)} Say `done` when you have finished, and it goes "
                 "down; `box <hours>` keeps it longer.")
         ledger.record(Transition(row.id, now, row.state, BOT.id, BOT.type, from_state=row.state,
@@ -1935,6 +1978,8 @@ def _files(want: Want, forge, cfg: boxes.Settings) -> tuple[bytes | BinaryIO, tu
             raise Setup(f"{want.ref} names no pull request number, so its merge cannot be read")
         try:
             got = forge.merged_tree(want.repo, want.number, want.sha)
+        except Conflict as e:
+            raise Conflicted(str(e).rstrip("."), e.files) from e
         except ValueError as e:
             raise Setup(str(e).rstrip(".")) from e
         except Exception as e:  # noqa: BLE001 - a merge that cannot be read is a setup failure
@@ -2019,11 +2064,14 @@ def _setup(want: Want, row: Row, s: Setup, n: int, board, ledger: Ledger, now: d
     if (row.data.get("job") or {}).get("key") == want.key:
         row.data["job"] = None                  # the next try starts the check again
         ledger.put(row)
+    conflict = {"conflict": s.files} if isinstance(s, Conflicted) else {}
     ledger.record(Transition(row.id, now, row.state, BOT.id, BOT.type, from_state=row.state,
                              event=f"box:{want.key}#setup:{n}", verdict="record", rule="minter.setup",
-                             data={"key": want.key, "n": n},
+                             data={"key": want.key, "n": n, **conflict},
                              reason=f"No verdict for {want.at}, try {n} of {SETUP_TRIES}: {s.why}."))
-    if n >= SETUP_TRIES:
+    if conflict:
+        _post(want.issue, conflict_line(want, s.why), {}, board, row, ledger, res)
+    elif n >= SETUP_TRIES:
         _post(want.issue, gave_up_line(want, s.why, s.tail), {}, board, row, ledger, res)
     elif n == 1:
         _post(want.issue, setup_line(want, s.why, s.tail), {}, board, row, ledger, res)
@@ -2035,6 +2083,11 @@ def setup_line(want: Want, why: str, tail: str = "") -> str:
                 f"up to {SETUP_TRIES} times." + _output(tail))
     return (f"No box verdict yet for {want.at}: {why}. This is not a FAIL. Mandately tries again on a later pass, up "
             f"to {SETUP_TRIES} times for this commit." + _output(tail))
+
+
+def conflict_line(want: Want, why: str) -> str:
+    return (f"No box verdict for {want.at}: {why}. This is not a FAIL. Another try cannot fix a conflict, so Mandately "
+            "makes none at this commit: the commit that resolves it is checked.")
 
 
 def gave_up_line(want: Want, why: str, tail: str = "") -> str:

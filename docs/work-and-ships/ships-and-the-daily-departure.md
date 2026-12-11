@@ -45,7 +45,10 @@ the repository under `deploy_workflows` in the git connection. Read [Connections
    the ask stands while the range moves: a deploy that changes what runs, or a change that is code merging, posts
    nothing new. With `asks_again: departure` in `ship.yml` it closes instead, and the daily ask names what waits.
    With none waiting, it closes, and one line on the issue says a `ship` deploys without further words. Mandately
-   never starts a deploy for an ask on its own: only a person's next `ship` does.
+   never starts a deploy for an ask on its own: only a person's next `ship` does. A request on `hold` is left out of
+   `ship all`, so while the train carries one, the ask names it and its hold: who said it, where and when. It also
+   offers `release` with that request's key, which lifts the hold and leaves the ask open for the `ship all` that
+   follows.
 6. With a `ship.yml`, each data plane the deploy carries gets the word it needs, and the preflight runs. Read
    [The ship path](#the-ship-path). A plane that waits stops the train and asks its holders once.
    Their `go` starts the deploy on the next pass, and a `hold` ends the train there. A plane whose row says
@@ -256,6 +259,26 @@ new pin, and the `ship` is asked again: "again, re-pinned (who at HH:MM UTC): it
 daily ask waits for its pass, `repin` moves the daily ask's commit the same way. Once a deploy of the repository has
 started, `repin` changes nothing there and one line says so: a fix rides the next ship.
 
+A change reverted before it shipped leaves the train together with the revert that undid it. Neither one's code is on
+main, so no deploy carries either. The train's issue lists the change under Reverted, and one note there names the
+revert. A revert of a change that already shipped stays on the train, since it undoes what runs.
+
+Mandately learns of a revert when the revert merges, from the line in it that names what it undoes. Once per
+repository, the watch also reads back the reverts of the 30 days before its window. It records each one whose change
+the ledger holds and has not yet recorded as reverted. A revert merged before your connection could read its form then
+still counts. A reverted change keeps the time it merged, so a pin from before the revert still holds it.
+
+A pinned commit can still hold a change that main reverted after the pin. A deploy's inputs can also fail to read at
+the pin. Either way a `ship` would deploy what main no longer carries, or stop before its deploy starts. So the ask on
+the train's issue offers `repin` and `hold`, never `ship all`, and recommends `repin`. With no answer, the next daily
+ask pins main and asks again. The watch reads each open daily ask again on every pass. A `ship all` ask whose train is
+now in this state closes, and the `repin` is asked in its place.
+
+Said on that train's issue, `repin` pins main as it is now, and the ask for a `ship` follows the release candidate's
+pass there. A train left with nothing that waits for a `ship` ends: its ask closes with why, and its issue gets one
+line, then closes as your `train_close` rows say (`nothing_left`). Work of a class that ships `alone` only rides along,
+so it keeps no train.
+
 ### The release candidate
 
 A `candidate` row has the commit a deploy is about to ship checked on a [test box](test-boxes.md) first. It needs
@@ -439,7 +462,8 @@ Its description is always in the same form: the range (the last shipped commit t
 merged since), what the deploy would be sent, as your git connection's inputs read them, its release candidate's check
 and verdict, and every change at its commit, one line each. A change's line has its issue, title and class, its review
 and box verdicts as your ledger keeps them ("none on record" where it keeps none), its look when its check is `visual`,
-and whether its request boards the train or rides along, and why. Who boards is your `train_board` rows. A request they
+and whether its request boards the train or rides along, and why. Under Reverted, one line names each change a revert
+undid, as [The pin](#the-pin) says. Who boards is your `train_board` rows. A request they
 skip still deploys, since its commit is in the train's, and is listed as riding along. Two more tables, `train_departs`
 and `train_wait`, are read and checked, and decide nothing: the schedule says when a train leaves, and every ship task
 waits for its train. Each request that boards gets metadata `train` and one note: "Boarded the web train ACME-90: it

@@ -7,7 +7,7 @@
 // stay on its page and in Reports: read for every project at once they take minutes.
 import * as React from "react";
 import { Groups, OpenRow, type Group } from "@/kit/groups";
-import { AppLink, LinkButton } from "@/kit/link";
+import { AppLink, LinkButton, OutLink } from "@/kit/link";
 import { Page, Read } from "@/kit/page";
 import { Card, Hint, Label, NotRead, RuleRef } from "@/kit/parts";
 import { stageTitle } from "@/lib/flows";
@@ -46,7 +46,7 @@ export function ProjectList() {
             <Card className="empty-state" data-projects-none="">
               <p className="s-row-t m-0 font-semibold">No project yet.</p>
               <Hint>The watch reads each board project on its pass. Give a project an outcome list in its description, and it shows here with where each item stands.</Hint>
-              <a href={PLAYBOOKS_DOCS} target="_blank" rel="noopener noreferrer">Read how to give a project its outcome list</a>
+              <OutLink href={PLAYBOOKS_DOCS}>Read how to give a project its outcome list</OutLink>
             </Card>
           )}
         </Read>

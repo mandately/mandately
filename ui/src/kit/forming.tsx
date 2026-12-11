@@ -9,16 +9,18 @@
 // `[data-propose]`, `[data-proposed]` (the proposed pull request: Propose's line, or the open row's link where nobody
 // proposed it on this page), `[data-decide]`, `[data-never]`, `[data-forming-none]`.
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useInPlace } from "@/lib/query";
 import { useRead } from "@/lib/reads";
 import { READ_ONLY } from "@/lib/rights";
 import { useSession } from "@/lib/session";
 import { pluralOf, when } from "@/lib/words";
-import { Confirm } from "./confirm";
+import { Confirm, useAsk } from "./confirm";
 import { Button } from "./controls";
 import { Badge, Card, Hint, Label, NotRead, Status } from "./parts";
+import { OutLink } from "./link";
 
 export type Forming = {
   rule: string; title: string; word: string; klass: string; right?: string | null; playbook?: string | null;
@@ -83,7 +85,7 @@ function Proposed({ f, opened }: { f: Forming; opened: Opened }) {
   return (
     <div className="word" data-propose={f.rule}>
       <p className="posted m-0 text-small text-accent" role="status" data-proposed={pr}>
-        Proposed: {pr || "the pull request"} is open. {url ? <a href={url} target="_blank" rel="noopener noreferrer">Open the pull request</a> : null}
+        Proposed: {pr || "the pull request"} is open. {url ? <OutLink href={url}>Open the pull request</OutLink> : null}
       </p>
     </div>
   );
@@ -94,22 +96,15 @@ function Proposed({ f, opened }: { f: Forming; opened: Opened }) {
 // says why, and nothing was opened.
 function Propose({ f, onOpened }: { f: Forming; onOpened: (r: Opened) => void }) {
   const client = useQueryClient();
-  const [open, setOpen] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const m = useMutation({
-    mutationFn: () => api<Opened>("/api/propose", { rule: f.rule }),
-    meta: { inPlace: true },
-    // the count reads open when the stack says it changed, or on the next look
-    onSuccess: (r) => { onOpened(r); setOpen(false); void client.invalidateQueries({ queryKey: ["/api/forming"], refetchType: "none" }); },
-    onError: (e: Error) => { setError(e.message); setOpen(false); },
-  });
+  // the count reads open when the stack says it changed, or on the next look
+  const { m, ask } = useAsk(() => api<Opened>("/api/propose", { rule: f.rule }),
+    (r) => { onOpened(r); void client.invalidateQueries({ queryKey: ["/api/forming"], refetchType: "none" }); });
   return (
     <div className="word grid justify-items-start gap-inline" data-propose={f.rule}>
-      <Confirm label="Propose" tone="primary" disabled={!f.can_propose} open={open}
-        onOpenChange={(o) => { setOpen(o); if (o) setError(""); }} busy={m.isPending} onYes={() => m.mutate()}
+      <Confirm label="Propose" tone="primary" disabled={!f.can_propose} {...ask}
         yes="Open the pull request" title={`Propose ${f.title}`}
         question={`Propose "${f.title}"? It changes one line of ${f.path || ".mandately/classes.yml"}, as a pull request. It merges when the owner says go.`}
-        refused={error || undefined} />
+        refused={m.error?.message} />
       {f.can_propose ? null : <Hint as="span">{f.why ? `Nothing can open it yet: ${f.why}.` : READ_ONLY}</Hint>}
     </div>
   );
@@ -119,11 +114,7 @@ function Propose({ f, onOpened }: { f: Forming; onOpened: (r: Opened) => void })
 // the way back, so none asks first. A refusal says why, and nothing was recorded.
 function Decide({ f, say, label, hint }: { f: Forming; say: "not_now" | "never" | "undo"; label: string; hint?: boolean }) {
   const client = useQueryClient();
-  const m = useMutation({
-    mutationFn: () => api("/api/forming", { rule: f.rule, word: f.word, say }),
-    meta: { inPlace: true },
-    onSuccess: () => forming(client),
-  });
+  const m = useInPlace(() => api("/api/forming", { rule: f.rule, word: f.word, say }), () => forming(client));
   return (
     <span className="word inline-grid justify-items-start gap-inline" data-decide={say}>
       <Button tone="ghost" disabled={!f.can_decide} busy={m.isPending} onClick={() => m.mutate()}>{label}</Button>
@@ -146,8 +137,8 @@ function FormingRow({ f }: { f: Forming }) {
       </div>
       <div className="s-row-c said-c flex flex-wrap items-start gap-gap">
         {f.state === "open" ? (opened ? propose : f.url
-          ? <a className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text"
-            href={f.url} target="_blank" rel="noopener noreferrer" data-proposed={f.pull_request || ""}>Open the pull request</a>
+          ? <OutLink className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text"
+            href={f.url} data-proposed={f.pull_request || ""}>Open the pull request</OutLink>
           : <span className="mono font-code text-code" data-proposed={f.pull_request || ""}>{f.pull_request || ""}</span>) : null}
         {f.state === "ready" ? <>{propose}<Decide f={f} say="not_now" label="Not now" /></> : null}
         {f.state === "deferred" ? <>{propose}<Decide f={f} say="undo" label="Undo" /></> : null}

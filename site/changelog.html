@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mandately: Changelog</title>
-<meta name="description" content="It is published with the first version, 0.1.0.">
-<meta name="robots" content="noindex">
+<meta name="description" content="Each version of Mandately: what changed, and what an upgrade does to your ledger and your rules.">
+<link rel="canonical" href="https://mandately.ai/changelog">
+<meta property="og:url" content="https://mandately.ai/changelog">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mandately">
 <meta property="og:title" content="Mandately: Changelog">
-<meta property="og:description" content="It is published with the first version, 0.1.0.">
+<meta property="og:description" content="Each version of Mandately: what changed, and what an upgrade does to your ledger and your rules.">
 <meta property="og:image" content="https://mandately.ai/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -22,7 +23,7 @@
 <link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/tokens.css?v=4be6ac233e">
 <link rel="stylesheet" href="/styles.css?v=8b3d2e2412">
-<link rel="stylesheet" href="/pages.css?v=bbb1d932ec">
+<link rel="stylesheet" href="/pages.css?v=d4d82aacbc">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -43,6 +44,7 @@
 ><a class="l" href="/open-core">Open core</a
 ><a class="l" href="/stackable">Stackable</a
 ><a class="l" href="https://mandately.dev">Docs</a
+><a class="l" href="https://github.com/mandately/mandately">Source</a
 ><a class="btn primary small act" href="https://mandately.dev/install">Read the install guide</a
 ><details class="menu"
 ><summary class="btn small">Menu</summary
@@ -52,17 +54,31 @@
 ><a href="/open-core">Open core</a
 ><a href="/stackable">Stackable</a
 ><a href="https://mandately.dev">Docs</a
+><a href="https://github.com/mandately/mandately">Source</a
 ><a href="https://mandately.dev/install">Read the install guide</a
 ></div
 ></details
 ></nav
 ></div
 ></header>
-<main id="main" class="band notice"><div class="in stackv">
-  <h1 class="sh">This page is not published yet.</h1>
-  <p class="sub">It is published with the first version, 0.1.0.</p>
-  <div class="ctas"><a class="btn primary" href="/">Go to the home page</a></div>
-</div></main>
+<main id="main">
+<div class="band hero-band page-hero"><div class="in stackv">
+  <p class="eyebrow">Changelog</p>
+  <h1 class="sh">What changed, version by version</h1>
+  <p class="lede">Each version of Mandately: what changed for your team, and what an upgrade does to your ledger and your rules.</p>
+  <div class="ctas"><a class="btn primary" href="https://mandately.dev/workspace-management/upgrades">Read the upgrade guide</a></div>
+</div></div>
+
+<div class="band stone"><div class="in stackv versions">
+  <section class="version" id="v0-1-1"><div class="vhead"><h2>0.1.1</h2><p class="vmeta">Ledger schema 5 · rules format 5</p></div>
+  <div class="notes"><p>The ledger stays at schema 5 and the rules at format 5, so an upgrade from 0.1.0 changes no ledger row and no rules file.</p>
+<ul><li><code class="nw">mand start</code> on a new server waits for the watch's first pass, then ends with Overview's address.</li><li>On your board, <code class="nw">mand start</code> turns off Multica's wake for finished sub-issues, so an ask you answer wakes no agent on its work. Run it again on a board it set up before to turn the wake off there.</li><li>An ask, an Inbox row or a step about a person's work goes to that person.</li><li>A <code class="nw">hold</code> given as the reply to an ask holds what that ask asked. A ship ask always offers a word that starts the deploy.</li><li>The Doctor sorts only the finding its wake named, and is offered only the acts that clear it.</li><li><code class="nw">stuck</code> skips a request that waits out its class's quiet days, and an item that waits for its own request to land.</li><li>The package's page on PyPI links its source.</li></ul></div></section>
+  <section class="version" id="v0-1-0"><div class="vhead"><h2>0.1.0</h2><p class="vmeta">Ledger schema 5 · rules format 5</p></div>
+  <div class="notes"><p>The first version. A ledger it creates is at schema 5, and its rules files are in format 5.</p>
+<p>A ledger or rules written before this version, from Mandately's main branch, still read: ledger schemas 3 and 4, and rules formats 1 to 4. A SQLite ledger moves to schema 5 when it opens, and a Postgres one when you run <code class="nw">mand upgrade --apply</code>, which also rewrites older rules files in format 5.</p></div></section>
+  <p class="src">The same list as the docs' <a href="https://mandately.dev/reference/changelog">Changelog</a>, written once in the repository.</p>
+</div></div>
+</main>
 <footer class="foot"
 ><div class="in"
 ><div class="cols"
@@ -81,6 +97,9 @@
 ><a href="/how-it-works">How it works</a
 ><a href="/security">Security and data</a
 ><a href="/open-core">Open core</a
+><a href="https://github.com/mandately/mandately">Source</a
+><a href="https://github.com/mandately/mandately/blob/main/LICENSE">Licence</a
+><a href="/changelog" aria-current="page">Changelog</a
 ></div
 ><div class="col"
 ><p class="eyebrow">Learn</p

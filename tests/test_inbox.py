@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from mandately.cli import admin, inbox
+from mandately.core import inbox_reads
 from mandately.core import (asks, engine, health, issues, policy, reactions, selection, steps, timeouts, watch,
                             words, zoom)
 from mandately.core.events import Actor, Event
@@ -305,7 +306,7 @@ def test_a_failed_ship_offers_the_replies_the_shippers_own_ask_offers(tmp_path, 
     """STK-3765 step 3: the Inbox and Overview drew Roll back (recommended) and Roll forward on a failed ship, while the
     Shipper's ask on the board (core.shipper `_after`) put ship.yml's `recommend` first, offered no rollback after a
     `rollback: never` plane, and offered `hold`. Both cards now offer that ask's own replies (core.shipper `failed`)."""
-    from mandately.cli import overview
+    from mandately.core import ship_reads
     shutil.copytree(policy.DEFAULT_PACK, tmp_path / ".mandately")
     (tmp_path / ".mandately" / "people.yml").write_text(PEOPLE)
     (tmp_path / ".mandately" / "ship.yml").write_text(ship_yml)
@@ -314,7 +315,7 @@ def test_a_failed_ship_offers_the_replies_the_shippers_own_ask_offers(tmp_path, 
     [ask] = asks.waiting("WX-7", led)
     shape = ask.data["shape"]
     assert [(r, r == shape["recommended"]) for r, _ in shape["options"]] == replies         # the board's ask
-    [card] = overview.failed(led)
+    [card] = ship_reads.failed(led)
     assert [(w["word"], w["primary"]) for w in card["words"]] == replies                 # Overview's card
     [item] = inbox.ship_items(pol, led, OWNER)[0]
     assert [(w["word"], w["primary"]) for w in item["words"]] == replies                 # the Inbox's card
@@ -638,7 +639,7 @@ def _resolves(r: dict) -> bool:
         path = Path(inbox.__file__).parents[1] / r["file"]
         return path.is_file() and re.search(rf"^\s*(def |class )?{re.escape(r['key'])}\b\s*[(:=]", path.read_text(),
                                             re.M) is not None
-    return schema.schema(r["file"]) is not None and inbox.in_file(r["file"], r["key"])
+    return schema.schema(r["file"]) is not None and inbox_reads.in_file(r["file"], r["key"])
 
 
 def test_every_rule_an_ask_row_can_carry_names_a_rules_file_that_exists_and_a_key_in_it():
@@ -661,14 +662,15 @@ def test_every_rule_an_ask_row_can_carry_names_a_rules_file_that_exists_and_a_ke
              "timeout.request.todo", "timeout.request.todo.close", "timeout.build.in_review.close.board",
              "prices.yml: caps.month", "prices.yml: caps.month.task", "prices.yml: unknown_days",
              "prices.yml: subscriptions.claude", "connections.yml: spend openrouter", "keys.yml: keys.GITHUB_TOKEN"]
-    cited = {line: inbox.cited(line + ver) for line in lines}
+    cited = {line: inbox_reads.cited(line + ver) for line in lines}
     assert {line: r for line, r in cited.items() if not _resolves(r)} == {}
-    assert [line for line, r in cited.items() if r == inbox.ASKS] == ["ask.agent"]   # every other line has its own
+    assert [line for line, r in cited.items() if r == inbox_reads.ASKS] == ["ask.agent"]  # every other has its own
     assert (cited[intake.FILING_ASK], cited[selection.ASKED], cited["hosts.asked"]) == (
         {"file": "selection.yml", "key": "filing"}, {"file": "selection.yml", "key": "params.delegated_release"},
         {"file": "lifecycle.yml", "key": "reactions"})
     assert cited["classes.C.merge"] == {"file": "classes.yml", "key": "C.merge"}
-    assert inbox.cited("nowhere.made_up" + ver) == inbox.ASKS == inbox.cited("classes.no_such_key" + ver)
+    assert inbox_reads.cited("nowhere.made_up" + ver) == inbox_reads.ASKS == \
+        inbox_reads.cited("classes.no_such_key" + ver)
 
 
 def test_every_row_the_inbox_reads_names_a_rule_that_resolves(seeded):
@@ -1363,3 +1365,26 @@ def test_your_deputy_shows_a_card_for_each_state_and_the_left_asks_own_card_says
     led.put(dataclasses.replace(work, closed=at(16)))
     again = {c["issue"]: c for c in inbox.data(pol, led, person="ann", control_issue=None, now=at(20))["deputy"]["items"]}
     assert again["WX-1"]["tag"] == "Said release" and again["WX-1"]["words"] == []
+
+
+def test_stk_5242_an_ask_to_ann_that_stayed_off_her_deputy_says_why_on_her_inbox(tmp_path):
+    """The Inbox's card of an open ask that never went to its person's deputy says why in its box (cli/inbox.py
+    `KEPT_LINE`); one that went to the deputy, one of a person with no deputy, and a closed one say nothing."""
+    from test_deputies import BEA, at, deputy_ask, filed, release_ask
+    from mandately.core import deputies
+    pol, led, board, first = deputy_ask(tmp_path)
+    filed(led, "WX-2", "scope: wx/api:docs/a.md")                 # outside Ann's standing consent: to Ann herself
+    other, _ = asks.post(release_ask("WX-2"), Event("board", "issue.created", at(2), "WX-2", BEA, {}, id="r:WX-2"),
+                         "selection.release_ask", at(2), lambda ref, text, who, a=None: watch._deliver(
+                             ref, text, list(who), board, pol, a, led), led)
+    assert deputies.kept_from(first, "ann", pol, led) is None                        # it went to her deputy
+    assert deputies.kept_from(other, "ann", pol, led) == \
+        "`scope: wx/api:docs/a.md` is outside its person's standing consent"
+    assert deputies.kept_from(other, "bea", pol, led) is None                        # she has no deputy
+    found = inbox.data(pol, led, person="ann", control_issue=None, now=at(5))
+    by = {i["id"]: i for i in found["now"] + found.get("settles", [])}
+    assert by[other.id]["decided"] == \
+        "Not sent to your deputy: `scope: wx/api:docs/a.md` is outside its person's standing consent."
+    assert by[first.id]["decided"] is None
+    asks.moot(led.get(other.id), "answered.", at(6), "x:WX-2", led)
+    assert deputies.kept_from(led.get(other.id), "ann", pol, led) is None

@@ -65,11 +65,18 @@ and the text after it that could not be read, for the one reply that says so (co
 A phase's own exit word (playbooks.yml `exit`: `ok`, `changes`, `on`, `stay_off`, `park`, `drop`, `adopt`, `stay`,
 `stop`, or a team's own) is no command: `answer` reads it with the same grammar, given the words the issue's playbook
 ends a phase on (core.phases `answer`). A word written with an underscore may be typed with a space (`stay off`).
+
+A comment Mandately posted itself is no word for any reader, whatever its first line (`unsaid`, STK-5239): its box
+replies open with `` `up`: `` and `` `down`: ``, and seven were refused as words in 30 days, each a false `refused`
+finding. It is known by its id, kept as a POSTED mark when the watch's pass posts it (core.rerun `Gated`), or by its
+last line, lifecycle.yml `signature`; never by its account, which host sessions post from too.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from mandately.core.events import Event
 
 COMMANDS = {
     "release": "release",   # start work that needs a person's release
@@ -111,6 +118,21 @@ class Command:
     n: int | None = None            # `appetite`: the agent runs it gives
     every: bool = False             # `ship all`: every request that waits for a `ship` when it is said
     klass: str | None = None        # `class <name>`: the name, lower case, a hyphen read as `_`
+
+
+POSTED = "posted:"   # a mark per comment the watch's pass posted, by the board's id of it, until the pass reads it back
+
+
+def unsaid(event: Event, policy, ledger) -> Event:
+    """`event` as the pass's readers take it (core.watch `run_once`): a comment Mandately posted itself without its
+    text, so none takes a word, an ask's reply, a look or a consent block from it; its own record stands. Its id's
+    POSTED mark is dropped as it is read: an event read again is recorded already, so no reader takes it twice."""
+    mark = POSTED + event.id.partition(":")[2]      # the board's event id is `<board>:<comment id>`
+    signed = str(event.data.get("text") or "").strip().rsplit("\n", 1)[-1].strip() == policy.signature   # None: none
+    if event.kind != "issue.comment" or not (signed or ledger.marks(mark).get(mark)):
+        return event
+    ledger.set_mark(mark, None)
+    return replace(event, data={**event.data, "text": ""})
 
 
 def parse(text: str, words: dict[str, str] | None = None) -> Command | None:

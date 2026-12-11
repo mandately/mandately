@@ -105,6 +105,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Callable, Iterator, Sequence
 
+from mandately.core.lines import and_list
 from mandately.core.schedule import Job, cron, last_due, seconds
 
 MARK = "schedule:"
@@ -449,7 +450,7 @@ def _hm(at: datetime) -> str:
 def _may(policy, right: str) -> str:
     """Who holds `right`, as a refusal names them: the owner's at least, as people.yml names one."""
     held_by = policy.holders(right)
-    return f"{', '.join(held_by[:-1])} and {held_by[-1]}" if len(held_by) > 1 else held_by[0]
+    return and_list(held_by)
 
 
 def ask(policy, ledger, jobs: Sequence[Job], job: str, actor: str, name: str, now: datetime) -> Asked:

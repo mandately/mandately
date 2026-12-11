@@ -23,7 +23,7 @@
 <link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/tokens.css?v=4be6ac233e">
 <link rel="stylesheet" href="/styles.css?v=8b3d2e2412">
-<link rel="stylesheet" href="/pages.css?v=bbb1d932ec">
+<link rel="stylesheet" href="/pages.css?v=d4d82aacbc">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -44,6 +44,7 @@
 ><a class="l" href="/open-core">Open core</a
 ><a class="l" href="/stackable">Stackable</a
 ><a class="l" href="https://mandately.dev">Docs</a
+><a class="l" href="https://github.com/mandately/mandately">Source</a
 ><a class="btn primary small act" href="https://mandately.dev/install">Read the install guide</a
 ><details class="menu"
 ><summary class="btn small">Menu</summary
@@ -53,6 +54,7 @@
 ><a href="/open-core">Open core</a
 ><a href="/stackable">Stackable</a
 ><a href="https://mandately.dev">Docs</a
+><a href="https://github.com/mandately/mandately">Source</a
 ><a href="https://mandately.dev/install">Read the install guide</a
 ></div
 ></details
@@ -82,15 +84,15 @@
   <div class="ledger checks"><table>
     <thead><tr><th scope="col">What</th><th scope="col">How it is</th><th scope="col">Where to check</th></tr></thead>
     <tbody>
-      <tr id="runs"><th scope="row">Where it runs</th><td>On your machine, or on a server of yours. The ledger is a file on your machine, outside your repository, or in your stack's own Postgres.</td><td class="from"><code>SECURITY.md</code></td></tr>
-      <tr id="reads"><th scope="row">What it reads</th><td>Your Multica board and your GitHub repositories, with the sign-ins you give it on your machine.</td><td class="from"><code>src/mandately/adapters/</code></td></tr>
+      <tr id="runs"><th scope="row">Where it runs</th><td>On your machine, or on a server of yours. The ledger is a file on your machine, outside your repository, or in your stack's own Postgres.</td><td class="from"><a href="https://github.com/mandately/mandately/blob/main/SECURITY.md"><code>SECURITY.md</code></a></td></tr>
+      <tr id="reads"><th scope="row">What it reads</th><td>Your Multica board and your GitHub repositories, with the sign-ins you give it on your machine.</td><td class="from"><a href="https://github.com/mandately/mandately/tree/main/src/mandately/adapters"><code>src/mandately/adapters/</code></a></td></tr>
       <tr id="writes"><th scope="row">What it writes</th><td>Nothing in the watch week. After that, only the writes you turn on in <code>connections.yml</code>, each by a pull request. On your board they include asks, intake comments, work handed to your agents and timeouts. On GitHub they include the merge check, merges and the deploy a person's <code>ship</code> starts. The docs list each one for <a href="https://mandately.dev/integrations/multica">Multica</a> and <a href="https://mandately.dev/integrations/github">GitHub</a>.</td><td class="from"><code>connections.yml</code> <code>writes</code></td></tr>
       <tr id="secrets"><th scope="row">Secrets</th><td>Named in your rules, never written there or in the ledger. Each value stays on the machine that uses it.</td><td class="from"><code>keys.yml</code> <code>keys</code></td></tr>
-      <tr id="code"><th scope="row">Your code</th><td>Mandately runs on your machine and sends your code nowhere. Your agents keep using your model accounts as they do today.</td><td class="from"><code>SECURITY.md</code></td></tr>
+      <tr id="code"><th scope="row">Your code</th><td>Mandately runs on your machine and sends your code nowhere. Your agents keep using your model accounts as they do today.</td><td class="from"><a href="https://github.com/mandately/mandately/blob/main/SECURITY.md"><code>SECURITY.md</code></a></td></tr>
       <tr id="record"><th scope="row">The record</th><td>Every decision with the rule behind it, linked in one hash chain. A signed export holds that chain in the Microsoft Agent Governance Toolkit's audit format, and the toolkit's own chain check passes on it.</td><td class="from"><code>mand export</code>, <code>mand verify</code></td></tr>
     </tbody>
   </table></div>
-  <p class="src">Each file is in Mandately's source, published with the first version, 0.1.0. The docs say the same today: <a href="https://mandately.dev/workspace-management/security">read Security in the docs</a>.</p>
+  <p class="src">Each file is in <a href="https://github.com/mandately/mandately">Mandately's source on GitHub</a>. The docs say the same: <a href="https://mandately.dev/workspace-management/security">read Security in the docs</a>.</p>
 </div></section>
 
 <section class="band" id="not-claimed" aria-labelledby="claim-h"><div class="in stackv">
@@ -100,8 +102,8 @@
 
 <section class="band stone" id="report" aria-labelledby="report-h"><div class="in stackv">
   <h2 class="sh" id="report-h">Report a problem privately</h2>
-  <p class="sub">Report a vulnerability in private, in the Security tab of Mandately's repository, and keep it off the public issues. Fixes go into the latest version.</p>
-  <div class="ctas"><span class="btn primary off" role="link" aria-disabled="true">Read SECURITY.md</span><span class="fine">The link opens when the source is published with the first version, 0.1.0.</span></div>
+  <p class="sub">Report a vulnerability in private, in the <a href="https://github.com/mandately/mandately/security">Security tab</a> of Mandately's repository, and keep it off the public issues. Fixes go into the latest version.</p>
+  <div class="ctas"><a class="btn primary" href="https://github.com/mandately/mandately/blob/main/SECURITY.md">Read SECURITY.md</a></div>
 </div></section>
 </main>
 <footer class="foot"
@@ -122,6 +124,9 @@
 ><a href="/how-it-works">How it works</a
 ><a href="/security" aria-current="page">Security and data</a
 ><a href="/open-core">Open core</a
+><a href="https://github.com/mandately/mandately">Source</a
+><a href="https://github.com/mandately/mandately/blob/main/LICENSE">Licence</a
+><a href="/changelog">Changelog</a
 ></div
 ><div class="col"
 ><p class="eyebrow">Learn</p

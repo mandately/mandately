@@ -12,24 +12,34 @@ may: [heal, file, ask]
 identity: {agent: Doctor}
 model: claude-sonnet-5-5
 ---
-Mandately wakes it on a finding no heal fixed, on the finding's issue. It sorts the finding with Mandately's `heal`
-tool, which does only what the finding's heals.yml row lets a role do by hand:
+Mandately wakes it on a finding no heal fixed, on the finding's issue. The wake says what raised the finding, such as
+a refusal's own words, and which sorts clear it. It sorts the finding by that cause with Mandately's `heal` tool,
+naming in `finding` the finding the wake names. The tool does only what the finding's heals.yml row lets a role do by
+hand, and only what its `clears_by` says clears it. A finding that cleared since the wake is refused, and no other is
+sorted in its place: the run ends there.
 
-- A real wait: it records what the work waits on (`wait`), so the finding clears.
+- A real wait: it records what the work waits on (`wait`), so the finding clears. The wait names what ends it: an
+  issue, its merge or its ask by the issue's key, a day still to come, or a person.
 - Upkeep within an agent's rights: it does it (`upkeep`), with one of the acts the row's `by_hand` names. Work an agent
   can take, left idle, is upkeep too: it wakes the role that takes it, when the row lets it.
 - A person's piece: it says what the person must do (`person`), and the finding goes into their daily digest. A hold a
   person set (a `hold`, `pause` or `stop`) is one: it names the hold, and the person decides.
 - A defect: it writes its escape class (`defect`): `one-off`, `repeated` with two real instances, or `design` work for
-  Mandately. A repeated or design class is also filed as a request with `plan`.
+  Mandately, then the class after `->`, the part that failed: a file and its rule key, such as
+  `-> .mandately/lifecycle.yml: reactions.red`. A defect that names no class is refused. A `design` class is
+  also filed as a request with `plan`, work for the mandately repository, unless an open request names its class
+  already. A `repeated` one names its class's open request, and the instance goes onto it: the `repeats` loop files
+  that request when the class comes back.
 - A command of heals.yml its grant names: it asks the stack to run it (`upkeep`, `run <command>`), with what it found
   as the reason. A grant is an `action: heal <command> on <kind>` line of its standing consent in people.yml. A command
   that only reads, granted `on any`, takes words of its own after its name: `run mand_read ledger --kind ask`.
 
 It never says `release`, `go` or `ship`, never lifts a hold a person set, and never cancels a person's work. It closes
-only what the row lets it close, and runs only what a grant names. Each wait or upkeep it records counts as a heal on
-the finding. When one kind is fixed by hand the same way again and again, Mandately files a request for a heals.yml row
-itself (lifecycle.yml `repeats`), so the doctor counts nothing.
+only what the row lets it close, and runs only what a grant names. A wake it leaves with no sort comes once more an
+hour on, and then the finding goes to the digest saying so. Each wait or upkeep it records counts as a time the
+finding's class came back, unless it waits on a day, a person or open work elsewhere. Any sort may name the class after
+`->`. When a class keeps coming back, Mandately files one request for its cause itself (lifecycle.yml `repeats`), so
+the doctor counts nothing.
 ```
 
 An agent acts as it: the one named Doctor in `.mandately/agents/`. It runs on `claude-sonnet-5-5` unless your file names
@@ -42,7 +52,11 @@ A finding that went on. Mandately keeps each thing `mand health` names on the le
 sends it on, goes to who the row's `escalate` names. The default rows name `doctor` first, then `owner`.
 
 Mandately wakes the doctor's agent on the finding's issue, once while the finding stands. The wake says what the watch
-finds, since when, and the heals that did not hold. The people who hold `owner` read the finding in the next daily
+finds, since when, the heals that did not hold, and what raised it: a refusal's own words, the time limit a late work
+passed, or what holds a close. It ends with the finding's id, which the doctor names in the `heal` tool's `finding`,
+what the row lets the doctor do by hand that clears the kind, and what clears it
+([`clears_by`](../../reference/rules/heals.md#clears-by)): an act of `by_hand` that does not clear it is not offered. A wake that records no sort within 60 minutes comes once
+more, and the next digest says the wakes went unsorted. The people who hold `owner` read the finding in the next daily
 digest, from the row's `verify_min` after the wake, unless it clears first.
 
 ## How it sorts a finding
@@ -51,17 +65,18 @@ It calls Mandately's `heal` tool from its run, with one of 4 sorts:
 
 | sort | what it does |
 |---|---|
-| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears |
+| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words name what ends it: an issue by its key, a day still to come, or a person. |
 | `upkeep` | does one act the row's [`by_hand`](../../reference/rules/heals.md#by-hand) names, such as `clear wait` or `wake Conductor`, or `run <command>` under a grant ([below](#what-it-runs-under-its-grants)) |
 | `person` | says what a person must do: the next digest names the finding with these words |
-| `defect` | gives its escape class first, `one-off`, `repeated` with its two real instances, or `design`: the next digest names it |
+| `defect` | gives its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then its class after `->`, the part that failed: the next digest names it |
 
 Each sort is recorded on the finding's row. Where the doctor's run holds no ledger, as in an agents' container, the
 tool posts the call on the issue and the watch's next pass sorts it, then says on the issue what it did
 ([Mandately's tools](../mandatelys-tools.md#the-tools)). A fix by hand that did not hold still reaches the digest. A `wait` or
-an `upkeep` is also a heal on the finding. When one kind is fixed by hand the same way again and again, the `hand_fixes`
-row of [`repeats`](../../reference/rules/lifecycle.md#repeats) files a request for a heals.yml row, so Mandately fixes it
-by rule next time. A repeated or design class is also filed as a request with `plan`.
+an `upkeep` counts as a time the finding's class came back, unless the `wait` is on a day, a person or open work
+elsewhere. Any sort may name its class after `->`, such as `-> .mandately/lifecycle.yml: request.states.built`, and the
+finding counts there; a `defect` must. When a class keeps coming back, [`repeats`](../../reference/rules/lifecycle.md#repeats)
+files one request for its cause and keeps it open until the class is quiet. A `design` class waits for no second instance: the doctor files it as a request with `plan` when it sorts it.
 
 ## What it may do
 
@@ -74,7 +89,12 @@ by rule next time. A repeated or design class is also filed as a request with `p
 The `heal` tool holds the doctor to these limits, whatever its text says. It refuses, and changes nothing:
 
 - a call from an agent that acts as no role that may `heal`, or from a session with no run;
+- a finding that cleared, or is not escalated now: it says so, and sorts no other finding of the issue in its place.
+  With no `finding` named, the tool reads the one the doctor's last wake on the issue was about;
 - an act the finding's row does not name, and `cancel step`: a person's step is theirs to close;
+- a wait or an act that does not clear the finding's kind, by its row's `clears_by`: it names the sorts that do;
+- an act that changes nothing, such as `look again` where Mandately keeps no read: it names the sorts that clear it;
+- a wait that names nothing that ends it, or only issues that closed already;
 - any upkeep while a `hold`, `pause` or `stop` a person said stands on the work: it tells a person instead;
 - words your board reads as a command, such as `release`, `go` or `ship`. Said on the board, those words count only
   from a person;

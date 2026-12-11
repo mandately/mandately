@@ -27,12 +27,12 @@ deleted, with no alias) by the start of its hash. Two keys of one name are told 
 """
 from __future__ import annotations
 
-import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Callable, Mapping
 
-from mandately.adapters.base import Bill, refuse
-from mandately.adapters.http import Client, NotConnected, Transport, origin
+from mandately.adapters.base import Bill
+from mandately.adapters.http import Transport
+from mandately.adapters.usage import Source, months, number, words
 from mandately.adapters import needs
 
 ADAPTER = "LiteLLMSpend"
@@ -42,96 +42,47 @@ CURRENCY = "USD"                                # LiteLLM prices every call in U
 MONTHLY = "30d"                                 # the budget_duration LiteLLM resets on the 1st of each month (UTC)
 RESETS = {"24h": "daily", "1d": "daily", "7d": "weekly", MONTHLY: "monthly"}   # budget_duration -> base.RESETS
 PAGE = 100
-MAX_PAGES = 100
 
 
-def _amount(v: object) -> float | None:
-    return None if v is None or isinstance(v, bool) else float(v)
-
-
-def _month_start(at: datetime) -> datetime:
-    return at.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-
-def _months(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
-    """The UTC months that start inside [since, until), each as [its first moment, its end or `until`)."""
-    first = _month_start(since)
-    if first < since:
-        first = _month_start(first + timedelta(days=32))
-    out = []
-    while first < until:
-        nxt = _month_start(first + timedelta(days=32))
-        out.append((first, min(nxt, until)))
-        first = nxt
-    return out
-
-
-class LiteLLMSpend:
-    name = "litellm"
+class LiteLLMSpend(Source):
+    name = kind = "litellm"
 
     def __init__(self, budgets: Mapping[str, str] | None = None, url: str | None = None, writes: bool = False,
                  token: str | None = None, transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("litellm: `budgets` maps each budget to the alias of its key, like "
-                               "{agents: mandately-agents}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("litellm: `budgets` names one key for two budgets. Give each budget a key of its own, "
-                               "so each bill counts once")
-        if not isinstance(writes, bool):
-            raise NotConnected("litellm: `writes` is true or false")
-        self.budgets, self.writes = dict(budgets), writes
-        home = env.get("LITELLM_API_URL") or (url if token is not None else None)
-        if token is None:
-            token = env.get("LITELLM_ADMIN_KEY")
-        if not token or not home:
-            raise NotConnected("litellm: no key. Set LITELLM_ADMIN_KEY, the proxy's master key or an admin's key, and "
-                               "LITELLM_API_URL, your proxy's address")
-        if url and origin(url) != origin(home):
-            raise NotConnected(f"litellm: connections.yml names {origin(url)}, but your LiteLLM key is for "
-                               f"{origin(home)}. A key goes only to the proxy it was issued for: set LITELLM_API_URL "
-                               "with LITELLM_ADMIN_KEY on this machine")
-        self.http = Client(home.rstrip("/"), {"Authorization": f"Bearer {token}"}, transport)
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        env = self._source(budgets, env, clock, "the alias of its key, like {agents: mandately-agents}", writes=writes)
+        self._hosted(url, env.get("LITELLM_API_URL") or (url if token is not None else None), token, env,
+                     "LITELLM_ADMIN_KEY", "LITELLM_API_URL", "LiteLLM", "no key. Set LITELLM_ADMIN_KEY, the proxy's "
+                     "master key or an admin's key, and LITELLM_API_URL, your proxy's address", transport,
+                     server="proxy")
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
-        months = _months(since, min(until, self.clock()))
-        if not months:
+        whole = months(since, min(until, self.clock()), whole=True)
+        if not whole:
             return []
         keys = self._keys()
         out = []
-        for first, end in months:
+        for first, end in whole:
             spent = self._spent(first, end)
             known = {k["token"] for k in keys}
             gone = [{"token": h, "key_alias": alias} for h, (_, alias) in spent.items() if h not in known]
             named = self._names(keys + gone)
-            for budget, key in self.budgets.items():
-                if key not in named and any(word.startswith(f"{key}#") for word in named):
-                    raise ValueError(f"litellm: more than one key is called {key}, which the {budget} budget names. "
-                                     "Give each key a name of its own")
+            self._one_each(named)
             for word, k in named.items():
                 held = k.get("max_budget") is not None
                 out.append(Bill(key=word, since=first, until=end, cost=round(spent.get(k["token"], (0.0, None))[0], 6),
-                                currency=CURRENCY, limit=_amount(k.get("max_budget")),
+                                currency=CURRENCY, limit=number(k.get("max_budget")),
                                 reset=RESETS.get(str(k.get("budget_duration"))) if held else None))
         return sorted(out, key=lambda b: (b.since, b.key))
 
     # --- writing -------------------------------------------------------------------------------------------------
     def set_limit(self, key: str, amount: float) -> float:
-        refuse(self, "spend")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
-            raise ValueError(f"litellm: a budget is an amount in {CURRENCY}, 0 or more, not {amount!r}")
-        k = self._names(self._keys()).get(key)
-        if k is None:
-            raise ValueError(f"litellm: no key called {key}, or more than one")
+        k = self._limit_key(key, amount, f"a budget is an amount in {CURRENCY}, 0 or more")
         self.http.send("POST", "/key/update", {"key": k["token"], "max_budget": amount, "budget_duration": MONTHLY},
                        idempotent=True)
         after = next((x for x in self._keys() if x["token"] == k["token"]), {})
-        held = _amount(after.get("max_budget"))
+        held = number(after.get("max_budget"))
         if held is None:
             raise RuntimeError(f"litellm: the key {key} shows no budget after the write")
         return held
@@ -139,19 +90,16 @@ class LiteLLMSpend:
     # --- the parts -----------------------------------------------------------------------------------------------
     def _keys(self) -> list[dict]:
         """Every key with its budget: the list pages by `page`, from 1."""
-        out: dict[str, dict] = {}
-        for page in range(1, MAX_PAGES + 1):
-            body = self.http.get("/key/list", {"return_full_object": "true", "page": page, "size": PAGE}) or {}
-            out.update((str(k["token"]), k) for k in body.get("keys") or [] if isinstance(k, dict) and k.get("token"))
-            if page >= int(body.get("total_pages") or 1):
-                return list(out.values())
-        raise RuntimeError(f"litellm: the key list ran past {MAX_PAGES} pages")
+        def page(n: int, held: Mapping[str, dict]) -> tuple[list, bool]:
+            body = self.http.get("/key/list", {"return_full_object": "true", "page": n + 1, "size": PAGE}) or {}
+            return body.get("keys") or [], n + 1 >= int(body.get("total_pages") or 1)
+        return self._every("the key list", "token", page)
 
     def _spent(self, first: datetime, end: datetime) -> dict[str, tuple[float, str | None]]:
         """{key hash: (spend in [first, end)'s days, its alias)}, every page of the daily activity."""
         last = end - timedelta(microseconds=1)
         out: dict[str, tuple[float, str | None]] = {}
-        for page in range(1, MAX_PAGES + 1):
+        for page in (n + 1 for n in self._pages("the daily activity")):
             body = self.http.get("/user/daily/activity", {"start_date": f"{first:%Y-%m-%d}",
                                                           "end_date": f"{last:%Y-%m-%d}", "page": page,
                                                           "page_size": 1000}) or {}
@@ -163,19 +111,14 @@ class LiteLLMSpend:
             for day in body.get("results") or []:
                 for h, k in ((day.get("breakdown") or {}).get("api_keys") or {}).items():
                     was, alias = out.get(h, (0.0, None))
-                    out[h] = (was + (_amount((k.get("metrics") or {}).get("spend")) or 0.0),
+                    out[h] = (was + (number((k.get("metrics") or {}).get("spend")) or 0.0),
                               alias or (k.get("metadata") or {}).get("key_alias"))
             if not meta.get("has_more") and page >= int(meta.get("total_pages") or 1):
                 return out
-        raise RuntimeError(f"litellm: the daily activity ran past {MAX_PAGES} pages")
 
     @staticmethod
     def _names(keys: list[dict]) -> dict[str, dict]:
         """Each key by the word a bill names it with: its alias, else its masked name, or `name#<hash start>` when two
         share it."""
-        def name(k: dict) -> str:
-            return str(k.get("key_alias") or k.get("key_name") or str(k["token"])[:8])
-        count: dict[str, int] = {}
-        for k in keys:
-            count[name(k)] = count.get(name(k), 0) + 1
-        return {(name(k) if name(k) and count[name(k)] == 1 else f"{name(k)}#{str(k['token'])[:8]}"): k for k in keys}
+        return dict(words(keys, lambda k: str(k["token"])[:8],
+                          lambda k: str(k.get("key_alias") or k.get("key_name") or str(k["token"])[:8])))

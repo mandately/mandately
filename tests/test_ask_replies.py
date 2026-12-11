@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from mandately.cli import inbox as inbox_cli
-from mandately.core import asks, inboxes, policy, selection, tools, watch
+from mandately.core import asks, inboxes, plans, policy, selection, tools, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from test_ask_issues import ASK_MD, Filing, a_pass, started
@@ -255,6 +255,19 @@ def test_n2_a_reply_to_mandatelys_own_ask_tells_the_role_and_without_one_nobody(
         assert tells(board) == told, role
 
 
+def test_n2_a_reply_in_the_thread_of_mandatelys_own_ask_is_heard_on_that_ask(tmp_path):
+    """A reply under the ask's own comment (`reply_to`, as the board names its event) is that ask's (asks `_is`)."""
+    pol, board, led = rules(tmp_path), Replies(started()), SQLiteLedger()
+    a_pass(pol, led, board, 3, first=True)
+    (row,) = led.rows(kind="ask")
+    assert row.data.get("comment")
+    board.held.append(said(5, "WX-30", "q1", "Can it wait for the review?", parent="WX-1", metadata=ASK_MD,
+                           reply_to=row.data["comment"]))
+    a_pass(pol, led, board, 6)
+    (row,) = led.rows(kind="ask")
+    assert (row.state, row.data["heard"][0]["why"], row.data["heard"][0]["comment"]) == ("open", "question", "q1")
+
+
 def test_n2_a_near_miss_on_mandatelys_own_ask_is_quiet_and_gets_its_one_note_from_intake(tmp_path):
     """The control plane's gate read a near-miss go itself and woke nobody (cp/intake.py:1702); STK-3317 answers the
     person once under their comment, and nothing adds a second note."""
@@ -366,6 +379,45 @@ def test_n3_a_new_plan_naming_the_item_answers_its_ask_to_the_conductor(tmp_path
     assert asks.replanned(req, plan, led) == [led.get(asks.asked("WX-1", led)[0].id)]
     (row,) = asks.asked("WX-1", led)
     assert (row.state, row.outcome, row.closed) == ("answered", "re-planned", mins(12))
+
+
+@pytest.mark.parametrize("mark", [plans.MARK, plans.DRAFT_MARK, plans.MATRIX_MARK, asks.TOOL_MARK])
+def test_stk_5303_a_comment_a_tool_posted_is_no_answer_and_a_plan_closes_the_ask_as_re_planned(tmp_path, mark):
+    """STK-5303: the Conductor's plan on STK-4677, its last line plans.py's MARK, closed the Lander's ask to the
+    Conductor as its reply and woke the Lander with "Conductor replied `Plan for STK-4677, in order:`". A tool's comment,
+    even one whose first line is a reply the ask offers, answers nothing and is no ask's word (`relayed`); the plan
+    closes the ask as `re-planned`, which wakes nobody."""
+    pol = rules(tmp_path, roles="[Conductor]")
+    board, led = Replies(work() + to_conductor()), SQLiteLedger()
+    a_pass(pol, led, board, 6, first=True)
+    plan = said(10, "WX-1", "p1", f"send back\n\n1. WX-1 for Lander\n\n{mark}", CONDUCTOR)
+    assert asks.relayed(plan, pol, led) == plan                     # read by every reader, as any tool's comment
+    board.held.append(plan)
+    a_pass(pol, led, board, 11)
+    (row,) = asks.asked("WX-1", led)
+    assert (row.state, row.closed) == ("open", None)
+    assert asker_woken(board) == []
+    req = Row(id="board:WX-1", kind="request", state="in_progress", opened=mins(0), updated=mins(10),
+              data={"plan": [{"key": "WX-1", "title": "x", "role": "Lander", "order": 1, "after": [],
+                              "serves": None, "comment": "p1"}]})
+    assert [r.id for r in asks.replanned(req, plan, led)] == [row.id]
+    row = led.get(row.id)
+    assert (row.state, row.outcome, row.closed) == ("answered", "re-planned", mins(10))
+    board.held.append(said(12, "WX-1", "c3", "Sent back: the Planner rewrites the brief.", CONDUCTOR))
+    a_pass(pol, led, board, 13)
+    assert asker_woken(board) == []                                 # closed already: a later reply relays nothing
+
+
+def test_stk_5303_the_same_agents_plain_comment_still_answers_its_ask_and_is_relayed(tmp_path):
+    pol = rules(tmp_path, roles="[Conductor]")
+    board, led = Replies(work() + to_conductor()), SQLiteLedger()
+    a_pass(pol, led, board, 6, first=True)
+    board.held.append(said(10, "WX-1", "c2", f"send back\n\nThe brief names a file that is gone. {plans.MARK}",
+                           CONDUCTOR))                              # the mark inside a line is no tool's last line
+    a_pass(pol, led, board, 11)
+    (row,) = asks.asked("WX-1", led)
+    assert (row.state, row.outcome) == ("answered", "agent")
+    assert [w[2].split(" on ")[0] for w in asker_woken(board)] == ["Conductor replied `send back`"]
 
 
 # --- N4: a no, and a release ask's other words ---------------------------------------------------------------------------
@@ -550,6 +602,67 @@ def test_n3_the_tool_asks_a_named_role_through_the_board_on_the_issue_and_files_
     assert text(r) == ("Asked Conductor on WX-7: agent work, so no person is asked. Conductor's next comment on WX-7 "
                        "answers it, and so do a new run on WX-7, yours or another worker's, and a new plan for it. "
                        "End your run.")
+
+
+class RefusesAssignment:
+    """A transport that answers a filing with an assignee as Multica answered the `ask` tool on STK-5294 (HTTP
+    `status`), and passes everything else to the fake board (STK-5303)."""
+
+    def __init__(self, fake, status: int) -> None:
+        self.fake, self.status, self.refused = fake, status, 0
+
+    def __call__(self, method, url, headers, body):
+        import json
+        import urllib.parse
+        if method == "POST" and urllib.parse.urlsplit(url).path == "/api/issues" and json.loads(body).get(
+                "assignee_id"):
+            self.refused += 1
+            return self.status, {}, b'{"error": "you do not have permission to assign work to this agent"}'
+        return self.fake(method, url, headers, body)
+
+
+def refusing_server(pol, status: int):
+    from fake_http import issue
+    from test_mcp import DESCRIPTION, timeline
+    one = issue("WX-7", 10, created=0, labels=[{"name": "impact-d"}], description=DESCRIPTION)
+    b, fake = connect(timeline(), extra={"/api/issues/WX-7": one})
+    b.http.transport = refuses = RefusesAssignment(fake, status)
+    ctx = tools.Context(policy=pol, board=b, env=RUN, repo="wexby/api", on=True)
+    return mcp.Server(tools.TOOLS, lambda: ctx, tools.INSTRUCTIONS, "0.0.0"), fake, refuses
+
+
+def test_stk_5303_the_tool_files_its_ask_unassigned_when_the_board_refuses_the_assignment_and_says_so(tmp_path):
+    s, fake, refuses = refusing_server(tool_rules(tmp_path, quiet="[]"), 403)
+    r = call(s, "ask", GOOD_ASK)
+    assert not r["isError"], text(r)
+    (filing,) = filed_issues(fake)
+    assert refuses.refused == 1 and "assignee_id" not in filing and filing["parent_issue_id"] == "id-WX-7"
+    assert filing["description"].endswith(asks.UNASSIGNED)
+    (body,) = posts(fake)
+    assert body["content"].startswith("[@Ann](mention://member/u-ann)\n\nASK (decide): Widen the scope to docs/?")
+    assert text(r).startswith(f"Asked {ANN} on WX-31, a sub-issue of WX-7 unassigned, as the board refused to assign "
+                              "it to them, so its comment names them.")
+
+
+def test_stk_5303_any_other_refusal_of_the_filing_still_fails_the_tool_and_posts_nothing(tmp_path):
+    s, fake, refuses = refusing_server(tool_rules(tmp_path, quiet="[]"), 500)
+    r = call(s, "ask", GOOD_ASK)
+    assert r["isError"] and refuses.refused == 1
+    assert filed_issues(fake) == [] and posts(fake) == []
+
+
+@pytest.mark.parametrize("assignee, unassigned", [(ANN, False), (None, True)])
+def test_stk_5303_an_agents_ask_on_a_sub_issue_that_is_nobodys_says_so_on_its_row(tmp_path, assignee, unassigned):
+    pol = rules(tmp_path)
+    events = on_child()
+    events[0] = replace(events[0], data={**events[0].data, "assignee": assignee,
+                                         "assignee_type": "person" if assignee else None})
+    board, led = Replies(work() + events), SQLiteLedger()
+    a_pass(pol, led, board, 6, first=True)
+    (row,) = asks.asked("WX-1", led)
+    assert (row.state, row.data["child"], bool(row.data.get("unassigned"))) == ("open", "WX-31", unassigned)
+    (opened,) = [t for t in led.transitions(row.id) if t.rule == "ask.opened"]
+    assert ("(WX-31 is unassigned: its comment named them)" in opened.reason) == unassigned
 
 
 def test_case_6_the_quiet_ask_answered_on_the_stacks_inbox_closes_and_wakes_the_agent(tmp_path):

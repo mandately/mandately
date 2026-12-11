@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from mandately.core import control, incidents, mainline, metrics, playbooks, selection, shift
 from mandately.core.ledger import Ledger, Row
 from mandately.core.policy import INCIDENT_STATES, PolicySet
+from mandately.core.stands import rule
 
 # The severities as alerts and main.incident give them, most severe first (Sentry's levels `fatal` to `debug`,
 # adapters/sentry.py); any other comes after these, and a burst's, its alerts' joined by commas, ranks as its most
@@ -22,10 +23,6 @@ SEVERITIES = ("fatal", "critical", "sev1", "sev 1", "high", "error", "sev2", "se
               "sev 3", "low", "info", "debug")
 SOURCES = {"grafana": "Grafana alert", "sentry": "Sentry", "probe": "uptime probe", mainline.OF: "main's checks",
            "board": "the board"}
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
 
 
 def opened(policy: PolicySet, ledger: Ledger, now: datetime, fixes: dict[str, list[dict]] | None = None,

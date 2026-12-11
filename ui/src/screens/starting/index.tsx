@@ -15,7 +15,7 @@ import { Banner, Chip, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule 
 import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
 import { AppLink, FileLink } from "@/kit/link";
 import { Who } from "@/kit/people";
-import { ClassLetter, ColumnHeads, NoneHere, since, useWaits } from "@/kit/waits";
+import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
 import { findingPath } from "@/lib/findings";
@@ -40,7 +40,7 @@ type Data = Kept & {
 
 // The groups, in the order of the list, each with its words and what it says while it holds no row. Each is drawn while
 // it holds a row, or while the address names it (kit/groups.tsx); after the first three, what work that waits on no
-// agent waits on now (cli/starting.py `FILTERS`).
+// agent waits on now (core/starting_reads.py `FILTERS`).
 const GROUPS: readonly (readonly [string, string, string])[] = [
   ["agent", "With an agent", "Nothing waits on an agent."], ["person", "Waits on a person", "Nothing waits on a person."],
   ["rule", "Held by a rule", "Nothing is held by a rule."], ["date", "Waits on a date", "Nothing waits on a date."],
@@ -114,8 +114,7 @@ function Numbers({ d, filter, onFilter }: { d: Data; filter: string | null; onFi
   const figures: Figure[] = [
     { n: all, words: all === 1 ? "released item" : "released items", hooks: { "data-fig": "all" } },
     { n: held, words: held === 1 ? "holds a slot" : "hold a slot", hooks: { "data-fig": "holds" } },
-    { n: person, words: person === 1 ? "waits on a person" : "wait on a person", filter: "person", tone: person ? "warn" : undefined,
-      hooks: { "data-fig": "person" } },
+    personFigure(person),
     ...(w?.wip ? [{ n: `${w.wip.n} of ${w.wip.of}`, words: "in progress", hooks: { "data-fig": "wip" } }] : []),
     ...(w ? [{ n: `${w.expedite.n} of ${w.expedite.of}`, words: "expedite", hooks: { "data-fig": "expedite" } }] : []),
   ];
@@ -226,19 +225,16 @@ function StartingRow({ r }: { r: StartRow }) {
         <span className={cn("tabular-nums", COLS.age)} data-age="">{age}</span>
         <span className={cn("hidden text-text wide:block", COLS.next)} data-next="" title={r.why}>{nextOf(r.why)}</span>
       </>}>
-      <div className="flex min-w-0 flex-wrap gap-x-section gap-y-stack">
-        <div className="grid min-w-0 grow basis-panel content-start gap-gap">
-          <p className="m-0 text-small" data-why="">{r.why}</p>
-          {r.finding ? <AppLink to={findingPath(r.finding)} className="justify-self-start text-small" data-finding-link={r.finding}>The finding</AppLink> : null}
-        </div>
-        <dl className="m-0 grid min-w-0 grow basis-tile grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-card gap-y-inline text-small">
-          <dt className="text-muted">Class</dt><dd className="m-0">{r.class_name !== r.impact ? `${r.impact}, ${r.class_name}` : r.impact}</dd>
-          {r.who ? <><dt className={WHO_DT}>{r.holds ? "Holder" : r.who.kind === "person" ? "Waits on" : "Taken next by"}</dt>
-            <dd className="m-0"><Who name={r.who.name} kind={r.who.kind} /></dd></> : null}
-          {age ? <><dt className="text-muted">{r.holds ? "Holds it since" : "Waiting since"}</dt><dd className="m-0">{age} ago</dd></> : null}
-          <dt className="text-muted">Decided by</dt><dd className="m-0 min-w-0"><StRule r={r.rule} /></dd>
-        </dl>
-      </div>
+      <Opened why={<>
+        <p className="m-0 text-small" data-why="">{r.why}</p>
+        {r.finding ? <AppLink to={findingPath(r.finding)} className="justify-self-start text-small" data-finding-link={r.finding}>The finding</AppLink> : null}
+      </>}>
+        <Fact term="Class">{r.class_name !== r.impact ? `${r.impact}, ${r.class_name}` : r.impact}</Fact>
+        {r.who ? <Fact term={r.holds ? "Holder" : r.who.kind === "person" ? "Waits on" : "Taken next by"} termClass={WHO_DT}>
+          <Who name={r.who.name} kind={r.who.kind} /></Fact> : null}
+        {age ? <Fact term={r.holds ? "Holds it since" : "Waiting since"}>{age} ago</Fact> : null}
+        <dt className="text-muted">Decided by</dt><dd className="m-0 min-w-0"><StRule r={r.rule} /></dd>
+      </Opened>
       <Row className="gap-x-card">
         <AppLink to={`/issues/${encodeURIComponent(r.key)}`} data-open-issue={r.key}>Open {r.key}</AppLink>
         {r.rule && /\.(yml|md)$/.test(r.rule.file) ? <FileLink path={r.rule.file} docs={false}>Open its rule</FileLink> : null}

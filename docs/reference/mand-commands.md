@@ -12,6 +12,11 @@ The app and the terminal read the same rules and the same ledger. A word given i
 
 Each one takes `--help` for its options.
 
+On your board, `mand start` registers your repository, makes a first project when the board has none, and turns off
+Multica's wake for finished sub-issues: each ask is a sub-issue of its work, and that wake would run the work's agent
+when you answer it. Multica lets only a workspace owner or admin change that wake, so the Mandately account is an
+admin. It changes none of the workspace's other settings.
+
 ## What the commands take
 
 | command | option | what it does |

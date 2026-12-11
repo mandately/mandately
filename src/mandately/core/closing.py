@@ -6,7 +6,7 @@ A merge closes only the work it is for (STK-3311), as the control plane closed a
 request by its rule (its cp/steps/close.py on cp:landed). An item moves to done once the change for it merged: a `land`
 row in the state `pr.merged` or `push.main` moves a change to, whose `issue` is the item (a key its title or branch
 names; one only its description names never counts, core.engine `_issue`), unless lifecycle.yml `landing.leaves` names
-what the item is (`finishes`, `LEAVES`). With `unreleased` there, a change counts only when it merged once the work
+what the item is (`left`, `LEAVES`). With `unreleased` there, a change counts only when it merged once the work
 was released (`_Index.counts`): the control plane opened a land on a row from `released` on, never from `filed` (its
 policy/lifecycle.yml:155-160), so a change that only names work nobody had released neither moves nor closes it,
 before its release or after (STK-3449 closed itself two minutes after it was filed, on a runbook commit titled with
@@ -63,9 +63,10 @@ ask on its issue. An ask's own sub-issue (core.asks `is_issue`) is none of these
 open ask closes, the ask closes with it (core.asks `closed_with_work`), and core.inboxes closes its issue; nor is it
 closed here. Work that closes by its items (`by_items`) is also held by an agent's run on it that has not ended (`run`,
 the control plane's cp/closing.py:114 `run_active`), and for lifecycle.yml `landing.quiet_min` after a sub-issue of it
-closed (`quiet`, its cp/closing.py:46 `QUIET` of 120 minutes and :276-283 in `anything_open`). Until STK-3449 a
-request closed in the pass its last item closed, on the premise that a plan files every item when it is made; a later
-plan files items later, and STK-3326 closed twice on 2026-11-13 seconds before the Conductor filed more under it.
+closed or a person answered an ask on it (`quiet`, its cp/closing.py:46 `QUIET` of 120 minutes and :276-283 in
+`anything_open`). Until STK-3449 a request closed in the pass its last item closed, on the premise that a plan files
+every item when it is made; a later plan files items later, and STK-3326 closed twice on 2026-11-13 seconds before the
+Conductor filed more under it.
 A close ends every phase of the work's playbook (core.phases), so a phase not ended whose own rows say it waits holds it
 too (`exit_check`, playbooks.yml `exit_check`, STK-3605: an epic's close note with its watch list), named as what it
 lacks; it never undoes anyone's done, as `keeps_open` cannot name it. New: the control plane had no phases.
@@ -191,15 +192,19 @@ class _Index:
         self.lands: dict[str, list[Row]] = {}
         self.steps: dict[str, list[Row]] = {}
         self.asked: set[str] = set()
+        self.answered: dict[str, list[Row]] = {}   # by issue: the asks on it a person answered, the quiet time's
+        self.gone: set[str] = set()             # the issues that closed other than done: they left their plans
         for kind in BOARD:
             for r in ledger.rows(kind=kind):
                 if r.id.startswith("board:"):
                     self.issues[_key(r)] = r
+                    if r.closed is not None and r.state != done_state(r, policy):
+                        self.gone.add(_key(r))
                     parent = str(r.data.get("parent") or "").upper()
                     if parent:
                         self.under.setdefault(parent, []).append(r)
-                    if parent and not asks.is_issue(r, policy):     # an ask's own issue is no work under it
-                        self.kids.setdefault(parent, []).append(r)
+                    if parent and not asks.is_issue(r, policy) and _key(r) not in self.gone:   # an ask's own issue
+                        self.kids.setdefault(parent, []).append(r)      # is no work under it, nor a cancelled one
         for r in ledger.rows(kind="run", open_only=True):
             if r.closed is None and metrics.run_issue(r):
                 self.runs.setdefault(metrics.run_issue(r), []).append(r)
@@ -214,9 +219,13 @@ class _Index:
             for ref in r.refs:
                 if ref.startswith("board:"):
                     self.steps.setdefault(ref.split(":", 1)[1].upper(), []).append(r)
-        for r in ledger.rows(kind="ask", open_only=True):
+        for r in ledger.rows(kind="ask"):
+            on = {ref.split(":", 1)[1].upper() for ref in r.refs if ref.startswith("board:")}
             if r.closed is None:
-                self.asked.update(ref.split(":", 1)[1].upper() for ref in r.refs if ref.startswith("board:"))
+                self.asked.update(on)
+            elif r.state in asks.ANSWERED:
+                for key in on:
+                    self.answered.setdefault(key, []).append(r)
 
     def is_merged(self, land: Row) -> bool:
         return land.state in self.merged
@@ -373,9 +382,10 @@ def by_items(row: Row, ix: _Index) -> bool:
 
 def alone(row: Row, ix: _Index) -> bool:
     """Is the row work that closes by its items (`landing.leaves` names only BY_ITEMS) with none to close by: no
-    sub-issue, and no plan or one that names only itself? Its own change closes it (module docstring)."""
+    sub-issue, and no plan or one that names only itself? Its own change closes it (module docstring). An item that
+    closed other than done (cancelled, a duplicate) left its plan, and a sub-issue so closed is none (`_Index.gone`)."""
     key = _key(row)
-    if ix.kids.get(key) or any(i.key.upper() != key for i in plans.items(row)):
+    if ix.kids.get(key) or any(i.key.upper() not in (key, *ix.gone) for i in plans.items(row)):
         return False
     leaves = left(row, ix)
     return bool(leaves) and not set(leaves) - set(BY_ITEMS)
@@ -406,20 +416,25 @@ def _quiet(row: Row, ix: _Index) -> list[str]:
     planned the next one started), a step's close is often what answers it (STK-3657 closed 39 s after its step
     STK-3782, STK-3211 59 s after STK-3218, on 2026-11-17), and a word on work planned onto itself comes after its
     merge (STK-3977 closed 31 s after its own change merged, 57 s before a person's `changes` on its visual ask, on
-    2026-11-21)."""
+    2026-11-21). An ask on it a person answered counts from its answer, as its own issue's close would: the reply
+    closes the ask in the pass that reads it, before core.inboxes closes its issue on the board, and the agent the
+    reply wakes has no run yet (STK-5295: STK-5129 closed 7 s after a `changes` on its ask, before the Conductor sorted
+    the points)."""
     quiet, got = ix.policy.landing_quiet, quiet_from(row, ix) if ix.now is not None else None
     if got is None or ix.now - got[0] >= quiet:
         return []
     at, what = got
     ago, minutes = max(int((ix.now - at).total_seconds() // 60), 0), int(quiet.total_seconds() // 60)
-    tail = f"it stays open {minutes} min after its own change merged" if what.startswith("its change") else         f"{minutes} min after a sub-issue closed more of its work may still be filed"
+    tail = f"it stays open {minutes} min after its own change merged" if what.startswith("its change") else \
+        f"{minutes} min after {'an answer' if what.startswith('an ask') else 'a sub-issue closed'} more of its work " \
+        "may still be filed"
     return [f"{what} {ago} min ago, and {tail}"]
 
 
 def quiet_from(row: Row, ix: _Index) -> tuple[datetime, str] | None:
-    """What the row's quiet time counts from (`_quiet`), however long ago: the newest close under it or merge of its own
-    change, with what it was; None when no quiet time reads the row. Its quiet time ends lifecycle.yml
-    `landing.quiet_min` after it."""
+    """What the row's quiet time counts from (`_quiet`), however long ago: the newest close under it, answer to an ask
+    on it or merge of its own change, with what it was; None when no quiet time reads the row. Its quiet time ends
+    lifecycle.yml `landing.quiet_min` after it."""
     if not ix.policy.landing_quiet:
         return None
     items, own = by_items(row, ix), plans.names_itself(row) or alone(row, ix)
@@ -428,6 +443,7 @@ def quiet_from(row: Row, ix: _Index) -> tuple[datetime, str] | None:
     key = _key(row)
     ended = [(k.closed, f"{_key(k)} closed") for k in (*ix.under.get(key, ()), *ix.steps.get(key, ()))
              if items and k.closed is not None]
+    ended += [(a.closed, "an ask on it was answered") for a in ix.answered.get(key, ()) if items or own]
     ended += [(plans.merged_at(x, ix.merged, ix.ledger) or _merged_at(x), f"its change {_name(x)} merged")
               for x in (_merges(row, ix) if own else ())]
     return max(ended) if ended else None
@@ -452,7 +468,7 @@ HOLDS = {
 LEAVES = {
     "host_work": lambda row, ix: (row.data.get("route") or {}).get("kind") == "host",
     "parked_stands": lambda row, ix: bool(waits.held(row, ix.policy, ix.ledger, "", ("parked",))),
-    "planned": lambda row, ix: (bool(row.data.get("plan")) and not plans.onto_itself(row)) or      # onto itself
+    "planned": lambda row, ix: (bool(row.data.get("plan")) and not plans.onto_itself(row, ix.gone)) or   # onto itself
                (not row.data.get("plan") and bool(dispatch.planning(row))),    # alone, its own change closes it
     "epic": lambda row, ix: playbooks.named(row.data.get("playbook")) == playbooks.EPIC,
     "released": lambda row, ix: ix.released_at(row) is not None,
@@ -502,18 +518,12 @@ def holding(row: Row, ix: _Index) -> list[str]:
 
 def left(row: Row, ix: _Index) -> list[str]:
     """The verdicts of the lifecycle.yml `landing.leaves` rows that hold on the row: why a merge does not move or close
-    it."""
+    it. With none, a merged change for the row finishes it (`close.landed`): by default a request with a plan or given
+    to plan it, and an epic, close by their items (`close.items`), and host-session and parked work by a person. A
+    sub-issue its parent's plan does not list is finished by its own change, as the control plane closed every build at
+    its landing (its policy/lifecycle.yml `{kinds: [build], state: landed, after: 0, fire: close}`): STK-3195, filed
+    before its request's plan, stayed open after its change merged."""
     return [r["then"] for r in _read(ix.policy.landing_leaves, LEAVES, row, ix)[0]]
-
-
-def finishes(row: Row, ix: _Index) -> bool:
-    """Does a merged change for the row finish it (`close.landed`)? Yes, unless lifecycle.yml `landing.leaves` names
-    what it is: by default a request with a plan or given to plan it, and an epic, close by their items
-    (`close.items`), and host-session and parked work by a person. A sub-issue its parent's plan does not list is
-    finished by its own change, as the control plane closed every build at its landing (its policy/lifecycle.yml
-    `{kinds: [build], state: landed, after: 0, fire: close}`): STK-3195, filed before its request's plan, stayed open
-    after its change merged."""
-    return not left(row, ix)
 
 
 def _merges(row: Row, ix: _Index) -> list[Row]:
@@ -589,13 +599,14 @@ def settle(policy: PolicySet, ledger: Ledger, now: datetime, ix: _Index | None =
     return moved
 
 
-def due(row: Row, policy: PolicySet, ledger: Ledger, ix: _Index) -> Close | None:
-    """The close of the open board row `row`, when it is due now; else None."""
+def due(row: Row, policy: PolicySet, ledger: Ledger, ix: _Index, held: list | None = None) -> Close | None:
+    """The close of the open board row `row`, when it is due now; else None. `held`: what holds it (`holding`), where
+    the caller read it already, as core.health `stuck` reads `settle`'s record."""
     if row.closed is not None or row.kind not in BOARD:
         return None
     if not ix.lands.get(_key(row)) and not ix.landed(_key(row)):
         return _nothing(row, policy, ledger, ix)    # nothing of it landed: only a pass with nothing to land closes it
-    if holding(row, ix):
+    if holding(row, ix) if held is None else held:
         return None
     leaves = left(row, ix)
     if set(leaves) - set(BY_ITEMS):
@@ -608,7 +619,7 @@ def due(row: Row, policy: PolicySet, ledger: Ledger, ix: _Index) -> Close | None
     merged = [x for x in ix.lands.get(key, ()) if ix.closes(x, row) and _since(x, at, ix)
               and (not leaves or _passed(x, row))] if own else []
     kids = [k for k in ix.kids.get(key, ()) if k.closed is not None]
-    done = [k for k in kids if k.outcome == done_state(k, policy)]
+    done = [k for k in kids if k.state == done_state(k, policy)]
     if merged:
         last = max(merged, key=_merged_at)
         at = max([_merged_at(last), *(k.closed for k in kids)])
@@ -714,7 +725,7 @@ def undo(board, policy: PolicySet, ledger: Ledger, now: datetime, ix: _Index, re
     if not policy.landing_keeps_open or not offers(board, "issues"):
         return
     for row in list(ix.issues.values()):
-        if row.closed is None or row.closed < now - RECENT or row.outcome != done_state(row, policy) or \
+        if row.closed is None or row.closed < now - RECENT or row.state != done_state(row, policy) or \
                 asks.is_issue(row, policy):
             continue
         t = closed_by(row, policy, ledger)

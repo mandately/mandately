@@ -166,7 +166,11 @@ def test_a_note_a_move_to_review_a_reviewed_or_asked_head_wakes_nobody_and_a_run
             continue
         assert committed(led, "t-1") == [], case
         empty = "Claude's run t-1 on WX-1 ended `done` with nothing from it on the issue since it started"
-        assert [w[2][:len(empty)] for w in board.woken] == ([empty] if case in ("reviewed", "asked") else []), case
+        if case == "review move":       # in review, no review 25 minutes on: the `machine_held` heal (STK-5240)
+            assert [w[:2] for w in board.woken] == [("WX-1", CONDUCTOR.id)] and \
+                "Its close waits on its review, with no open change" in board.woken[0][2], case
+        else:
+            assert [w[2][:len(empty)] for w in board.woken] == ([empty] if case in ("reviewed", "asked") else []), case
         assert lands.reads == ([] if case == "review move" else ["WX-1"]), case   # no read for work in another state
 
 

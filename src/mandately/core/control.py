@@ -108,6 +108,7 @@ from mandately.adapters.base import PartlyFiled, offers
 from mandately.core import asks, commands, schema, shift
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Transition, forwarded, made_from
+from mandately.core.lines import and_list, or_list
 from mandately.core.policy import ALONE, PolicySet
 from mandately.core.roles import Role, file_name
 
@@ -433,12 +434,7 @@ def _decide(w: Word, event: Event, policy: PolicySet, ledger: Ledger, register: 
 
 
 def _classes(keys: tuple[str, ...]) -> str:
-    return "no class" if not keys else f"class {keys[0]}" if len(keys) == 1 else \
-        f"classes {', '.join(keys[:-1])} and {keys[-1]}"
-
-
-def _or(words: list[str]) -> str:
-    return ", ".join(words[:-1]) + f" or {words[-1]}" if len(words) > 1 else "".join(words)
+    return "no class" if not keys else f"class {keys[0]}" if len(keys) == 1 else f"classes {and_list(keys)}"
 
 
 def _auto(w: Word, policy: PolicySet, ledger: Ledger, issue: str) -> tuple[str, str, Ending]:
@@ -455,7 +451,7 @@ def _auto(w: Word, policy: PolicySet, ledger: Ledger, issue: str) -> tuple[str, 
     lv = level(w.n, policy)
     if lv is None:
         return "refuse", f"`{w.n}` is no level of `{w.lever}`, so nothing changed. Say " \
-                         f"{_or([f'`{w.lever} {x}`' for x in policy.levels])}.", SUFFIX
+                         f"{or_list([f'`{w.lever} {x}`' for x in policy.levels])}.", SUFFIX
     covered = policy.levels[lv]
     if not covered:
         said = [f"{name} is off: every change waits for a person's `go` before it merges, except one a person lands "
@@ -495,7 +491,7 @@ def _value(w: Word, policy: PolicySet, ledger: Ledger, issue: str) -> tuple[str,
         lv = words.get(re.sub(r"\s+", "", w.n).lower())
         if lv is None:
             return "refuse", f"`{w.n}` is no level of `autorelease`, so nothing changed. Say " \
-                             f"{_or([f'`autorelease {x}`' for x in words.values()])}.", SUFFIX
+                             f"{or_list([f'`autorelease {x}`' for x in words.values()])}.", SUFFIX
         fact = "autorelease_off" if lv == "off" else "delegation_on"
         return "proceed", f"`autorelease {lv}` from the next pass: selection.yml's rows read it as `{fact}`. {was}", \
             (f"{end}{lv}", {"value": lv})

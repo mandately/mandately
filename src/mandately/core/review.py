@@ -186,19 +186,20 @@ def standing(row, policy, ledger) -> dict | None:
     return p
 
 
-def unpassed(row, policy, ledger) -> bool:
+def unpassed(row, policy, ledger) -> bool | None:
     """Is the open work on `row`, in review with no change naming it, a read its review left standing: a run of a
     reviewer on it began after it was handed in (it entered its state) and ended, no review since sent it back, nothing
-    of it lands (`pending`) and no pass with nothing to land stands? Work whose review is still to come is not: its
-    reviewer is woken on the hand-in (STK-5010 passed at a commit main had, STK-5121 called no review)."""
+    of it lands (`pending`) and no pass with nothing to land stands? Work whose review is still to come is not, None
+    (core.health REVIEW): its reviewer is woken on the hand-in (STK-5010 passed at a commit main had, STK-5121 called no
+    review)."""
     from mandately.core import metrics, timeouts        # each reads the engine, which reads this module
     entered = timeouts.entering(row, ledger)
     since = entered.at if entered is not None else row.opened
     key = row.id.removeprefix("board:").upper()
+    later = [r for r in row.data.get("reviews") or [] if str(r.get("at") or "") >= since.isoformat()]
+    if later and max(later, key=lambda r: str(r.get("at")))["word"] == CHANGES or standing(row, policy, ledger):
+        return False
     if not any(r.closed is not None and r.opened >= since and metrics.run_issue(r) == key and
                policy.is_reviewer(str(r.data.get("agent") or "")) for r in ledger.rows(kind="run")):
-        return False
-    later = [r for r in row.data.get("reviews") or [] if str(r.get("at") or "") >= since.isoformat()]
-    if later and max(later, key=lambda r: str(r.get("at")))["word"] == CHANGES:
-        return False
-    return standing(row, policy, ledger) is None and not pending(key, policy, ledger)
+        return None
+    return not pending(key, policy, ledger)

@@ -33,16 +33,13 @@ A resource is named by its name. Two resources of one name, in two resource grou
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import time
-import urllib.parse
 from datetime import datetime, timezone
 from typing import Callable, Mapping
 
 from mandately.adapters.base import Bill, utc_days
-from mandately.adapters.http import Client, HttpError, NotConnected, Transport, urllib_transport
+from mandately.adapters.http import Client, NotConnected, Transport, urllib_transport
+from mandately.adapters.usage import Source, words
 from mandately.adapters import needs
 
 ADAPTER = "AzureOpenAISpend"
@@ -55,7 +52,6 @@ COST_VERSION = "2023-03-01"                     # Microsoft.CostManagement/query
 ACCOUNTS_VERSION = "2023-05-01"                 # Microsoft.CognitiveServices/accounts
 RESOURCE_TYPE = "microsoft.cognitiveservices/accounts"
 GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-MAX_PAGES = 50
 RETRY_AFTER = 30                                # seconds more to wait after each 429 in a row (cost_watch.py :1310)
 
 
@@ -75,14 +71,14 @@ def _group(resource_id: str) -> str:
     return parts[parts.index("resourcegroups") + 1] if "resourcegroups" in parts[:-1] else ""
 
 
-class Azure:
+class Azure(Source):
     """What every Azure spend connection shares (azure_openai, azure_costs): the service principal's sign-in and Cost
     Management's daily query, page by page, in the connection's currency. One Azure client, never a second."""
-    name = ""
+    limits = False                              # no spending limit Mandately may set
+    period = "day"                              # a bill per UTC day: Cost Management's daily rows
+    most_pages = 50
 
-    def _sign_in(self, currency: str, transport: Transport | None, env: Mapping[str, str] | None,
-                 clock: Callable[[], datetime] | None) -> None:
-        env = os.environ if env is None else env
+    def _sign_in(self, currency: str, transport: Transport | None, env: Mapping[str, str]) -> None:
         if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
             raise NotConnected(f"{self.name}: `currency` is the currency your subscription is billed in, such as EUR")
         tenant, client, secret = (env.get(k) for k in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"))
@@ -92,10 +88,8 @@ class Azure:
         if not re.fullmatch(r"[A-Za-z0-9.-]+", tenant):
             raise NotConnected(f"{self.name}: AZURE_TENANT_ID is your tenant's id or domain")
         self.currency = currency
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.transport = transport or urllib_transport
         self._login = (f"{LOGIN}/{tenant}/oauth2/v2.0/token", client, secret)
-        self._token: tuple[str, float] | None = None    # (access token, when it expires, epoch seconds)
         self.http = Client(API, {}, self._waited)
         self.http.auth = self._access
         self._limited = 0                               # 429s in a row, for the next wait
@@ -117,19 +111,9 @@ class Azure:
 
     def _access(self) -> str:
         """An access token for management.azure.com, from the client credentials; kept until a minute before it ends."""
-        now = time.time()
-        if self._token is not None and self._token[1] - 60 > now:
-            return self._token[0]
         url, client, secret = self._login
-        body = urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": client,
-                                       "client_secret": secret, "scope": SCOPE}).encode()
-        status, _, raw = self.transport("POST", url, {"Content-Type": "application/x-www-form-urlencoded",
-                                                      "Accept": "application/json", "User-Agent": "mandately"}, body)
-        if not 200 <= status < 300:
-            raise HttpError("POST", url, status, b"")     # the answer may echo the request: never in a message
-        got = json.loads(raw)
-        self._token = (str(got["access_token"]), now + float(got.get("expires_in") or 3600))
-        return self._token[0]
+        return self._signed_in(url, lambda now: {"grant_type": "client_credentials", "client_id": client,
+                                                 "client_secret": secret, "scope": SCOPE})
 
     def _query(self, subscription: str, first: datetime, end: datetime, grouping: tuple[str, ...],
                where: dict | None = None) -> list[dict]:
@@ -146,7 +130,7 @@ class Azure:
                             {"api-version": COST_VERSION})
         need = {"Cost", "UsageDate", "Currency", *grouping}
         out = []
-        for _ in range(MAX_PAGES):
+        for _ in self._pages("the cost query"):
             body = self.http.request(url, "POST", query)[0] or {}      # a query, not a write: retried on a 5xx
             props = body.get("properties") or {}
             cols = [str(c.get("name")) for c in props.get("columns") or []]
@@ -161,30 +145,22 @@ class Azure:
             url = props.get("nextLink")
             if not url:
                 return out
-        raise RuntimeError(f"{self.name}: the cost query ran past {MAX_PAGES} pages")
 
 
 class AzureOpenAISpend(Azure):
-    name = "azure_openai"
-    limits = False                              # no spending limit Mandately may set
-    period = "day"                              # a bill per UTC day: Cost Management's daily rows
+    name = kind = "azure_openai"
+    unit = thing = "resource"
+    no_limit = "an Azure subscription has no spending limit that stops a resource, and an Azure budget only alerts"
 
     def __init__(self, budgets: Mapping[str, str] | None = None, subscription: str | None = None,
                  currency: str = "USD", transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("azure_openai: `budgets` maps each budget to the name of its Azure OpenAI resource, "
-                               "like {agents: acme-openai}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("azure_openai: `budgets` names one resource for two budgets. Give each budget a "
-                               "resource of its own, so each bill counts once")
+        env = self._source(budgets, env, clock, "the name of its Azure OpenAI resource, like {agents: acme-openai}")
         if not isinstance(subscription, str) or not GUID.match(subscription):
             raise NotConnected("azure_openai: `subscription` is the id of your Azure subscription, a GUID like "
                                "00000000-0000-0000-0000-000000000000")
-        self.budgets, self.subscription = dict(budgets), subscription.lower()
-        self._sign_in(currency, transport, env, clock)
+        self.subscription = subscription.lower()
+        self._sign_in(currency, transport, env)
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
@@ -193,10 +169,7 @@ class AzureOpenAISpend(Azure):
             return []
         names = self._names(self._accounts())
         by_id = {rid: word for word, rid in names.items()}
-        for budget, res in self.budgets.items():
-            if res not in names and any(word.startswith(f"{res}#") for word in names):
-                raise ValueError(f"azure_openai: more than one resource is called {res}, which the {budget} budget "
-                                 "names. Give each resource a name of its own")
+        self._one_each(names)
         cost: dict[str, dict[str, float]] = {f"{lo:%Y-%m-%d}": {word: 0.0 for word in names} for lo, _ in days}
         for day, rid, amount in self._costs(days[0][0], days[-1][1]):
             on = cost.get(day)
@@ -208,24 +181,19 @@ class AzureOpenAISpend(Azure):
                for lo, hi in days for word, c in cost[f"{lo:%Y-%m-%d}"].items()]
         return sorted(out, key=lambda b: (b.since, b.key))
 
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("azure_openai: an Azure subscription has no spending limit that stops a resource, "
-                                  "and an Azure budget only alerts")
-
     # --- the parts -----------------------------------------------------------------------------------------------
     def _accounts(self) -> list[dict]:
         """Every Azure OpenAI or Azure AI services resource in the subscription: the list pages by `nextLink`."""
         url = self.http.url(f"/subscriptions/{self.subscription}/providers/Microsoft.CognitiveServices/accounts",
                             {"api-version": ACCOUNTS_VERSION})
         out: dict[str, dict] = {}
-        for _ in range(MAX_PAGES):
+        for _ in self._pages("the resource list"):
             body = self.http.request(url)[0] or {}
             out.update((str(a["id"]).lower(), a) for a in body.get("value") or []
                        if isinstance(a, dict) and a.get("id"))
             url = body.get("nextLink")
             if not url:
                 return list(out.values())
-        raise RuntimeError(f"azure_openai: the resource list ran past {MAX_PAGES} pages")
 
     def _costs(self, first: datetime, end: datetime) -> list[tuple[str, str, float]]:
         """[(day as YYYY-MM-DD, resource id, cost)] for [first, end), every page, in the connection's currency."""
@@ -237,11 +205,4 @@ class AzureOpenAISpend(Azure):
     def _names(accounts: list[dict]) -> dict[str, str]:
         """Each resource's id (lower case) by the word a bill names it with: its name, or `name#group` when two share
         it."""
-        count: dict[str, int] = {}
-        for a in accounts:
-            count[str(a.get("name") or "")] = count.get(str(a.get("name") or ""), 0) + 1
-        out = {}
-        for a in accounts:
-            name, rid = str(a.get("name") or ""), str(a["id"]).lower()
-            out[name if name and count[name] == 1 else f"{name}#{_group(rid)}"] = rid
-        return out
+        return {word: str(a["id"]).lower() for word, a in words(accounts, lambda a: _group(str(a["id"]).lower()))}

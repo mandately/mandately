@@ -116,7 +116,9 @@ TO_3: dict[str, dict[str, dict]] = {
         "step": {"when": ["step_open"], "then": "step", "why": "a person's step on it is open"},
         "ask": {"when": ["ask_open"], "then": "ask", "why": "an ask on a request with sub-issues is open"},
         "run": {"when": ["run_live"], "then": "run", "why": "an agent's run on work that closes by its items is live"},
-        "quiet": {"when": ["quiet_time"], "then": "quiet", "why": "a sub-issue of it closed less than quiet_min ago"},
+        "quiet": {"when": ["quiet_time"], "then": "quiet",
+                  "why": "a sub-issue of it closed, an ask on it was answered or its own change merged less than "
+                         "quiet_min ago"},
         "exit_check": {"when": ["exit_waits"], "then": "exit_check", "why": "a phase's exit rows say it waits"}},
     "landing.leaves": {
         "host": {"when": ["host_work"], "then": "host", "why": "host-session work: its session closes it"},

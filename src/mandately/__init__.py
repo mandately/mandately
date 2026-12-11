@@ -6,4 +6,4 @@ policy and the ledger) and the ledger (one row per unit of work, the same shape 
 board and a git provider by contract; the core never imports a vendor.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

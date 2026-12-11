@@ -11,6 +11,7 @@ import json
 import re
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -197,12 +198,13 @@ def test_a_new_spell_heals_anew(tmp_path):
 def test_a_team_row_replaces_the_default_packs_of_its_name_and_off_takes_it_out(tmp_path):
     pack = policy.load(policy.DEFAULT_PACK)
     assert [r.key for r in pack.heals] == ["heals.dated_after", "heals.slots", "heals.blocked_unasked", "heals.late",
-                                           "heals.cracks", "heals.machine_held", "heals.unclear", "heals.unclear_host",
+                                           "heals.cracks", "heals.stuck", "heals.machine_held", "heals.unclear", "heals.unclear_host",
                                            "heals.failed_steps", "heals.unstarted", "heals.repeated_asks",
                                            "heals.idle_with_work", "heals.idle_wake", "heals.own_item_waits", "heals.stale_waits",
                                            "heals.dated_waits", "heals.dated_wait_days", "heals.finished_open", "heals.idle_wakes", "heals.ask_issues",
-                                           "heals.held_admissions", "heals.asked_again", "heals.freed_waits",
-                                           "heals.agents_differ", "heals.unpushed_lands", "heals.other_kinds"]
+                                           "heals.stale_asks", "heals.held_admissions", "heals.asked_again",
+                                           "heals.freed_waits", "heals.agents_differ", "heals.unpushed_lands",
+                                           "heals.refused", "heals.moves", "heals.counts", "heals.other_kinds"]
     rows = ("heals:\n  dated_after: {when: [finding_open, finding is dated_after], then: wake Conductor,\n"
             "                why: a date in an after, text: \"{issue} names a date in its after.\"}\n"
             "  slots: {off: true}\n")
@@ -314,8 +316,8 @@ def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_wor
     assert board.woken == [] and led.get(host).state == "open"          # an hour after it was first seen
     heal(pol, led, board, 61)
     assert board.woken == [("WX-2", CONDUCTOR.id, f"WX-2 is open with nobody to move it, as the watch has found since "
-                            f"09:00 UTC on 16 November. {lacks} Write on it what it waits on, naming a day, an issue "
-                            "or a person. Or move it on, or close it.")]
+                            f"09:00 UTC on 16 November. {lacks} Record what it waits on with your `note`'s "
+                            "`waits_on`, naming a day, an issue or a person. Or move it on, or close it.")]
     assert led.get(host).state == "verifying" and led.get(other).state == "verifying"
     assert healed_said(led, host) == ("Put WX-1 back on the owner's Inbox as host work to take again: the session "
                                       "that took it left it.")
@@ -439,8 +441,8 @@ def test_stk_4936_work_no_person_moves_wakes_the_conductor_once_naming_what_hold
     assert heal(pol, led, board, 1).done == {"finding.open": 1}
     assert board.woken == [("WX-40", CONDUCTOR.id, "WX-40 has stood still in `built`, and no person's Inbox lists it, "
                                                    "as the watch has found since 09:00 UTC on 16 November. Its close "
-                                                   f"waits on this: {lacks}. Do what it names, or say on it what it "
-                                                   "waits on.")]
+                                                   f"waits on this: {lacks}. Do what it names, or record what it "
+                                                   "waits on with your `note`'s `waits_on`.")]
     assert led.get(rid).state == "verifying"
     assert heal(pol, led, board, 30).done == {} and len(board.woken) == 1     # once, until its verify_min
 
@@ -469,7 +471,8 @@ def test_stk_5124_a_read_in_review_nobody_passed_wakes_the_conductor_once_to_pas
                                                    "as the watch has found since 09:00 UTC on 16 November. Its close "
                                                    "waits on this: no change names it, and no review passed it with "
                                                    "nothing to land: pass it with nothing to land, or send it back. Do "
-                                                   "what it names, or say on it what it waits on.")]
+                                                   "what it names, or record what it waits on with your "
+                                                   "`note`'s `waits_on`.")]
     assert led.get(rid).state == "verifying"
     assert heal(pol, led, board, 30).done == {} and len(board.woken) == 1     # once, until its verify_min
 
@@ -499,7 +502,8 @@ def test_stk_5081_a_finding_kept_before_its_kind_gave_a_fact_its_text_names_stil
     assert heal(pol, led, board, 1).done == {"finding.open": 1}
     assert board.woken == [("WX-51", CONDUCTOR.id, "WX-51's items are all closed, and the watch has found its close "
                                                    "held since 09:00 UTC on 16 November. Its close waits on this: a "
-                                                   "person's step. Do what it names, or say on it what it waits on.")]
+                                                   "person's step. Do what it names, or record what it waits on with your "
+                                                   "`note`'s `waits_on`.")]
 
 
 def blocked_after_an_answered_ask(tmp_path):
@@ -627,3 +631,57 @@ def test_a_step_a_person_filed_wakes_nobody_and_goes_on_to_the_doctor(tmp_path):
         heals.verify(pol, led, None, mins(n), board)
         heal(pol, led, board, n)
     assert led.get(rid).state == "escalated" and board.woken == []
+
+
+# --- the doctor's acts for work nothing moves (STK-5255) --------------------------------------------------------------
+def test_stk_5143_merged_work_whose_plan_items_all_closed_cancelled_closes_by_rule_with_no_act(tmp_path):
+    """STK-5143's plan was itself and STK-5153, cancelled as its duplicate: its own change merged, and no rule closed it
+    until a host session did on 2026-12-08. The brief's `close landed` act was for that case until STK-5240 item 1 was
+    live; it ships in the same release as this change (core.closing `_Index.gone`: a cancelled item left its plan), so
+    the close rule closes such work itself and no act by hand is needed."""
+    import test_closing as tc
+    d = tmp_path / ".mandately"
+    tc.shutil.copytree(tc.PACKS / "default", d)
+    (d / "people.yml").write_text(f"owner: [{tc.ANN.id}]\nroles:\n  release: [{tc.ANN.id}]\n  go: [{tc.ANN.id}]\n"
+                                  f"  ship: [{tc.ANN.id}]\nagents: [agent-claude, {tc.MANDATELY.id}]\n")
+    pol = policy.load(d)
+
+    class Board(tc.Board):
+        def close_issue(self, ref, status=None):
+            return super().close_issue(ref)
+    tl = [tc.ev("issue.created", 0, "r1", "WX-1", status="in_progress", impact="D", title="The export"),
+          tc.item(1, "WX-7", "WX-1"), tc.item(2, "WX-8", "WX-1"), tc.plan(3, "WX-1", "WX-1", "WX-7", "WX-8")]
+    board, forge, led = Board(tl), tc.Forge(tc.change(42, "WX-1", 10, 20)), SQLiteLedger()
+    tc.run(pol, led, board, forge, 5, first=True)
+    tl.append(tc.ev("issue.status", 21, "c7", "WX-7", **{"from": "todo", "to": "cancelled"}))
+    tc.run(pol, led, board, forge, 30)
+    assert board.moved == []                    # WX-8 is still open
+    tl.append(tc.ev("issue.status", 31, "c8", "WX-8", **{"from": "todo", "to": "cancelled"}))
+    for n in (35, 400):
+        tc.run(pol, led, board, forge, n)
+    assert board.moved == ["WX-1"]
+    assert "close landed" not in heals.ACTIONS and "close landed" not in heals.HAND
+
+
+def test_stk_5216_drop_above_takes_only_the_work_above_out_of_the_after(tmp_path):
+    pol, led, board = team(tmp_path, None), ledger(), Healing()
+    issue(led, "WX-1")
+    issue(led, "WX-2", parent="WX-1")
+    issue(led, "WX-3", parent="WX-2", metadata={"after": "WX-1, WX-2, WX-8, 2026-12-01"})
+    issue(led, "WX-4", metadata={"after": "WX-8"})
+    x = SimpleNamespace(board=board, policy=pol, ledger=led, now=mins(5))
+
+    def act(key: str) -> str:
+        return heals.drop_above(SimpleNamespace(data={"issue": led.get(f"board:{key}"), "subject": f"board:{key}",
+                                                      "finding": "stuck", "facts": {}}), x)
+    assert act("WX-3") == ("Took WX-1 and WX-2 out of WX-3's `after`: work above it stays open while it is, so it held "
+                           "nothing.")
+    assert act("WX-4") == "WX-4's `after` names no work above it, so nothing is moved."
+    assert board.meta == [("WX-3", {"after": "WX-8, 2026-12-01"})]
+
+
+@pytest.mark.parametrize("act", [heals.clear_wait, heals.after_own, heals.set_date, heals.put_back, heals.drop_above])
+def test_a_heal_on_a_finding_about_no_issue_changes_nothing_and_says_so(act):
+    """A finding whose subject is no issue (`work_of` found none): each act on an issue says so and touches nothing."""
+    f = SimpleNamespace(data={"issue": None, "subject": "", "finding": "board:WX-1#ci"})
+    assert act(f, None) == "WX-1#ci is no issue, so nothing is changed."

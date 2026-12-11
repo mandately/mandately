@@ -215,7 +215,8 @@ def test_an_incomplete_filing_is_recorded_once_and_commented_once(pol):
                          "scope: web:x\nkeys: none\nvisual: web:shots/x.png\ncopy: none\ncheck: visual", **NAMED)])
     led = SQLiteLedger()
     first = run(pol, led, board, 10, first=True)
-    assert first.intake.incomplete == 2 and first.intake.commented == 2
+    assert first.intake.incomplete == 2 and first.intake.commented == 0 and board.posted == []
+    assert run(pol, led, board, 15).intake.commented == 2   # a pass with no event of it: its notice is told (STK-5343)
     assert [t.reason for t in rules_of(led, "WX-1", "intake.incomplete")] == [
         REASON.format(kinds="`visual`, `copy` and `check`", klass="C")]
     assert [t.reason for t in rules_of(led, "WX-2", "intake.incomplete")] == [
@@ -235,7 +236,8 @@ def test_an_incomplete_filing_is_recorded_once_and_commented_once(pol):
                    ev("issue.edited", 25, "WX-2", "b2", title="Title WX-2", first_line="Ready to release (impact D)",
                       consent_block="scope: api:src/y.py")]
     again = run(pol, led, board, 30)
-    assert again.intake.incomplete == 1 and [p[0] for p in board.posted[2:]] == ["WX-2"]
+    assert again.intake.incomplete == 1 and board.posted[2:] == []
+    assert run(pol, led, board, 35).intake.commented == 1 and [p[0] for p in board.posted[2:]] == ["WX-2"]
     assert rules_of(led, "WX-2", "intake.incomplete")[-1].reason == REASON.format(kinds="`keys`", klass="D")
     assert run(pol, led, board, 40).intake.incomplete == 0 and len(board.posted) == 3
 
@@ -343,7 +345,8 @@ def test_a_comment_the_board_refused_is_posted_on_the_next_pass(pol):
     every_filing(pol)
     board = Board([filed("WX-1", 0, "a1", block=None)], refuse=[True])
     led = SQLiteLedger()
-    first = run(pol, led, board, 10, first=True)
+    run(pol, led, board, 10, first=True)                        # held for its issue to settle (STK-5343)
+    first = run(pol, led, board, 15)
     assert first.intake.commented == 0 and first.intake.uncommented == ["WX-1: 503 from the board"]
     assert list(led.marks(intake.MARK)) == ["intake:consent:WX-1"]
     second = run(pol, led, board, 20)
@@ -369,7 +372,8 @@ def test_a_refused_incomplete_comment_is_dropped_once_the_block_is_complete(pol)
     board = Board([filed("WX-1", 0, "a1", block=None, **NAMED), filed("WX-2", 1, "a2", block=None, **NAMED)],
                   refuse=[True, True])
     led = SQLiteLedger()
-    assert len(run(pol, led, board, 10, first=True).intake.uncommented) == 2
+    run(pol, led, board, 10, first=True)                        # held for its issues to settle (STK-5343)
+    assert len(run(pol, led, board, 12).intake.uncommented) == 2
     assert sorted(led.marks(intake.MARK)) == ["intake:consent:WX-1", "intake:consent:WX-2"]
     # WX-1's block is complete now; WX-2 has a block that still lacks a line, a new version with its own comment
     board.held += [ev("issue.edited", 15, "WX-1", "b1", title="Title WX-1", first_line="Ready to release (impact D)",
@@ -377,6 +381,8 @@ def test_a_refused_incomplete_comment_is_dropped_once_the_block_is_complete(pol)
                    ev("issue.edited", 16, "WX-2", "b2", title="Title WX-2", first_line="Ready to release (impact D)",
                       consent_block="scope: api:src/y.py")]
     later = run(pol, led, board, 20)
+    assert later.intake.commented == 0 and list(led.marks(intake.MARK)) == ["intake:consent:WX-2"]
+    later = run(pol, led, board, 25)                            # WX-2's new version, once it settled
     assert later.intake.commented == 1 and led.marks(intake.MARK) == {}
     assert board.posted[0][1] == HEAD.format(ref="WX-2") + (
         "class D work lists `scope` and `keys` in its `## Consent` block, one `kind: bound` line each, and its block "
@@ -465,6 +471,20 @@ def test_a_command_word_read_as_a_sentence_gets_one_reply_under_its_comment(pol)
     assert not [t for t in led.transitions("board:WX-1") if t.rule.startswith("command.")]
     again = run(pol, led, board, 20)                                        # a second pass: no second reply
     assert (again.intake.near_misses, again.intake.commented, len(board.posted)) == (0, 0, 1)
+
+
+def test_stk_5240_a_wait_on_the_work_itself_or_above_it_is_refused_once_with_why(pol):
+    """STK-5218 waited on "STK-5168's merge", its parent, which stays open while it is: such a wait never ends. Intake
+    records it, once for the issues it names, as read as nothing; core.health `stuck` wakes the Conductor on it."""
+    board = Board([filed("WX-1", 0, "a1"), filed("WX-2", 1, "a2", parent="WX-1"),
+                   ev("issue.edited", 2, "WX-2", "a3", metadata={"waiting_on": "WX-1's merge"}, parent="WX-1"),
+                   ev("issue.edited", 3, "WX-2", "a4", metadata={"waiting_on": "WX-1's merge", "x": "1"},
+                      parent="WX-1")])
+    led = SQLiteLedger()
+    run(pol, led, board, 10, first=True)
+    assert [(t.event, t.reason) for t in rules_of(led, "WX-2", "intake.wait_above")] == [
+        ("board:WX-2#wait_above:WX-1", "Its wait names WX-1: itself or work above it, open while it is, so the wait "
+                                       "never ends. Read as nothing.")]
 
 
 def test_only_a_persons_new_comment_that_nothing_else_read_is_a_near_miss(pol):
@@ -748,7 +768,8 @@ def test_the_box_checks_asked_together_fit_in_one_limit_stk_4567(pol):
     from mandately.core.ledger import Row
     block = "scope: renderer:pictures/*\nkeys: none"
     board = Board([work("WX-1", 1, "a1", block=block, metadata={"verify": "bash tests/box/own.sh",
-                                                                 "verify_timeout": "3600"})])
+                                                                 "verify_timeout": "3600"},
+                        brief_paths=[f"pictures/{n}.py" for n in range(1, 5)])])
     led = start(pol, board)
     others = {"WX-91": {"verify": "bash tests/box/a.sh", "verify_timeout": "3600"},
               "WX-92": {"verify": "bash tests/box/b.sh", "verify_timeout": "3600"},
@@ -762,6 +783,7 @@ def test_the_box_checks_asked_together_fit_in_one_limit_stk_4567(pol):
         led.put(Row(id=f"box:acme/renderer#{n}/1", kind="box", state="deleted", opened=mins(n), updated=mins(n),
                     refs=[f"git:acme/renderer#{n}", f"board:{k}"], data={"issue": k}))
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["check"]
     f = intake.filing(led.get("board:WX-1"), pol, led)
     assert [c[0] for c in f.checks] == ["WX-91", "WX-92", "WX-94"]
@@ -772,14 +794,14 @@ def test_the_box_checks_asked_together_fit_in_one_limit_stk_4567(pol):
             "minutes together, past the 180 minutes a check's parts may run.") in text
 
 
-def _other_check(led, n: int, key: str, meta: dict, path: str) -> None:
-    """Issue `key`'s box check (its metadata `meta`), whose merged change touched `path` of the renderer: its box row
-    opened `n` minutes after T0."""
+def _other_check(led, n: int, key: str, meta: dict, path: str, *more: str) -> None:
+    """Issue `key`'s box check (its metadata `meta`), whose merged change touched `path` (and `more`) of the renderer:
+    its box row opened `n` minutes after T0."""
     from mandately.core.ledger import Row
     led.put(Row(id=f"board:{key}", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
                 data={"metadata": meta}))
     led.put(Row(id=f"git:acme/renderer#{n}", kind="land", state="merged", opened=T0, updated=T0,
-                data={"repo": "acme/renderer", "paths": [path], "issue": key}))
+                data={"repo": "acme/renderer", "paths": [path, *more], "issue": key}))
     led.put(Row(id=f"box:acme/renderer#{n}/1", kind="box", state="deleted", opened=mins(n), updated=mins(n),
                 refs=[f"git:acme/renderer#{n}", f"board:{key}"], data={"issue": key}))
 
@@ -817,7 +839,8 @@ def test_stk_5136_checks_that_share_a_command_count_its_seconds_once_and_one_pas
     pass asks for nothing."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
     block = "scope: renderer:pictures/*\nkeys: none"
-    events = [work("WX-1", 1, "a1", block=block)]
+    named = [f"pictures/{n}.py" for n in range(1, 7)]                   # its brief names the files its line reaches
+    events = [work("WX-1", 1, "a1", block=block, brief_paths=named)]
     board = Board(events)
     led = start(pol, board)
     shared = "bash renderer/tests/box/verify_part_pictures.sh"
@@ -830,6 +853,7 @@ def test_stk_5136_checks_that_share_a_command_count_its_seconds_once_and_one_pas
     for n, (k, meta) in enumerate(others.items(), start=1):
         _other_check(led, n, k, meta, f"pictures/{n}.py")
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     f = intake.filing(led.get("board:WX-1"), pol, led)
     assert [c[0] for c in f.checks] == list(others) and f.unasked == ()
     assert parts(led, "WX-1") == ["check"]
@@ -838,8 +862,308 @@ def test_stk_5136_checks_that_share_a_command_count_its_seconds_once_and_one_pas
     (text,) = notes()                                                   # one note names all six
     assert all(f"`verify_with: {k}`" in text for k in others) and "Not asked" not in text
     events.append(work("WX-1", 20, "a2", block=block, kind="issue.edited", action="metadata_updated",
-                       metadata={"verify_with": ", ".join(others)}))
+                       metadata={"verify_with": ", ".join(others)}, brief_paths=named))
     run(pol, led, board, 30)
     f = intake.filing(led.get("board:WX-1"), pol, led)
     assert f.checks == () and f.unasked == () and parts(led, "WX-1") == []
     assert len(notes()) == 1                                            # and no second note
+
+
+# --- the issue's own `cloud.parts` counted up front (STK-5406) -------------------------------------------------------
+OWN_PART = {"verify": "bash tests/box/own.sh", "verify_timeout": "3600"}
+REPLAY = {"verify": "bash tests/box/replay.sh", "verify_timeout": "3600"}     # what `cloud.parts` runs on `ruled.py`
+CHECK_A = ("WX-91", {"verify": "bash tests/box/a.sh", "verify_timeout": "1800"}, "pictures/ruled.py")
+CHECK_B = ("WX-92", {"verify": "bash tests/box/b.sh", "verify_timeout": "3600", "verify_with": "WX-79"},
+           "pictures/b.py")                                                 # 3,600 s and WX-79's 1,800 s
+
+
+@pytest.mark.parametrize("checks, ruled, asked, unasked", [
+    ((CHECK_A, CHECK_B), True, ["WX-91"], [("WX-92", 14400)]),
+    ((CHECK_B, CHECK_A), True, ["WX-91"], [("WX-92", 12600)]),
+    ((CHECK_A, CHECK_B), False, ["WX-91", "WX-92"], []),
+], ids=["stk-5401-a-first", "b-first", "no-cloud-parts-row"])
+def test_stk_5406_the_issues_own_cloud_parts_count_from_the_start_so_a_second_pass_asks_nothing_refused(
+        pol, checks, ruled, asked, unasked):
+    """STK-5401's paths reached a `cloud.parts` row (the `@scan` and `@chat` replays on `api/app/`), whose seconds were
+    added only inside the loop, at a box row that still lacked something and whose change hit those paths. Its first
+    note asked STK-4051's check and said STK-4234's would not fit; once STK-4051 was set, its row was carried and
+    skipped, the replay parts were not counted, and the second note asked STK-4234. Counted up front, the issue's own
+    3,600 s part and the ruled 3,600 s part leave room for A (1,800 s) and none for B (5,400 s), in either order of
+    their box rows, and with `verify_with: WX-91` set the next pass asks nothing. With no `cloud.parts` row, both fit,
+    as before."""
+    import dataclasses
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    from mandately.core.ledger import Row
+    if ruled:
+        pol = dataclasses.replace(pol, box_rows=((("pictures/ruled.py",), ("WX-80",)),))
+    block, named = "scope: renderer:pictures/*\nkeys: none", ["pictures/ruled.py", "pictures/b.py"]
+    events = [work("WX-1", 1, "a1", block=block, metadata=OWN_PART, brief_paths=named)]
+    board = Board(events)
+    led = start(pol, board)
+    for k, meta in (("WX-80", REPLAY), ("WX-79", {"verify": "bash tests/box/b2.sh", "verify_timeout": "1800"})):
+        led.put(Row(id=f"board:{k}", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
+                    data={"metadata": meta}))
+    for n, (k, meta, path) in enumerate(checks, start=1):
+        _other_check(led, n, k, meta, path)
+    run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
+    f = intake.filing(led.get("board:WX-1"), pol, led)
+    assert [c[0] for c in f.checks] == asked and [(u[0], u[3]) for u in f.unasked] == unasked
+    assert parts(led, "WX-1") == ["check"]
+    events.append(work("WX-1", 20, "a2", block=block, kind="issue.edited", action="metadata_updated",
+                       metadata={**OWN_PART, "verify_with": ", ".join(asked)}, brief_paths=named))
+    run(pol, led, board, 30)
+    f = intake.filing(led.get("board:WX-1"), pol, led)
+    assert f.checks == () and [u[0] for u in f.unasked] == [u[0] for u in unasked]
+    assert parts(led, "WX-1") == []
+    assert len([t for r, t, _ in board.posted if r == "WX-1" and t.startswith("WX-1 is filed without")]) == 1
+
+
+def test_stk_5228_an_item_whose_brief_has_no_scope_lines_is_told_so_and_asked_no_check(pol):
+    """STK-5227, an item of STK-4524 whose brief named its four files only in prose, was asked five web box checks
+    through the `## Consent` block the `plan` tool copied from its request. Before its change is open, an item with no
+    brief `scope:` line is asked no check: its filing lacks `check` for those lines, and the comment says how to add
+    them, with no `verify_with`. Its version holds while more checks come, so it is told once."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    block = "scope: renderer:pictures/*\nkeys: none"
+    board = Board([work("WX-1", 1, "a1", block=block), ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
+                   _item("WX-2", 3, "a3", block)])
+    led = start(pol, board)
+    _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
+    run(pol, led, board, 10)
+    assert route(led, "WX-2")["kind"] == "item" and parts(led, "WX-2") == ["check"]
+    f = intake.filing(led.get("board:WX-2"), pol, led)
+    assert f.unscoped and f.checks == () and f.unasked == ()
+    assert led.get("board:WX-2").data[intake.CHECKED]["unscoped"] is True
+    text = intake.filing_text("WX-2", f, pol, led)
+    assert ("- Its brief's `scope:` lines: it has none, and its `## Consent` block is its request's, so it says "
+            "nothing of the files this item changes. Add one `scope: <repo>:<path>` line for each file it will "
+            "change, in its brief, outside `## Consent`. Its box checks are then read from them.") in text
+    assert "verify_with" not in text and "shots" not in text and "WX-91" not in text
+    assert intake.lacking(f, "D") == "the `scope:` lines of its brief, which its box checks are read from"
+    (t,) = rules_of(led, "WX-2", intake.INCOMPLETE)
+    assert t.reason.startswith("It lacks the `scope:` lines of its brief, which its box checks are read from")
+    version = led.get("board:WX-2").data[intake.CHECKED]["version"]
+    _other_check(led, 2, "WX-92", {"verify": "bash tests/box/b.sh"}, "pictures/y.py")
+    board.held.append(ev("issue.comment", 11, "WX-2", "a4", AGENT, text="Working on it."))
+    run(pol, led, board, 20)
+    assert led.get("board:WX-2").data[intake.CHECKED]["version"] == version
+    assert len(rules_of(led, "WX-2", intake.INCOMPLETE)) == 1                  # told once
+
+
+def test_stk_5228_an_item_with_a_brief_scope_line_is_asked_the_check_it_reaches(pol):
+    """The same item with a brief `scope:` line for `pictures/x.py` is asked WX-91's check, as before (STK-5136)."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    block = "scope: renderer:pictures/*\nkeys: none"
+    board = Board([work("WX-1", 1, "a1", block=block), ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
+                   _item("WX-2", 3, "a3", block, brief_scope="scope: renderer:pictures/x.py")])
+    led = start(pol, board)
+    _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
+    run(pol, led, board, 10)
+    f = intake.filing(led.get("board:WX-2"), pol, led)
+    assert parts(led, "WX-2") == ["check"] and not f.unscoped
+    assert f.checks == (("WX-91", "`verify_with: WX-91`", "pictures/x.py"),)
+    assert "unscoped" not in led.get("board:WX-2").data[intake.CHECKED]
+
+
+def test_stk_5228_a_request_with_no_brief_scope_line_still_reads_its_consent(pol):
+    """A request's `## Consent` block is its own: with no brief `scope:` line, it is asked the check its block reaches,
+    as before, its wildcard lines only for a path its brief names (STK-5306)."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    for named, asked in (([], []), (["pictures/x.py"], ["WX-91"])):
+        board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=named)])
+        led = start(pol, board)
+        _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
+        run(pol, led, board, 10)
+        f = intake.filing(led.get("board:WX-1"), pol, led)
+        assert route(led, "WX-1")["kind"] == "request" and not f.unscoped
+        assert parts(led, "WX-1") == (["check"] if asked else []) and [c[0] for c in f.checks] == asked
+
+
+def test_stk_5306_a_wildcard_brief_line_asks_a_check_only_for_a_path_the_brief_names(pol):
+    """STK-5297's brief had `scope:` lines for `compiler/tests/*` and `api/tests/*`, named none of the files STK-3804's,
+    STK-3930's, STK-3945's and STK-3064's changes touched under them, and was asked for those four checks, about 3 hours
+    of other suites at every head. Before its change is open, a path its brief's wildcard `scope:` line reaches asks a
+    check only when the brief names it in backticks (the board's `brief_paths`, core.plans `paths_in`); an exact line
+    asks it as before; an open change's files decide whatever the brief says."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    from mandately.core.ledger import Row
+    block = "scope: renderer:*\nkeys: none"
+    cases = (("scope: renderer:tests/*", [], False, []),                        # names no file under it: not asked
+             ("scope: renderer:tests/*", ["tests/a.py"], False, ["WX-91"]),      # names the file: asked
+             ("scope: renderer:tests/a.py", [], False, ["WX-91"]),              # an exact line: asked, as now
+             ("scope: renderer:tests/*", [], True, ["WX-91"]))                  # an open change touches it: asked
+    for brief, named, opened, asked in cases:
+        marks = {"brief_scope": brief, **({intake.NAMED: named} if named else {})}     # as the board sends them
+        board = Board([work("WX-1", 1, "a1", block=block),
+                       ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
+                       _item("WX-2", 3, "a3", block, **marks)])
+        led = start(pol, board)
+        _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "tests/a.py")
+        if opened:
+            led.put(Row(id="git:acme/renderer#9", kind="land", state="open", opened=T0, updated=T0,
+                        data={"repo": "acme/renderer", "paths": ["tests/a.py"], "issue": "WX-2"}))
+        run(pol, led, board, 10)
+        assert led.get("board:WX-2").data.get(intake.NAMED) == (named or None)
+        f = intake.filing(led.get("board:WX-2"), pol, led)
+        assert [c[0] for c in f.checks] == asked and not f.unscoped, (brief, named, opened)
+        assert parts(led, "WX-2") == (["check"] if asked else []), (brief, named, opened)
+
+
+def test_stk_5228_an_item_with_an_open_change_is_asked_what_its_files_reach(pol):
+    """An item's open change decides, whatever its brief names: its file `pictures/x.py` reaches WX-91's check."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    from mandately.core.ledger import Row
+    block = "scope: renderer:pictures/*\nkeys: none"
+    board = Board([work("WX-1", 1, "a1", block=block), ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
+                   _item("WX-2", 3, "a3", block)])
+    led = start(pol, board)
+    _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
+    led.put(Row(id="git:acme/renderer#9", kind="land", state="open", opened=T0, updated=T0,
+                data={"repo": "acme/renderer", "paths": ["pictures/x.py"], "issue": "WX-2"}))
+    run(pol, led, board, 10)
+    f = intake.filing(led.get("board:WX-2"), pol, led)
+    assert parts(led, "WX-2") == ["check"] and not f.unscoped
+    assert [c[0] for c in f.checks] == ["WX-91"]
+
+
+CHAT = "app/src/i18n/locales/en/chat.json"
+RENDERER_ONLY = ("docker run --rm -w /app renderer-test pytest renderer/tests/unit && bash admin/scripts/e2e.sh "
+                 "&& bash ./renderer/tests/box/measure_clip_capacity.sh")
+
+
+@pytest.mark.parametrize("verify, also, opened, asked", [
+    (RENDERER_ONLY, None, False, False),                                        # STK-5476: names no `app/`
+    ("bash tools/testbox/standard-check.sh app --affected", None, False, True),  # names `app`: asked, as now
+    ("cd app && npm test", None, False, True),
+    ("npm test", None, False, True),                                            # names no folder of its change
+    ("bash renderer/tests/a.sh", "cd 'app' && npm test", False, True),          # `app` named by its `verify_with`
+    ("bash renderer/tests/a.sh", "curl https://x.test/app/ok", False, False),   # a URL names no folder
+    (RENDERER_ONLY, None, True, False),                                         # an open change: the same rule
+    ("npm --prefix app/ test", None, True, True),
+], ids=["stk-5476-renderer-only", "standard-check-app", "cd-app", "bare-npm-test", "verify-with-names-app",
+        "url", "open-change-renderer-only", "open-change-names-app"])
+def test_stk_5486_another_issues_check_is_asked_only_where_its_commands_name_the_folder(pol, verify, also, opened,
+                                                                                       asked):
+    """STK-5476, a one-key copy fix to `app/src/i18n/locales/*/chat.json`, was asked STK-4052's check because
+    STK-4052's change touched that file too, though its `verify` ran only renderer tests, the admin e2e and a renderer
+    script, its `-w /app` a folder inside its image: up to an hour of other suites at every head. A path of the other
+    check's change counts only in a folder a part of that check names in its command (its own `verify` or one its
+    `verify_with` names), read against the first segments of that change's paths; where they name none, every path
+    counts, as before. Not asked is not listed as unasked either."""
+    from test_filing import parts, start, work          # test_filing reads this module's helpers
+    from mandately.core.ledger import Row
+    block = f"scope: renderer:{CHAT}\nkeys: none"
+    board = Board([work("WX-1", 1, "a1", block=block, brief_scope=f"scope: renderer:{CHAT}")])
+    led = start(pol, board)
+    meta = {"verify": verify, **({"verify_with": "WX-93"} if also else {})}
+    _other_check(led, 1, "WX-91", meta, CHAT, "renderer/x.py")
+    if also:
+        led.put(Row(id="board:WX-93", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
+                    data={"metadata": {"verify": also}}))
+    if opened:
+        led.put(Row(id="git:acme/renderer#9", kind="land", state="open", opened=T0, updated=T0,
+                    data={"repo": "acme/renderer", "paths": [CHAT], "issue": "WX-1"}))
+    run(pol, led, board, 10)
+    f = intake.filing(led.get("board:WX-1"), pol, led)
+    assert [c[0] for c in f.checks] == (["WX-91"] if asked else []) and not f.unasked
+    assert [c[2] for c in f.checks] == ([CHAT] if asked else [])
+    assert parts(led, "WX-1") == (["check"] if asked else [])
+
+
+def test_stk_5486_the_folders_a_checks_commands_name():
+    """`_read_by` reads words, never parts of words: `renderer` alone names `renderer/`, `rendering` does not, and
+    a path inside the box (`/app`) or a URL names nothing."""
+    from mandately.core.minter import Part
+    paths = ["app/a.json", "renderer/x.py", "README.md"]
+    read = lambda *cmds: set(intake._read_by([Part("WX-9", c, 60) for c in cmds], paths))
+    assert read("docker build -f renderer/Dockerfile renderer") == {"renderer"}
+    assert read("rendering app-tests --cwd=/app https://h/app") == set()
+    assert read('sh -c "cd app;make"', "cat ./README.md>out") == {"app", "README.md"}
+    assert read("ls $(echo renderer/x)", None) == {"renderer"}
+    assert read("for d in {app,renderer}; do ls $d; done") == {"app", "renderer"}
+
+
+def _item(ref: str, n: float, eid: str, block: str, **marks) -> Event:
+    """An item an agent filed under WX-1, released with it, with its request's block copied in (core.tools `_plan`)."""
+    return ev("issue.created", n, ref, eid, AGENT, status="backlog", title="Item", parent="WX-1",
+              metadata={"impact": "D"}, impact="D", labels=[], first_line="Released with WX-1 (impact D)",
+              creator=AGENT.id, consent_block=block, **marks)
+
+
+def test_stk_5228_the_plan_tool_reads_a_filed_items_paths_from_its_brief_not_its_requests_block():
+    """The same read in the `plan` tool's note on items that change the same file (core.tools `_same_files`): a
+    sub-issue filed already names its paths by its brief's own `scope:` lines, never by the `## Consent` block copied
+    from its request, which every item shares. WX-31 and WX-32 hold the same block; only their briefs' lines meet."""
+    from mandately.core.ledger import Row
+    block = "scope: mandately:src/a.py\nscope: mandately:src/b.py\nkeys: none"
+    led = SQLiteLedger()
+    for key, brief in (("WX-31", "scope: mandately:src/a.py"), ("WX-32", "scope: mandately:src/b.py"),
+                       ("WX-33", "scope: mandately:src/b.py")):
+        led.put(Row(id=f"board:{key}", kind="request", state="filed", opened=T0, updated=T0,
+                    consent={"description": block}, data={intake.BRIEF: brief}))
+    wanted = [{"title": f"Item {n}", "brief": "", "after": []} for n in (1, 2, 3)]
+    filed_as = {1: ("WX-31", "Item 1"), 2: ("WX-32", "Item 2"), 3: ("WX-33", "Item 3")}
+    assert tools._same_files(wanted, ["WX-31", "WX-32", "WX-33"], filed_as, led) == \
+        [("WX-32", "WX-33", "mandately:src/b.py")]
+
+
+# --- a filing still being written (STK-5343) ---------------------------------------------------------------------------
+def _told(board, led) -> tuple[list, list, list]:
+    """What the board was told: its comments, its wakes and the asks on the ledger."""
+    return list(board.posted), list(board.woken), list(led.rows(kind="ask"))
+
+
+@pytest.mark.parametrize("by", [AGENT, Actor(BO, "Bo")], ids=["filed-by-an-agent", "filed-by-a-person"])
+def test_stk_5343_a_filing_whose_metadata_lands_on_the_next_pass_is_told_nothing(pol, by):
+    """STK-5342 was filed through the `plan` tool at 19:07:39, and Multica keeps no metadata sent with a new issue, so
+    each key is written after it (adapters/multica.py `file_issue`). A pass read the issue between them and told the
+    Conductor it lacked its `playbook` and `serves`, 14 s after its filing, as the last key landed. The pass that reads
+    the filing holds its notice, the next one reads the keys, and nobody is told or woken or asked on either pass."""
+    from test_filing import FBoard, parts, start, work          # test_filing reads this module's helpers
+    board = FBoard([work("WX-1", 1, "a1", by=by, metadata={"playbook": None, "serves": None})])
+    led = start(pol, board)
+    run(pol, led, board, 10)                                    # the filing, read before its keys landed
+    assert parts(led, "WX-1") == ["playbook", "outcome"] and len(rules_of(led, "WX-1", intake.INCOMPLETE)) == 1
+    assert _told(board, led) == ([], [], []) and list(led.marks(intake.MARK)) == ["intake:consent:WX-1"]
+    board.held.append(work("WX-1", 12, "b1", by=by, kind="issue.edited", action="metadata_updated"))
+    run(pol, led, board, 20)                                    # its keys, on the next pass
+    assert parts(led, "WX-1") == [] and _told(board, led) == ([], [], []) and led.marks(intake.MARK) == {}
+    run(pol, led, board, 30)
+    assert _told(board, led) == ([], [], [])
+
+
+@pytest.mark.parametrize("by", [AGENT, Actor(BO, "Bo")], ids=["filed-by-an-agent", "filed-by-a-person"])
+def test_stk_5343_a_part_that_never_lands_is_told_once_naming_only_it_once_the_issue_settled(pol, by):
+    """The same filing whose `serves` never lands: its `playbook` lands on the next pass, and the pass after, with no
+    event of the issue, tells it once, naming its outcome item alone; nothing more after that."""
+    from test_filing import FBoard, parts, start, work          # test_filing reads this module's helpers
+    board = FBoard([work("WX-1", 1, "a1", by=by, metadata={"playbook": None, "serves": None})])
+    led = start(pol, board)
+    run(pol, led, board, 10)
+    board.held.append(work("WX-1", 12, "b1", by=by, kind="issue.edited", action="metadata_updated",
+                           metadata={"serves": None}))
+    run(pol, led, board, 20)                                    # its playbook landed: a new version, held again
+    assert parts(led, "WX-1") == ["outcome"] and _told(board, led) == ([], [], [])
+    run(pol, led, board, 30)                                    # a pass with no event of it: it is told
+    posted, woken, asked = _told(board, led)
+    if by == AGENT:                                             # the agent that filed it is woken with the parts
+        ((ref, agent, text),) = woken
+        assert (ref, agent) == ("WX-1", AGENT.id) and posted == [] and asked == []
+    else:                                                       # the comment, and one ask to the person who filed it
+        ((ref, text, mention), _ask) = posted
+        assert (ref, mention) == ("WX-1", []) and woken == [] and [a.data["to"] for a in asked] == [BO]
+        assert asked[0].data["shape"]["what"] == "WX-1 is filed without the outcome item it serves. Will you add them?"
+    assert "- The outcome item it serves:" in text and "- Its playbook" not in text
+    run(pol, led, board, 40)
+    assert _told(board, led) == (posted, woken, asked)          # told once
+
+
+def test_stk_5343_an_issue_filed_whole_is_told_nothing(pol):
+    from test_filing import FBoard, parts, start, work          # test_filing reads this module's helpers
+    board = FBoard([work("WX-1", 1, "a1", by=AGENT), work("WX-2", 2, "a2")])
+    led = start(pol, board)
+    for n in (10, 20):
+        run(pol, led, board, n)
+    assert parts(led, "WX-1") == parts(led, "WX-2") == [] and not rules_of(led, "WX-1", intake.INCOMPLETE)
+    assert _told(board, led) == ([], [], []) and led.marks(intake.MARK) == {}

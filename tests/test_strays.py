@@ -262,7 +262,8 @@ def note(paths: list[str]) -> str:
 
 def test_a_hand_in_whose_head_carries_them_tells_the_worker_once_and_wakes_the_conductor_only_at_a_clean_head(tmp_path):
     """Handed in with the carry: the worker is told once, whatever the passes, and the Conductor is not woken. Put
-    back at 100 minutes, past the row's `within_h: 1` from the hand-in: the Conductor is woken once, then."""
+    back at 100 minutes, past the row's `within_h: 1` from the hand-in: the Conductor is woken once, then, and once
+    more by the `machine_held` heal when its review has not come in `cracks.after_min` (STK-5240)."""
     pol, led, board, repo = handing_in(tmp_path)
     repo.stk_3548()
     board.said(move("WX-1", 3, "in_review", "in_progress"))
@@ -275,10 +276,14 @@ def test_a_hand_in_whose_head_carries_them_tells_the_worker_once_and_wakes_the_c
         [f"Told Claude: {note(sorted(FOREIGN))}"]
 
     repo.put_back()
-    for n in range(100, 160, 3):
+    for n in range(100, 124, 3):
         a_pass(pol, led, board, n, repo.lands)
     assert board.woken[1:] == [("WX-1", CONDUCTOR.id, REVIEW_IT)]
     assert led.get("board:WX-1").data[reactions.STRAYS]["files"] == {}
+    for n in range(124, 160, 3):
+        a_pass(pol, led, board, n, repo.lands)
+    assert [w[:2] for w in board.woken[2:]] == [("WX-1", CONDUCTOR.id)] and \
+        "Its close waits on its review, with no open change" in board.woken[2][2]
 
 
 def test_a_new_head_that_still_carries_them_is_told_again_once(tmp_path):

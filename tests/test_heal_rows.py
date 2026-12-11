@@ -77,7 +77,8 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
     assert board.closed == [("WX-40", None)]
     assert board.woken == [("WX-4", CONDUCTOR.id, "WX-4's items are all closed, and the watch has found its close held "
                                                   "since 09:00 UTC on 16 November. Its close waits on this: a phase's "
-                                                  "exit. Do what it names, or say on it what it waits on.")]
+                                                  "exit. Do what it names, or record what it waits on with your "
+                                                  "`note`'s `waits_on`.")]
     assert {k: led.get(r).state for k, r in rids.items()} == {
         **dict.fromkeys(("stale_waits", "own_item_waits", "finished_open", "ask_issues", "freed_waits"), "verifying"),
         **dict.fromkeys(("idle_wakes", "held_admissions", "asked_again"), "open")}
@@ -92,6 +93,39 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
     _, text = notify.digest(pol, led, mins(24 * 60))
     assert text.startswith("Mandately could not fix 8 findings by itself")
     assert [k for k in EIGHT if f"`{k}` since 16 November 2026" not in text] == []
+
+
+def test_stk_5240_stuck_work_wakes_the_conductor_in_the_pass_that_keeps_it_with_what_blocks_it(tmp_path):
+    """STK-5143 waited 18.7 hours for `other_kinds`, whose doctor can only wake the Conductor: `stuck` wakes it in the
+    first pass that reads the finding, with what blocks the work."""
+    pol, reg = granted(tmp_path)
+    led, board = ledger(), Clinic()
+    issue(led, "WX-1")
+    blocks = ("It cannot close: its work landed and nothing holds its close, but no rule closes it: it closes by its "
+              "items, and none of them is done.")
+    rid = found(led, "stuck", "board:WX-1", blocks=blocks)
+    assert run(pol, reg, led, board, 1) == {"finding.open": 1}
+    assert board.woken == [("WX-1", CONDUCTOR.id, "WX-1 would stay open even if every wait it names ended, as the "
+                                                  f"watch has found since 09:00 UTC on 16 November. {blocks} Do what "
+                                                  "it names, or close it.")]
+    assert led.get(rid).state == "verifying"
+
+
+def test_stk_5240_review_work_quiet_with_no_change_wakes_the_conductor_by_its_machine_held_row(tmp_path):
+    """Review work quiet with no open change that no review left standing had no `held` the `machine_held` row reads,
+    so it waited the hour for `other_kinds`: it holds `review` now, and its row wakes the Conductor in the first pass
+    that reads it (the reviewer acts on it)."""
+    pol, reg = granted(tmp_path)
+    led, board = ledger(), Clinic()
+    issue(led, "WX-1", state="in_review")
+    holds = "Its close waits on its review, with no open change: review it, or send it back."
+    rid = found(led, "machine_held", "board:WX-1", work="WX-1", state="in_review", held=[health.REVIEW], holds=holds)
+    assert run(pol, reg, led, board, 1) == {"finding.open": 1}
+    assert board.woken == [("WX-1", CONDUCTOR.id, "WX-1 has stood still in `in_review`, and no person's Inbox lists "
+                                                  "it, as the watch has found since 09:00 UTC on 16 November. "
+                                                  f"{holds} Do what it names, or record what it waits on with your "
+                                                  "`note`'s `waits_on`.")]
+    assert led.get(rid).state == "verifying" and led.get(rid).data["heal"] == "machine_held"
 
 
 def test_a_closed_ask_whose_issue_closed_since_has_nothing_to_close(tmp_path):
@@ -151,12 +185,12 @@ def escalated(led, rid: str, by: str) -> None:
 
 def test_every_row_of_the_default_pack_names_what_the_doctor_may_do_by_hand():
     rows = policy.default_document("heals.yml")["heals"]
-    assert [name for name, row in rows.items() if "by_hand" not in row] == []
+    assert [name for name, row in rows.items() if "by_hand" not in row or "clears_by" not in row] == []
     pack = {r.name: heals.by_hand(r) for r in policy.load(policy.DEFAULT_PACK).heals}
     assert {k: pack[k] for k in ("held_admissions", "asked_again", "agents_differ", "unpushed_lands",
                                  "other_kinds")} == {
-        "held_admissions": ("look again", "wake Conductor"), "asked_again": ("close ask", "wake Conductor"),
-        "agents_differ": ("look again",), "unpushed_lands": (), "other_kinds": ("look again", "wake Conductor")}
+        "held_admissions": (), "asked_again": ("wake Conductor",), "agents_differ": ("look again",),
+        "unpushed_lands": (), "other_kinds": ()}            # what clears each, tests/test_clears_by*.py (STK-5364)
 
 
 def test_look_again_on_agents_that_differ_drops_the_reading_so_the_next_pass_reads_the_board(tmp_path):
@@ -172,10 +206,12 @@ def test_look_again_on_agents_that_differ_drops_the_reading_so_the_next_pass_rea
     assert not r.error, r.text
     assert reactions.DIFFER not in led.marks(reactions.DIFFER) and health._agents_differ(led) is None
     r = heal(pol, reg, led, board, 3, issue=CONTROL, sort="upkeep", act="clear wait", says="x")
-    assert r.error and "lets a role do `look again`" in r.text
+    assert r.error and "clears it by `look again` and `run agents_push`" in r.text
 
 
-def test_close_ask_on_an_ask_asked_again_reaches_the_ask_and_closes_its_issue_once_it_is_over(tmp_path):
+def test_close_ask_on_an_ask_asked_again_is_refused_as_it_finds_open_asks_only(tmp_path):
+    """`asked_again` finds an ask still open, and `close ask` closes the issue of one that closed: it cleared nothing,
+    so the row names it no more (STK-5364), and the tool refuses it naming the wake that clears it."""
     pol, reg = granted(tmp_path)
     led, board = ledger(), Clinic()
     for key in ("WX-8", "WX-80"):
@@ -190,13 +226,10 @@ def test_close_ask_on_an_ask_asked_again_reaches_the_ask_and_closes_its_issue_on
     rid = found(led, "asked_again", "board:WX-8", **got.data["facts"]["board:WX-8"])
     escalated(led, rid, "asked_again")
     r = heal(pol, reg, led, board, 6, issue="WX-8", sort="upkeep", act="close ask", says="asked before")
-    assert not r.error and "The ask is still open, so WX-80 stays open." in r.text, r.text
-    ask = led.get("ask:WX-8:2")
-    ask.state, ask.closed = "answered", mins(7)
-    led.put(ask)
-    r = heal(pol, reg, led, board, 8, issue="WX-8", sort="upkeep", act="close ask", says="answered")
-    assert not r.error, r.text
-    assert board.closed == [("WX-80", None)]
+    assert r.error and r.text == ("Refused, nothing changed: `close ask` does not clear `asked_again`: its row "
+                                  "`asked_again` clears it by `wake Conductor`. Sort it so, or `person` or `defect` "
+                                  "when none of them fits.")
+    assert board.closed == []
 
 
 # --- a kind no row reads -----------------------------------------------------------------------------------------------
@@ -218,15 +251,15 @@ def test_a_kind_no_row_reads_goes_to_the_doctor_an_hour_on_and_one_a_person_hear
     pol, reg = granted(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-1")
-    twin = found(led, "twins", "board:WX-1")
+    unfound = found(led, "unfound_passes", "board:WX-1")
     said, hold = found(led, "said", "found:import"), found(led, "control_hold")
     assert run(pol, reg, led, board, 59) == {}
     assert run(pol, reg, led, board, 61) == {"finding.open": 1, "finding.escalated": 1}
-    assert led.get(twin).state == "escalated" and led.get(twin).data["escalated"]["by"] == "other_kinds"
+    assert led.get(unfound).state == "escalated" and led.get(unfound).data["escalated"]["by"] == "other_kinds"
     assert board.woken[-1][:2] == ("WX-1", MEDIC.id)
     assert (led.get(said).state, led.get(hold).state) == ("open", "open")
     _, text = notify.digest(pol, led, mins(24 * 60))
-    assert "- WX-1: `twins` since 16 November 2026 09:00 UTC. No rule fixes it." in text
+    assert "- WX-1: `unfound_passes` since 16 November 2026 09:00 UTC. No rule fixes it." in text
 
 
 def normal(led, kind: str, minutes: float, cause: str = "") -> None:
@@ -241,51 +274,53 @@ def test_a_kind_no_row_reads_waits_its_normal_time_at_least_the_rows_hour_stk_50
     pol, reg = granted(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-1")
-    twin = found(led, "twins", "board:WX-1")
-    normal(led, "twins", 180)
+    unfound = found(led, "unfound_passes", "board:WX-1")
+    normal(led, "unfound_passes", 180)
     assert run(pol, reg, led, board, 61) == {} and run(pol, reg, led, board, 179) == {}
     assert run(pol, reg, led, board, 181) == {"finding.open": 1, "finding.escalated": 1}
-    reason = next(t.reason for t in led.transitions(twin) if t.rule == heals.ESCALATED)
-    assert reason.startswith("Nothing fixes twins by rule, and it has stood 3 h, past its normal time of 3 h. It goes "
-                             "to the doctor role")
+    reason = next(t.reason for t in led.transitions(unfound) if t.rule == heals.ESCALATED)
+    assert reason.startswith("Nothing fixes unfound_passes by rule, and it has stood 3 h, past its normal time of 3 h. "
+                             "It goes to the doctor role")
     said = board.woken[-1][2]
     assert "It has stood 3 h, past its normal time of 3 h." in said
-    assert repeats.stood("twins", "", mins(0), mins(63), led) == "63 min, within its normal time of 3 h"   # a row's
-    #                                    own verify escalated it sooner (STK-5035: "63 min, past its normal time of 18 h")
-    assert said.endswith("By hand, its row lets you `look again` and `wake Conductor`.")
-    normal(led, "twins", 20)                    # under the row's hour: the hour stands
-    other = found(led, "twins", "board:WX-2", 200)
+    assert repeats.stood("unfound_passes", "", mins(0), mins(63), led) == "63 min, within its normal time of 3 h"
+    #                         a row's own verify escalated it sooner (STK-5035: "63 min, past its normal time of 18 h")
+    assert said.endswith("Its row lets you do nothing by hand: sort it `person` or `defect`.")   # no act clears every
+    #                                                                     kind it reads (tests/test_clears_by_other_*.py)
+    normal(led, "unfound_passes", 20)                    # under the row's hour: the hour stands
+    other = found(led, "unfound_passes", "board:WX-2", 200)
     assert run(pol, reg, led, board, 230) == {} and run(pol, reg, led, board, 261) == {"finding.open": 1,
-                                                                                     "finding.escalated": 1}
+                                                                                     "finding.escalated": 2}
+    assert any(w[2].startswith("No sort was recorded on it since your wake at 12:01 UTC") for w in board.woken)
     assert led.get(other).state == "escalated"
 
 
 def test_a_row_of_its_own_may_wait_the_normal_time_at_least_min_open_min(tmp_path):
-    row = ("heals:\n  twin: {when: [finding_open, finding is twins], then: escalate, why: two alike, "
-           "escalate: [doctor, owner], after_min: normal}\n")
+    row = ("heals:\n  unfound: {when: [finding_open, finding is unfound_passes], then: escalate, why: a pass nobody "
+           "found, escalate: [doctor, owner], after_min: normal}\n")
     pol, reg = team(tmp_path, row)
-    [mine] = [r for r in pol.heals if r.name == "twin"]
+    [mine] = [r for r in pol.heals if r.name == "unfound"]
     assert (mine.normal, mine.after_min) == (True, 0)
-    assert all(not r.normal for r in policy.load(policy.DEFAULT_PACK).heals if r.name != "other_kinds")
+    assert [r.name for r in policy.load(policy.DEFAULT_PACK).heals if r.normal] == ["refused", "moves", "other_kinds"]
     led, board = ledger(), Clinic()
     issue(led, "WX-1")
-    found(led, "twins", "board:WX-1")
+    found(led, "unfound_passes", "board:WX-1")
     assert run(pol, reg, led, board, 29) == {}              # too little history: `repeats.min_open_min`, 30
     assert run(pol, reg, led, board, 31) == {"finding.open": 1, "finding.escalated": 1}
-    found(led, "twins", "board:WX-2", 40)
-    normal(led, "twins", 120)
+    found(led, "unfound_passes", "board:WX-2", 40)
+    normal(led, "unfound_passes", 120)
     assert run(pol, reg, led, board, 75) == {} and run(pol, reg, led, board, 161)["finding.open"] == 1
     with pytest.raises(policy.PolicyError, match="is a number of minutes, 0 or more, or normal"):
         team(tmp_path / "wrong", row.replace("after_min: normal", "after_min: usual"))
 
 
 def test_a_row_of_the_teams_own_takes_its_kind_from_the_default_and_off_turns_the_default_off(tmp_path):
-    rows = ("heals:\n  twin: {when: [finding_open, finding is twins], then: wake Conductor, why: two alike}\n"
-            "  other_kinds: {off: true}\n")
+    rows = ("heals:\n  unfound: {when: [finding_open, finding is unfound_passes], then: wake Conductor, why: a pass "
+            "nobody found}\n  other_kinds: {off: true}\n")
     pol, reg = team(tmp_path / "own", rows.split("  other_kinds")[0])
     led, board = ledger(), Clinic()
     issue(led, "WX-1")
-    twin = found(led, "twins", "board:WX-1")
+    twin = found(led, "unfound_passes", "board:WX-1")
     assert run(pol, reg, led, board, 61) == {"finding.open": 1}         # its own row woke the Conductor, and only it
     assert board.woken[-1][:2] == ("WX-1", CONDUCTOR.id) and led.get(twin).state == "verifying"
     assert [w[1] for w in board.woken] == [CONDUCTOR.id] and "escalated" not in led.get(twin).data

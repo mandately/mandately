@@ -38,7 +38,13 @@
           "start": {
             "type": "string",
             "title": "Who starts the work",
-            "description": "Whose word starts work in this class. `alone` for no one's, or a right from people.yml, such as `owner` or `release`."
+            "description": "Whose word starts work in this class. `alone` for no one's, or a right from people.yml, such as `owner` or `release`.",
+            "not": {
+              "const": "review"
+            },
+            "x-says": {
+              "not": "{path}: `review` is for `merge` only. Work starts `alone` or on a person's word, such as `release`"
+            }
           },
           "merge": {
             "type": "string",
@@ -202,6 +208,9 @@
       "type": "string",
       "title": "Class on the first line",
       "description": "A pattern that reads the class from an issue. Optional: a regular expression with exactly one group, read on the first line of the issue's description.",
+      "not": {
+        "const": ""
+      },
       "x-says": "`text` is a regular expression, written as text"
     },
     "standing": {
@@ -258,9 +267,37 @@
           }
         },
         "additionalProperties": false,
+        "not": {
+          "required": [
+            "issue"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "creator"
+              ]
+            },
+            {
+              "required": [
+                "project"
+              ]
+            },
+            {
+              "required": [
+                "title"
+              ]
+            },
+            {
+              "required": [
+                "own_agent"
+              ]
+            }
+          ]
+        },
         "x-says": {
           "additionalProperties": "{at}: `{key}` is not a key here (class, creator, issue, name, own_agent, project, title)",
-          "type": "{at} is a mapping, such as {issue: STK-353, class: E}"
+          "type": "{at} is a mapping, such as {issue: STK-353, class: E}",
+          "not": "{path}: a row by `issue` takes only `class` and `name` beside it"
         }
       },
       "x-says": "`standing` is a list of rows, each with a `class`"

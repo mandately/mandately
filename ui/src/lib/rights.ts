@@ -15,7 +15,7 @@ export type Rights = {
   may: (right?: string | null) => boolean;
   /** the right a word needs (`capacity Builder 2` reads `capacity`), from /api/session `words` */
   rightOf: (word: string) => string | undefined;
-  /** who may give `right`, and the rule that says so (cli/signin.py `holders`) */
+  /** who may give `right`, and the rule that says so (core/names.py `holders`) */
   holders: (right?: string | null) => Holders;
   /** the props of a control that starts a change (`data-starts-change`, read by the headless check's No right
    *  scenario): switched off for a person who may change nothing, or when `off` says so */

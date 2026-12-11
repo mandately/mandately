@@ -186,22 +186,27 @@ def note(req: Row, found: list[Row]) -> str:
 
 
 def post(board, ledger: Ledger) -> list[str]:
-    """Post each recorded note not posted yet, mentioning nobody: "<request>: <why>" for each the board did not take,
-    tried again on the next pass. A request that closed first gets none."""
+    """Post each recorded note not posted yet (`post_notes`). A request that closed first gets none."""
+    def pending(req: Row):
+        got = req.data.get(KEY) or {}
+        if got.get("keys") and not got.get("posted"):
+            yield got, note(req, [r for k in got["keys"] if (r := ledger.get(f"board:{k}")) is not None])
+    return post_notes(board, ledger, pending, "the note on a likely twin")
+
+
+def post_notes(board, ledger: Ledger, pending, what: str) -> list[str]:
+    """Post the notes on each open request that `pending(request)` gives, each as (the mapping its `posted` is kept in,
+    its text), mentioning nobody: "<request>: <what>: <why>" for each the board did not take, tried again on the next
+    pass. A board that cannot write waits."""
     failed = []
     for req in ledger.rows(kind="request", open_only=True):
-        got = req.data.get(KEY) or {}
-        if not got.get("keys") or got.get("posted") or req.closed is not None:
-            continue
-        found = [r for k in got["keys"] if (r := ledger.get(f"board:{k}")) is not None]
-        try:
-            comment = board.comment(_key(req), note(req, found))
-        except NotImplementedError:
-            return failed                       # this board cannot write: it waits
-        except Exception as err:  # noqa: BLE001 - a note the board refused is posted on a later pass
-            failed.append(f"{_key(req)}: the note on a likely twin: {err}")
-            continue
-        got["posted"] = comment or True
-        req.data[KEY] = got
-        ledger.put(req)
+        for kept, text in pending(req) if req.closed is None else ():
+            try:
+                kept["posted"] = board.comment(_key(req), text) or True
+            except NotImplementedError:
+                return failed                   # this board cannot write: it waits
+            except Exception as err:  # noqa: BLE001 - a note the board refused is posted on a later pass
+                failed.append(f"{_key(req)}: {what}: {err}")
+                continue
+            ledger.put(req)
     return failed

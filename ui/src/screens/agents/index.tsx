@@ -11,7 +11,7 @@
 // no stack, Agents and Skills are not read, and Roles draws the register from the rules files. Today's admin/agents.js
 // is the spec: its words and hooks are kept.
 import { Button } from "@/kit/controls";
-import { useGo } from "@/kit/link";
+import { OutLink, useGo } from "@/kit/link";
 import { ItemPage, Page, Read } from "@/kit/page";
 import { ReadOnlySays } from "@/kit/people";
 import { Card, Hint, NotRead, Row, Tabs } from "@/kit/parts";
@@ -47,7 +47,7 @@ function AgentsLocal() {
     <>
       <Card className="nb-area">
         <NotRead run="mand agents check" />
-        <Row><a href={DOCS} target="_blank" rel="noopener noreferrer">Read how agents are kept as files</a></Row>
+        <Row><OutLink href={DOCS}>Read how agents are kept as files</OutLink></Row>
       </Card>
       {files.length ? (
         <Card className="ag-local-files gap-0 p-0 wide:p-0" aria-label="Your agent files">

@@ -254,6 +254,16 @@ pass's events and before the asks: from it, counts and time limits start at the 
 it waits for the word. `mand adopt --preview` runs this pass with `first`, every write kept, on a ledger it never writes.
 The same step carries the issue onto the changes the ledger inherited, once, said or not (core.adoption `carry`).
 
+Each repository's reverts are read back once (STK-5268): a forge with `past_reverts` gives the change.reverted of every
+change that reached the default branch in a bounded lookback before the pass's window, and the pass records those whose
+change the ledger holds and has not recorded reverted by that change (`_past_reverts`), among its events; the ledger
+keeps a mark (`reverts-read:<repo>`) for each repository read, and a failed read is named in `unfiled` and tried again
+on the next pass. A watch's first pass reads none back: its ledger holds no change from before its window. A reading of
+a revert's form the forge learns later otherwise never reaches a revert merged before it: #1938 reverted #1780
+on 2026-12-07 by a line STK-5251 taught GitHub to read the day after, and its train asked for a `ship all` of #1780.
+The same step gives a change a revert reopened before the engine kept its merge time that time back, once
+(core.engine `keep_merge_times`).
+
 The board's `writes` may also turn its writes on one at a time (core.policy `Writes`, STK-2984): `asks`, `intake`,
 `dispatch`, `timeouts` and `shipping` each turn on the part above that bears the name, and a part whose key is off posts
 and changes nothing, as with writes off, while the pass still records every event. The board's other writes (incident
@@ -316,6 +326,7 @@ from mandately.evidence import rotation
 
 OVERLAP = timedelta(minutes=1)
 SEEDED = "deploys-seeded:"          # a repository whose last deploys before the watch's window the ledger holds (B41)
+REVERTS = "reverts-read:"           # a repository whose reverts before the watch's window were read back (STK-5268)
 # Where the earliest window the forge's quiet passes left unread begins (its `unread_from`): the git read of the next
 # pass starts there, so a window kept only in the forge's memory is read after a restart. Three of the operating team's
 # six pushes straight to main from 2026-12-02 to 12-03 never reached the ledger: the watch restarted after a quiet pass
@@ -483,6 +494,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     projects.read_blocks(board, ledger, now)           # every project's block as the board holds it (STK-3081)
     events: list[Event] = []
     seeded: tuple[list[str], str | None] = ([], None)
+    read_back: tuple[list[str], str | None] = ([], None)
     marked: tuple[list[str], list[str]] = ([], [])
     board_read, board_after = [], ledger.cursor("watch:board")
     unread = ledger.marks(UNREAD).get(UNREAD) if forge is not None else None
@@ -493,6 +505,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
             since = min(since, datetime.fromisoformat(unread))
         if since is None:
             raise ValueError(f"first pass for {name}: give a start time (the baseline covers what came before)")
+        new = name == "git" and ledger.cursor("watch:git") is None
         read = _read(src.events(since, now))
         events.extend(read)
         if name == "board":
@@ -503,6 +516,8 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
             marked = (answered, failed)
         if name == "git":
             found, seeded = _last_deploys(src, since, ledger)
+            events.extend(found)
+            found, read_back = _past_reverts(src, since, ledger, new)
             events.extend(found)
     said = words.waiting(ledger, now)                   # the words given on the stack's page, as the board's comments
     events.extend(words.events(said, policy, ledger))   # a step's reply word, as the step.closed the board gives
@@ -521,10 +536,13 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     for e in events:
         if words.answered(e, ledger):                   # a step's reply from the page, its board reply read first
             continue
+        e = commands.unsaid(e, policy, ledger)          # Mandately's own post: no reader takes a word from it
         e = deputies.stand_in(e, policy, ledger)        # a deputy's word, as its person's where it may count
-        v = engine.decide(e, policy, ledger) if asking and e.source == "board" else None   # apply's
-        t = engine.apply(e, policy, ledger)
-        deputies.escaped(e, policy, ledger)             # a person sent back what a deputy passed: set it back
+        w = asks.relayed(e, policy, ledger)             # as the word readers take it: an agent's reply to an ask of
+        #                                                 its role is that ask's word alone; the rest read all of `e`
+        v = engine.decide(w, policy, ledger) if asking and e.source == "board" else None   # apply's
+        t = engine.apply(w, policy, ledger, register)
+        deputies.escaped(w, policy, ledger)             # a person sent back what a deputy passed: set it back
         if t is None:
             continue
         steps.heard(e.source, e.at)                     # its seconds from when it happened to its record (STK-4785)
@@ -532,13 +550,13 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         res.asks += t.verdict == "ask"
         res.disagreements += t.agrees is False
         if v is not None and v.needs and t.verdict == v.verdict == "ask" and t.rule == v.rule and t.agrees is not True:
-            raised.append((e, v, t))
+            raised.append((w, v, t))
         tracked = asks.track(e, t, policy, ledger)      # an agent's ask, or a person's answer to one
         tools.heard(e, t, policy, ledger)               # an agent's call its run had no ledger for (`answer`)
         repeats.heard(e, policy, ledger)                # an escape line or a learning: a spell lifecycle.yml counts
         res.answered += bool(tracked and tracked.closed)
         woken += [k for k in [asks.woken(tracked, e)] if k is not None]
-        intake.record(e, t, policy, ledger, res.intake)   # its issue's route, consent lines, the owner's inbox
+        intake.record(e, t, policy, ledger, res.intake, register)   # its issue's route, consent lines, the owner's inbox
         environment.heard(e, t, policy, ledger)           # an item's brief against the team's test command
         planned = plans.track(e, t, policy, ledger, register, res.intake)     # an agent's plan, on its request's row
         asks.replanned(planned, e, ledger)                # a new plan answers an ask to a role about its items
@@ -550,12 +568,12 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         res.reads += zoom.track(e, t, planned, policy, ledger, register)     # a read, when its depth or zoom reads it
         starts.heard(e, t, policy, ledger)                # an agent's mention of another agent expects its run
         twins.heard(e, t, ledger)                         # the keys its first line cites, for the twin note
-        control.track(e, t, policy, ledger, register, control_issue)    # a lever word on the control issue
-        personal.track(e, t, policy, ledger)            # `up` or `down` on a person's own box
-        minter.track(e, t, policy, ledger)              # `box <hours>` on a change's issue: its test box stays up
-        incidents.track(e, t, policy, ledger)           # `reset`, `start` or `wait` on a server's incident (STK-3347)
-        echoes += echo.heard(e, t, policy, ledger, control_issue)     # a word said here for other issues
-        ships.append((e, t))
+        control.track(w, t, policy, ledger, register, control_issue)    # a lever word on the control issue
+        personal.track(w, t, policy, ledger)            # `up` or `down` on a person's own box
+        minter.track(w, t, policy, ledger)              # `box <hours>` on a change's issue: its test box stays up
+        incidents.track(w, t, policy, ledger)           # `reset`, `start` or `wait` on a server's incident (STK-3347)
+        echoes += echo.heard(w, t, policy, ledger, control_issue)     # a word said here for other issues
+        ships.append((w, t))
     intake.kept(policy, ledger, now, res.intake)        # a release kept for its filing, once that lacks nothing
     lap("control")
     words.taken(ledger, [name for name, _ in said])    # recorded: they wait no more
@@ -565,6 +583,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     levers = control.levers(control_issue, ledger)
     adoption.record(levers.adopted, ledger, now)        # the owner's `adopt`: counts and time limits start here, once
     adoption.carry(ledger, now)                         # the changes the ledger inherited name their issue, once
+    engine.keep_merge_times(policy, ledger, now)        # a change a revert reopened keeps its merge's time, once
     gate = gate.read(levers, ledger, adopt, first, _may_check(forge))  # the watch week and the `adopt` wait, as every
     #                                                                   writer outside the pass reads them too
     quiet = gate.quiet                                  # the forge's and the cloud's writes wait the same way
@@ -766,7 +785,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     lap("boxes")
     if cloud is not None and not quiet and steps.due("boxes"):
         try:
-            res.boxes = minter.run_once(ledger, whole, forge, cloud, box_settings, now, policy)
+            res.boxes = minter.run_once(ledger, whole, forge, cloud, box_settings, now, policy, register)
             personal.run_once(policy.boxes, ledger, whole, cloud, box_settings, now, res.boxes)
         except Exception as err:  # noqa: BLE001 - the Minter's pass must not keep the cursors from moving
             res.boxes = minter.BoxResult(errors=[f"the test boxes' pass stopped: {err}"])
@@ -776,6 +795,10 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         ledger.set_mark(f"{SEEDED}{repo}", now.isoformat())
     if seeded[1]:
         res.unfiled.append(seeded[1])
+    for repo in read_back[0]:
+        ledger.set_mark(f"{REVERTS}{repo}", now.isoformat())
+    if read_back[1]:
+        res.unfiled.append(read_back[1])
     for key in marked[0]:                                 # read once: what the board answered is on the ledger
         ledger.set_mark(f"{READ}{key}", now.isoformat())
     res.unfiled += marked[1]
@@ -901,6 +924,30 @@ def _last_deploys(forge, before: datetime, ledger: Ledger) -> tuple[list[Event],
     except Exception as err:  # noqa: BLE001 - a failed read must not stop the pass moving its cursors
         return [], ([], f"the last deploys before the watch's window: {err}. Read again on the next pass.")
     return [e for evs in found.values() for e in evs], (sorted(found), None)
+
+
+def _past_reverts(forge, before: datetime, ledger: Ledger, new: bool = False
+                  ) -> tuple[list[Event], tuple[list[str], str | None]]:
+    """The reverts of each repository not yet read back that reached its default branch before this pass's window (the
+    forge's `past_reverts` capability, STK-5268), as the change.reverted events for a change the ledger holds and has
+    not recorded reverted by that change, and (the repositories read, marked once the pass recorded them; why the read
+    failed, tried again on the next pass). A first pass (`new`) reads none back and marks every repository read."""
+    if not offers(forge, "past_reverts"):
+        return [], ([], None)
+    done = [k.removeprefix(REVERTS) for k in ledger.marks(REVERTS)]
+    left = [r for r in forge.repos if r not in done]
+    if new or not left:
+        return [], (left, None)
+    try:
+        found = forge.past_reverts(before, done)
+    except Exception as err:  # noqa: BLE001 - a failed read must not stop the pass moving its cursors
+        return [], ([], f"the reverts before the watch's window: {err}. Read again on the next pass.")
+    out = []
+    for e in (e for evs in found.values() for e in evs if e.kind == "change.reverted"):
+        row = ledger.get(f"{e.source}:{e.ref}")
+        if row is not None and row.kind == "land" and row.data.get("reverted_by") != e.data.get("by"):
+            out.append(e)
+    return out, (sorted(found), None)
 
 
 def _may_check(forge: Forge | None) -> bool:
@@ -1466,7 +1513,7 @@ def _reread(row: Row, board: Board, policy: PolicySet, ledger: Ledger, now: date
         ask, row.data["summary"] = replace(ask, details=ship_summary.text(fresh)), fresh
     ref = row.refs[0].removeprefix("board:")
     try:
-        posted, why = _deliver(ref, replace(ask, tool=False).text(), list(row.data.get("who") or []), board, policy,
+        posted, why = _deliver(ref, replace(ask, tool=False).text(), asks.whom(row.data), board, policy,
                                ask, ledger)
     except NotImplementedError:
         return                                  # this board cannot write: it waits on the page
@@ -1492,7 +1539,7 @@ def _retry(row: Row, board: Board, policy: PolicySet, ledger: Ledger, now: datet
         asks.withdrawn(row, "the work closed first.", now, f"{row.data['event']}#ask", ledger)
         return
     try:
-        comment, why = _post(ref, row.data["text"], row.data["who"], board, policy, asks.from_row(row), ledger)
+        comment, why = _post(ref, row.data["text"], asks.whom(row.data), board, policy, asks.from_row(row), ledger)
     except NotImplementedError:
         return                                  # this board cannot write: it waits
     if why is None:
@@ -1540,7 +1587,7 @@ def _limit_replies(board: Board, policy: PolicySet, ledger: Ledger, register: li
                 else:
                     board.wake(issue, agent, f"{by} replied `continue` to the time limit's ask on {issue}: it has "
                                              f"been `{t['state']}` too long. Carry it on: move it on, ask a person, or "
-                                             "say on it what it waits on.")
+                                             "record what it waits on with your `note`'s `waits_on`.")
                     why = f"{by} replied `continue`: woke {role} on {issue}."
             elif word == "park":
                 key = (policy.playbooks.waits if policy.playbooks else playbooks.WAIT_MARKS)["parked"]
@@ -1718,9 +1765,9 @@ def _retry_timeout(row: Row, board: Board, policy: PolicySet, ledger: Ledger, no
     if w is None:
         return
     ref = row.refs[0].removeprefix("board:")
-    text = timeouts.ask_for(w, row.data["needs"], row.data["who"], policy, now, ledger).text()
+    text = timeouts.ask_for(w, row.data["needs"], asks.whom(row.data), policy, now, ledger).text()
     try:
-        comment, why = _post(ref, text, row.data["who"], board, policy, asks.from_row(row), ledger)
+        comment, why = _post(ref, text, asks.whom(row.data), board, policy, asks.from_row(row), ledger)
     except NotImplementedError:
         return                                  # this board cannot write: it waits
     if why is None:

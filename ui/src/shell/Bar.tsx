@@ -1,5 +1,5 @@
 // The header's middle and what it says below (shell.js `renderBar`, `renderTeam`, `renderBanners`), from /api/watch
-// (cli/overview.py `header`) and the page's own: the team and repository, the rules' state in one pill with how the
+// (core/overview_reads.py `header`) and the page's own: the team and repository, the rules' state in one pill with how the
 // stack runs (a popover with the words), and each problem as one line under the header with its Details. Each keeps
 // today's words, `data-banner` and its role (a state `status`, a problem `alert`), its rule line `data-banner-rule`.
 import * as React from "react";
@@ -97,7 +97,7 @@ function Words({ b }: { b: Said }) {
 
 const sameWords = (a: string, b: string) => a.trim().replace(/\.$/, "").toLowerCase() === b.trim().replace(/\.$/, "").toLowerCase();
 
-/** The rules' state (cli/overview.py `header`) in one pill, with how the stack runs after it ("Watch week · day 3 of 7",
+/** The rules' state (core/overview_reads.py `header`) in one pill, with how the stack runs after it ("Watch week · day 3 of 7",
  *  "Watch only" once said back after rules on, "Rules on · writes off", "No stack"). Where there is more to say, the pill is a button that opens it: the watch's hint and each state's
  *  words and rule, as the banners said them. A hint a problem's line says already is not drawn again. A hold that stands
  *  says who said it and when, with Release (shell.js `renderBar`), a person's word on the control issue. The popover

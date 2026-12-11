@@ -96,9 +96,9 @@ def heard(pol, led, board, n: float, who: Actor = MEDIC, **data) -> bool:
 
 
 @pytest.mark.parametrize("sort,says,did,meta", [
-    ("wait", "the next daily copy of the ledger, at 00:00 UTC",
-     "Recorded what WX-1 waits on, in its `waiting_on` mark: the next daily copy of the ledger, at 00:00 UTC",
-     [("WX-1", {"waiting_on": "the next daily copy of the ledger, at 00:00 UTC"})]),
+    ("wait", "WX-4, the next daily copy of the ledger, at 00:00 UTC",
+     "Recorded what WX-1 waits on, in its `waiting_on` mark: WX-4, the next daily copy of the ledger, at 00:00 UTC",
+     [("WX-1", {"waiting_on": "WX-4, the next daily copy of the ledger, at 00:00 UTC"})]),
     ("person", "Ann must point the doctor at the watch's ledger",
      "Doctor sorted `cracks` as a person's piece: Ann must point the doctor at the watch's ledger. It goes to the "
      "owner in the next digest.", []),
@@ -169,12 +169,12 @@ def test_the_watchs_pass_hears_the_sent_call_and_sorts_the_finding(tmp_path):
     led, board = ledger(), Clinic()
     issue(led, "WX-1", metadata={})
     rid = went_on(pol, reg, led, board, "cracks", "WX-1")
-    send(pol, reg, board, issue="WX-1", sort="wait", says="the next daily copy of the ledger")
+    send(pol, reg, board, issue="WX-1", sort="wait", says="WX-4, the next daily copy of the ledger")
     board.said(ev("issue.comment", 12, "WX-1", "WX-1:sent", who=MEDIC, text=board.posted[-1][1]))
     watch.run_once(pol, led, board, start=mins(11), now=mins(14), roles=reg, control_issue=CONTROL)
     [t] = sorts(led, rid)
     assert (t.actor, t.data["sort"]) == (MEDIC.id, "wait")
-    assert ("WX-1", {"waiting_on": "the next daily copy of the ledger"}) in board.meta
+    assert ("WX-1", {"waiting_on": "WX-4, the next daily copy of the ledger"}) in board.meta
     assert any(said.startswith("Mandately's watch ran Medic's `heal` from the comment above. Recorded what WX-1 "
                                "waits on") for _, said, _ in board.posted)
     assert led.marks(tools.SENT_MARK) == {}                                 # run once: nothing waits

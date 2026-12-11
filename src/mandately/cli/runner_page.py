@@ -51,7 +51,6 @@ The count beside it in the menu is zones.yml's zones (`menu_counts`).
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from pathlib import Path
 
 from mandately.cli import page
@@ -66,10 +65,7 @@ JOB_LIMIT = 30                  # at most this many, newest first
 STOP = "down"                   # the word that stops a person's own box (core.personal `word`)
 REFUSED_ZONE = "runner.zone"    # a job refused for its zone: zones.yml decides it
 TERMINAL = ("runner start", "runner queue")     # the verbs of `mand runner` that stay in a terminal, with why
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 
@@ -185,9 +181,13 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
 
 
 def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str) -> dict:
-    """Runner as stored (`data`), with each `down` the person said on a box's issue that waits for the next pass
-    (`said_at`), so the box shows it given, never as a button to give again (core.words `waiting`); and whether each
-    own box is the person's (`mine`), whose own box they may stop without the `box` right."""
+    """Runner as stored (`data`), with a Run now of the isolation check that waits for the scheduler's next beat, read
+    now (core.queue, `asked`); each `down` the person said on a box's issue that waits for the next pass (`said_at`), so
+    the box shows it given, never as a button to give again (core.words `waiting`); and whether each own box is the
+    person's (`mine`), whose own box they may stop without the `box` right."""
+    job = (found.get("isolation") or {}).get("job")
+    if job is not None:
+        found = {**found, "isolation": {**found["isolation"], "job": {**job, "asked": runner_reads.asked(ledger, job)}}}
     boxes_ = found.get("boxes") or {}
     if not boxes_.get("own"):
         return found
@@ -196,31 +196,6 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str) -> dict
     own = [{**b, "mine": b["person"] == person, **({"said_at": given[b["issue"]]} if b["issue"] in given else {})}
            for b in boxes_["own"]]
     return {**found, "boxes": {**boxes_, "own": own}}
-
-
-# --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Agents > Runner as the page keeps it (core.reads), with the rules' version alone."""
-    return "runner", lambda snap, now: data(policy, snap, pg.folder, pg.connections(), now)
-
-
-def api_runner(call) -> dict:
-    """GET /api/runner: Agents > Runner, the last isolation check, each zone with what it may hold, the jobs the runner
-    took, the seats and the test boxes (`data`), with the signed-in person's own `down` on a box's issue that waits for
-    the next pass read on top (`said_on`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Runner reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    person = call.who(policy)
-    mine = kept(pg, policy)
-    with pg.opened() as led:
-        out, at = call.screen(led, mine, policy.version, said=lambda v, led_, _: said_on(v, policy, led_, person))
-        job = (out.get("isolation") or {}).get("job")
-        if job is not None:             # a Run now that waits for the scheduler's next beat, read now (core.queue)
-            out = {**out, "isolation": {**out["isolation"], "job": {**job, "asked": runner_reads.asked(led, job)}}}
-    return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
 
 
 def menu_counts(folder: Path) -> dict[str, int]:
@@ -237,6 +212,12 @@ def menu_counts(folder: Path) -> dict[str, int]:
     return {"area:runner": len(doc["zones"]) if isinstance(doc.get("zones"), dict) else 0}
 
 
-SCREEN = page.Screen("runner", paths={"area:runner": "/agents/runner"},
-                     views=("area:runner",), get={"/api/runner": api_runner}, counts=menu_counts,
-                     kept=(page.Kept(kept, "/api/runner"),), verbs={"runner check": "area:runner"})
+# /api/runner: Agents > Runner, the last isolation check, each zone with what it may hold, the jobs the runner took,
+# the seats and the test boxes (`data`), with the rules' version alone, the person's own `down` on a box's issue that
+# waits for the next pass read on top (`said_on`).
+SCREEN = page.Screen("runner", paths={"area:runner": "/agents/runner"}, views=("area:runner",), counts=menu_counts,
+                     kept=(page.Kept(route="/api/runner", key="runner", said=said_on, renamed=renamed,
+                                     refused=page.on_stack("Runner"),
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder,
+                                                                                pg.connections(), now)),),
+                     verbs={"runner check": "area:runner"})

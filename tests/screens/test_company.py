@@ -9,7 +9,7 @@ import pytest
 
 from mandately.core import policy
 from stack_page import (BARE_AGENT, address, NAMED_AGENT, _Frames, _listed, _slug, _until, frame,  # noqa: F401 - fixtures
-                        made_weeks, menu_item, named_team, on_laptop, scenario, scenario_files)
+                        made_weeks, menu_item, named_team, on_laptop, scenario, scenario_files, snap)
 from test_signin import call, current, multica, sign_in  # noqa: F401 - fixtures
 
 # Its seven sections, each a place in the menu under Company, an area of the settings menu of its own, no longer a group
@@ -515,7 +515,7 @@ def test_company_edits_people_and_classes_in_place(company_stack, browser, tmp_p
                             "e = document.querySelector(t || s).getBoundingClientRect(); return { x: Math.min(r.x, e.x) + scrollX, "
                             "y: r.y + scrollY, width: Math.max(r.right, e.right) - Math.min(r.x, e.x), height: e.bottom - r.y }; }",
                             [sel, till])
-        page.screenshot(path=str(shots / f"company-{name}-{width}-{scheme}.png"), full_page=True, clip=box)
+        snap(page, shots / f"company-{name}-{width}-{scheme}.png", full_page=True, clip=box)
 
     def signed(token, view="area:company:people"):
         page.goto(srv.url.rstrip("/") + address(view))
@@ -935,8 +935,8 @@ def test_each_fields_one_line_and_the_refusals_the_check_names(tmp_path):
 
 
 def test_a_rows_unset_column_is_mandatelys_own_default_as_the_loader_reads_it(tmp_path):
-    """cli/page.py `COLUMN_DEFAULTS`: each value a row's unset column draws is the one the loader gives it (a budget's
-    warn share, pace, runs, asks, stops_work and counts; a zone's push), from the file and the name it says."""
+    """core/origins.py `COLUMN_DEFAULTS`: each value a row's unset column draws is the one the loader gives it (a
+    budget's warn share, pace, runs, asks, stops_work and counts; a zone's push), from the file and the name it says."""
     from mandately.cli import admin, page
     from mandately.core import schema
     from mandately.runner import zones

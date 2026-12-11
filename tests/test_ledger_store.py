@@ -762,3 +762,16 @@ def test_the_schedule_copies_the_file_as_the_watch_it_runs_would_and_a_listing_d
     assert rc == 1 and "still the file" in err and stand.copies == 0
     rc, out, _ = run(capsys, repo, "schedule", "--once")
     assert rc == 0 and stand.copies == 1 and "Copied the ledger in" in out
+
+
+def test_the_postgres_ledger_reads_its_schema_on_the_connection_it_holds(monkeypatch):
+    """Opening a Postgres ledger reads its schema on the connection it already holds, and opens no other from it: the
+    module's own `schema_of(dsn)` once shadowed the shared `schema_of(db)`, so every open on a host failed with
+    "'Connection' object has no attribute 'encode'" while the Postgres tests skip in CI (2026-12-11)."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    db.execute("INSERT INTO meta VALUES ('schema', ?)", (SCHEMA_VERSION,))
+    monkeypatch.setattr(postgres, "_connect", lambda dsn: pytest.fail(f"opened a connection from {type(dsn).__name__}"))
+    led = object.__new__(postgres.PostgresLedger)
+    led.db = db
+    assert led._version() == SCHEMA_VERSION

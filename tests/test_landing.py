@@ -409,8 +409,8 @@ def test_stk_2237_a_land_closed_unmerged_in_a_merged_set_is_landed_again_once_at
     else:
         assert row.state == "closed"
     refused = [t.reason for t in led.transitions("board:WX-7") if t.rule == "lander.refused"]
-    assert refused == ([f"Reviewer passed {a[:7]}, which main has already, so there is nothing to land. Review the "
-                        "commit its branch holds."] if on_main else [])
+    assert refused == ([f"Reviewer passed {a[:7]}, which main has already, so there is nothing to land. Nothing else "
+                        "of WX-7 lands either: pass it with `lands: none`, which closes it."] if on_main else [])
 
 
 def closed_set(pol, by: Actor | None = None, on_main: bool = False):

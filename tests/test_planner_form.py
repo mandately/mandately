@@ -63,7 +63,9 @@ def test_the_planner_drafts_a_request_before_its_release_and_the_watch_keeps_the
     assert not r["isError"], text(r)
     assert text(r) == ("The draft is on WX-7: playbook change, class C (what users see), kind feature, asked of the "
                        "person. It binds once a person who may release confirms it, as drafted or edited, with their "
-                       "release. Plan the items once it is released.")
+                       "release. Plan the items once it is released. Mandately set its playbook on the board from "
+                       "it, which its filing lacked.")                 # it had none (STK-5446)
+    assert b.issues["WX-7"]["metadata"] == {"impact": "C", "playbook": "change"}
     (comment,) = posted(b)
     assert comment == (
         "Draft for WX-7, for a person who may release to confirm:\n"
@@ -371,6 +373,8 @@ def test_the_api_takes_a_confirmation_from_a_person_who_may_release_only(stack):
     h, _ = sign_in(stack, "tok-bo")
     for change, error in (({"playbook": "sprint"}, "`sprint` is no playbook in your rules."),
                           ({"keys": ["AWS_KEY"]}, "keys.yml names no key AWS_KEY."),
+                          ({"kind": "chore"}, "`chore` is no kind of work. A piece of work is a feature, defect, risk "
+                                              "or debt."),
                           ({"issue": "WX-52"}, "The Planner has not drafted WX-52 yet."),
                           ({"lines": "spend"}, "Send the issue, the playbook")):
         status, _, data = http(stack, "POST", "/api/confirm", {**VALUES, **change}, headers=h)

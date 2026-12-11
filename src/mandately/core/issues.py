@@ -150,7 +150,8 @@ def _class(row: Row, policy: PolicySet) -> dict | None:
 def _ask(row: Row, policy: PolicySet) -> dict:
     """An ask as the page shows it and answers it: what, its replies (its own, else the options it was asked with, as
     the Inbox draws them, cli/inbox.py `_replies`, else the word for a rule's ask; `hold` beside them), an `appetite
-    <n>` option as the number to allow (`appetite`), which one is recommended, and the people it asks."""
+    <n>` option as the number to allow (`appetite`), which one is recommended, the people it asks (`who`, core.asks
+    `whom`) and the people who may answer it (`may`, its row's `who`: an owner it was not given to among them)."""
     from mandately.core import asks
     d = row.data
     shape = d.get("shape") or {}
@@ -170,7 +171,7 @@ def _ask(row: Row, policy: PolicySet) -> dict:
     rec = d.get("recommended") or shape.get("recommended")
     return {"id": row.id, "on": on, "what": what, "needs": d.get("needs"), "replies": replies, "appetite": appetite,
             "recommended": rec if rec in replies else None,
-            "who": list(d.get("who") or []), "asked_by": d.get("asked_by"), "agent": agent,
+            "who": asks.whom(d), "may": list(d.get("who") or []), "asked_by": d.get("asked_by"), "agent": agent,
             "since": d.get("waiting_since") or _iso(row.opened), "state": row.state,
             "open": row.closed is None and row.state in ("open", "unposted"), "word": d.get("word"),
             "by": d.get("by"), "said_at": d.get("said_at"), "own_replies": bool(d.get("replies")) and not agent}

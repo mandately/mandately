@@ -15,7 +15,7 @@ Mandately reads each part from the issue, when it is filed and each time it is e
 | class | how much it can affect: its `impact` field, a label or its first line. Read [Impact classes](impact-classes.md#how-work-gets-its-class) |
 | outcome | the outcome item of its project it serves, where the project has an outcome list (its `serves` field) |
 | consent | a `## Consent` block with each line its class needs |
-| check | a box check of its own, where its scope covers files another issue's box check covers |
+| check | a box check of its own, where its scope covers files another issue's box check covers and that check's commands read |
 
 A part that is missing is named in one comment on the issue. The work waits until each part is there: a `release` of
 it is refused, naming each part. Read [What a filing names](../work-and-ships/who-starts-first.md#what-a-filing-names) for each part in
@@ -114,7 +114,10 @@ block later.
 
 `plan` refuses the filing, with the reason, and files nothing, when a line its class needs is missing (read
 [`consent`](../reference/rules/classes.md#consent)), the class is not in your rules, a path is no `<repository>:<path>`, a key is not
-in `keys.yml`, the brief has its own consent heading, or the text looks like it holds a credential.
+in `keys.yml`, the brief has its own consent heading, or the text looks like it holds a credential. Where your rules
+name a [deputy](../workspace-management/people-and-rights.md#deputy), it also refuses a path that covers one only a person answers
+for and reaches past it, such as `src/*` over a [`never_deputy`](../reviews/the-owners-paths.md#never-deputy) path, unless a `scope:`
+line of the brief names that path: the reason names the line to narrow.
 
 The new issue has no parent. It starts in the board status of your first request state, where your board's connection
 takes a status, with metadata `impact` set to its class and any marks the call gives, such as `size`. What happens next

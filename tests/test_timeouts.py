@@ -251,6 +251,20 @@ def test_an_unposted_ask_is_posted_on_a_later_pass_with_its_hours_as_they_stand(
     assert board.posted[0][1].startswith("ASK (reviewer): WX-7 has waited 2 hours in `in_review`.")
 
 
+def test_a_timeout_ask_given_to_one_person_is_posted_again_to_them_alone(pol):
+    # STK-5443, in STK-5412's shape: given to the reviewer (`to`), who the owner may answer too (`who`)
+    board = Board(filed(), refuse=[True])
+    led = SQLiteLedger()
+    run(pol, led, board, 80, first=True)
+    row = led.get("board:WX-7/asks/g2#timeout")
+    row.data.update({"to": REV, "who": [ANN, REV]})
+    led.put(row)
+    res = watch.PassResult()
+    watch._retry_timeout(row, board, pol, led, mins(130), res)
+    assert res.posted == 1 and [mention for _, _, mention in board.posted] == [[REV]]
+    assert led.get(row.id).state == "open"
+
+
 def assigned(to: str, kind: str) -> list[Event]:
     """WX-7 assigned to `to`, then started at minute 10 (class D: alone)."""
     return [ev("issue.created", 0, "g1", status="todo", impact="D"),

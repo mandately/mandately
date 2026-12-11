@@ -13,10 +13,7 @@ from datetime import datetime, timezone
 
 from mandately.cli.common import _err, _ledger, _out, _root, _rules, _state
 from mandately.cli.local import CliError
-
-
-def options(verb, rules_opts) -> None:
-    rules_opts(verb("departure"))
+from mandately.core.lines import and_list
 
 
 def cmd_departure(args) -> int:
@@ -51,10 +48,10 @@ def cmd_departure(args) -> int:
     got = shipper.depart(issue, forge, policy, ledger, datetime.now(timezone.utc),
                          lambda ref, text, who, a=None: watch._post(ref, text, list(who), board, policy, a,
                                                                           ledger), board=board)
-    names = shipper._names(got.named)
+    names = and_list(got.named)
     on = got.on or issue                    # a train's own issue (the train tables), else the control issue
     if got.moved:
-        _out(f"The departure's earlier ask on {issue}, naming {shipper._names(got.moved)}, is closed: " +
+        _out(f"The departure's earlier ask on {issue}, naming {and_list(got.moved)}, is closed: " +
                  ("its reply named their keys, and a new one's is `ship all`." if got.named else
                   "nothing waits for a `ship` any more."))
     if not got.named:
@@ -71,7 +68,7 @@ def cmd_departure(args) -> int:
     elif got.asked:
         _out(f"Asked for a `ship` on {on}: {names}.")
     if got.alone:                           # its class ships with no word, so it rides only a deploy a `ship` starts
-        _out(f"Merged code that ships alone waits for a deploy: {shipper._names(got.alone)}. It rides the next deploy "
+        _out(f"Merged code that ships alone waits for a deploy: {and_list(got.alone)}. It rides the next deploy "
              "a `ship` starts.")
     return 0
 

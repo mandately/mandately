@@ -15,7 +15,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { Fold } from "@/kit/advanced";
 import { Button, Textarea } from "@/kit/controls";
 import { RulesForm, type Starts } from "@/kit/json-editor";
-import { AppLink, useGo } from "@/kit/link";
+import { AppLink, OutLink, useGo } from "@/kit/link";
 import { Dialog, toasts } from "@/kit/overlays";
 import { Page, PageTabsOf, Read, useTab } from "@/kit/page";
 import { ReadOnlySays } from "@/kit/people";
@@ -560,7 +560,7 @@ function PrOpened({ r }: { r: Opened }) {
   return (
     <p className="posted m-0 text-accent" role="status" data-pr-opened={r.pull_request || ""}>
       {`Opened ${r.pull_request || "the pull request"}: ${r.title}. ${r.held ? "It waits for the owner's go." : "The merge check decides the merge."} `}
-      {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">Open the pull request</a> : null}
+      {r.url ? <OutLink href={r.url}>Open the pull request</OutLink> : null}
     </p>
   );
 }

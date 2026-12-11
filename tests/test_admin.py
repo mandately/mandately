@@ -1729,7 +1729,7 @@ def urlsplit_host(url: str) -> str:
 
 
 def _shot(page, tmp_path, name: str, width: int, scheme: str) -> None:
-    page.screenshot(path=str(tmp_path / f"{name}-{width}-{scheme}.png"), full_page=True)
+    stack_page.snap(page, tmp_path / f"{name}-{width}-{scheme}.png", full_page=True)
 
 
 @pytest.mark.parametrize("width,scheme", [(1280, "light"), (1280, "dark"), (400, "light"), (400, "dark")])
@@ -2348,9 +2348,12 @@ def test_figures_frame_each_view_the_docs_show_in_its_scenario_with_the_clock_fr
     every clock it shows held at one instant (`still`: the server's, the page's, git's and the baseline file's) and the
     port and folders read alike, so the same app on the same week frames the same bytes. With MAND_FIGURES=1 the frames
     are written into docs/screens/ with their rows in its manifest (`_record_figures`), else under the test's tmp_path
-    and MAND_SHOTS_DIR: CI frames them all, and a person refreshes them."""
+    and MAND_SHOTS_DIR where someone reads them (`stack_page.kept`): CI checks them all and frames none, and a person
+    refreshes them."""
     import os
     web = _web()
+    into = [folder for folder in _shots(tmp_path) if stack_page.kept(folder)]
+    framed = bool(os.environ.get("MAND_FIGURES") or into)
     scenario.keeper.clock = lambda: still
     baseline = scenario.ledger.parent / "baseline.json"             # Reports reads when it was measured from the file
     if baseline.exists():
@@ -2372,13 +2375,14 @@ def test_figures_frame_each_view_the_docs_show_in_its_scenario_with_the_clock_fr
                 continue
             frames.page.mouse.move(0, 0)                # off what it hovered: the sign-in's click left it on a row
             frames.page.evaluate(SAME_TEXT, [[[str(tmp_path / sub).rstrip("/"), to] for sub, to in FOLDERS]])
-            shots[name] = frames.page.screenshot()
+            if framed:
+                shots[name] = frames.page.screenshot()
     finally:
         frames.page.close()
     assert wrong == {}, wrong
     if os.environ.get("MAND_FIGURES"):
         _record_figures(web, shots, rows, scheme)
-    for folder in _shots(tmp_path):
+    for folder in into:
         for name, data in shots.items():
             (folder / f"{name}-{scheme}.png").write_bytes(data)
 
@@ -2476,7 +2480,7 @@ def test_hovering_a_field_of_schedules_form_logs_no_console_error(server, repo, 
 # hand it a list that grew and see the name come out (the fake kinds below): a list that grows without its screen fails.
 def _kinds_the_health_line_names() -> set[str]:
     """The kinds core/lines.py `_health_line` tells apart (`f.kind == "x"`, `f.kind in ("x", "y")`, or `f.kind in
-    TABLE` for a table of the module keyed by kind, such as `FLOW`)."""
+    TABLE` for a table of the module keyed by kind, such as `HEALTH`)."""
     import ast
     tree = ast.parse(Path(core_lines.__file__).read_text())
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_health_line")
@@ -2503,11 +2507,11 @@ def _lands(where: str) -> str:
 
 def _finding_kinds_that_lack(kinds) -> dict[str, str]:
     """Guard 5.6: {kind: what it lacks} for each kind core.health finds that has no line in core/lines.py
-    `health_line`, or no action Overview's "What is off" draws: its row in the one table (cli/overview.py `ACTIONS`),
-    drawn by a `how` the app's Overview has a branch for (`cleared`, in its folder of the app), going to a screen the
-    menu has or a link the stack gives."""
-    from mandately.cli import overview
+    `health_line`, or no action Overview's "What is off" draws: its row in the one table (core/overview_reads.py
+    `ACTIONS`), drawn by a `how` the app's Overview has a branch for (`cleared`, in its folder of the app), going to a
+    screen the menu has or a link the stack gives."""
     from mandately.core import health
+    from mandately.core import overview_reads as overview
     from stack_page import menu
     screen = Path(__file__).resolve().parents[1] / "ui" / "src" / "screens" / "overview"   # the screen `ACTIONS` is drawn by
     script = "".join(f.read_text() for f in sorted(screen.glob("*.tsx")))
@@ -2521,7 +2525,7 @@ def _finding_kinds_that_lack(kinds) -> dict[str, str]:
             why.append("no line in core/lines.py health_line")
         how, where, label = overview.ACTIONS.get(kind, (None, None, None))
         if how is None:
-            why.append("no action in cli/overview.py ACTIONS")
+            why.append("no action in core/overview_reads.py ACTIONS")
         elif how not in drawn or not label:
             why.append(f"an action the page's `cleared` does not draw ({how!r}, label {label!r})")
         elif how in ("view", "job") and _lands(where if how == "view" else f"{overview.LOOP}{where or 'any'}") not in menu():

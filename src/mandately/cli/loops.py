@@ -99,10 +99,10 @@ from typing import Callable
 import yaml
 
 from mandately.cli import page
-from mandately.core import control, passes, queue, reactions, reads, selection, writing
+from mandately.core import control, loops_reads, passes, queue, reactions, reads, selection, writing
 from mandately.core import policy as core_policy
 from mandately.core import schedule as core_schedule
-from mandately.core.ledger import Ledger, Transition
+from mandately.core.ledger import Ledger
 from mandately.core.policy import LIMITS, PolicySet, Reaction
 from mandately.core.yamlio import yaml_load
 
@@ -116,8 +116,7 @@ DOES = ("move", "wake", "ask", "assign", "stop", "restore", "adopt")
 SKIPPED = ("before this rule first ran", "nobody is woken", "so it wakes nobody")
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 def data(policy: PolicySet, ledger: Ledger | None, folder: Path, now: datetime, *, conns: dict | None = None,
@@ -272,7 +271,7 @@ def _records(policy: PolicySet, ledger: Ledger) -> dict[str, list[dict]]:
                 found = next((r for r in policy.reactions if r.key == key), None)
                 mark = "skipped"
             elif t.rule in by_rule:
-                found, mark = _owner(t, by_rule[t.rule], ledger), "skipped" if any(
+                found, mark = loops_reads.owner(t, by_rule[t.rule], ledger), "skipped" if any(
                     s in t.reason for s in SKIPPED) else "done"
             else:
                 continue
@@ -284,17 +283,6 @@ def _records(policy: PolicySet, ledger: Ledger) -> dict[str, list[dict]]:
             runs.reverse()
         return out
     return reads.kept(ledger, "loops.records", policy, make)
-
-
-def _owner(t: Transition, rows: list[Reaction], ledger: Ledger) -> Reaction | None:
-    if len(rows) == 1:
-        return rows[0]
-    named = [r for r in rows if r.name == t.data.get(reactions.REACTION)]
-    if len(named) == 1:
-        return named[0]
-    row = ledger.get(t.row_id)
-    kind = [r for r in named or rows if row is not None and (not r.kinds or row.kind in r.kinds)]
-    return (kind or named or rows)[0]
 
 
 def _job_read(lp: dict, now: datetime, hatchet: str) -> None:
@@ -313,12 +301,6 @@ def _job_read(lp: dict, now: datetime, hatchet: str) -> None:
         lp["runs_on"] = {"kind": "queue", "rule": rule("core/queue.py", "fire")}
     if not j.with_ or j.paced:
         lp["next"] = core_schedule.next_due(j, now).isoformat()
-
-
-def runs_watch(run: str) -> bool:
-    """Whether a job's command is the watch's pass (`mand watch --once`), whose record core.passes keeps."""
-    words = [w for w in run.split()[1:] if not w.startswith("-")]
-    return core_schedule.is_mand(run) and words[:1] == ["watch"]
 
 
 def jobs_now(out: dict, policy: PolicySet, ledger) -> dict:
@@ -349,7 +331,7 @@ def jobs_now(out: dict, policy: PolicySet, ledger) -> dict:
         lp["asked"] = {"by": policy.person(a.by), "name": a.name, "at": a.at.isoformat()} if a else None
         a = stopping.get(lp["name"])
         lp["stopping"] = {"by": policy.person(a.by), "name": a.name, "at": a.at.isoformat()} if a else None
-        if lp["run"] and runs_watch(lp["run"]):
+        if lp["run"] and loops_reads.runs_watch(lp["run"]):
             if last_pass is None:
                 last_pass = reads.readings(ledger)["pass"] or {}
             lp["pass"] = _pass(last_pass)
@@ -460,7 +442,6 @@ def _get(v, k: str):
     return v.get(k, _MISSING) if isinstance(v, dict) else v
 
 
-
 # --- what it changes in place (STK-4070) --------------------------------------------------------------------------------
 ROW = "[]"
 # Each key a loop's panel draws as a field (shell.js `setting`), in the order it draws them.
@@ -492,16 +473,6 @@ FILES_ONLY = {
     **{(LIFECYCLE, f"rotation.states.[].{k}"): _KEY_STATE
        for k in ("timeout_h", "repeat_h", "escalate_to", "ask", "unless", "limits")},
 }
-# A reaction's holds that wait for a person's word: a row that names one keeps it (`KEEPS`).
-PERSON_HOLDS = ("paused", "on_hold", "unreleased")
-HOLD_KEPT = "A loop waits while a person's hold, pause or missing release stands."
-# A `writes` row that keeps a person's lever or the watch week (its fact, `not` or not, with `skip`), with why: it stays
-# as it is, and no row goes above it, as selection.yml's must-have rows (core.selection `LOCKED`).
-WRITE_MUST = {("declared", True): "A write the board cannot make, or connections.yml keeps off, is never made.",
-              ("watching", False): "The watch week writes nothing.",
-              ("adopting", False): "Writes wait for the owner's adopt.",
-              ("stopped", False): "A hold or a stop starts no work.",
-              ("paused", False): "A pause starts no run again."}
 WRITE_STAYS = "It stays as it is, and no row goes above it."
 # Each fact a `writes` row may name (core.policy `WRITE_FACTS`, which tests/screens/test_loops.py holds these to), in
 # words, as selection.yml's schema says its facts (STK-4067): the rule table draws each with them (STK-4156).
@@ -512,31 +483,6 @@ WRITE_WORDS = {"declared": "The board takes this write: its writes are on, and i
                "paused": "The write starts a run again, and a pause stands",
                "step_on": "Your connections.yml turns this step's writes on",
                "every": "Writes are on for all 5 steps"}
-
-
-def write_must(row: dict) -> str | None:
-    """Why a `writes` row is a must-have (`WRITE_MUST`), else None."""
-    if not isinstance(row, dict) or str(row.get("then", "")).strip() != "skip":
-        return None
-    for term in row.get("when") or ():
-        fact, negated = selection.term(str(term))[0], str(term).strip().startswith("not ")
-        if (fact, negated) in WRITE_MUST:
-            return WRITE_MUST[(fact, negated)]
-    return None
-
-
-def locked_terms(row) -> list[str]:
-    """The terms of a reaction's `when` that wait for a person's word (`PERSON_HOLDS`)."""
-    when = row.get("when") if isinstance(row, dict) else None
-    return [str(t) for t in when or () if str(t).strip() in {f"not {h}" for h in PERSON_HOLDS}]
-
-
-def _block(folder: Path, key: str):
-    """lifecycle.yml's `key` as the loader reads it from `folder`: the team's block, else the default pack's."""
-    team = page.yaml_of(page.text_of(folder, LIFECYCLE))
-    if team is not None and key in team:
-        return team[key]
-    return (page.yaml_of(page.text_of(core_policy.DEFAULT_PACK, LIFECYCLE)) or {}).get(key)
 
 
 def edit(lp: dict, folder: Path) -> dict | None:
@@ -563,11 +509,12 @@ def edit(lp: dict, folder: Path) -> dict | None:
                 "off": {"may": not lp["must"], "why": lp["must"] or None}}
     if not key.startswith("reactions."):
         return None
-    row = (_block(folder, "reactions") or {}).get(lp["name"]) if not lp.get("off") else pack
-    kept = locked_terms(row)
+    row = (loops_reads.block(folder, "reactions") or {}).get(lp["name"]) if not lp.get("off") else pack
+    kept = loops_reads.locked_terms(row)
     return {"file": LIFECYCLE, "key": ["reactions", lp["name"]],
             "fields": list(REACTION_KEYS) if not (isinstance(row, dict) and "rows" in row) else ["title", "does"],
-            "locked": {"when": HOLD_KEPT} if kept else {}, "kept": kept, "pack": pack,   # each term a Fact (STK-4156)
+            "locked": {"when": loops_reads.HOLD_KEPT} if kept else {},
+            "kept": kept, "pack": pack,   # each term a Fact (STK-4156)
             "off": {"may": True, "why": None}}
 
 
@@ -578,45 +525,23 @@ def shared(folder: Path) -> dict:
     with why, on a row whose verdict is `lock_then`, said once under its why, `lock_says`); schedule.yml's `limits`; and
     the states of a budget (`spend`) and of a key (`rotation`), each with its keys."""
     from mandately.core import schema as core_schema
-    writes = _block(folder, "writes") or []
+    writes = loops_reads.block(folder, "writes") or []
     then = core_schema.at_path(LIFECYCLE, ["writes", "0", "then"]) or {}
     table = {"kind": "rules", "rule": f"{LIFECYCLE} writes", "terms": None, "catch_all": True,
              "facts": [[f, WRITE_WORDS[f]] for f in core_policy.WRITE_FACTS],
              "verdicts": [[v, str(w)] for v, w in zip(then.get("enum") or [],
                                                       (then.get("options") or {}).get("enum_titles") or [])],
-             "locks": {f"not {f}" if negated else f: f"{WRITE_STAYS} {why}" for (f, negated), why in WRITE_MUST.items()},
+             "locks": {f"not {f}" if negated else f: f"{WRITE_STAYS} {why}"
+                       for (f, negated), why in loops_reads.WRITE_MUST.items()},
              "lock_then": "skip", "lock_says": True}
     return {"writes": {"rule": rule(LIFECYCLE, "writes"), "table": table,
                        "rows": [{"at": i, "when": [str(t) for t in r.get("when") or ()], "then": r.get("then"),
-                                 "why": r.get("why"), "must": write_must(r)}
+                                 "why": r.get("why"), "must": loops_reads.write_must(r)}
                                 for i, r in enumerate(writes) if isinstance(r, dict)]},
             "limits": {"rule": rule(SCHEDULE, "limits"), "keys": list(LIMIT_KEYS)},
             "states": {b: {"rule": rule(LIFECYCLE, f"{b}.states"), "keys": list(STATE_KEYS[b]),
-                           "names": [str(n) for n in ((_block(folder, b) or {}).get("states") or {})]}
+                           "names": [str(n) for n in ((loops_reads.block(folder, b) or {}).get("states") or {})]}
                        for b in STATE_KEYS}}
-
-
-def _keeps_lifecycle(before: Path, after: Path) -> str | None:
-    """What a change to lifecycle.yml must keep: each `writes` must-have row as it is, in its order, with no row above
-    it, and each reaction's holds on a person's word (`PERSON_HOLDS`) while the row stays."""
-    old = [r for r in _block(before, "writes") or [] if isinstance(r, dict)]
-    new = [r for r in _block(after, "writes") or [] if isinstance(r, dict)]
-    key = lambda r: (tuple(str(t) for t in r.get("when") or ()), str(r.get("then")), str(r.get("why")))  # noqa: E731
-    held = [(i, key(r)) for i, r in enumerate(old) if write_must(r)]
-    now = [(i, key(r)) for i, r in enumerate(new) if write_must(r)]
-    if [k for _, k in held] != [k for _, k in now]:
-        gone = next((k for _, k in held if k not in [k for _, k in now]), held[0][1] if held else None)
-        return f"lifecycle.yml: writes keeps its must-have rows as they are (one is `{gone[2] if gone else ''}`)"
-    for (i, k), (j, _) in zip(held, now):
-        if j > i:
-            return f"lifecycle.yml: writes: a row may not go above the must-have row `{k[2]}`"
-    was, rows = _block(before, "reactions") or {}, _block(after, "reactions") or {}
-    for name, row in was.items():
-        mine = rows.get(name) if isinstance(rows, dict) else None
-        gone = [t for t in locked_terms(row) if isinstance(mine, dict) and t not in (mine.get("when") or [])]
-        if gone:
-            return f"lifecycle.yml: reactions.{name} keeps `{gone[0]}`. {HOLD_KEPT}"
-    return None
 
 
 def _keeps_schedule(before: Path, after: Path) -> str | None:
@@ -637,7 +562,7 @@ def _keeps_schedule(before: Path, after: Path) -> str | None:
     return None
 
 
-KEEPS = {LIFECYCLE: _keeps_lifecycle, SCHEDULE: _keeps_schedule}
+KEEPS = {LIFECYCLE: loops_reads.keeps_lifecycle, SCHEDULE: _keeps_schedule}
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------

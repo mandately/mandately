@@ -10,17 +10,6 @@ from mandately.cli.common import _ledger, _out, _root, _rules, _state
 from mandately.cli.local import CliError
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("explain")
-    p.add_argument("issue", help="the issue the watch judged, like WX-12")
-    p.add_argument("reason", help="why they differed, in quotes")
-    p.add_argument("--event", metavar="ID",
-                   help="the comparison you explain, when the issue holds more than one without an explanation")
-    p.add_argument("--by", metavar="NAME", help="who explains it, as your people.yml names them (default: git's "
-                                                "user.email)")
-    rules_opts(p)
-
-
 def cmd_explain(args) -> int:
     from mandately.cli import local
     from mandately.core import proposals

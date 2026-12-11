@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The kit's new parts: design canvas</title>
+<link rel="stylesheet" href="../../src/mandately/admin/tokens.css">
+<link rel="stylesheet" href="kit.css">
+<!-- ?theme=light or ?theme=dark draws one theme whatever the system's; without it, the system's -->
+<script>var t = new URLSearchParams(location.search).get("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  <symbol id="down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="back" viewBox="0 0 16 16"><path d="M13 8H3M7 4L3 8l4 4"/></symbol>
+  <symbol id="out" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3L7 9M11 9v4H3V5h4"/></symbol>
+  <symbol id="tick" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></symbol>
+  <symbol id="warn" viewBox="0 0 16 16"><path d="M8 2.5l6 11H2z M8 7v3M8 12v.01"/></symbol>
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></symbol>
+</svg>
+
+<main class="canvas">
+  <header class="canvas-head">
+    <p class="kicker">Design canvas · the kit</p>
+    <h1>The kit's new parts</h1>
+    <p class="lead">Each part the app's screens will be built from, in each of its states, drawn before anyone builds it.
+      Build 4 builds them as drawn, once you say ok. The words in the frames are samples from the fixture team Wexby; the
+      words of the parts themselves are the ones to judge.</p>
+    <p class="theme small"><span class="muted">Theme:</span> <a href="?theme=light">Light</a> <a href="?theme=dark">Dark</a> <a href="?">Your system's</a></p>
+  </header>
+
+  <!-- 1 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="section">
+    <header>
+      <p class="kicker">Part 1</p>
+      <h2>A section: its own address, its own read</h2>
+      <p class="note">A page is its header and its sections. Each section has an address and a small read of its own,
+        so the header and the fast sections draw at once and a slow one fills in by itself. The frames are one section,
+        a project's Progress, through its states.</p>
+      <p class="timeline"><span><b>Under 0.3 s</b> nothing new is drawn</span><span><b>After 0.3 s</b> its skeleton</span>
+        <span><b>After 4 s</b> Still working</span><span><b>New data</b> the last data stays, marked Updating</span></p>
+    </header>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>Under 0.3 s</b><span>The header and the section links are drawn. The section's place is kept empty at
+          its last height, so a fast read never flashes a skeleton.</span></figcaption>
+        <div class="view">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3></div>
+          <div class="stack held" aria-hidden="true"><div class="tiles three">
+            <div class="tile"><span class="sk t-label"></span><span class="sk t-number"></span></div>
+            <div class="tile"><span class="sk t-label"></span><span class="sk t-number"></span></div>
+            <div class="tile"><span class="sk t-label"></span><span class="sk t-number"></span></div>
+          </div><div class="stack" style="gap:var(--role-space-inline)"><span class="sk chart"></span><span class="sk t-label"></span></div></div>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>After 0.3 s</b><span>Its skeleton: three number tiles and the chart, at their own size.</span></figcaption>
+        <div class="view" aria-busy="true">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3></div>
+          <div class="tiles three">
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+          </div>
+          <div class="stack" style="gap:var(--role-space-inline)"><span class="sk chart w-full"></span><div class="axis"><span class="sk t-label w-num"></span><span class="sk t-label w-num"></span></div></div>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>After 4 s</b><span>One line under the heading says the read goes on. Nothing else moves.</span></figcaption>
+        <div class="view" aria-busy="true">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3><span class="mark" role="status"><span class="spin"></span>Still working</span></div>
+          <div class="tiles three">
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+            <div class="tile"><span class="sk t-label w-4"></span><span class="sk t-number w-2"></span></div>
+          </div>
+          <div class="stack" style="gap:var(--role-space-inline)"><span class="sk chart w-full"></span><div class="axis"><span class="sk t-label w-num"></span><span class="sk t-label w-num"></span></div></div>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Landed</b><span>The read's data in the skeleton's place, at the same size: nothing shifts.</span></figcaption>
+        <div class="view">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3><span class="small muted">As of 12:05.</span></div>
+          <div class="tiles three">
+            <div class="tile"><span class="label">Merged changes</span><span class="big">7</span></div>
+            <div class="tile"><span class="label">Release to done</span><span class="big">3.2 h</span></div>
+            <div class="tile"><span class="label">Open</span><span class="big">3</span></div>
+          </div>
+          <div class="stack" style="gap:var(--role-space-inline)">
+            <div class="bars"><i class="past" style="height:30%"></i><i class="past" style="height:55%"></i><i class="past" style="height:40%"></i><i class="past" style="height:70%"></i><i style="height:85%"></i></div>
+            <div class="axis"><span>9 Nov</span><span>This week</span></div>
+          </div>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>New data over the last</b><span>Another week was chosen: last week's data stays readable, marked
+          Updating, until this week's lands. The page never blanks back to a skeleton.</span></figcaption>
+        <div class="view" aria-busy="true">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3><span class="mark" role="status"><span class="spin"></span>Updating</span></div>
+          <div class="tiles three">
+            <div class="tile"><span class="label">Merged changes</span><span class="big">7</span></div>
+            <div class="tile"><span class="label">Release to done</span><span class="big">3.2 h</span></div>
+            <div class="tile"><span class="label">Open</span><span class="big">3</span></div>
+          </div>
+          <div class="stack" style="gap:var(--role-space-inline)">
+            <div class="bars"><i class="past" style="height:30%"></i><i class="past" style="height:55%"></i><i class="past" style="height:40%"></i><i class="past" style="height:70%"></i><i style="height:85%"></i></div>
+            <div class="axis"><span>9 Nov</span><span>This week</span></div>
+          </div>
+        </div>
+        <p class="addr">/projects/growth/progress?week=2026-W49</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Its read failed</b><span>Only this section says so, in the stack's words, with Read again. The
+          header and the other sections stay.</span></figcaption>
+        <div class="view">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="row-between"><h3 class="subheading">Progress</h3></div>
+          <p class="small bad">Your stack answered 503: the ledger is busy with a restart.</p>
+          <span><a class="btn">Read again</a></span>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 2 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="links">
+    <header>
+      <p class="kicker">Part 2</p>
+      <h2>Section links: in the menu, or as tabs</h2>
+      <p class="note">Each link is an address, so it opens in a new tab, Back and Forward walk the sections, and a section
+        can be sent to someone. The menu's style serves an area with its own sections (Settings, Record); the tab style
+        serves an item's sections (a project, an agent). Under the pointer, the browser shows the address.</p>
+    </header>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>Menu style</b><span>The current section is ringed, with the accent on its line; the others at rest.</span></figcaption>
+        <div class="view">
+          <nav class="menu" aria-label="Record">
+            <div class="msec">
+              <p class="mhead"><svg class="ico"><use href="#down"/></svg>Record</p>
+              <ul class="msub">
+                <li><a class="mline">Trail</a></li>
+                <li class="current"><a class="mline current">Ledger <span class="n">1,204</span></a></li>
+                <li><a class="mline">Export</a></li>
+                <li><a class="mline">Retention</a></li>
+                <li><a class="mline">Keys <span class="n">4</span></a></li>
+                <li><a class="mline">Training</a></li>
+              </ul>
+            </div>
+          </nav>
+        </div>
+        <p class="addr">/record/ledger</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Menu style, under the pointer and on the keyboard</b><span>Export under the pointer, its address in the
+          browser's bar; Keys with the keyboard's ring.</span></figcaption>
+        <div class="view">
+          <nav class="menu" aria-label="Record">
+            <div class="msec">
+              <p class="mhead"><svg class="ico"><use href="#down"/></svg>Record</p>
+              <ul class="msub">
+                <li><a class="mline">Trail</a></li>
+                <li class="current"><a class="mline current">Ledger <span class="n">1,204</span></a></li>
+                <li><a class="mline hover">Export</a></li>
+                <li><a class="mline">Retention</a></li>
+                <li><a class="mline focus">Keys <span class="n">4</span></a></li>
+                <li><a class="mline">Training</a></li>
+              </ul>
+            </div>
+          </nav>
+          <span class="status-bar addr">/record/export</span>
+        </div>
+        <p class="addr">/record/ledger</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Tab style</b><span>The current tab underlined in the accent, a count after its name where the
+          section has one; under the pointer, a hairline and the address.</span></figcaption>
+        <div class="view">
+          <nav class="tabs" aria-label="Builder"><a class="tab current">Overview</a><a class="tab hover">Work <span class="n">5</span></a><a class="tab">Capabilities</a><a class="tab">Settings</a></nav>
+          <p class="small muted">Builder's overview, from its own read.</p>
+          <span class="status-bar addr">/agents/builder/work</span>
+        </div>
+        <p class="addr">/agents/builder</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Tab style, on the keyboard</b><span>Tab reaches the row of links; the arrow keys move along it, Enter opens one.</span></figcaption>
+        <div class="view">
+          <nav class="tabs" aria-label="Builder"><a class="tab current">Overview</a><a class="tab">Work <span class="n">5</span></a><a class="tab focus">Capabilities</a><a class="tab">Settings</a></nav>
+          <p class="small muted">Builder's overview, from its own read.</p>
+        </div>
+        <p class="addr">/agents/builder</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Tab style on a phone</b><span>The row scrolls sideways; the current tab is scrolled into view.</span></figcaption>
+        <div class="view phone">
+          <nav class="tabs" aria-label="Growth"><a class="tab">Overview</a><a class="tab current">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a><a class="tab">Spend</a><a class="tab">History</a></nav>
+          <p class="small muted">Growth's progress, from its own read.</p>
+        </div>
+        <p class="addr">/projects/growth/progress</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 3 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="item">
+    <header>
+      <p class="kicker">Part 3</p>
+      <h2>An item page, filled from its list's row</h2>
+      <p class="note">A row already holds the item's name, state and numbers. Opening it draws those at once from the
+        list's read, in their final place; only what the row lacks waits for the item's own read.</p>
+    </header>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>The list</b><span>Growth under the pointer; its page's read starts here, before the click.</span></figcaption>
+        <div class="view flush">
+          <div class="card flush" style="border:0;border-radius:0">
+            <div class="thead label"><div class="cols"><span>Project</span><span>Open</span><span>This week</span></div></div>
+            <div class="rows">
+              <div class="orow on"><div class="cols"><span><b>Growth</b><br><span class="muted">0 of 1 outcome item done</span></span><span class="num">7</span><span class="num">8.04 USD</span></div></div>
+              <div class="orow"><div class="cols"><span><b>Launch</b><br><span class="muted">0 of 2 outcome items done</span></span><span class="num">3</span><span class="num">14.69 USD</span></div></div>
+            </div>
+          </div>
+        </div>
+        <p class="addr">/projects</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>At once, from the row</b><span>Name, health, items done, open and this week come from the row. The
+          sections the row lacks show their skeletons.</span></figcaption>
+        <div class="view" aria-busy="true">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done · 7 open · 8.04 USD this week</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab current">Overview</a><a class="tab">Progress</a><a class="tab">Items</a><a class="tab">Rule files</a></nav>
+          <div class="card">
+            <span class="sk t-label w-2"></span>
+            <dl class="dl"><dt><span class="sk t-small w-4"></span></dt><dd><span class="sk t-small w-5"></span></dd>
+              <dt><span class="sk t-small w-3"></span></dt><dd><span class="sk t-small w-4"></span></dd>
+              <dt><span class="sk t-small w-4"></span></dt><dd><span class="sk t-small w-3"></span></dd></dl>
+          </div>
+        </div>
+        <p class="addr">/projects/growth</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Its own read landed</b><span>The header kept its place and size; the section fills in under it. The
+          item count joins its tab.</span></figcaption>
+        <div class="view">
+          <div class="stack" style="gap:var(--role-space-gap)">
+            <p class="kicker">Projects · <span class="id">Growth</span></p>
+            <h3 class="title">Growth</h3>
+            <p class="line small"><span class="badge warn"><svg class="ico"><use href="#warn"/></svg>1 item has no path</span><span class="muted">0 of 1 outcome item done · 7 open · 8.04 USD this week</span></p>
+          </div>
+          <nav class="tabs" aria-label="Growth"><a class="tab current">Overview</a><a class="tab">Progress</a><a class="tab">Items <span class="n">3</span></a><a class="tab">Rule files</a></nav>
+          <div class="card">
+            <p class="label">The project</p>
+            <dl class="dl"><dt>Stage</dt><dd>new development</dd>
+              <dt>Outcome items</dt><dd>1, with no path yet</dd>
+              <dt>Playbook</dt><dd>epic</dd></dl>
+          </div>
+        </div>
+        <p class="addr">/projects/growth</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 4 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="skeletons">
+    <header>
+      <p class="kicker">Part 4</p>
+      <h2>Skeletons, shaped like their content</h2>
+      <p class="note">Each part brings its own skeleton: the same boxes, lines and heights as what lands in its place, so
+        nothing moves when the data arrives. Each frame is the skeleton, then the content it stands for.</p>
+    </header>
+    <div class="frames two">
+      <figure class="frame">
+        <figcaption><b>Rows</b><span>A list's rows: its chevron, its reference, its title, its class and its next line.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card flush" aria-busy="true"><div class="rows">
+                <div class="orow"><svg class="ico muted"><use href="#chev"/></svg><span class="sk t-small" style="width:15%"></span><span class="grow"><span class="sk t-small w-3"></span></span><span class="sk round"></span></div>
+                <div class="orow"><svg class="ico muted"><use href="#chev"/></svg><span class="sk t-small" style="width:15%"></span><span class="grow"><span class="sk t-small w-4"></span></span><span class="sk round"></span></div>
+                <div class="orow"><svg class="ico muted"><use href="#chev"/></svg><span class="sk t-small" style="width:15%"></span><span class="grow"><span class="sk t-small w-2"></span></span><span class="sk round"></span></div>
+              </div></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card flush"><div class="rows">
+                <div class="orow"><svg class="ico"><use href="#chev"/></svg><span class="ref">WX-49</span><span class="grow">Request WX-49</span><span class="class">D</span></div>
+                <div class="orow"><svg class="ico"><use href="#chev"/></svg><span class="ref">WX-18</span><span class="grow">Request WX-18 for the signup page</span><span class="class">C</span></div>
+                <div class="orow"><svg class="ico"><use href="#chev"/></svg><span class="ref">WX-10</span><span class="grow">Build WX-10</span><span class="class">E</span></div>
+              </div></div></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Number tiles</b><span>A label's line and a number's line, at the number's height.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card" aria-busy="true"><div class="tiles">
+                <div class="tile"><span class="sk t-label w-5"></span><span class="sk t-number w-3"></span><span class="sk t-small w-4"></span></div>
+                <div class="tile"><span class="sk t-label w-5"></span><span class="sk t-number w-3"></span><span class="sk t-small w-4"></span></div>
+              </div></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card"><div class="tiles">
+                <div class="tile"><span class="label">Merged changes</span><span class="big">23</span><span class="small muted">this week</span></div>
+                <div class="tile"><span class="label">Oversight hours</span><span class="big">0.4 h</span><span class="small muted">per merged change</span></div>
+              </div></div></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>A table</b><span>The head is drawn at once (its words are the screen's); only the cells wait.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card flush" aria-busy="true">
+                <div class="thead label"><div class="cols"><span>Role</span><span>Runs</span><span>Spend</span></div></div>
+                <div class="rows">
+                  <div class="orow"><div class="cols"><span class="sk t-small w-3"></span><span class="sk t-small w-num" style="margin-left:auto"></span><span class="sk t-small w-3" style="margin-left:auto"></span></div></div>
+                  <div class="orow"><div class="cols"><span class="sk t-small w-4"></span><span class="sk t-small w-num" style="margin-left:auto"></span><span class="sk t-small w-3" style="margin-left:auto"></span></div></div>
+                  <div class="orow"><div class="cols"><span class="sk t-small w-2"></span><span class="sk t-small w-num" style="margin-left:auto"></span><span class="sk t-small w-3" style="margin-left:auto"></span></div></div>
+                </div></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card flush">
+                <div class="thead label"><div class="cols"><span>Role</span><span>Runs</span><span>Spend</span></div></div>
+                <div class="rows">
+                  <div class="orow"><div class="cols"><span>Builder</span><span class="num">31</span><span class="num">27.10 USD</span></div></div>
+                  <div class="orow"><div class="cols"><span>Reviewer</span><span class="num">12</span><span class="num">9.84 USD</span></div></div>
+                  <div class="orow"><div class="cols"><span>Planner</span><span class="num">4</span><span class="num">2.57 USD</span></div></div>
+                </div></div></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>A chart</b><span>The chart's box at its height and its axis line; the bars wait.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card" aria-busy="true"><span class="sk t-label w-3"></span><span class="sk chart w-full"></span><div class="axis"><span class="sk t-label w-num"></span><span class="sk t-label w-num"></span></div></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card"><span class="label">Merged changes a week</span>
+                <div class="bars"><i class="past" style="height:45%"></i><i class="past" style="height:60%"></i><i class="past" style="height:35%"></i><i class="past" style="height:80%"></i><i style="height:65%"></i></div>
+                <div class="axis"><span>9 Nov</span><span>This week</span></div></div></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Feed cards</b><span>An ask's card: its kicker, its title, its sentence and its words' row.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card" aria-busy="true"><span class="sk t-label w-2"></span><span class="sk t-sub w-4"></span><span class="sk t-body w-5"></span>
+                <div class="line" style="padding-top:var(--role-space-stack);border-top:var(--role-line-hairline) solid var(--role-border)"><span class="sk btn-sk w-btn"></span><span class="sk btn-sk w-btn"></span></div></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><h3 class="subheading">Request WX-45</h3><p>Its class needs no consent lines.</p>
+                <div class="line" style="padding-top:var(--role-space-stack);border-top:var(--role-line-hairline) solid var(--role-border)"><a class="btn primary">Release</a><a class="btn">Hold</a></div></div></div>
+          </div>
+        </div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Detail sections</b><span>A titled card of term and value lines, one line each.</span></figcaption>
+        <div class="view">
+          <div class="pair">
+            <div><span class="label">Loading</span>
+              <div class="card" aria-busy="true"><span class="sk t-label w-3"></span>
+                <dl class="dl"><dt><span class="sk t-small w-4"></span></dt><dd><span class="sk t-small w-5"></span></dd>
+                  <dt><span class="sk t-small w-3"></span></dt><dd><span class="sk t-small w-3"></span></dd>
+                  <dt><span class="sk t-small w-4"></span></dt><dd><span class="sk t-small w-4"></span></dd></dl></div></div>
+            <div><span class="label">Landed</span>
+              <div class="card"><p class="label">The consent as read</p>
+                <dl class="dl"><dt>Files it may change</dt><dd><code>web/*</code></dd>
+                  <dt>Credentials</dt><dd>none</dd>
+                  <dt>Spend</dt><dd>up to 20 USD</dd></dl></div></div>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 5 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="fold">
+    <header>
+      <p class="kicker">Part 5</p>
+      <h2>A fold that loads on open</h2>
+      <p class="note">What is rare or slow stays closed, and is read only when someone opens it. Its count comes with the
+        page, so the head says how much is inside and the skeleton draws that many rows, up to 5.</p>
+    </header>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>Closed</b><span>Nothing inside is read yet.</span></figcaption>
+        <div class="view"><div class="card">
+          <p class="fold-head"><svg class="ico chev"><use href="#chev"/></svg>Rule files <span class="muted">4</span></p>
+        </div></div>
+      </figure>
+      <figure class="frame">
+        <figcaption><b>Opening</b><span>4 rows of skeleton, after 0.3 s, as a section's.</span></figcaption>
+        <div class="view"><div class="card" aria-busy="true">
+          <p class="fold-head open"><svg class="ico chev"><use href="#chev"/></svg>Rule files <span class="muted">4</span></p>
+          <div class="fold-body">
+            <span class="sk t-small w-3"></span><span class="sk t-small w-4"></span><span class="sk t-small w-2"></span><span class="sk t-small w-3"></span>
+          </div>
+        </div></div>
+      </figure>
+      <figure class="frame">
+        <figcaption><b>Open</b><span>Its rows. Closed and opened again, it draws them at once and reads again behind them.</span></figcaption>
+        <div class="view"><div class="card">
+          <p class="fold-head open"><svg class="ico chev"><use href="#chev"/></svg>Rule files <span class="muted">4</span></p>
+          <div class="fold-body small">
+            <p><code>playbooks.yml</code> <span class="muted">epic</span></p>
+            <p><code>classes.yml</code> <span class="muted">C</span></p>
+            <p><code>selection.yml</code> <span class="muted">filing</span></p>
+            <p><code>lifecycle.yml</code> <span class="muted">states</span></p>
+          </div>
+        </div></div>
+      </figure>
+      <figure class="frame">
+        <figcaption><b>Its read failed</b><span>Said inside the fold, in the stack's words, with Read again.</span></figcaption>
+        <div class="view"><div class="card">
+          <p class="fold-head open"><svg class="ico chev"><use href="#chev"/></svg>Rule files <span class="muted">4</span></p>
+          <div class="fold-body">
+            <p class="small bad">Your stack answered 503: the ledger is busy with a restart.</p>
+            <span><a class="btn">Read again</a></span>
+          </div>
+        </div></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 6 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="paged">
+    <header>
+      <p class="kicker">Part 6</p>
+      <h2>A paged list of 50, drawing only the rows in view</h2>
+      <p class="note">A long list reads 50 rows a page and draws only the rows on screen; the rest keep their space, so the
+        scroll bar stays true. J and K move the keyboard's row, Enter opens it; past the last row of a page, J opens the
+        next. The page is in the address.</p>
+      <p class="keys"><span><kbd>J</kbd> next row</span><span><kbd>K</kbd> previous row</span><span><kbd>Enter</kbd> open it</span></p>
+    </header>
+    <div class="frames two">
+      <figure class="frame">
+        <figcaption><b>Page 1, the keyboard on a row</b><span>The row J reached is marked in the accent. The hatched band
+          is rows 9 to 50: kept as space, drawn as they scroll into view.</span></figcaption>
+        <div class="view flush"><div class="card flush" style="border:0;border-radius:0">
+          <div class="thead label"><div class="cols"><span>What happened</span><span>Issue</span><span>When</span></div></div>
+          <div class="rows vwin">
+            <div class="orow"><div class="cols"><span class="grow">Ann Smith said release</span><span class="ref">WX-49</span><span class="num muted">12:04</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Builder opened a pull request</span><span class="ref">WX-31</span><span class="num muted">11:58</span></div></div>
+            <div class="orow on"><div class="cols"><span class="grow">The merge check passed</span><span class="ref">WX-31</span><span class="num muted">11:52</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Reviewer passed the review</span><span class="ref">WX-31</span><span class="num muted">11:47</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Planner filed 2 builds</span><span class="ref">WX-18</span><span class="num muted">11:30</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Ann Smith said go</span><span class="ref">WX-24</span><span class="num muted">11:12</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">An ask was raised</span><span class="ref">WX-45</span><span class="num muted">10:55</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">The watch's pass ran</span><span class="muted">none</span><span class="num muted">10:50</span></div></div>
+            <div class="vgap">Rows 9 to 50</div>
+          </div>
+          <div class="pager"><span class="num muted">1 to 50 of 1,204</span><span class="line"><a class="btn" aria-disabled="true">Previous 50</a><a class="btn">Next 50</a></span></div>
+        </div></div>
+        <p class="addr">/record/ledger</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>The next page loading</b><span>J past row 50, or Next 50: page 1 stays readable, marked Updating,
+          until page 2 lands with the keyboard on its first row.</span></figcaption>
+        <div class="view flush"><div class="card flush" style="border:0;border-radius:0" aria-busy="true">
+          <div class="thead label"><div class="cols"><span>What happened</span><span>Issue</span><span>When</span></div></div>
+          <div class="rows vwin">
+            <div class="vgap">Rows 1 to 42</div>
+            <div class="orow"><div class="cols"><span class="grow">Builder took WX-10</span><span class="ref">WX-10</span><span class="num muted">08:12</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Ann Smith said hold</span><span class="ref">WX-66</span><span class="num muted">08:05</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">The watch's pass ran</span><span class="muted">none</span><span class="num muted">07:50</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Reviewer asked for changes</span><span class="ref">WX-90</span><span class="num muted">07:41</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">A deploy finished</span><span class="ref">WX-15</span><span class="num muted">07:30</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">Planner drafted a request</span><span class="ref">WX-90</span><span class="num muted">07:22</span></div></div>
+            <div class="orow"><div class="cols"><span class="grow">An ask was answered</span><span class="ref">WX-15</span><span class="num muted">07:10</span></div></div>
+            <div class="orow on"><div class="cols"><span class="grow">Ann Smith said ship</span><span class="ref">WX-15</span><span class="num muted">07:02</span></div></div>
+          </div>
+          <div class="pager"><span class="num muted">1 to 50 of 1,204</span><span class="line"><span class="mark" role="status"><span class="spin"></span>Updating</span><a class="btn" aria-disabled="true">Previous 50</a><a class="btn" aria-disabled="true">Next 50</a></span></div>
+        </div></div>
+        <p class="addr">/record/ledger?page=2</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>On a phone</b><span>Each row on two lines; the pages by the buttons, as there are no keys.</span></figcaption>
+        <div class="view flush phone"><div class="card flush" style="border:0;border-radius:0">
+          <div class="rows">
+            <div class="orow"><span class="grow">Ann Smith said release</span><span class="num muted">12:04</span><span class="ref" style="flex-basis:100%">WX-49</span></div>
+            <div class="orow"><span class="grow">Builder opened a pull request</span><span class="num muted">11:58</span><span class="ref" style="flex-basis:100%">WX-31</span></div>
+            <div class="orow"><span class="grow">The merge check passed</span><span class="num muted">11:52</span><span class="ref" style="flex-basis:100%">WX-31</span></div>
+            <div class="vgap">Rows 4 to 50</div>
+          </div>
+          <div class="pager"><span class="num muted">1 to 50 of 1,204</span><span class="line"><a class="btn" aria-disabled="true">Previous 50</a><a class="btn">Next 50</a></span></div>
+        </div></div>
+        <p class="addr">/record/ledger</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 7 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="word">
+    <header>
+      <p class="kicker">Part 7</p>
+      <h2>The word part: your answer shows at once</h2>
+      <p class="note">A word you say shows on its card the moment you confirm it, before your stack answers, and the
+        Inbox's count drops with it. If the stack refuses it, the card goes back as it was and says why. On the ask the
+        keyboard is on, a number key opens its word's question, Enter says it and Esc closes it.</p>
+      <p class="keys"><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> the ask's words, in order</span><span><kbd>Enter</kbd> say it</span><span><kbd>Esc</kbd> close the question</span></p>
+    </header>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>At rest, with its keys</b><span>The ask the keyboard is on shows each word's number.</span></figcaption>
+        <div class="view"><div class="card ask">
+          <div class="row-between"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><span class="small muted">6 days</span></div>
+          <h3 class="subheading">Request WX-45</h3>
+          <p>Its class needs no consent lines.</p>
+          <div class="words"><a class="btn primary">Release <kbd>1</kbd></a><a class="btn">Hold <kbd>2</kbd></a><a class="btn">Edit <kbd>3</kbd></a></div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>1 pressed: the question</b><span>The kit's confirm, as today, its Yes first.</span></figcaption>
+        <div class="view"><div class="card ask">
+          <div class="row-between"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><span class="small muted">6 days</span></div>
+          <h3 class="subheading">Request WX-45</h3>
+          <p>Its class needs no consent lines.</p>
+          <div class="words"><a class="btn primary">Release <kbd>1</kbd></a><a class="btn">Hold <kbd>2</kbd></a><a class="btn">Edit <kbd>3</kbd></a></div>
+          <div class="confirm" role="group" aria-label="Say release">
+            <p>Say release on WX-45? It starts the work.</p>
+            <div class="line"><a class="btn primary focus">Release <kbd>Enter</kbd></a><a class="btn">Cancel <kbd>Esc</kbd></a></div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Said: shown at once</b><span>Your word is on the card before the stack answers; the buttons are off,
+          so nobody says it twice.</span></figcaption>
+        <div class="view"><div class="card ask">
+          <div class="row-between"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><span class="small muted">6 days</span></div>
+          <h3 class="subheading">Request WX-45</h3>
+          <p>Its class needs no consent lines.</p>
+          <div class="words"><a class="btn primary" aria-disabled="true">Release</a><a class="btn" aria-disabled="true">Hold</a><a class="btn" aria-disabled="true">Edit</a>
+            <span class="said"><svg class="ico tick"><use href="#tick"/></svg><span>You said release at 12:05.</span></span></div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Kept</b><span>The stack kept it: the line stays, with what follows, and the toast says it once.</span></figcaption>
+        <div class="view"><div class="card ask">
+          <div class="row-between"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><span class="small muted">6 days</span></div>
+          <h3 class="subheading">Request WX-45</h3>
+          <p>Its class needs no consent lines.</p>
+          <div class="words"><a class="btn primary" aria-disabled="true">Release</a><a class="btn" aria-disabled="true">Hold</a><a class="btn" aria-disabled="true">Edit</a>
+            <span class="said"><svg class="ico tick"><use href="#tick"/></svg><span>You said release at 12:05. Mandately records it on its next pass.</span></span></div>
+        </div>
+        <div class="toast"><svg class="ico tick" style="color:var(--role-accent)"><use href="#tick"/></svg><span>You said release on WX-45 at 12:05.</span></div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>Refused: undone</b><span>The card is as it was, the buttons on again, and the stack's reason under them.
+          The Inbox's count comes back.</span></figcaption>
+        <div class="view"><div class="card ask">
+          <div class="row-between"><p class="kicker" style="color:var(--role-accent)">Release <span class="ref">WX-45</span></p><span class="small muted">6 days</span></div>
+          <h3 class="subheading">Request WX-45</h3>
+          <p>Its class needs no consent lines.</p>
+          <div class="words"><a class="btn primary">Release <kbd>1</kbd></a><a class="btn">Hold <kbd>2</kbd></a><a class="btn">Edit <kbd>3</kbd></a></div>
+          <p class="small bad">Your release was undone: people.yml gives release on money (B) work to the owner only.</p>
+        </div></div>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 8 ------------------------------------------------------------------------------------------------------ -->
+  <section class="board" id="panel">
+    <header>
+      <p class="kicker">Part 8</p>
+      <h2>The drawer as a panel beside its list</h2>
+      <p class="note">An item opens in a panel beside the list it came from, so the list keeps its place and the next row
+        is one key away. The panel is in the address; Open the full page goes to the item's own page. Below the roomy
+        width the panel covers the list, and Back returns to it.</p>
+      <p class="keys"><span><kbd>J</kbd> <kbd>K</kbd> the next or previous row, in the panel</span><span><kbd>Esc</kbd> close the panel</span></p>
+    </header>
+    <div class="frames one">
+      <figure class="frame">
+        <figcaption><b>Open beside the list</b><span>Starting, with WX-49 open. Its row is marked; its header came from the
+          row at once, its sections from its own read.</span></figcaption>
+        <div class="view flush">
+          <div class="split open">
+            <div class="list behind">
+              <div class="thead label"><div class="cols"><span>Item</span><span>Class</span><span>Holder</span></div></div>
+              <div class="ghead label"><svg class="ico"><use href="#down"/></svg>With an agent <span class="n">4</span></div>
+              <div class="rows">
+                <div class="orow on"><div class="cols"><span class="grow"><span class="ref">WX-49</span> Request WX-49</span><span><span class="class">D</span></span><span class="muted">No slot</span></div></div>
+                <div class="orow"><div class="cols"><span class="grow"><span class="ref">WX-18</span> Request WX-18</span><span><span class="class">C</span></span><span class="muted">No slot</span></div></div>
+                <div class="orow"><div class="cols"><span class="grow"><span class="ref">WX-10</span> Build WX-10</span><span><span class="class">E</span></span><span>Builder</span></div></div>
+                <div class="orow"><div class="cols"><span class="grow"><span class="ref">WX-66</span> Build WX-66</span><span><span class="class">D</span></span><span class="muted">No slot</span></div></div>
+              </div>
+              <div class="ghead label"><svg class="ico"><use href="#chev"/></svg>Held by a rule <span class="n">9</span></div>
+            </div>
+            <aside class="panel" aria-label="WX-49">
+              <div class="panel-bar"><span class="ref">WX-49</span><span class="line"><a class="small">Open the full page</a><a class="icon-btn" aria-label="Close"><svg class="ico"><use href="#close"/></svg></a></span></div>
+              <h3 class="subheading">Request WX-49</h3>
+              <p class="line small"><span class="class">D</span><span class="muted why">Waits for its plan: Planner takes it when a slot frees.</span></p>
+              <div class="card" style="background:var(--role-page)">
+                <p class="label">Why it waits</p>
+                <dl class="dl"><dt>Rule</dt><dd><code>selection.yml</code> admit</dd>
+                  <dt>Slots</dt><dd>Planner 1 of 1</dd>
+                  <dt>Waiting</dt><dd>2 days</dd></dl>
+              </div>
+            </aside>
+          </div>
+        </div>
+        <p class="addr">/work/starting?open=WX-49</p>
+      </figure>
+    </div>
+    <div class="frames">
+      <figure class="frame">
+        <figcaption><b>Opening: filled from the row</b><span>The panel's header at once; its section's skeleton until its read lands.</span></figcaption>
+        <div class="view flush"><aside class="panel" aria-label="WX-49" aria-busy="true" style="border-left:0">
+          <div class="panel-bar"><span class="ref">WX-49</span><span class="line"><a class="small">Open the full page</a><a class="icon-btn" aria-label="Close"><svg class="ico"><use href="#close"/></svg></a></span></div>
+          <h3 class="subheading">Request WX-49</h3>
+          <p class="line small"><span class="class">D</span><span class="muted why">Waits for its plan: Planner takes it when a slot frees.</span></p>
+          <div class="card" style="background:var(--role-page)">
+            <span class="sk t-label w-2"></span>
+            <dl class="dl"><dt><span class="sk t-small w-3"></span></dt><dd><span class="sk t-small w-4"></span></dd>
+              <dt><span class="sk t-small w-3"></span></dt><dd><span class="sk t-small w-3"></span></dd>
+              <dt><span class="sk t-small w-4"></span></dt><dd><span class="sk t-small w-2"></span></dd></dl>
+          </div>
+        </aside></div>
+        <p class="addr">/work/starting?open=WX-49</p>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>On a phone</b><span>The panel covers the list; Back returns to the list at the row it left.</span></figcaption>
+        <div class="view flush phone">
+          <div class="split open narrow">
+            <div class="list behind"></div>
+            <aside class="panel" aria-label="WX-49">
+              <div class="panel-bar"><a class="line small" style="gap:var(--role-space-inline)"><svg class="ico"><use href="#back"/></svg>Starting</a><a class="small">Open the full page</a></div>
+              <h3 class="subheading">Request WX-49</h3>
+              <p class="line small"><span class="class">D</span><span class="muted why">Waits for its plan: Planner takes it when a slot frees.</span></p>
+              <div class="card" style="background:var(--role-page)">
+                <p class="label">Why it waits</p>
+                <dl class="dl"><dt>Rule</dt><dd><code>selection.yml</code> admit</dd>
+                  <dt>Slots</dt><dd>Planner 1 of 1</dd>
+                  <dt>Waiting</dt><dd>2 days</dd></dl>
+              </div>
+            </aside>
+          </div>
+        </div>
+        <p class="addr">/work/starting?open=WX-49</p>
+      </figure>
+    </div>
+  </section>
+</main>
+</body>
+</html>

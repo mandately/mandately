@@ -1,4 +1,4 @@
-import { MutationCache, QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toasts } from "@/kit/overlays";
 import { SignedOut } from "./api";
 
@@ -14,3 +14,14 @@ export const queryClient = new QueryClient({
     },
   }),
 });
+
+/** A change that says its refusal where it was asked (`meta.inPlace`): its call, what follows the stack's answer, then
+ *  the reads it reads again, by their routes; and what follows a refusal. */
+export function useInPlace<T, V = void>(call: (v: V) => Promise<T>, done?: (r: T) => void, reads: readonly string[] = [],
+  failed?: (e: Error) => void) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: call, meta: { inPlace: true }, onError: failed,
+    onSuccess: (r: T) => { done?.(r); for (const k of reads) void client.invalidateQueries({ queryKey: [k] }); },
+  });
+}

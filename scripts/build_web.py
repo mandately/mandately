@@ -41,7 +41,7 @@ ADMIN = ROOT / "src" / "mandately" / "admin"      # `mand admin`'s page: its own
 METRICS = ROOT / "src" / "mandately" / "core" / "metrics.py"
 ADMIN_PY = ROOT / "src" / "mandately" / "cli" / "admin.py"    # its map of verbs and words (`include_map`)
 HEALTH = ROOT / "src" / "mandately" / "core" / "health.py"     # what needs a person, by kind (`include_findings`)
-OVERVIEW = ROOT / "src" / "mandately" / "cli" / "overview.py"  # the one action that clears each kind (`ACTIONS`)
+OVERVIEW = ROOT / "src" / "mandately" / "core" / "overview_reads.py"  # the one action that clears each kind (`ACTIONS`)
 TEST_DOCS = ROOT / "tests" / "test_docs.py"     # the map of the docs (`DOCS_MAP`) and the figures (`FIGURES`)
 FINDINGS = ROOT / "tests" / "findings.py"       # an example of each finding, for Health findings (`include_health`)
 LEDGER = ROOT / "src" / "mandately" / "core" / "ledger.py"     # the ledger's kinds of row (`include_ledger_kinds`)
@@ -227,7 +227,9 @@ def inline(text: str) -> str:
 
 # True once a person has run publish.sh and 0.1.0 is on PyPI. Until then the docs keep the `<!-- else -->` part of
 # each `<!-- if released -->` block, and link no source or licence (the public repository is empty).
-RELEASED = False
+RELEASED = True
+# The public repository, linked from the docs' frame and the site's once RELEASED.
+REPO = "https://github.com/mandately/mandately"
 
 
 def choose(text: str, released: bool | None = None) -> str:
@@ -629,7 +631,7 @@ def include_measures(text: str) -> str:
 
 def _literal(path: Path, name: str):
     """A module's top-level literal by its name, read without importing the package. A dict may spread
-    `**dict.fromkeys(<names>, <value>)` among its entries, as cli/overview.py `ACTIONS` does."""
+    `**dict.fromkeys(<names>, <value>)` among its entries, as core/overview_reads.py `ACTIONS` does."""
     def value(node: ast.AST):
         if isinstance(node, ast.Dict) and None in node.keys:
             out = {}
@@ -645,7 +647,7 @@ def _literal(path: Path, name: str):
                 if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == name)
 
 
-# How Overview's What is off clears a finding, by the kind of its action in cli/overview.py `ACTIONS`.
+# How Overview's What is off clears a finding, by the kind of its action in core/overview_reads.py `ACTIONS`.
 CLEARS = {"issue": lambda where, label: "Open, on the issue's page",
           "job": lambda where, label: "Loops, at the watch" if where == "watch" else "Loops, at the job",
           "view": lambda where, label: label,
@@ -655,8 +657,8 @@ CLEARS = {"issue": lambda where, label: "Open, on the issue's page",
 
 def include_findings(text: str) -> str:
     """`<!-- findings count -->` becomes how many kinds of finding core/health.py `KINDS` names, and `<!-- findings -->`
-    on its own line the table of them, in its order, each with the action Overview gives it (cli/overview.py `ACTIONS`)
-    and its rule: the count and the list are the code's, never typed (STK-4806)."""
+    on its own line the table of them, in its order, each with the action Overview gives it (core/overview_reads.py
+    `ACTIONS`) and its rule: the count and the list are the code's, never typed (STK-4806)."""
     kinds, actions = _literal(HEALTH, "KINDS"), _literal(OVERVIEW, "ACTIONS")
 
     def row(kind: str) -> str:
@@ -814,8 +816,8 @@ EXAMPLE_NOW = "2026-11-25T09:00:00+00:00"       # the time tests/findings.py's e
 def include_health(text: str) -> str:
     """`<!-- health findings -->` on its own line becomes the table of every kind of finding core/health.py `KINDS`
     names, in its order: the line core/lines.py `health_line` writes for the first example of it in
-    tests/findings.py, and the action Overview gives it (cli/overview.py `ACTIONS`). A kind with no example has no line
-    here, and tests/test_dashboards.py fails on it."""
+    tests/findings.py, and the action Overview gives it (core/overview_reads.py `ACTIONS`). A kind with no example has
+    no line here, and tests/test_dashboards.py fails on it."""
     if "<!-- health findings -->" not in text:
         return text
     from datetime import datetime
@@ -973,7 +975,7 @@ def page(md: Path) -> str:
     if len(description) > 160:
         description = description[:157].rsplit(" ", 1)[0] + "..."
     path = address(md)
-    repo = "https://github.com/mandately/mandately"
+    repo = REPO
     sections = re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', body)
     toc = ('<nav class="toc" aria-label="On this page"><p>On this page</p><ul>'
            + "".join(f'<li><a href="#{a}">{t}</a></li>' for a, t in sections) + "</ul></nav>") if len(sections) > 2 else ""
@@ -1126,9 +1128,12 @@ PAGE_OF = {p.name: p for p in SITE_PAGES}
 
 # The canvas's WebHome frame: a link names a page of the list (shown only while it is on) or an address elsewhere.
 INSTALL = ("Read the install guide", "https://mandately.dev/install")
+# Source and Licence are the public repository's, as the docs' frame links them, once RELEASED (STK-5342).
+SOURCE = [("Source", REPO)] if RELEASED else []
 HEADER = [("How it works", "how-it-works"), ("Security", "security"), ("Open core", "open-core"),
-          ("Stackable", "stackable"), ("Docs", "https://mandately.dev")]
+          ("Stackable", "stackable"), ("Docs", "https://mandately.dev"), *SOURCE]
 FOOTER = [("Product", [("How it works", "how-it-works"), ("Security and data", "security"), ("Open core", "open-core"),
+                       *SOURCE, *([("Licence", f"{REPO}/blob/main/LICENSE")] if RELEASED else []),
                        ("Changelog", "changelog")]),
           ("Learn", [("Docs", "https://mandately.dev"), ("Install guide", "https://mandately.dev/install"),
                      ("How we run Stackable", "stackable")]),

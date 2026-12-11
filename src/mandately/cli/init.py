@@ -622,11 +622,6 @@ def unmarked_fixes(a: Answers) -> str:
             "`lifecycle.yml` when you start.")
 
 
-def _one(s: str) -> str:
-    s = s.strip()
-    return "" if s.lower() == "none" else s
-
-
 def undercount(a: Answers) -> str:
     """The caveat on agent-made numbers when agents' commits may not say an agent wrote them, else ''."""
     if a.signed == "yes":

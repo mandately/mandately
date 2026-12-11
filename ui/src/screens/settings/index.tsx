@@ -13,7 +13,7 @@ import { ValueFrom, type From } from "@/kit/advanced";
 import { Button, Input, linkLook, Segmented, Switch } from "@/kit/controls";
 import { PageTabs, ReadScreen } from "@/kit/page";
 import { ReadOnlySays } from "@/kit/people";
-import { AppLink, FileLink, useGo } from "@/kit/link";
+import { AppLink, FileLink, OutLink, useGo } from "@/kit/link";
 import { Badge, Card, Diff, Hint, NotRead, Row, RuleRef, Status, Table, TitledCard, type Rule, type Tone } from "@/kit/parts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -56,7 +56,7 @@ type Check = { reading?: boolean; as_of?: string; at: string | null; where: stri
   stack?: Stack; ledger?: Ledger; rules: { order: Rule; kept: Rule } };
 const lowerLabel = (label: string) => (/^(mand |Multica|Mandately)/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1));
 
-/** Where a piece runs when that is not your stack, with the command that puts it in place there (cli/settings.py
+/** Where a piece runs when that is not your stack, with the command that puts it in place there (core/setup_check.py
  *  `RUNS_ON`): the wake hook on the daemon's machine, Mandately's tools through your agents' runtime. */
 function RunsOnLine({ r }: { r: RunsOn }) {
   const code = (c: string) => <code className="font-code text-code">{c}</code>;
@@ -85,7 +85,7 @@ function StackCard({ s }: { s: Stack }) {
               data-service={x.key} data-state={x.state}>
               <p className="m-0"><Badge tone={tone}>{said}</Badge> <span className="strong font-semibold">{x.name}</span>{`: ${x.says}`}</p>
               {x.at && x.beat ? <Hint data-beat="">{`${x.beat} ${agoInFull(x.at)}.`}</Hint> : null}
-              {x.address ? <p className="m-0 text-small"><a href={x.address} target="_blank" rel="noopener noreferrer" data-address={x.key}>{`Open ${x.name}`}</a></p> : null}
+              {x.address ? <p className="m-0 text-small"><OutLink href={x.address} data-address={x.key}>{`Open ${x.name}`}</OutLink></p> : null}
               <RuleRef rule={x.rule} as="p" />
             </div>
           );
@@ -322,8 +322,8 @@ function FileListRow({ f }: { f: FileRow }) {
         <ValueFrom from={f.from} />
         <p className="from m-0 font-code text-label text-muted" data-rule={f.schema || "core/schema.py schema"}>{f.schema ? `Held to ${f.schema}` : "No schema yet: core/schema.py schema"}</p>
       </div>
-      {f.docs ? <a className="btn ghost inline-flex min-h-control items-center rounded-button border border-solid border-transparent px-card text-small font-medium text-muted"
-        href={f.docs} target="_blank" rel="noopener noreferrer" data-docs={f.path}>Read its docs</a> : null}
+      {f.docs ? <OutLink className="btn ghost inline-flex min-h-control items-center rounded-button border border-solid border-transparent px-card text-small font-medium text-muted"
+        href={f.docs} data-docs={f.path}>Read its docs</OutLink> : null}
     </div>
   );
 }

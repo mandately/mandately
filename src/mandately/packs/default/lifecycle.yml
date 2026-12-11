@@ -91,6 +91,69 @@ change:
     push.main: merged         # a push straight to the default branch
     pr.closed: closed         # closed without merging
     change.reverted: reverted
+  # Why an open change stands where it does, on Work > Pull requests (core.open_changes): the first row whose `when`
+  # holds says it (`say`), whom it waits on (`then`: person, agent, rule or none), who clears it (`clears`), the word
+  # a person may give there (`word`) and the rule that decides it (`rule`: a file and its key), each filling in the
+  # values it names (read Changes in the docs). Left out, these rows decide.
+  stands:
+    - {when: [ci_red], then: agent, rule: "{ci_rule}", clears: "{builder}",
+       say: "A required check is red at {sha}: {ci_names_or}. Its builder was told what failed.",
+       why: its builder fixes a red check}
+    - {when: [ci_main], then: rule, rule: "{ci_rule}", say: "Red only where main is red too: {ci_names}. It waits for main.",
+       why: main's red is main's to fix}
+    - {when: [ci_unstarted], then: none, rule: "{ci_rule}", say: "Its required checks never started at {sha}.",
+       why: its checks never started}
+    - {when: [ci_with], then: rule, rule: "{ci_rule}", say: "Lands together with {lands_with}{with_said}",
+       why: it lands with its land set}
+    - {when: [ci_refused, ci_own], then: person, rule: "{ci_rule}",
+       say: "{review_passed}Not merged at {sha}: {forge_said}. It is its author's own change to bring up to date or resolve.",
+       why: a person's own change the forge did not merge}
+    - {when: [ci_refused], then: rule, rule: "{ci_rule}", say: "{review_passed}Not merged at {sha}: {forge_said}.",
+       why: the forge did not merge it}
+    - {when: [ci_running], then: none, rule: "{ci_rule}", say: "{review_passed}Merges when its required checks are green.",
+       why: its checks are running}
+    - {when: [passed, steward_passed], then: none, rule: sensitive.yml steward,
+       say: "{review_passed}{stewards}The merge check passed. It merges on the watch's next pass.",
+       why: the Steward passed it}
+    - {when: [passed], then: none, rule: "classes.yml classes.{class}.merge",
+       say: "{review_passed}The merge check passed. It merges on the watch's next pass.", why: the merge check passed}
+    - {when: [go, steward_changes], then: person, rule: sensitive.yml steward, clears: "{go_people}", word: "{go_word}",
+       say: "{changes_by} asked for changes at {sha}, so its owner's paths wait for the owner's go. {owners}",
+       why: the Steward asked for changes on an owner's path}
+    - {when: [go, owner_paths], then: person, rule: sensitive.yml go_paths, clears: "{go_people}", word: "{go_word}",
+       say: "{owners}", why: an owner's path waits for the owner's go}
+    - {when: [go], then: person, rule: "classes.yml classes.{class}.merge", clears: "{go_people}", word: "{go_word}",
+       say: "Waits for a go from {go_from}.", why: its class merges on a go}
+    - {when: [review], then: agent, rule: "classes.yml classes.{class}.merge", clears: "{reviewers}",
+       say: "Waits for a review from {reviewers_or} at {sha}.", why: it waits for its review}
+    - {when: [changes], then: agent, rule: classes.yml review_rounds, clears: "{builder}",
+       say: "Changes asked, round {round_n} of {rounds_of}.", why: its builder makes the changes asked}
+    - {when: [rounds], then: person, rule: classes.yml review_rounds, clears: "{release_people}", word: "{go_word}",
+       say: "Round {round} of changes is past its {rounds_set} rounds: a person decides. `release` gives one more round; `go` lets it merge.",
+       why: past its review rounds a person decides}
+    - {when: [consent, consent_keys], then: person, rule: sensitive.yml keys, clears: "{release_people}",
+       word: "{widen_word}", say: "Outside its issue's consent: {consent_lines}. `widen` on the issue lets it in.",
+       why: a credential name outside its consent}
+    - {when: [consent], then: person, rule: classes.yml consent_scope, clears: "{release_people}", word: "{widen_word}",
+       say: "Outside its issue's consent: {consent_lines}. `widen` on the issue lets it in.",
+       why: a path outside its consent}
+    - {when: [hold], then: person, rule: lifecycle.yml hold.lifted_by, clears: "{go_holders}", word: "{go_word}",
+       say: "On hold: {held_by} said `hold`. It merges after a `go` or `release`.", why: a hold stands}
+    - {when: [steward], then: agent, rule: sensitive.yml steward, clears: "{steward_agent}",
+       say: "Waits for {steward_name}'s pass at {sha}, or the owner's go.", why: it waits for the Steward}
+    - {when: [parked], then: rule, rule: lifecycle.yml waits.merge,
+       say: "{issue} is parked, so its change waits until the park ends.", why: its issue is parked}
+    - {when: [cancelled], then: rule, rule: lifecycle.yml waits.merge,
+       say: "{issue} was cancelled, so its change does not merge.", why: its issue was cancelled}
+    - {when: [land_after], then: rule, rule: lifecycle.yml waits.merge, say: "{issue} holds the merge until {day}.",
+       why: its land_after day is still to come}
+    - {when: [box], then: rule, rule: core/minter.py verdict_of,
+       say: "Its test box check failed at this head, or has not answered yet.", why: its test box check}
+    - {when: [unjudged], then: rule, rule: core/watch.py UNJUDGED,
+       say: "Not judged yet: what the merge check needs was not read. It is judged on the next pass.",
+       why: what the merge check needs was not read}
+    - {when: [], then: none, rule: core/gate.py gate.merge_check, say: "The watch has not judged this head yet.",
+       why: the watch has not judged it}
 
 # The states an agent's run moves through, and which event from your board moves it where. A run is one agent working
 # on one issue, from its start to its finish. It is recorded once it starts, or as `queued` while your board has made
@@ -280,7 +343,8 @@ writes:
   - {when: [], then: skip, why: "connections.yml leaves this step's writes off"}
 
 # What ends a `hold` on an issue: a later word, on the held issue or an issue above it, from one of these commands. A
-# `go` or a `ship` said after a `hold` lifts nothing.
+# `go` or a `ship` said after a `hold` lifts nothing, except a `hold` given as the reply to an ask for a `go` or a
+# `ship`: it holds that merge or that deploy alone, and a person's later word that ask asked lifts it too.
 hold:
   lifted_by: [release, appetite]
 
@@ -309,7 +373,7 @@ landing:
     - {when: [step_open], then: step, why: a person's step on it is open}
     - {when: [ask_open], then: ask, why: an ask on a request with sub-issues is open}
     - {when: [run_live], then: run, why: an agent's run on work that closes by its items is live}
-    - {when: [quiet_time], then: quiet, why: a sub-issue of it closed less than quiet_min ago}
+    - {when: [quiet_time], then: quiet, why: 'a sub-issue of it closed, an ask on it was answered or its own change merged less than quiet_min ago'}
     - {when: [exit_waits], then: exit_check, why: a phase's exit rows say it waits}
     - {when: [], then: none, why: nothing holds its close}
   quiet_min: 120            # how long `quiet` holds: a plan made after an item closed files its items later
@@ -496,24 +560,28 @@ cracks:
   after_min: 25
   session_min: 480
 
-# A kind of finding that keeps coming back (`mand health`): once the watch has found it `times` times in the last
-# `days` days for one cause, Mandately files one request for it on the board, a defect with each time it was found and
-# the heals tried, in the board status a request waits for its release in. The cause is the rule that refused, for
-# `refused`, and the wait's state and limit, for `late`; any other kind is one cause. Things one pass finds together
-# count once, and so do the times one thing is found again. A time a heal cleared, or that cleared on its own within
-# its normal time, does not count: a heal, a timer or a retry did its work. A kind's normal time comes from its own
-# history over the last `days` days: of its times that cleared on their own, the `normal.percentile`th, once there are
-# `normal.spells` of them. It is at least `min_open_min` minutes, and a kind with too little history has just that.
-# heals.yml's `other_kinds` waits it too. Each later time is added to that request as a comment, at most once every
-# `update_h` hours. Once the request closes, the cause counts again from the close. `project` is the board project it is
-# filed in; without it, the board connection's own. `skip` lists the kinds that never file one, such as `late` where
+# A class that keeps coming back (`mand health`): once the watch has found it `times` times in the last `days` days,
+# Mandately files one request for it on the board, a defect with each time it was found and the heals tried, in the
+# board status a request waits for its release in. A class is its cause, the part that failed: the rule that refused,
+# for `refused`; the wait's state and limit, for `late`; the repository and check, for `main`; the lifecycle.yml row
+# that holds the work, for `machine_held`. Any other kind is one class. A cause that names a file is the same class as
+# an escape line naming it. Things one pass finds together count once, and so do the times one thing is found again. A
+# time a heals.yml row cleared, or that cleared on its own within its normal time, does not count: a heal, a timer or
+# a retry did its work. A time fixed by hand counts, unless the doctor's `wait` names a day, a person or open work. A
+# time still open counts once it outlasts its normal time. A kind's normal time comes from its own history over the
+# last `days` days: of its times that cleared on their own, the `normal.percentile`th, once there are `normal.spells`
+# of them. It is at least `min_open_min` minutes, and a kind with too little history has just that. heals.yml's
+# `other_kinds` waits it too. Each later time is added to that request as a comment, at most once every `update_h`
+# hours. Once its work closes done, the request stays open until nothing of its class is found for `quiet_days`: a done
+# sooner is moved back, and Mandately closes it then. A class that comes back opens its request again: no second one
+# is filed. `project` is the board project it is filed in; without it, the board connection's own. `skip` lists the kinds that never file one, such as `late` where
 # your board finds waits you set by design. To file nothing, set `times` to 0. A product alert counts by the alert, and
 # its request waits while an incident of that alert is open: Ops has it.
 #
 # One table counts every way something keeps happening (`sources`), each row with its own `times` and `days` (else the
 # block's), or `open`, how many stand open since its last request closed, and what it `files`:
-#   findings    the findings above: a request for a heal row or a fix
-#   hand_fixes  the doctor's fixes by hand, by kind and act: a request for a heals.yml row that does it by rule
+#   findings    the findings above: a request for a fix of its cause
+#   hand_fixes  the doctor's fixes by hand, each a time its finding's class came back; `times: 0` counts none
 #   answers     asks answered the same way on that many issues: a one-line rule change, as a pull request (`rule`)
 #   escapes     a comment line that opens `Escape class:`, by the part its `->` names: a request for a rule row
 #   learnings   a comment on the `issue` you name: a request to write them back (`drain`)
@@ -525,6 +593,7 @@ repeats:
   update_h: 24
   min_open_min: 30
   normal: {spells: 5, percentile: 90}
+  quiet_days: 7
   sources:
     findings: {}
     hand_fixes: {}

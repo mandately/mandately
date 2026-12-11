@@ -70,7 +70,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Callable, Sequence
 
 from mandately.adapters.base import OUTSIDE
-from mandately.core import reads
+from mandately.core import reads, said
 from mandately.evidence import chain, redact
 from mandately.core.schedule import PACED, Job, Limits, last_due
 
@@ -320,7 +320,7 @@ def last(ledger) -> dict | None:
 def slow(ledger) -> dict | None:
     """The passes longer than the watch's cadence that stand now, or None: {since, every}, with the last pass's
     `seconds` and its SLOWEST `steps` ([name, seconds], slowest first) when that pass was kept."""
-    got = _read(ledger.marks(SLOW).get(SLOW))
+    got = said._read(ledger.marks(SLOW).get(SLOW))
     if not got or not got.get("since"):
         return None
     took = last(ledger) or {}
@@ -348,7 +348,7 @@ def failed(ledger, now: datetime, why: str, where: str = "", limits: Limits | No
     """A pass failed whole: kept in its spell (the module docstring), with `why` and `where` (`trace`), each cut and
     anything shaped like a secret taken out."""
     limits = limits or Limits()
-    was = _read(ledger.marks(FAILED).get(FAILED)) or {}
+    was = said._read(ledger.marks(FAILED).get(FAILED)) or {}
     last = _when(was.get("last"))
     same = last is not None and now - last < limits.failing_within      # within the window of the one before
     times = [t for t in (was.get("times") or []) if same and now - datetime.fromisoformat(t) < limits.failing_within]
@@ -364,7 +364,7 @@ def failed(ledger, now: datetime, why: str, where: str = "", limits: Limits | No
 
 def passed(ledger, now: datetime | None = None, limits: Limits | None = None) -> None:
     """A pass ended: the spell of failed passes goes once a whole window passed with none (at once without `now`)."""
-    got = _read(ledger.marks(FAILED).get(FAILED))
+    got = said._read(ledger.marks(FAILED).get(FAILED))
     last = _when((got or {}).get("last"))
     if got is not None and (now is None or last is None or now - last >= (limits or Limits()).failing_within):
         ledger.set_mark(FAILED, None)
@@ -374,7 +374,7 @@ def failing(ledger, now: datetime | None = None, limits: Limits | None = None) -
     """The spell of failed passes that fired and stands at `now` (its last within the window), or None: {since, count
     (the failed passes within the window of its last), fired, last, why, trace, within}."""
     limits = limits or Limits()
-    got = _read(ledger.marks(FAILED).get(FAILED))
+    got = said._read(ledger.marks(FAILED).get(FAILED))
     last = _when((got or {}).get("last"))
     if not got or not got.get("fired") or last is None or (now is not None and now - last >= limits.failing_within):
         return None
@@ -393,7 +393,7 @@ def keep_unconnected(ledger, left: dict[str, str], now: datetime) -> None:
     why. One that is new is kept from now; one that connected goes."""
     marks = ledger.marks(UNCONNECTED)
     for where, why in left.items():
-        was = _read(marks.get(f"{UNCONNECTED}{where}")) or {}
+        was = said._read(marks.get(f"{UNCONNECTED}{where}")) or {}
         why = redact.text(" ".join(str(why).split()))[0][:WHY_MOST]
         if was.get("why") != why or not was.get("since"):
             ledger.set_mark(f"{UNCONNECTED}{where}", json.dumps({"since": was.get("since") or now.isoformat(),
@@ -405,13 +405,7 @@ def keep_unconnected(ledger, left: dict[str, str], now: datetime) -> None:
 def unconnected(ledger) -> list[dict]:
     """The sources left out of the watch now, oldest first: {where, since, why}."""
     out = [{"where": name.removeprefix(UNCONNECTED), **got} for name, raw in ledger.marks(UNCONNECTED).items()
-           if (got := _read(raw)) and got.get("since")]
+           if (got := said._read(raw)) and got.get("since")]
     return sorted(out, key=lambda d: (d["since"], d["where"]))
 
 
-def _read(raw: str | None) -> dict | None:
-    try:
-        got = json.loads(raw) if raw else None
-    except ValueError:
-        return None
-    return got if isinstance(got, dict) else None

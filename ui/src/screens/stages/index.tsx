@@ -13,7 +13,7 @@ import { BarList, EvidenceRow } from "@/kit/figures";
 import { AppLink, fileAddress, LinkButton } from "@/kit/link";
 import { type Kept, ReadScreen } from "@/kit/page";
 import { Hint, Label, NotBuilt, NotRead, Row, RuleCard, RuleRef, Says, Status, Table } from "@/kit/parts";
-import { ReadOnlySays, Who } from "@/kit/people";
+import { ReadOnlySays, WhoLine } from "@/kit/people";
 import { PathView } from "@/kit/path";
 import { Setting, useWheres } from "@/kit/setting";
 import { klassName, STAGE_ABOUT, stageTitle, useWhoOf, WHO_EACH, whoPick } from "@/lib/flows";
@@ -48,11 +48,6 @@ export default function Stages(_: ScreenProps) {
     </ReadScreen>
   );
 }
-
-// The marks of whose word it is: a person's circle for each, or the role's agent as a square.
-const Marks = ({ people, agent }: { people: string[]; agent: string | null }) => (
-  <>{people.map((n) => <Who key={n} name={n} mark />)}{agent ? <Who name={agent} kind="agent" mark /> : null}</>
-);
 
 function StagesRead({ d }: { d: FP }) {
   const [stageAt, setStage] = useSearchParam("stage");
@@ -130,11 +125,8 @@ function StageDetail({ d, st, k, last, edit, whoOf, editRules }: {
             const o = whoOf(w);
             return (
               <div key={keys.join(" ")} className="fp-who grid min-w-0 gap-px" data-class={keys.join(" ")}>
-                <Row className="fp-who-l gap-inline">
-                  <Marks people={o.people} agent={o.agent} />
-                  <Hint as="span">{`${keys.length === d.classes.length ? "Every class"
-                    : `${keys.length === 1 ? klassName(d.classes.find((c) => c.key === keys[0])!) : andList(keys)} work`}: ${o.says}`}</Hint>
-                </Row>
+                <WhoLine w={o} says={`${keys.length === d.classes.length ? "Every class"
+                  : `${keys.length === 1 ? klassName(d.classes.find((c) => c.key === keys[0])!) : andList(keys)} work`}: ${o.says}`} />
                 <ValueFrom from={from} />
               </div>
             );

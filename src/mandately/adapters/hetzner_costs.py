@@ -31,13 +31,13 @@ own ledger saw deleted this month; this connection has no such ledger.
 from __future__ import annotations
 
 import calendar
-import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Callable, Mapping
 
 from mandately.adapters.base import Bill, utc_days
 from mandately.adapters.http import Client, NotConnected, Transport
+from mandately.adapters.usage import Source, month
 from mandately.adapters import needs
 
 ADAPTER = "HetznerCostsSpend"
@@ -47,12 +47,6 @@ API = "https://api.hetzner.cloud/v1"
 TOKEN = "HCLOUD_TOKEN"
 TOKEN_NAME = re.compile(r"^HCLOUD_TOKEN(_[A-Z0-9_]+)?$")   # only these variables go to Hetzner
 PER_PAGE = 50
-MAX_PAGES = 100
-
-
-def _month(at: datetime) -> tuple[datetime, datetime]:
-    first = at.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return first, first + timedelta(days=calendar.monthrange(first.year, first.month)[1])
 
 
 def _at(text: object) -> datetime:
@@ -102,44 +96,37 @@ def estimate(pricing: dict, servers: list, ips: list, images: list, start: datet
     return round(cost, 6)
 
 
-class HetznerCostsSpend:
-    name = "hetzner"
+class HetznerCostsSpend(Source):
+    name, kind = "hetzner", "hetzner_costs"
+    unit = "project"
     limits = False                              # Hetzner has no spending limit
+    no_limit = "Hetzner has no spending limit"
     period = "day"                              # a bill per UTC day, estimated
     reprices = True                             # today's inventory prices past days: each whole day is written once
 
     def __init__(self, budgets: Mapping[str, str] | None = None, tokens: Mapping[str, str] | None = None,
                  transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("hetzner_costs: `budgets` maps each budget to the project whose cost it counts, like "
-                               "{boxes: test-boxes}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("hetzner_costs: `budgets` names one project for two budgets. Give each budget a project "
-                               "of its own, so each bill counts once")
+        env = self._source(budgets, env, clock, "the project whose cost it counts, like {boxes: test-boxes}")
         if tokens is None:
-            if len(set(budgets.values())) > 1:
+            if len(set(self.budgets.values())) > 1:
                 raise NotConnected("hetzner_costs: `budgets` names more than one project, and a token is one "
                                    "project's. Name each project's token in `tokens`, like "
                                    "{test-boxes: HCLOUD_TOKEN_BOXES}")
-            tokens = {p: TOKEN for p in budgets.values()}
+            tokens = {p: TOKEN for p in self.budgets.values()}
         if not isinstance(tokens, Mapping) or not all(isinstance(p, str) and p and isinstance(v, str)
                                                       and TOKEN_NAME.match(v) for p, v in tokens.items()):
             raise NotConnected("hetzner_costs: `tokens` maps each project to the variable that holds its token, "
                                "HCLOUD_TOKEN or a name that starts HCLOUD_TOKEN_, like {test-boxes: HCLOUD_TOKEN_BOXES}")
-        missing = sorted(set(budgets.values()) - set(tokens))
+        missing = sorted(set(self.budgets.values()) - set(tokens))
         if missing:
             raise NotConnected(f"hetzner_costs: `tokens` names no token for {missing[0]}, which `budgets` names")
-        self.budgets, self.http = dict(budgets), {}
+        self.http = {}
         for project, var in sorted(tokens.items()):
             if not env.get(var):
                 raise NotConnected(f"hetzner_costs: no token for {project}. Set {var}, an API token of that Hetzner "
                                    "Cloud project; read-only is enough")
             self.http[project] = Client(API, {"Authorization": f"Bearer {env[var]}"}, transport)
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
@@ -158,21 +145,17 @@ class HetznerCostsSpend:
             listed = (pricing, self._list(http, "/servers", "servers"), self._list(http, "/primary_ips", "primary_ips"),
                       images)
             for lo, hi in days:
-                first = _month(lo)[0]
+                first = month(lo)[0]
                 cost = estimate(*listed, first, hi) - (estimate(*listed, first, lo) if lo > first else 0.0)
                 out.append(Bill(key=project, since=lo, until=hi, cost=round(max(cost, 0.0), 6), currency=currency))
         return sorted(out, key=lambda b: (b.since, b.key))
 
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("hetzner_costs: Hetzner has no spending limit")
-
     # --- the parts -----------------------------------------------------------------------------------------------
-    @staticmethod
-    def _list(http: Client, path: str, key: str, kind: str | None = None) -> list[dict]:
+    def _list(self, http: Client, path: str, key: str, kind: str | None = None) -> list[dict]:
         """Every item of a list, page by page: Hetzner says the next page in `meta.pagination.next_page`."""
         out: list[dict] = []
         page: object = 1
-        for _ in range(MAX_PAGES):
+        for _ in self._pages(path):
             body = http.get(path, {"type": kind, "page": page, "per_page": PER_PAGE}) or {}
             items = body.get(key) if isinstance(body, dict) else None
             if not isinstance(items, list):
@@ -181,4 +164,3 @@ class HetznerCostsSpend:
             page = ((body.get("meta") or {}).get("pagination") or {}).get("next_page")
             if not page:
                 return out
-        raise RuntimeError(f"hetzner_costs: {path} ran past {MAX_PAGES} pages")

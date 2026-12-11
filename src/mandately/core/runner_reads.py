@@ -16,15 +16,12 @@ from mandately.core import boxes as core_boxes
 from mandately.core import health, minter, personal, schedule, seats as core_seats, spend
 from mandately.core.ledger import Ledger
 from mandately.core.policy import DEFAULT_PACK, PolicyError, PolicySet
+from mandately.core.stands import rule
 from mandately.core.yamlio import yaml_load
 
 JOB_DAYS = 14                   # the test boxes deleted in the last this many days, as Agents reads runs
 CHECK = ("runner", "check")     # the command `mand runner check` the schedule runs
 GONE_LIMIT = 5                  # the test boxes deleted in the last JOB_DAYS days: at most this many, newest first
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
 
 
 def origin(folder: Path, file: str) -> dict:

@@ -4,6 +4,7 @@
 import * as React from "react";
 import { Button } from "@/kit/controls";
 import { FIELD } from "@/kit/controls";
+import { OutLink } from "@/kit/link";
 import { cn } from "@/lib/cn";
 import { sessionStore, type Session } from "@/lib/session";
 
@@ -52,7 +53,7 @@ export function SignIn({ session, error, scenario }: { session: Session; error?:
       </label>
       <div className="hint grid gap-inline text-small text-muted" id="mand-token-help">
         <p className="m-0">A personal access token, made in your Multica settings under API Tokens. It starts with mul_.</p>
-        {session.tokens_link ? <p className="m-0"><a href={session.tokens_link} target="_blank" rel="noopener noreferrer" data-tokens-link="">Open your Multica settings</a></p> : null}
+        {session.tokens_link ? <p className="m-0"><OutLink href={session.tokens_link} data-tokens-link="">Open your Multica settings</OutLink></p> : null}
         <p className="m-0" data-token-goes="">{session.keeps === "memory"
           ? `Mandately sends it to ${where} only, keeps it in memory while you are signed in, and never writes it down.`
           : `Mandately sends it to ${where} only. While you are signed in, your stack keeps it sealed with its session key, never in the clear.`}</p>

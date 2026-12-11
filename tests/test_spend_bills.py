@@ -292,10 +292,10 @@ def test_a_second_page_is_a_failed_read_and_a_client_stops_at_its_requests_for_t
 
 
 def test_aws_signs_as_signature_version_4_says():
-    # AWS's own test suite for Signature Version 4, case get-vanilla
+    # AWS's own test suite for Signature Version 4, case get-vanilla; Cost Explorer signs with the machines' signer
     signed = aws_costs.sign("GET", "https://example.amazonaws.com/", {}, b"", "AKIDEXAMPLE",
-                            "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", datetime(2015, 8, 30, 12, 36, tzinfo=timezone.utc),
-                            region="us-east-1", service="service")
+                            "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "us-east-1", "service",
+                            datetime(2015, 8, 30, 12, 36, tzinfo=timezone.utc))
     assert signed["Authorization"] == (
         "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, "
         "SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31")

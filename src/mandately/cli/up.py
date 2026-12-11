@@ -96,7 +96,7 @@ import shutil
 import socket
 import subprocess
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 from typing import Callable
@@ -109,6 +109,7 @@ from mandately.cli.common import Ending
 from mandately.cli.local import OVERRIDE, WATCH_EVERY, WATCH_STARTED, CliError, stack_dir
 from mandately.core.yamlio import yaml_load
 from mandately.core import lines as core_lines
+from mandately.core import stack_reads
 
 PROJECT = "mandately"                   # compose.yml `name`
 SERVICES = ("postgres", "hatchet", "mandately", "page", "dashboards", "grafana")
@@ -127,26 +128,6 @@ HEADER = """\
 # Written by mand up on each run: where the mandately image is built from, and the network of a Multica on this
 # server. Change a setting in .env, never here.
 """
-
-
-def options(verb, _rules_opts) -> None:
-    p = verb("up")
-    p.add_argument("--dir", metavar="DIR", help="the stack's folder (default: ~/.local/share/mandately/stack)")
-    p.add_argument("--rules-repo", metavar="URL",
-                   help="the https URL of the repository that holds your rules (default: this checkout's origin)")
-    p.add_argument("--admin-email", metavar="EMAIL",
-                   help="your sign-in to Hatchet's dashboard (default: git's user.email)")
-    p.add_argument("--follow", metavar="CHECKOUT",
-                   help="the schedule's job: when the stack runs older code than this Mandately checkout's main, "
-                        "install main and recreate the stack; a change that needs a person is said once")
-    p.add_argument("--no-prompt", action="store_true",
-                   help="never ask at a prompt: a setting it would ask for stops it, named; and leave this machine's "
-                        "schedule and wake hook as they are, since the schedule's own job runs it")
-    p.add_argument("--users", action="store_true",
-                   help="only make a Grafana account for each person people.yml names, the owner an Admin and the "
-                        "rest Viewers, each one-time password on your terminal; starts nothing")
-    p.add_argument("--stop", action="store_true",
-                   help="stop the stack's services on this server, their data kept; mand up starts them again")
 
 
 @dataclass
@@ -587,16 +568,10 @@ SOURCE, GH = "MANDATELY_GITHUB_SOURCE", "gh"     # where the stack's GITHUB_TOKE
 
 
 def gh_token() -> str:
-    """The token of this user's gh sign-in, or "" (no gh, or not signed in)."""
-    gh = shutil.which("gh")
-    if not gh:
-        return ""
-    try:
-        r = subprocess.run([gh, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True,
-                           timeout=30, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
+    """The token of this user's gh sign-in, or "" (no gh, or not signed in): the git connection's (adapters/github.py
+    `gh_token`) for github.com."""
+    from mandately.adapters import github
+    return github.gh_token("github.com", 30) or ""
 
 
 OWN = "MANDATELY_OWN_GITHUB_TOKEN"      # cli/integrations.py OWN_SECRET: the token of its own, until it is used
@@ -1214,14 +1189,8 @@ def after_init(root: Path, out: Callable[[str], None]) -> None:
         "themselves.")
 
 
-WATCH_PASSED = timedelta(minutes=15)    # at least, whatever schedule.yml's watch cadence: a pass may take minutes
-
-
-def watch_passed(led) -> datetime | None:
-    """When the watch last finished a pass on the ledger `led`: its cursors move only at the end of a pass that read
-    every source (core.watch), as `mand health` reads them."""
-    passes = [c for c in (led.cursor("watch:board"), led.cursor("watch:git")) if c is not None]
-    return max(passes) if passes else None
+WATCH_PASSED, watch_passed = stack_reads.WATCH_PASSED, stack_reads.watch_passed    # the watch's last pass, core's
+FIRST_PASS = "first_pass"   # `status`'s reason while the watch has not ended its first pass: `mand start` waits for it
 
 
 def last_pass(url: str) -> datetime | None:
@@ -1247,7 +1216,7 @@ def stale(led, state: Path, every: float | None = None, now: datetime | None = N
     if started.is_file():
         at = datetime.fromtimestamp(started.stat().st_mtime, timezone.utc)
         last = at if last is None or at > last else last
-    after = max(timedelta(seconds=3 * every), WATCH_PASSED)
+    after = stack_reads.watch_after(every)
     if last is None or now - last <= after:
         return None
     return (f"The watch last passed at {core_lines._at(last)}, more than {int(after.total_seconds() // 60)} minutes "
@@ -1265,10 +1234,12 @@ def watch_every(state: Path) -> int:
 
 
 def status(run=None, passed: Callable[[str], datetime | None] | None = None,
-           now: datetime | None = None) -> tuple[str, str, str] | None:
+           now: datetime | None = None) -> tuple[str, ...] | None:
     """(state, detail, fix) of the stack `mand up` set up on this machine, for `mand ready`; None when there is none.
     Healthy containers are not a working watch (STK-3019: 5 healthy while every pass failed), so it is ok only when the
-    watch passed on the stack's ledger in the last WATCH_PASSED."""
+    watch passed on the stack's ledger in the last WATCH_PASSED. A healthy stack whose watch has not passed yet is
+    missing too, with a fourth item, the reason FIRST_PASS (ready.Piece `reason`), which `mand start` waits on
+    (STK-5424)."""
     d = stack_dir()
     if not (d / ".env").is_file() or not (d / OVERRIDE).is_file():
         return None
@@ -1303,7 +1274,7 @@ def status(run=None, passed: Callable[[str], datetime | None] | None = None,
         now = now or datetime.now(timezone.utc)
         if last is None:
             return "missing", f"{len(SERVICES)} services healthy in {_home(d)}, and the watch has not passed yet", (
-                "Its first pass ends a few minutes after it starts. " + logs)
+                "Its first pass ends a few minutes after it starts. " + logs), FIRST_PASS
         if now - last > WATCH_PASSED:
             return "missing", (f"{len(SERVICES)} services healthy in {_home(d)}, and the watch last passed "
                                f"{last.astimezone():%d %B %H:%M}"), logs

@@ -49,6 +49,7 @@ def test_a_key_names_who_holds_it_one_holder_or_a_list_and_needs_no_rotation():
     ("keys:\n  K: {held_by: outside}\n", "keys.K.held_by is stack:<service>, runner:<zone> or outside:<holder>"),
     ("keys:\n  K: {}\n", "keys.K needs `rotated` and `every`, or `due`, or `held_by` alone"),
     ("keys:\n  K: {rotated: 2026-11-01, held_by: stack:mandately}\n", "keys.K needs `rotated` and `every`, or `due`"),
+    ("keys:\n  K: {held_by: [stack:mandately\n", "keys.yml: not valid YAML (line 3)"),   # the line, never its text
 ])
 def test_a_holder_that_is_neither_a_service_nor_a_zone_is_a_mistake_named_by_its_key(text, named):
     with pytest.raises(policy.PolicyError, match=named.replace("`", ".").replace("(", ".").replace(")", ".")):

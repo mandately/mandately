@@ -26,14 +26,6 @@ SHOWN = 5                       # issue keys shown per rule
 NOT_SHOWN = "Not shown: test boxes, team chat notices, the day's spend reading and the Lander's pull requests."
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("adopt")
-    p.add_argument("--preview", action="store_true",
-                   help="run the watch's pass with every write kept, not sent: as it would run now, and once adopted")
-    p.add_argument("--json", action="store_true", help="the preview as JSON, as the stack's page reads it")
-    rules_opts(p)
-
-
 def _keys(keys: list[str]) -> str:
     shown = list(dict.fromkeys(keys))
     more = len(shown) - SHOWN

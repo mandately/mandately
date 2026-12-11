@@ -607,18 +607,22 @@ def connect_alerts(conns: dict, build: Callable | None = None) -> list:
     incident keys (core.incidents SETTINGS) are the core's; the rest are the source's own. A source with `server` gets
     the Hetzner connection that acts on it (`servers`), with HCLOUD_TOKEN from this machine. `build`:
     local.build_adapter unless Integrations' Test swaps it."""
+    return [alert_source(where, cfg, build, servers=True)
+            for where, cfg in (alerts_entries(conns["alerts"]) if "alerts" in conns else ())]
+
+
+def alert_source(where: str, cfg: dict, build: Callable | None = None, servers: bool = False) -> tuple:
+    """(an alerts source, its incident settings) for its entry `cfg` at `where` (`connect_alerts`, `Sources`): its
+    incident keys (core.incidents SETTINGS) are the core's, the rest the source's own. `servers`: with the Hetzner
+    connection that acts on its `server`, made first, as `connect_alerts` gives it."""
     from mandately.core import incidents
-    out = []
-    for where, cfg in alerts_entries(conns["alerts"]) if "alerts" in conns else ():
-        try:
-            conf = incidents.settings(cfg["kind"], cfg)
-        except ValueError as e:
-            raise CliError(f"{CONNECTIONS}: {e}") from e
-        if conf.server is not None:
-            conf = dataclasses.replace(conf, servers=server_connection(where))
-        out.append(((build or build_adapter)(where, {k: v for k, v in cfg.items() if k not in incidents.SETTINGS}),
-                    conf))
-    return out
+    try:
+        conf = incidents.settings(cfg["kind"], cfg)
+    except ValueError as e:
+        raise CliError(f"{CONNECTIONS}: {e}") from e
+    if servers and conf.server is not None:
+        conf = dataclasses.replace(conf, servers=server_connection(where))
+    return (build or build_adapter)(where, {k: v for k, v in cfg.items() if k not in incidents.SETTINGS}), conf
 
 
 class Sources:
@@ -686,13 +690,7 @@ class Sources:
         self.cloud, self.box_cfg = connect_cloud(self.conns, self.build)
 
     def _alert(self, where: str, cfg: dict) -> None:
-        from mandately.core import incidents
-        try:
-            conf = incidents.settings(cfg["kind"], cfg)
-        except ValueError as e:
-            raise CliError(f"{CONNECTIONS}: {e}") from e
-        self._alerts[where] = ((self.build or build_adapter)(
-            where, {k: v for k, v in cfg.items() if k not in incidents.SETTINGS}), conf)
+        self._alerts[where] = alert_source(where, cfg, self.build)
         self._todo = None if self._todo is None else self._todo | {f"{where}.server"}
 
     def _server(self, where: str) -> None:

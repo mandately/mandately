@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mandately.core import control, health, migrations, policy, roles, tools, watch, zoom
+from mandately.core import control, health, migrations, policy, repeats, roles, tools, watch, zoom
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core.playbooks import BlockError, zoom_of
@@ -451,6 +451,81 @@ def test_an_answer_ends_once_rework_passes_the_rate_it_answered_and_the_new_ask_
                             f"of {said.day} {said:%B %Y}. Should each of their plan changes reach you?\n"
                             "4 of the last 4 change items that closed had rework")
     assert health._asked_again(led) is None
+
+
+def closes(b: Board, key: str, at: float, again: bool, **kw) -> None:
+    """An issue (`issue`'s keywords) that closes, going back into review a second time when `again`."""
+    issue(b, key, at, **kw)
+    path = ["in_progress", "in_review"] + (["in_progress", "in_review"] if again else []) + ["done"]
+    for n, (frm, to) in enumerate(zip(["todo", *path], path), 1):
+        b.add("issue.status", key, at + n / 10, **{"from": frm, "to": to})
+
+
+def window(book: str, zp, led) -> list[str]:
+    return [zoom._key(r) for r in zoom._closed(book, zp, led)]
+
+
+def test_the_rework_read_counts_a_playbooks_work_and_no_ask(zp):
+    """STK-5330: 11 of the 20 change items at a crossing were asks, which name no playbook, so they took the pack's
+    default. An ask's own issue is no playbook's item: three asks that went back into review leave the window, and the
+    four change requests that had no rework ask nothing."""
+    b, led = Board(), SQLiteLedger()
+    for n in range(3):
+        closes(b, f"WX-4{n}", n, True, md={"ledger_kind": "ask"})
+    for n in range(4):
+        closes(b, f"WX-5{n}", 3 + n, False, md={"playbook": "change"})
+    for h in (8, 9):
+        run(zp, led, b, h, first=h == 8)
+    assert [zoom.work_of(led.get(f"board:WX-4{n}"), zp, led) for n in range(3)] == ["", "", ""]
+    assert window("change", zp, led) == ["WX-50", "WX-51", "WX-52", "WX-53"]
+    assert zoom.rework(led.get("board:WX-40"), zp, led) == ("review again",)      # rework, read outside the window
+    assert zoom.rework_rate("change", 4, zp, led)[0] == 0 and not asked(b) and not exceptions(led)
+
+
+def test_a_build_item_counts_under_its_requests_playbook(tmp_path):
+    """STK-5330: a build item carries no playbook of its own and took the pack's default, `change`. It takes its
+    request's: an `epic` request's items are `epic` work, and their rework asks on `epic`'s line, never `change`'s."""
+    zp = pack(tmp_path, {"rework": {"window": 4, "change": 0.5, "epic": 0.5}})
+    b, led = Board(), SQLiteLedger()
+    issue(b, "WX-60", 0, md={"playbook": "epic"})
+    for n, again in enumerate((True, True, True, False), 1):
+        closes(b, f"WX-6{n}", n, again, who=PLANNER, parent="WX-60")
+    for h in (6, 7):
+        run(zp, led, b, h, first=h == 6)
+    assert window("epic", zp, led) == ["WX-61", "WX-62", "WX-63", "WX-64"] and window("change", zp, led) == []
+    assert zoom.rework_rate("epic", 4, zp, led)[0] == 3 and zoom.rework_rate("change", 4, zp, led) is None
+    (ask,) = asked(b, "WX-64")
+    assert ask.startswith("ASK (decide): Rework on epic items passed its line.")
+
+
+@pytest.mark.parametrize("loop,people,had", [(1, 0, ()), (0, 1, ("reopened",)), (1, 1, ("reopened",))])
+def test_a_request_the_repeats_loop_opened_again_had_no_rework_from_it(zp, loop, people, had):
+    """STK-5330: 7 of the 9 change items with rework at a crossing were repeat requests the repeats loop opened again
+    for their class (`findings.repeat_reopened`). That reopen is Mandately's own and no rework; a person's still is."""
+    b, led = Board(), SQLiteLedger()
+    closes(b, "WX-70", 0, False, md={"playbook": "change"})
+    for n in range(loop + people):                          # back from done, and done again
+        b.add("issue.status", "WX-70", 1 + n, **{"from": "done", "to": "todo"})
+        b.add("issue.status", "WX-70", 1.5 + n, **{"from": "todo", "to": "done"})
+    run(zp, led, b, 5, first=True)
+    assert led.get("board:WX-70").data["reopened"] == loop + people
+    for n in range(loop):                                   # the class row the loop opened it again from
+        row = Row(id=f"{repeats.KIND}:x/{n}", kind=repeats.KIND, state=repeats.CLOSED, opened=T0, updated=T0,
+                  data={"issue": "WX-70"})
+        repeats._move(row, repeats.OPEN, T0 + timedelta(hours=1 + n), led, repeats.REOPENED, "Opened WX-70 again.")
+    assert zoom.rework(led.get("board:WX-70"), zp, led) == had
+
+
+def test_a_reviews_changes_still_counts_as_rework(zp):
+    """A review that asked for changes on the item's pull request is rework, in the window as before."""
+    b, led, forge = Board(), SQLiteLedger(), Forge()
+    closes(b, "WX-80", 0, False, md={"playbook": "change"})
+    forge.held.append(Event("git", "pr.review", T0 + timedelta(hours=0.3), "acme/api#8", Actor(ANN, "Ann"),
+                            {"repo": "acme/api", "number": 8, "issue": "WX-80", "issue_from": "title",
+                             "state": "changes_requested"}, id="review8"))
+    forge.merge(8, "WX-80", 0.5)
+    run(zp, led, b, 2, forge=forge, first=True)
+    assert window("change", zp, led) == ["WX-80"] and zoom.rework(led.get("board:WX-80"), zp, led) == ("changes",)
 
 
 def test_a_shift_raised_asks_once_and_one_ended_by_its_exit_asks_once(rules):

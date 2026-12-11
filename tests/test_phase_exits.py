@@ -444,6 +444,7 @@ def test_stk_3667_an_epics_items_filed_in_its_shape_start_with_its_release_and_a
     side = b.file("A side job", "No plan names it.", {"impact": "C"}, ("agent", "a-builder"), parent="id-WX-7")
     sent = len(b.sent)
     tp.pass_(pol, reg, b, led)
+    tp.pass_(pol, reg, b, led)                                  # a pass with no event of them: notices are told (STK-5343)
 
     for key in ("WX-31", "WX-32"):
         row = led.get(f"board:{key}")
@@ -521,6 +522,11 @@ def test_stk_4159_an_item_filed_after_the_matrix_names_its_cell_and_its_filing_k
     assert plans.cell_of(led.get("board:WX-33")) == ("screen Overview", "states")
     assert phases.matrix_gaps(led.get("board:WX-7"), pol, led) == ["WX-34 is under it, and no cell names it"]
     assert phases.matrix_gaps(led.get("board:WX-7"), pol, led, under=False) == []
+    own = b.file("The Agents empty state", "Draw it.", {}, ("member", "u-ann"), parent="id-WX-7")   # a person's
+    r = tp.planner_call(pol, reg, b, {"issue": "WX-7", "items": [       # sub-issue planned by its key, with its cell:
+        {"key": own, "role": "Builder", "cell": {"row": "screen Inbox", "column": "docs"}}]})   # set on it, none filed
+    assert not r["isError"], tp.text(r)
+    assert b.issues[own]["metadata"][plans.CELL_MARK] == "docs: screen Inbox" and len(b.issues) == 6
 
 
 @pytest.fixture

@@ -11,7 +11,9 @@ STK-2684, STK-2685, STK-3053, STK-4543, STK-4843).
              unassigned sub-issue that names its person, so it shows on their Inbox and runner and never in their
              board Inbox, which holds asks only (STK-3435); with `blocks`, what waits on it, a rule may ask them at
              once (core.reactions `step.blocks`)
-    note     the agent's end note on its issue: what it did, what it checked, what is still unchecked
+    note     the agent's end note on its issue: what it did, what it checked, what is still unchecked; and, with
+             `waits_on`, what the work waits on, in its waits_on mark as the doctor's `wait` records it (core.heals
+             `_wait`): the answer to a time limit's wake, which the `stalled` table reads (core.timeouts, STK-5309)
     propose  a change to a skill or a doc (a file under skills/ or docs/), as a pull request naming the issue
     inbox    what waits on a person (the owner unless one is named): their open asks, each exception's marked with
              its kind (core.zoom), their open steps, the issues waiting for their release, and the issues in their
@@ -67,9 +69,8 @@ refuses as before.
 
 Knowledge comes in through one door: `propose` opens a pull request through the git connection (`Forge.propose`), and
 the merge check decides it like any other change; nothing writes a skill or a doc on main directly. The agent of a role
-that may `heal` also proposes the team's heals.yml through it (HEALS): the rule row a request asks for, which
-core.repeats files by lifecycle.yml `repeats.sources.hand_fixes` once one kind is fixed by hand the same way often
-enough.
+that may `heal` also proposes the team's heals.yml through it (HEALS): the rule row a request asks for, such as one
+core.repeats files for a class that keeps coming back (lifecycle.yml `repeats`).
 """
 from __future__ import annotations
 
@@ -80,6 +81,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Mapping
 
 from mandately.adapters.base import PartlyFiled, WritesOff, offers
@@ -90,6 +92,7 @@ from mandately.core import playbooks as core_playbooks
 from mandately.core import roles as core_roles
 from mandately.core import steps as core_steps
 from mandately.core.events import Actor, Event
+from mandately.core.lines import and_list, or_list
 from mandately.core.mcp import Result, Tool
 from mandately.core.policy import ALONE, RULES, PolicySet, lifts_hold
 from mandately.evidence import redact
@@ -287,19 +290,22 @@ def _ask(ctx: Context, args: dict) -> Result:
     else:                                               # its own sub-issue, assigned to them (core.asks `on_child`)
         posted = asks.on_child(ctx.board, ctx.policy, key, person, ids[0], ask.what, replace(ask, about=key).text(),
                                deputy is not None)
-        comment, on = posted.comment, posted.child
+        comment, on, nobody = posted.comment, posted.child, posted.unassigned
         if comment is None:
-            raise Refused(f"Filed {on} for {person}, but the board did not take the ask on it. Tell the person you "
-                          "work with; do not call ask again.")
+            raise Refused(f"Filed {on} for {person}, but the board did not take the ask on it"
+                          f"{' or the assignment' if nobody else ''}. Tell the person you work with; do not call ask "
+                          "again.")
     posted = (f" Your rules keep this ask off the board ({asks.note(decided)}), but this server holds no stack's "
               "ledger to keep it on, so it was posted on the board.") if unkept else ""
-    return Result(f"Asked {person} on {on}, a sub-issue of {key} assigned to them. The reply comes as a comment "
+    given = "unassigned, as the board refused to assign it to them, so its comment names them" \
+        if on != key and nobody else "assigned to them"
+    return Result(f"Asked {person} on {on}, a sub-issue of {key} {given}. The reply comes as a comment "
                   f"there, and brief shows it; Mandately wakes you on {key} when it comes. End your run, or go on "
                   "with work that does not depend on the answer." + posted if on != key else
                   f"Asked {person} on {key}. The reply comes as a comment on the issue, and brief shows it. "
                   "End your run, or go on with work that does not depend on the answer." + posted,
                   {"issue": key, "posted": comment, "who": [person], "on": on,
-                   "replies": [r for r, _ in ask.options]})
+                   **({"unassigned": True} if on != key and nobody else {}), "replies": [r for r, _ in ask.options]})
 
 
 def _ask_quiet(ctx: Context, key: str, ask: asks.Ask, who: list[str], person: str | None, why: str) -> Result:
@@ -334,7 +340,7 @@ def _ask_role(ctx: Context, key: str, ask: asks.Ask, role: str) -> Result:
     named = list(ctx.policy.ask_roles)
     found = next((r for r in named if r.lower() == role.lower()), None)
     if found is None:
-        let = f"only {_either(named)}" if named else "no role"
+        let = f"only {or_list(named)}" if named else "no role"
         raise Refused(f"Refused, nothing posted: your rules let an agent ask {let} (lifecycle.yml `asks.roles`), so "
                       f"{role} cannot be asked. A decision only a person takes: leave `to` out.")
     agent = core_roles.agent_id(ctx.board, ctx.register(), found)
@@ -348,14 +354,10 @@ def _ask_role(ctx: Context, key: str, ask: asks.Ask, role: str) -> Result:
                   {"issue": key, "posted": comment, "to": found, "on": key, "replies": ask.replies})
 
 
-def _either(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
-
-
 # --- step -------------------------------------------------------------------------------------------------------------
 def _step(ctx: Context, args: dict) -> Result:
     key = ctx.issue(args)
-    ctx.read(key)
+    _, ledger = ctx.read(key)
     leak = _secret(args["do"], args.get("run"), args.get("expect"), args.get("returns"))
     if leak:
         raise Refused(f"Refused, nothing filed: the step holds what looks like a credential ({', '.join(leak)}). The "
@@ -364,7 +366,8 @@ def _step(ctx: Context, args: dict) -> Result:
         raise Refused("Refused, nothing filed: this board cannot file a step. Tell the person you work with.")
     filer = ctx.board.file_step
     blocks = _blocks(args.get("blocks"))
-    person = ctx.policy.person(args["person"]) if args.get("person") else None
+    # none named: where its asks go where `ask_to` names `filer` (core.asks `for_work`, STK-5344), else the owner
+    person = ctx.policy.person(args["person"]) if args.get("person") else asks.for_work(ctx.policy, None, key, ledger)
     people = [person] if person else [p for p in ctx.policy.owner if not ctx.policy.is_agent(p)]
     named = {*ctx.policy.owner, *(p for held in ctx.policy.roles.values() for p in held)}
     if person and (ctx.policy.is_agent(person) or person not in named):
@@ -450,20 +453,30 @@ def _blocks(raw: str | None) -> str | None:
 # --- note -------------------------------------------------------------------------------------------------------------
 def _note(ctx: Context, args: dict) -> Result:
     key = ctx.issue(args)
-    ctx.read(key)
-    texts = [args["summary"], *args.get("changed", []), *args.get("checked", []), *args.get("unchecked", [])]
+    row, ledger = ctx.read(key)
+    waits_on = " ".join(str(args.get("waits_on") or "").split())
+    texts = [args["summary"], waits_on, *args.get("changed", []), *args.get("checked", []), *args.get("unchecked", [])]
     leak = _secret(*texts)
     if leak:
         raise Refused(f"Refused, nothing posted: the note holds what looks like a credential ({', '.join(leak)}). "
                       "Name a secret, never write it.")
     agent = ctx.who(key)
     parts = [f"Note from {agent.name if agent else 'a session'}: {args['summary'].strip()}"]
+    try:                                        # the doctor's `wait`, on the issue itself (core.heals `_wait`)
+        parts += [heals._wait(SimpleNamespace(data={"issue": row}), SimpleNamespace(
+            board=ctx.board, policy=ctx.policy, ledger=ledger, now=ctx.now or datetime.now(timezone.utc)),
+            waits_on)] if waits_on else []
+    except heals.Refusal as e:
+        raise Refused(f"Refused, nothing posted: {e}") from e
+    except heals.Failed as e:
+        raise Again(f"Your board refused the write ({e}). Nothing was posted: call note again.") from e
     for title, items in (("Changed", args.get("changed")), ("Checked", args.get("checked")),
                          ("Not checked", args.get("unchecked"))):
         if items:
             parts.append(f"{title}:\n" + "\n".join(f"- {i.strip()}" for i in items))
     comment = ctx.board.comment(key, "\n\n".join(parts))
-    return Result(f"Your note is on {key}.", {"issue": key, "posted": comment})
+    return Result(f"Your note is on {key}." + (f" {parts[1]}" if waits_on else ""),
+                  {"issue": key, "posted": comment, **({"waits_on": parts[1]} if waits_on else {})})
 
 
 # --- propose ----------------------------------------------------------------------------------------------------------
@@ -546,7 +559,7 @@ def _inbox(ctx: Context, args: dict) -> Result:
     owner = person in pol.owner
     asked = []
     for r in sorted(led.rows(kind="ask"), key=lambda r: (r.opened, r.id)):
-        if r.closed is None and person in (r.data.get("who") or []):
+        if r.closed is None and person in asks.whom(r.data):
             replies = r.data.get("replies") or [asks.word(r.data.get("needs") or ""), "hold"]
             what = r.data.get("what") or f"waits for {asks.wanted(r.data.get('needs') or '')}."
             asked.append({"issue": r.refs[0].removeprefix("board:") if r.refs else r.id, "what": what,
@@ -836,15 +849,17 @@ def _plan(ctx: Context, args: dict) -> Result:
 
 def _same_files(wanted: list[dict], keys: list[str | None], filed_as: dict, ledger) -> list[tuple[str, str, str]]:
     """The items of this plan that name a file in common with no `after` between them (core.plans `same_files`), by
-    their keys: each item's own `scope:` lines (a sub-issue filed already, as its row holds them), else the paths its
-    title and brief name in backticks (core.plans `paths_in`). A note in the tool's answer, never a refusal, as the
-    control plane's `host_only_note` put a brief's text match before the Conductor (cp/request.py:525-535)."""
+    their keys: each item's own brief `scope:` lines (a sub-issue filed already, as its row holds them, core.intake
+    `BRIEF`), else the paths its title and brief name in backticks (core.plans `paths_in`). Never its `## Consent`
+    block, which this tool copies from its request into each item it files: every pair would share the request's
+    paths (STK-5228, as core.intake `_covered` reads an item's paths). A note in the tool's answer, never a refusal, as
+    the control plane's `host_only_note` put a brief's text match before the Conductor (cp/request.py:525-535)."""
     given = []
     for n, (item, k) in enumerate(zip(wanted, keys), 1):
         if not k:
             continue
         row = ledger.get(f"board:{k}") if n in filed_as and ledger is not None else None
-        scope = consent.of_row(row.consent).scope if row is not None else None
+        scope = consent.parse(row.data.get(intake.BRIEF)).scope if row is not None else None
         paths = [f"{r}:{p}" for r, p in scope] if scope else \
             plans.paths_in(f"{item.get('title') or ''}\n{item.get('brief') or ''}")
         given.append((k, paths, {m - 1 for m in item.get("after") or []}, n - 1))
@@ -978,17 +993,98 @@ def _draft(ctx: Context, key: str, row, ledger, by, d: dict) -> Result:
 
     def one(field: str) -> str:
         return " ".join(str(d.get(field) or "").split()).rstrip(".")
+    fills = _fills(ctx, row, ledger, by, book)
+    project = _project(ctx, key, one("project"), "project" in fills)
     draft = plans.Draft(book, klass, kind, text, one("playbook_from"), one("class_from"),
-                        "the playbook" if plain else one("kind_from"), asked=not plain, done=one("done") or None)
+                        "the playbook" if plain else one("kind_from"), asked=not plain, done=one("done") or None,
+                        project=project or None)
     lands = permits.at_filing([str(x) for x in d.get("scope") or []])     # a workflow file: a person lands it
     comment = ctx.board.comment(key, plans.draft_text(key, draft, ctx.policy.classes[klass].name)
                                 + (f"\n\n{lands}" if lands else ""))
+    filled, said = _fill(ctx, key, fills, book, klass, project)
     name = ctx.policy.classes[klass].name
     return Result(f"The draft is on {key}: playbook {book}, class {klass} ({name}), kind {kind}"
                   f"{', asked of the person' if not plain else ''}. It binds once a person who may release confirms "
                   f"it, as drafted or edited, with their release. Plan the items once it is released."
-                  f"{(' ' + lands) if lands else ''}",
-                  {"issue": key, "draft": draft.data(), "posted": comment, "as": by.name})
+                  f"{(' ' + lands) if lands else ''}{said}",
+                  {"issue": key, "draft": draft.data(), "posted": comment, "as": by.name, "filled": filled})
+
+
+FILLS = ("project", "playbook", "class")    # the parts of a request's filing its Planner's draft fills (STK-5446)
+
+
+def _fills(ctx: Context, row, ledger, by, book: str) -> list[str]:
+    """The parts of a request's filing (`FILLS`) the Planner's draft sets on the board (STK-5446): on the wake
+    classes.yml `consent_fix` gives its role, never after a person's `draft` (core.engine DRAFT, core.dispatch
+    `drafts`), each part the playbook `book`'s template names for a request (selection.yml `params.filing.needs`) that
+    the board does not hold yet, so a value set already is never overwritten. Read from the row, not from core.intake
+    `filing`: a run's replay of the board holds no mark of when the filing check first ran, so `filing` reads every
+    issue there as filed before it (`before_rule`) and names its consent alone. Before STK-5446 the Planner's run set
+    them by hand, and two of four hosted rehearsals (STK-5444, STK-5448) failed when it did not."""
+    rows, templates = ctx.policy.filing
+    if not rows or not ctx.policy.consent_fix or by.name != ctx.policy.consent_fix or row.data.get("drafting") or any(
+            t.rule == engine.DRAFT and t.verdict == "proceed" for t in ledger.transitions(row.id)):
+        return []
+    needs = (templates.get(book) or {}).get("request") or ()
+    unset = {"project": not str(row.data.get("project") or "").strip(),
+             "playbook": not intake._has_playbook(row, ctx.policy),
+             "class": (row.data.get("route") or {}).get("read") in (None, "default")}
+    return [part for part in FILLS if part in needs and unset[part]]
+
+
+def _project(ctx: Context, key: str, said: str, needed: bool) -> str:
+    """The board project a draft names (`said`), as the board lists it; Refused, nothing posted, while the request
+    needs one (`needed`, `_fills`) and the draft names none, or names one the board does not list."""
+    listed: list[str] = []
+    if offers(ctx.board, "projects"):
+        try:
+            listed = list(ctx.board.project_blocks())
+        except Exception:  # noqa: BLE001 - a failed read checks nothing: the board refuses a name it lacks
+            listed = []
+    names = f": {', '.join(f'`{p}`' for p in listed)}" if listed else ""
+    if needed and not said:
+        raise Refused(f"Refused, nothing posted: {key} is in no board project, and Mandately puts it in the one your "
+                      f"draft names. Name the project whose work it is in `project`, one your board lists{names}.")
+    if said and listed:
+        found = next((p for p in listed if p.lower() == said.lower()), None)
+        if found is None:
+            raise Refused(f"Refused, nothing posted: `{said}` is no project on your board. It lists{names}.")
+        return found
+    return said
+
+
+def _fill(ctx: Context, key: str, fills: list[str], book: str, klass: str, project: str) -> tuple[list[str], str]:
+    """Set each part in `fills` on the board from the draft (`_fills`): the playbook and the class as metadata (the
+    playbooks.yml `marks.playbook` key and `impact`, capability `issues`), the project through capability
+    `set_project`. (the parts set, a sentence for the result); a part the board cannot write or refused stays unset,
+    named with why, and the next pass reads the filing as before."""
+    if not fills:
+        return [], ""
+    books = ctx.policy.playbooks
+    marks = {**({books.marks.get("playbook", "playbook") if books else "playbook": book} if "playbook" in fills
+                else {}), **({"impact": klass} if "class" in fills else {})}
+    done, why = [], []
+    if marks and not offers(ctx.board, "issues"):
+        why.append("your board takes no writes of an issue's fields")
+    elif marks:
+        try:
+            ctx.board.set_metadata(key, marks)
+            done += [p for p in ("playbook", "class") if p in fills]
+        except Exception as e:  # noqa: BLE001 - a refused write leaves the part unset, and says why
+            why.append(str(e))
+    if "project" in fills and not offers(ctx.board, "set_project"):
+        why.append("your board does not let Mandately put an issue in a project")
+    elif "project" in fills:
+        try:
+            ctx.board.set_project(key, project)
+            done.insert(0, "project")
+        except Exception as e:  # noqa: BLE001 - as above
+            why.append(str(e))
+    unset = [p for p in fills if p not in done]
+    out = f" Mandately set its {and_list(done)} on the board from it, which its filing lacked." if done else ""
+    if unset:
+        out += f" Its {and_list(unset)} {'is' if len(unset) == 1 else 'are'} not set: {'; '.join(why)}."
+    return done, out
 
 
 MARK_KEY = r"^[a-z][a-z0-9_]{0,39}$"     # a board metadata key a filing may set
@@ -1038,6 +1134,8 @@ def _file(ctx: Context, key: str, by, d: dict) -> Result:
         what = f" Class {klass} work lists {', '.join(f'`{k}`' for k in need)} there before it starts." if need else ""
         raise Refused(f"Refused, nothing filed: {e}{what} Give them in `scope`, `keys` (`[]` for none) and `lines`."
                       ) from e
+    if found := intake.wide(consent.parse(block).scope, consent.brief(body), ctx.policy):  # as the filing check reads it
+        raise Refused("Refused, nothing filed: " + " ".join(intake.wide_text(w, h, consent.brief(body)) for w, h in found))
     if not offers(ctx.board, "issues"):
         raise Refused("Refused, nothing filed: this board cannot file issues. Tell the person you work with.")
     filer = ctx.board.file_issue
@@ -1190,8 +1288,17 @@ def _set_cell(board, key: str, mark: str) -> str:
 
 # --- review -----------------------------------------------------------------------------------------------------------
 def _review(ctx: Context, args: dict) -> Result:
+    """Post the Reviewer's or the Steward's review on `key`. A closed issue takes none: the Lander lands nothing on
+    closed work (core.lander), so its pass would stand unlanded. Ported from the control plane's command table
+    (policy/requests.yml:112-127: `approve` only in built, gated or merged, `request-changes` only in built, approved,
+    gated or merged), whose cp/request.py:369-371 refused either on a closed row. The Conductor's pass on closed
+    STK-5240 at 10:03Z on 2026-12-10 was taken and never landed."""
     key = ctx.issue(args)
-    ctx.read(key)
+    row, _ = ctx.read(key)
+    if row.closed is not None:
+        raise Refused(f"Refused, nothing posted: {key} is closed (`{row.state}`), and the Lander lands nothing on "
+                      "closed work, so a review of it counts for nothing. If more of it is to be done, file it as a new "
+                      "request with plan's `request`, or ask a person to reopen it.")
     sha, word = str(args.get("sha") or "").strip().lower(), args["verdict"]
     findings = [f.strip() for f in args.get("findings") or [] if f.strip()]
     if word == review.CHANGES and not findings:
@@ -1279,7 +1386,7 @@ def _heal(ctx: Context, args: dict) -> Result:
         may = [r.agent for r in ctx.register() if "heal" in r.may and r.agent]
         raise Refused(f"Refused, nothing changed: only the agent of a role that may `heal` sorts a finding, from its "
                       f"own run on the finding's issue. Your register gives that to "
-                      f"{_either(may) if may else 'no agent'}.")
+                      f"{or_list(may) if may else 'no agent'}.")
     says = " ".join(str(args["says"]).split())
     leak = _secret(says)
     if leak:
@@ -1291,21 +1398,18 @@ def _heal(ctx: Context, args: dict) -> Result:
                       "doctor says none: `release`, `go` and `ship` are a person's. Say what you found in other words.")
     if ctx.ledger is None:                      # the findings are on the watch's ledger: it sorts it (`_send`)
         return _send(ctx, key, "heal", args)
-    found = heals.escalated_on(key, ctx.ledger, args.get("finding"), ctx.control)
-    if len(found) != 1:
-        kinds = sorted({str(r.data.get("kind")) for r in heals.escalated_on(key, ctx.ledger, None, ctx.control)})
-        raise Refused(f"Refused, nothing changed: {key} has " + (
-            f"no finding that went on to a role{' of kind ' + args['finding'] if args.get('finding') else ''}"
-            if not found else f"{len(found)} findings that went on to a role") +
-            (f". Name one in `finding`: {', '.join(kinds)}." if kinds else ". Nothing waits for you on it."))
+    try:                                        # the finding the wake named, never another (STK-5340)
+        found = heals.to_sort(key, ctx.ledger, args.get("finding"), role.name, ctx.control)
+    except heals.Refusal as e:
+        raise Refused(f"Refused, nothing changed: {e}") from e
     try:
-        did = heals.sort(found[0], args["sort"], args.get("act") or "", says, agent, role, ctx.policy, ctx.ledger,
+        did = heals.sort(found, args["sort"], args.get("act") or "", says, agent, role, ctx.policy, ctx.ledger,
                          ctx.register(), ctx.board, ctx.now or datetime.now(timezone.utc), ctx.control)
     except heals.Refusal as e:
         raise Refused(f"Refused, nothing changed: {e}") from e
     except heals.Failed as e:
         raise Again(f"Your board refused the write ({e}). Nothing was recorded: call heal again.") from e
-    return Result(did, {"issue": key, "finding": found[0].id, "kind": found[0].data.get("kind"), "sort": args["sort"],
+    return Result(did, {"issue": key, "finding": found.id, "kind": found.data.get("kind"), "sort": args["sort"],
                         "act": args.get("act") or ""})
 
 
@@ -1503,6 +1607,7 @@ TOOLS = [
                                           "issue. The command never attaches or posts anything itself"},
                "reply": {"type": "string", "pattern": r"^[A-Za-z][\w-]{0,30}$", "description": "one word"},
                "person": {"type": "string", "maxLength": 200, "description": "as your rules name them; else the "
+                                                                              "person the work's asks go to, or the "
                                                                               "owner"},
                "blocks": {"type": "string", "maxLength": 200,
                           "description": "what cannot go on until the step is done: the keys of the issues that wait "
@@ -1511,9 +1616,17 @@ TOOLS = [
          _guard(_step)),
     Tool("note", "Leave your end note",
          "Post your end note on your issue: what you did, what you changed, what you checked, and what is still "
-         "unchecked.",
+         "unchecked. A run that found nothing for it to do, such as a wake on work that waits for its merge or for a "
+         "person, leaves no note. When a time limit woke you on work that waits, name what it waits on in `waits_on`. "
+         "It goes into the work's waits_on mark, and nobody is asked about the work while it stands. Once it ends, the "
+         "time limit wakes you again. Name what ends it: an issue by its key (its merge or its ask), a day still to "
+         "come, or a person of people.yml. A person it opens with is asked in the owner's place. It refuses a wait that "
+         "names none of them, only the work or the issues above it, or only closed issues.",
          _obj({"issue": _issue_arg(), "summary": {"type": "string", "minLength": 1, "maxLength": 1000},
-               "changed": ITEMS, "checked": ITEMS, "unchecked": ITEMS}, ["summary"]),
+               "changed": ITEMS, "checked": ITEMS, "unchecked": ITEMS,
+               "waits_on": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": r"^[^\n]+$",
+                            "description": "what the work waits on, naming what ends it, like WX-7's merge, "
+                                           "2026-12-14, or ann"}}, ["summary"]),
          _guard(_note)),
     Tool("propose", "Propose a change to a skill or a doc",
          "Propose new text for one file under skills/ or docs/: Mandately opens a pull request with it on a new "
@@ -1543,7 +1656,8 @@ TOOLS = [
          "or Steward, and only while that commit is the change's latest. A later push needs a new review. Work with "
          "nothing to land (a read: no commit, no change) is passed with `lands: none`, `sha` left out or the head the "
          "read was made at: it closes once nothing on it is open, and it is refused while a change names the issue or "
-         "an agent's branch of it has a commit main lacks.",
+         "an agent's branch of it has a commit main lacks. A closed issue takes no review: file more work as a new "
+         "request with plan's `request`, or ask a person to reopen it.",
          _obj({"issue": _issue_arg(),
                "sha": {"type": "string", "pattern": "^[0-9a-fA-F]{40}$",
                        "description": "the commit you reviewed, the change's latest: its full 40-character hash, as "
@@ -1662,7 +1776,10 @@ TOOLS = [
                                                                                 "key, like WX-31, or `n/a: <reason>`"}},
                                                       ["row", "cells"])}},
                              ["rows"]),
-               "draft": _obj({"playbook": {"type": "string", "minLength": 1, "maxLength": 40,
+               "draft": _obj({"project": {"type": "string", "minLength": 1, "maxLength": 100,
+                                          "description": "the board project whose work it is, as your board lists "
+                                                         "it; Mandately puts the request there when it is in none"},
+                              "playbook": {"type": "string", "minLength": 1, "maxLength": 40,
                                            "description": "how it runs: change, epic, measurement, incident, "
                                                           "rollout, or one your rules add"},
                               "playbook_from": FROM, "class": {"type": "string", "minLength": 1, "maxLength": 20,
@@ -1741,22 +1858,28 @@ TOOLS = [
          "Sort a finding that went on to your role, from your run on its issue: `wait` records what the work waits on, "
          "in its waits_on mark, a wait on a day with the day first; `upkeep` does one act its heals.yml row lets a role do by hand (`act`); `person` says "
          "what a person must do; `defect` gives its escape class: one-off, repeated with its two real instances, or "
-         "design. A person's piece and a defect go into the next daily digest with your words. Only the agent of a "
+         "design, then its class after `->`, the part that failed, such as `-> .mandately/lifecycle.yml: "
+         "reactions.red`. A person's piece and a defect go into the next daily digest with your words. Only the agent of a "
          "role that may heal calls it. `run <command>` asks the stack to run a heals.yml command as you, under a grant "
-         "of your standing consent that names it and the finding's kind. It refuses an act the row does not name, a "
-         "run no grant names or past its cap, a person's step, any upkeep while a hold a person set stands, and a word "
-         "only a person says. A wait or an upkeep counts as a heal on the finding: when one kind is fixed by hand the "
-         "same way again and again, Mandately files a request for a heals.yml row (lifecycle.yml `repeats`).",
+         "of your standing consent that names it and the finding's kind. Name the finding your wake named in "
+         "`finding`. It refuses a finding that cleared or is not escalated now, never sorting another in its place, "
+         "an act the row does not name, a "
+         "wait or an act its row's clears_by says does not clear the kind (it names those that do), a wait that names "
+         "no issue, day or person that ends it, a run no grant names or past its cap, a person's step, any upkeep "
+         "while a hold a person set stands, and a word only a person says. A wait or an upkeep counts as a time the "
+         "finding's class came back, unless the wait is on a day, a person or open work: when a class keeps coming "
+         "back, Mandately files one request for its cause (lifecycle.yml `repeats`).",
          _obj({"issue": _issue_arg(),
                "sort": {"type": "string", "enum": list(heals.SORTS), "description": "how you sort it"},
                "says": {"type": "string", "minLength": 1, "maxLength": 1000,
                         "description": "what you found, in a sentence: what it waits on, why the act, what the "
-                                       "person must do, or the escape class first"},
+                                       "person must do, or the escape class first; its class after `->`"},
                "act": {"type": "string", "minLength": 1, "maxLength": 80,
                        "description": "for upkeep: the act, as its row names it, like clear wait or wake Conductor; "
                                       "or run <command>, a heals.yml command a grant of yours names"},
-               "finding": {"type": "string", "minLength": 1, "maxLength": 40,
-                           "description": "the finding's kind, when more than one went on about the issue"}},
+               "finding": {"type": "string", "minLength": 1, "maxLength": 300,
+                           "description": "the finding your wake named, by its id as the wake gives it, or its kind; "
+                                          "without it, the one your last wake on the issue was about"}},
               ["sort", "says"]),
          _guard(_heal)),
     Tool("rerun", "Run a red change's failed jobs again",

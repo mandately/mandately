@@ -198,6 +198,9 @@ Optional: when a unit's items on a sensitive path count as a higher class, and w
 - `rework`: a `window` of closed items, and a share for each playbook you name. You are asked when more than that share
   of the playbook's last `window` closed items had rework. Your answer stands for the playbook: when rework dips under
   the line and passes it again, you are asked again only if more of those items had rework than when you answered.
+  Only work counts: a playbook's requests and the items planned under them. An item without a playbook of its own
+  counts under its request's. An ask, a step and host-session work count under no playbook. A request Mandately opens
+  again because its finding came back has no rework from that; a reopen by a person or an agent counts.
 
 ```yaml
 zoom:
@@ -476,7 +479,7 @@ a wait can run out while nothing changes. A plan that passes asks nothing.
 | check | it asks when |
 |---|---|
 | `serves_outcome`: every item serves the outcome | an agent's own work starts and serves nothing, a planned item names no outcome item, an issue under a mapped request is in no cell, a plan change cancels every item that served an outcome item, or the outcome list changed |
-| `live_path`: every outcome item has a live path | a wait names no owner, its day has gone by, or the issues it waits on closed and it still waits |
+| `live_path`: every outcome item has a live path | a wait names no owner, its day has gone by, or the issues it waits on closed and it still waits. A request [`repeats`](lifecycle.md#repeats) holds open until its class is quiet waits on Mandately, which closes it, so it asks nothing, and an ask raised on it before closes as moved |
 | `build_waits_on_building`: building waits only on building | an item that builds waits on a ship or on someone outside your team, or a ship waits on a ship before its own builds are built |
 
 A check that fails asks the people who may `release`, once, on the issue it is about. The same finding never asks

@@ -279,3 +279,82 @@ def test_a_setting_carries_each_name_it_gives_within_the_connections_prefix_and_
     got, _ = needs.carried(filed, [("hetzner_costs", {"kind": "hetzner_costs",
                                                       "tokens": {"boxes": "HCLOUD_TOKEN_BOXES"}})])
     assert got == {"MANDATELY_HETZNER_COSTS_HCLOUD_TOKEN_BOXES": "z"}
+
+
+# --- a token's permissions, read one by one: the one list mand ready and the page's token test read (STK-5447) -------
+def test_each_permission_a_token_needs_has_one_read_that_shows_it():
+    """GitHub shows no fine-grained token's permissions, so each the rules can need is read: a GET of the adapter's,
+    or its `probe` where its calls read with another permission too (the comments, with Pull requests alone)."""
+    for section in ({"kind": "github"}, {"kind": "github", "writes": True, "deploys": "workflow",
+                                         "deploy_workflows": {"a/b": "deploy.yml"}}, {"kind": "github",
+                                                                                     "deploys": "releases"}):
+        got = needs.probes("github", section, "token")
+        assert set(got) == set(needs.permissions("github", section, "token"))
+        assert all(path.startswith("/repos/{repo}") for path in got.values()), got
+    assert needs.probes("github", {"kind": "github"}, "token") == {
+        "metadata": "/repos/{repo}", "pull_requests": "/repos/{repo}/pulls", "contents": "/repos/{repo}/commits",
+        "issues": "/repos/{repo}/issues", "deployments": "/repos/{repo}/deployments"}
+
+
+def test_the_rows_a_page_lists_are_the_declaration_for_a_token():
+    rows = needs.rows("github", {"kind": "github", "writes": True}, "token")
+    assert [(r["name"], r["needs"]) for r in rows] == [
+        ("Metadata", "Read-only"), ("Pull requests", "Read and write"), ("Contents", "Read and write"),
+        ("Issues", "Read-only"), ("Deployments", "Read-only"), ("Commit statuses", "Read and write")]
+    assert "Checks" not in [r["name"] for r in rows]                 # an App's alone: a token cannot hold it
+
+
+def test_the_shared_read_names_each_refusal_by_permission_and_repository():
+    from mandately.adapters.http import HttpError, TransportError
+    asked = []
+
+    def get(path, params=None):
+        asked.append((path, params))
+        if path == "/repos/wx/web/deployments":
+            raise HttpError("GET", f"https://api.github.com{path}", 403, b'{"message": "Resource not accessible"}')
+        if path == "/repos/wx/api/issues":
+            raise TransportError("GET", f"https://api.github.com{path}", "timed out")
+        if path == "/repos/wx/web/issues":
+            raise HttpError("GET", f"https://api.github.com{path}", 403, b"rate limit", {"x-ratelimit-remaining": "0"})
+        return []
+    got = needs.tried(get, "github", {"kind": "github"}, {"wx/api": "main", "wx/web": "release/1"})
+    assert {k: v[0] for k, v in got.items()} == {"metadata": "ok", "pull_requests": "ok", "contents": "ok",
+                                                 "issues": "unread", "deployments": "missing"}
+    assert got["deployments"] == ("missing", "wx/web (HTTP 403)")
+    assert got["issues"][1].startswith("wx/api (")                   # no answer, then a rate limit: never missing
+    assert ("/repos/wx/api/deployments", {"per_page": 1}) in asked
+    with_writes = needs.tried(get, "github", {"kind": "github", "writes": True}, {"wx/api": "release/1"})
+    assert with_writes["statuses"] == ("ok", "")
+    assert ("/repos/wx/api/commits/release%2F1/statuses", {"per_page": 1}) in asked     # the branch, as one part
+
+
+def test_a_refused_call_names_its_permission_and_where_to_add_it():
+    import json
+    from mandately.adapters import github
+    from mandately.adapters.http import HttpError
+    from mandately.cli import watch
+    forbidden = HttpError("POST", "https://api.github.com/graphql", 200, json.dumps([{
+        "type": "FORBIDDEN", "path": ["repository", "deployments"],
+        "message": "Resource not accessible by personal access token"}]).encode())
+    assert github.refused(forbidden) == "graphql repository.deployments"
+    assert needs.refusal("github", "graphql repository.deployments") == ("deployments", "read")
+    rest = HttpError("GET", "https://api.github.com/repos/wx/api/issues/12/events", 403, b'{"message": "no"}')
+    assert github.refused(rest) == "GET /repos/wx/api/issues/12/events"
+    assert needs.refusal("github", "GET /repos/wx/api/issues/12/events") == ("issues", "read")
+    assert needs.refusal("github", "GET /repos/wx/api/compare/a...b") == ("contents", "read")
+    assert needs.refusal("github", "POST /repos/wx/api/statuses/abc") == ("statuses", "write")
+    assert needs.refusal("github", "GET /repos/wx/api/secret-scanning/alerts") is None
+    limited = HttpError("GET", "https://api.github.com/repos/wx/api/pulls", 403, b"rate limit",
+                        {"x-ratelimit-remaining": "0"})
+    assert github.refused(limited) is None and github.refused(RuntimeError("down")) is None
+    assert github.refused(HttpError("POST", "https://api.github.com/graphql", 200, b'[{"type": "NOT_FOUND"}]')) is None
+
+    class Forge:
+        app = None
+    assert watch._lacks(forbidden, Forge()) == (
+        "the GitHub token lacks Deployments: read, so GitHub refused graphql repository.deployments. On GitHub, open "
+        "the token in Settings, Developer settings, set Deployments: Read-only, and save it.")
+    Forge.app = object()
+    assert watch._lacks(forbidden, Forge()).endswith("set Deployments: Read-only, then accept the new permission on "
+                                                     "its installation.")
+    assert watch._lacks(limited, Forge()) is None

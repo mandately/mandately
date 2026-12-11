@@ -250,6 +250,7 @@ def _notify(policy, ledger, rules: Path) -> Iterator[dict]:
 
     from mandately.adapters.base import Notice
     from mandately.core import asks, incidents, mainline, metrics, notify, reactions, schema, spend
+    from mandately.core.lines import NOTICES, say
     path = Path(rules) / CONNECTIONS
     if not path.is_file():
         return
@@ -261,24 +262,23 @@ def _notify(policy, ledger, rules: Path) -> Iterator[dict]:
     for row in ledger.rows(kind="ask"):
         ref = row.refs[0].removeprefix("board:") if row.refs else None
         what = asks.wanted(str(row.data.get("needs") or row.owner or ""), row.data.get("replies"))
-        got.append((f"ask:{row.id}", "ask", f"{ref or 'An issue'} waits for {what}.", row.opened))
+        got.append((f"ask:{row.id}", "ask", say(NOTICES["ask"], {"ref": ref or "An issue", "what": what}), row.opened))
     main = {r.id for r in mainline.incidents(ledger)}
     for row in incidents.incidents(ledger):
         if row.id in main:
             continue
         d = row.data
-        said = ", ".join(x for x in (d.get("severity"), d.get("source")) if x)
-        text = f"Incident: {d.get('name') or d.get('key')} fired" + (f" ({said})" if said else "") + "."
-        smoke = " A smoke test: its issue closes itself." if d.get("smoke") else ""
+        said = {"name": d.get("name") or d.get("key"), "said": ", ".join(x for x in (d.get("severity"), d.get("source"))
+                                                                         if x), "smoke": d.get("smoke")}
         again = len(d.get("again") or [])
-        got.append((f"incident.opened:{row.id}:{again}", "incident.opened", text + smoke, row.opened))
+        got.append((f"incident.opened:{row.id}:{again}", "incident.opened", say(NOTICES["incident.opened"], said),
+                    row.opened))
         if d.get("cleared"):
-            got.append((f"incident.opened:{row.id}:{again}:cleared", "incident.opened", text + " It stopped again at "
-                        f"{notify._at(datetime.fromisoformat(d['cleared']))}." + smoke, row.opened))
+            got.append((f"incident.opened:{row.id}:{again}:cleared", "incident.opened",
+                        say(NOTICES["incident.opened"], said | {"cleared": d["cleared"]}), row.opened))
         if row.state == "resolved" or any(t.to_state == "resolved" for t in ledger.transitions(row.id)):
             got.append((f"incident.resolved:{row.id}:{again}", "incident.resolved",
-                        f"Resolved: {d.get('name') or d.get('key')} stopped firing" + (f" ({said})" if said else "")
-                        + ". Write the outcome on its issue, then close it.", row.updated))
+                        say(NOTICES["incident.resolved"], said), row.updated))
     for row in mainline.incidents(ledger):
         got.append((f"incident.opened:{row.id}:0", "incident.opened", notify.main_text(dc.replace(row, closed=None)),
                     row.opened))
@@ -286,8 +286,8 @@ def _notify(policy, ledger, rules: Path) -> Iterator[dict]:
             got.append((f"incident.resolved:{row.id}:0", "incident.resolved", notify.main_text(row), row.closed))
     for row in ledger.rows(kind="spend"):
         if row.state == "past_cap" or any(t.to_state == "past_cap" for t in ledger.transitions(row.id)):
-            got.append((f"budget.over_cap:{row.id}", "budget.over_cap", "Budget past its cap. " +
-                        spend.reading(row), row.updated))
+            got.append((f"budget.over_cap:{row.id}", "budget.over_cap",
+                        say(NOTICES["budget.over_cap"], {"reading": spend.reading(row)}), row.updated))
     runs: dict[str, list[Row]] = {}
     for o in ledger.rows(kind="run"):
         runs.setdefault(metrics.run_issue(o), []).append(o)
@@ -300,9 +300,8 @@ def _notify(policy, ledger, rules: Path) -> Iterator[dict]:
             began = reactions._started(item, trip["agent"], None, trip["at"], policy, runs.get(_key(item).upper(), []))
             n = sum(1 for o in began if window is None or o > trip["at"] - timedelta(minutes=window))
             got.append((f"run.loop:{_key(item)}:{trip['row']}:{trip['agent']}:{trip['at'].isoformat()}", "run.loop",
-                        f"{trip['name']} was started {n} times on {_key(item)} within {window} minutes, so "
-                        f"`{trip['row']}` stopped waking it there at {notify._at(trip['at'])}. Runs going were not "
-                        f"stopped: read what they did, then comment on {_key(item)} to let it wake again.", trip["at"]))
+                        say(NOTICES["run.loop"], {**trip, "runs": n, "issue": _key(item), "window_min": window}),
+                        trip["at"]))
     for record, kind, text, at in got:
         rule = notify.decide(Notice(key=record, kind=kind, text=text), conf.rules, conf.other_every_h)
         yield {"record": record, "at": at.isoformat(), "verdict": rule.route, "row": rule.why,
@@ -842,12 +841,101 @@ def _train_rows(policy, ledger, reactions, t: Transition) -> Iterator[dict]:
                        "verdict": f"{kind} {why}".strip(), "holds": {"event": event, "target": to}}
 
 
+class _Overlay:
+    """The copy as a decision at `at` read it (AsOf), with the rows of `kinds` and every mark kept apart in a ledger of
+    their own that starts empty: what a table that writes its own rows would have done, read again from the start."""
+
+    def __init__(self, ledger, kinds: tuple[str, ...]) -> None:
+        self.base, self.kinds, self.own, self.at = ledger, kinds, SQLiteLedger(), datetime.min.replace(tzinfo=timezone.utc)
+
+    def _seen(self) -> AsOf:
+        return AsOf(self.base, self.at)
+
+    def get(self, row_id: str) -> Row | None:
+        r = self.own.get(row_id) or self._seen().get(row_id)
+        return None if r is not None and r.kind in self.kinds and self.own.get(row_id) is None else r
+
+    def rows(self, kind: str | None = None, since: datetime | None = None, open_only: bool = False) -> Iterator[Row]:
+        if kind in self.kinds:
+            return self.own.rows(kind, since, open_only)
+        return (r for r in self._seen().rows(kind, since, open_only) if r.kind not in self.kinds)
+
+    def transitions(self, row_id: str | None = None, since: datetime | None = None) -> Iterator[Transition]:
+        return self.own.transitions(row_id, since) if row_id and self.own.get(row_id) is not None else \
+            self._seen().transitions(row_id, since)
+
+    def __getattr__(self, name: str):
+        return getattr(self.own, name)     # marks, cursors and every write: its own
+
+
+class _Files:
+    """A board that files issues and takes everything else, each filing kept: no issue it files ever closes."""
+    capabilities = frozenset({"issues"})
+
+    def __init__(self) -> None:
+        self.filed: list[dict] = []
+
+    def file_issue(self, title, description, project=None, assignee=None, metadata=None, parent=None, status=None):
+        self.filed.append({"title": title, "metadata": dict(metadata or {})})
+        return f"REPLAY-{len(self.filed)}"
+
+    def comment(self, ref, text, mention=()):
+        return ""
+
+    def move_issue(self, ref, status, unassign=False):
+        return None
+
+    def close_issue(self, ref, status=None):
+        return True
+
+
+REPEATS_DAYS = 30                       # the days the repeats reader reads, up to the copy's last record
+
+
+def _repeats(policy, ledger) -> Iterator[dict]:
+    """lifecycle.yml `repeats` (core.repeats `run`), read again from no request at all: every hour of the copy's last
+    REPEATS_DAYS days, as of that hour (`_Overlay`), with writes on and a board that files every request and closes
+    none, so each request this side's engine would file, once, by its `signature` (its class, STK-5238). The requests
+    the stack filed are not read: what is compared is which classes file, and when. A request that closes, and so a
+    round or a reopen, is not replayed: the copy has no board."""
+    from mandately.core import playbooks, repeats
+    end = max((t.at for t in ledger.transitions()), default=None)
+    if end is None:
+        return
+    mark = (policy.playbooks.marks if policy.playbooks else playbooks.MARKS)["signature"]
+    view, board, seen = _Overlay(ledger, (repeats.KIND,)), _Files(), 0
+    for h in range(REPEATS_DAYS * 24, -1, -1):
+        view.at = end - timedelta(hours=h)
+        repeats.run(board, policy, view, view.at, True)
+        for f in board.filed[seen:]:
+            sig = f["metadata"].get(mark) or f["title"]
+            yield {"record": sig, "at": view.at.isoformat(), "verdict": "file", "row": sig,
+                   "holds": {"title": f["title"]}}
+        seen = len(board.filed)
+
+
+def _stands(policy, ledger) -> Iterator[dict]:
+    """lifecycle.yml `change.stands` (core.open_changes `_why`, STK-5429): each change of the export with its number,
+    open or not, as Work > Pull requests says it at the export's last change, with the last ask that names it, open or
+    not: the sentence, whom it waits on, who clears it, the word, the rule and the round. The export holds none of the
+    Integrator's marks, so a passed change's checks read as the forge's words or as none, the same on both sides."""
+    from mandately.core import integrator, open_changes
+    marks, sets = open_changes.marks_of(ledger), integrator._land_sets(ledger)
+    asks = {str(a.data["change"]): a for a in ledger.rows(kind="ask") if a.data.get("change")}
+    for r in (r for r in ledger.rows(kind="land") if r.data.get("number") is not None):
+        c = open_changes.change(r, policy, ledger, marks, asks, sets, {})
+        yield {"record": r.id, "at": r.opened.isoformat(), "row": str(c["why"]), "holds": {},
+               "verdict": json.dumps({k: c[k] for k in ("says", "waits_on", "clears", "word", "rule", "round", "ci_how")},
+                                     default=_plain, sort_keys=True)}
+
+
 # A table's name -> its reader: (policy, ledger) -> one decision per record it reads.
 TABLES: dict[str, Callable] = {"loop": _loop, "shift": _shift, "ship": _ship, "notify": _notify, "trains": _trains,
                                "plan_checks": _plan_checks, "levers": _levers, "ship_ask": _ship_ask,
                                "box_hours": _box_hours, "reads": _reads,
                                "autogo": _autogo, "zoom": _zoom, "marks": _marks, "matchers": _matchers,
                                "thresholds": _thresholds, "waits": _waits, "reactions": _reactions,
+                               "repeats": _repeats, "stands": _stands,
                                **{t: _issue(t) for t in ("admission", "class", "auto_rule", "auto_candidate",
                                                          "expedite_ask")}}
 RULES = ("notify",)  # the readers that read the rules folder itself: a section outside core.policy `load`

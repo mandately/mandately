@@ -65,7 +65,6 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta
-from http import HTTPStatus
 
 from mandately.cli import page
 from mandately.core import appetite, control, flow_reads, metrics, phases, reads, selection
@@ -188,24 +187,6 @@ def in_states(ledger: Ledger) -> dict[str, dict[str, int]]:
     return reads.memo(ledger, ("flows", "in_states"), make)
 
 
-# --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Flows > Issues as the page keeps it (core.reads), with the control issue: the watch week's decisions."""
-    return "flows", lambda snap, now: data(policy, snap, pg.register(), now, pg.control(snap))
-
-
-def api_flows(call) -> dict:
-    """GET /api/flows: each playbook phase's last 14 days, read from the ledger (`data`), with what the rules would have
-    decided while the control issue's `watch` stands, so it is read with the control issue."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Each phase's last 14 days are on your stack's page, which reads your ledger. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        return call.served(led, kept(pg, policy), page.read_with(policy, pg.control(led)))
-
-
 # --- what it changes (STK-4066) --------------------------------------------------------------------------------------
 PB, LC, ROW, NAMED = "playbooks.yml", "lifecycle.yml", "[]", "*"
 BLOCKS = ("request", "build", "run", "step")    # lifecycle.yml's blocks the lifecycle editor edits
@@ -270,6 +251,13 @@ FILES_ONLY = {
     (LC, "holders"): TABLE, (LC, "adoption"): TABLE,
 }
 
+# /api/flows: each playbook phase's last 14 days, read from the ledger (`data`), with what the rules would have decided
+# while the control issue's `watch` stands, so it is read with the control issue.
 SCREEN = page.Screen("flows", paths={"flow:request": "/flows/issues", "flow:request:advanced": "/flows/issues/advanced"},
-                     views=("flow:request", "flow:request-today"), get={"/api/flows": api_flows},
-                     kept=(page.Kept(kept, "/api/flows", control=True),), fields=FIELDS, files_only=FILES_ONLY)
+                     views=("flow:request", "flow:request-today"),
+                     kept=(page.Kept(route="/api/flows", key="flows", control=True,
+                                     refused="Each phase's last 14 days are on your stack's page, which reads your "
+                                             "ledger. Here, mand admin shows your rules only.",
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.register(), now,
+                                                                                pg.control(snap))),),
+                     fields=FIELDS, files_only=FILES_ONLY)

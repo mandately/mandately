@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { READ_ONLY, useShownSession } from "@/lib/rights";
 import { Button } from "./controls";
 import { Hint, InlineConfirm, Status, type Hooks } from "./parts";
+import { OutLink } from "./link";
 
 /** A file's draft entry, as /api/setting and the file page make it (cli/admin.py `_pull_request`). */
 export type Entry = { path: string; hash?: string | null; delete?: boolean; skill?: boolean; folder?: string } & Record<string, unknown>;
@@ -77,7 +78,7 @@ export function PrOpened({ r }: { r: Opened }) {
   return (
     <p className="posted m-0 text-small text-accent" role="status" data-pr-opened={r.pull_request || ""}>
       Opened {r.pull_request || "the pull request"}: {r.title}. {r.held ? "It waits for the owner's go." : "The merge check decides the merge."}{" "}
-      {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">Open the pull request</a> : null}
+      {r.url ? <OutLink href={r.url}>Open the pull request</OutLink> : null}
     </p>
   );
 }

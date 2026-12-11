@@ -83,7 +83,7 @@ against the pot.
 | `fixture` | a shell command that makes the rows the check needs, such as a seed script. It runs before `verify` and before the `shots`, and a fixture that fails fails the check |
 | `recheck` | any value: change it to check the same commit again |
 | `verify_timeout` | seconds `verify` may run, up to 3,600; 1,500 unless you say otherwise |
-| `verify_with` | the issues whose check this one runs too, as keys separated by commas, such as `WX-12, WX-15`. Each runs its own `fixture` and `verify` after this issue's, and its `verify_timeout` adds to one limit for the whole check, up to 10,800 seconds. When a filing asks for several issues' checks at once, the 10,800 seconds is counted across all of them, not per check, and checks with the same command count it once (the `check` part of [What a filing names](who-starts-first.md#what-a-filing-names)) |
+| `verify_with` | the issues whose check this one runs too, as keys separated by commas, such as `WX-12, WX-15`. Each runs its own `fixture` and `verify` after this issue's, and its `verify_timeout` adds to one limit for the whole check, up to 10,800 seconds. When a filing asks for several issues' checks at once, the 10,800 seconds is counted across all of them, not per check, from the parts its own check runs, those a [`cloud.parts`](#checks-a-path-runs) row runs on its files included, and checks with the same command count it once (the `check` part of [What a filing names](who-starts-first.md#what-a-filing-names)) |
 
 A check is a list of parts, each named by its issue: this issue's own `fixture` and `verify`, then those of each issue
 `verify_with` names, and the issues those name in turn. The parts run one after another, so the whole check may run the
@@ -174,7 +174,7 @@ commit, or give `recheck` a new value. A check cannot run when:
 - the compose file asks for something a box cannot have, or something the template cannot read (below);
 - on a box made from your own image, `setup` failed or ran past its time. The issue's line carries the last 20 lines
   of its output, with credentials removed;
-- with `merged: true`, the pull request does not merge onto its base branch;
+- with `merged: true`, the pull request does not merge onto its base branch. This one gets a single try (below);
 - the box did not boot within 15 minutes;
 - your services never become healthy;
 - the check ran past its time: each step's limit, and 5 minutes more;
@@ -183,6 +183,13 @@ commit, or give `recheck` a new value. A check cannot run when:
   `carry: false`. The issue gets one line saying so, and the new commit is checked instead;
 - Mandately itself hit an error while checking that pull request. The watch's pass names it too, and goes on with
   every other pull request and every delete.
+
+A pull request in conflict with its base branch gets one try for each commit, as another try cannot fix a conflict.
+The issue's line names the files that conflict. Mandately then opens the recovery job a merge in conflict gets: it
+wakes the agent of the role that may `build` on the issue, with those files and the issue's consent scope (read
+[Landing](landing.md)). That happens once for each commit. The commit that
+resolves the conflict is checked like any new commit, with no `recheck`. A person's own pull request stays theirs:
+nobody is woken.
 
 ### A failed check that runs again
 

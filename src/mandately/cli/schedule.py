@@ -52,38 +52,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mandately.cli.common import Ending, _and, _ledger, _out, _root, _rules, _state
+from mandately.cli.common import Ending, _and, _fetch_warning, _ledger, _out, _root, _rules, _state
 from mandately.cli import local
 from mandately.cli.local import CliError
 
-SCHEDULERS = ("queue", "hatchet")
-ACTIONS = ("install", "remove")
 SESSION = "mandately"                   # the tmux session `install` starts
 WORKER = "mandately-hatchet-worker.service"     # the user service `install --with hatchet` writes
 HATCHET = "hatchet"
 OUTSIDE_AFTER = 30                      # seconds after a due time an `outside` job's own timer runs it
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("schedule")
-    p.add_argument("action", nargs="?", choices=ACTIONS,
-                   help="install: keep the jobs running on this machine, with systemd timers or in tmux, or with "
-                        "--with hatchet a Hatchet worker as a systemd service or in tmux; remove: stop them and remove "
-                        "what install made")
-    p.add_argument("--tmux", action="store_true", help="with install: run the jobs in tmux, even where systemd runs")
-    p.add_argument("--once", action="store_true", help="run the jobs that are due now, then stop")
-    p.add_argument("--only", metavar="JOB", help="run this one job now, for its latest due time, then stop: what an "
-                                                  "`outside` job's own timer runs")
-    p.add_argument("--again", action="store_true", help="with --only: run it again when its last run, for that due "
-                                                         "time, failed or had nothing to do; the new run replaces it")
-    p.add_argument("--list", action="store_true", help="list the jobs, their last and next runs; runs nothing")
-    p.add_argument("--take", action="store_true",
-                   help="on Mandately's stack: run once the Run now that waits on a job the stack runs itself (the "
-                        "baseline's), and say this service takes them: what the stack's baseline loop runs each minute")
-    p.add_argument("--with", dest="scheduler", choices=SCHEDULERS, default="queue",
-                   help="queue: this machine runs the jobs, with nothing else installed (default); hatchet: Hatchet "
-                        "runs them, with mandately[hatchet] installed")
-    rules_opts(p)
 
 
 def job_runner(root: Path):
@@ -821,15 +797,18 @@ def _changed(args, root: Path, jobs):
     """What a running Hatchet worker asks after a run (adapters/hatchet.py `restart_if_changed`): what changed since it
     started with `jobs`, in words, or None. A job added, removed or changed in the schedule merged on main (the stack's
     own left out, as at the start), or its own loop's code; a schedule that does not read now (a mistake, git not
-    answering) keeps what runs."""
-    from mandately.core import queue
+    answering) keeps what runs. It reads schedule.yml alone: the other rules files would be read by the code the worker
+    started with, which refuses a key added since (STK-5258: from 5 December 2026 its loader refused lifecycle.yml's
+    `train_fixed`, so `lean-docker`, merged at 17:30 on 6 December, waited 3 hours for a change to the worker's own
+    code)."""
+    from mandately.core import queue, schedule
     was, code = {j.name: queue.shape(j) for j in queue.runnable(jobs)}, _code()
 
     def changed() -> str | None:
         if _code() != code:
             return "its own code changed"
         try:
-            now = _jobs(args, root)
+            now = schedule.load(local.rules_dir(root, args.unmerged, _state(args, root) / "rules", True, _fetch_warning))
         except Exception:  # noqa: BLE001 - a schedule that does not read now: the worker runs what it has
             return None
         mine = [j for j in now if j.name not in stack_jobs(now)]

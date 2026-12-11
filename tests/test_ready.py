@@ -35,7 +35,11 @@ BOARD = {"/api/workspaces": [{"id": WS, "slug": "wexby", "issue_prefix": "WX"}],
 GIT = {"/repos/wexby/api": {"default_branch": "main", "permissions": {"push": False}},
        "/installation/repositories": {"total_count": 1, "repositories": [{"full_name": "wexby/api"}]},
        "/repos/wexby/api/rules/branches/main": [{"type": "required_status_checks", "parameters": {
-           "required_status_checks": [{"context": "mandately/merge-check"}]}}]}
+           "required_status_checks": [{"context": "mandately/merge-check"}]}}],
+       # one read a permission, as mand ready reads a fine-grained token's (needs.tried, STK-5447)
+       **{f"/repos/wexby/api/{p}": [] for p in ("commits", "pulls", "issues", "deployments", "commits/main/statuses",
+                                                "releases")},
+       "/repos/wexby/api/actions/workflows": {"total_count": 0, "workflows": []}}
 
 
 class Errors(Fake):
@@ -148,8 +152,8 @@ def test_a_team_in_its_watch_week_has_nothing_missing(team, tmp_path):
     rules(team)
     pieces = ready.check(team, tmp_path / "state", env(tmp_path))
     assert [p.key for p in pieces] == ORDER                          # the install guide's order
-    assert states(pieces) == {**{k: "ok" for k in ORDER}, "statuses": "later", "protection": "later",
-                              "permissions": "unread"}       # a token that shows no scopes (STK-3224)
+    assert states(pieces) == {**{k: "ok" for k in ORDER}, "statuses": "later", "protection": "later"}
+    # a token that shows no scopes, read with for each permission (STK-5447)
     by = {p.key: p for p in pieces}
     assert by["multica"].detail == ("workspace wexby on board.example, signed in as mandately@wexby.test with the "
                                     "multica sign-in")
@@ -248,7 +252,7 @@ def test_each_missing_piece_names_its_fix(team, tmp_path):
     # STK-3970: the one command a fix runs, for the screens' Copy the fix; none where the fix is more than one
     assert {k: p.command for k, p in by.items() if p.fix} == {
         "account": "", "daemon": "multica daemon start", "path": "", "push": "", "fetch": "", "tools": "",
-        "schedule": "mand schedule install", "zones": "", "permissions": ""}
+        "schedule": "mand schedule install", "zones": ""}             # the token reads each permission: no fix
     assert "  note     The Mandately account: a member of the workspace" in out
 
 
@@ -451,6 +455,21 @@ def test_a_fixs_command_is_one_its_words_name_and_a_fix_of_other_shapes_has_none
     assert {fix: ready._run_alone(fix) for fix in said} == said
     assert all(c in fix for fix, c in said.items())
     assert ready._no_git(None, "mandately", "connections.env")[2] == "mand up"
+
+
+def test_each_end_ready_names_is_a_row_with_its_pieces_label():
+    """STK-5433: a piece's words are rows (core.setup_check `PIECE_ENDS`, `PIECE_WORDS`; its fix core.lines `READY`),
+    and cli/ready.py names the row it picks: a name no table holds would fail only on the arm that picks it, which a
+    case may not reach. Each end's piece has its label, and each fix is an end's or one a piece's code picks."""
+    import re
+    from mandately.core import lines, setup_check
+    tables = set(setup_check.PIECE_ENDS) | set(setup_check.PIECE_WORDS) | set(lines.READY)
+    pieces = "|".join(setup_check.PIECE_LABELS)
+    named = set(re.findall(rf'"((?:{pieces}|source|kept|proof|signins|writes):[a-z_]+)"',
+                           Path(ready.__file__).read_text()))
+    assert named and named - tables == set()
+    assert {end.split(":")[0] for end in setup_check.PIECE_ENDS} <= set(setup_check.PIECE_LABELS)
+    assert {row[0] for row in setup_check.PIECE_ENDS.values()} <= set(ready.LABELS)
 
 
 @pytest.mark.parametrize("status", [502, 429, None])
@@ -657,15 +676,15 @@ def test_the_sign_in_is_proven_by_one_short_turn_in_the_daemons_environment(team
     refused = {p.key: p for p in ready.check(team, tmp_path / "state", env(
         tmp_path, daemon_env={"CLAUDE_CODE_OAUTH_TOKEN": TOKEN},
         turn=lambda environ: (False, "Failed to authenticate. API Error: 401 Invalid bearer token")))}["signin"]
-    assert refused.state == "missing" and refused.fix == ready.SIGN_IN
+    assert refused.state == "missing" and refused.fix == ready.READY["signin:refused"]
     assert refused.detail == ("Claude refused the daemon's sign-in (Failed to authenticate. API Error: 401 Invalid "
                               "bearer token), so your agents' runs fail")
     keyed = {p.key: p for p in ready.check(team, tmp_path / "state", env(
         tmp_path, daemon_env={"ANTHROPIC_API_KEY": KEY}, turn=lambda environ: (False, "Invalid API key")))}["signin"]
-    assert keyed.state == "missing" and keyed.fix == ready.API_KEY
+    assert keyed.state == "missing" and keyed.fix == ready.READY["signin:keyed"]
     quiet = {p.key: p for p in ready.check(team, tmp_path / "state", env(
         tmp_path, turn=lambda environ: (None, "Claude Code gave no answer in 120 seconds")))}["signin"]
-    assert quiet.state == "unread" and quiet.fix == ready.BY_HAND_SIGNIN and "120 seconds" in quiet.detail
+    assert quiet.state == "unread" and quiet.fix == ready.READY["signin:by_hand"] and "120 seconds" in quiet.detail
 
 
 def test_the_turn_reads_claude_codes_answer_and_says_why_without_the_token(tmp_path):
@@ -857,16 +876,51 @@ def test_with_writes_on_the_app_also_needs_what_it_writes_with(team, tmp_path):
     assert off["permissions"].fix.startswith("On GitHub, open the App's settings and check Metadata: Read-only, ")
 
 
-def test_a_token_is_ok_only_when_its_scopes_hold_every_permission(team, tmp_path):
+def test_a_token_is_ok_when_its_scopes_or_its_reads_hold_every_permission(team, tmp_path):
     rules(team)
     classic = {p.key: p for p in ready.check(team, tmp_path / "state", env(
         tmp_path, git_headers={"/repos/wexby/api": {"x-oauth-scopes": "repo, read:org"}}))}["permissions"]
     assert classic.state == "ok"
     fine = {p.key: p for p in ready.check(team, tmp_path / "state", env(tmp_path))}["permissions"]
-    assert (fine.state, fine.detail) == ("unread", "GitHub does not show a fine-grained token's permissions")
-    assert fine.fix == ("On GitHub, open the token in Settings, Developer settings, and check it has Metadata: "
-                        "Read-only, Pull requests: Read-only, Contents: Read-only, Issues: Read-only and Deployments: "
-                        "Read-only.")
+    assert (fine.state, fine.detail) == ("ok", "the token reads with each permission the git connection uses: "
+                                               "Metadata: read, Pull requests: read, Contents: read, Issues: read and "
+                                               "Deployments: read")
+
+
+def test_a_token_without_deployments_is_missing_it_with_where_to_add_it(team, tmp_path):
+    """STK-5447: the rehearsal's fine-grained token had no Deployments. Every pass failed on GraphQL
+    `repository.deployments` while `mand ready` and `mand start` said nothing was missing."""
+    rules(team)
+    pieces = ready.check(team, tmp_path / "state", env(tmp_path, git_errors={
+        "/repos/wexby/api/deployments": (403, "Resource not accessible by personal access token")}))
+    got = {p.key: p for p in pieces}["permissions"]
+    assert (got.state, got.detail) == ("missing", "the token lacks Deployments: read, which the git connection uses: "
+                                                  "GitHub refused a read of it in wexby/api (HTTP 403), so each pass "
+                                                  "that needs it fails")
+    assert got.fix == "On GitHub, open the token in Settings, Developer settings, set Deployments: Read-only, and save it."
+    assert not ready.text(pieces).endswith("Nothing is missing.")
+    p = team / ".mandately" / "connections.yml"                       # with releases as deploys, it needs none
+    p.write_text(p.read_text().replace("repos: [wexby/api]\n", "repos: [wexby/api]\n  deploys: releases\n"))
+    merge(team)
+    assert {p.key: p for p in ready.check(team, tmp_path / "state", env(tmp_path, git_errors={
+        "/repos/wexby/api/deployments": (403, "Resource not accessible")}))}["permissions"].state == "ok"
+
+
+def test_a_token_that_reads_but_needs_a_write_lists_the_writes_to_check(team, tmp_path):
+    rules(team, git_writes=True)
+    got = {p.key: p for p in ready.check(team, tmp_path / "state", env(tmp_path, git=PINNED))}["permissions"]
+    assert got.state == "unread" and got.detail.endswith("; GitHub does not show a fine-grained token's write access")
+    assert got.fix == ("On GitHub, open the token in Settings, Developer settings, and check it has Pull requests: "
+                       "Read and write, Contents: Read and write and Commit statuses: Read and write.")
+    lacking = {p.key: p for p in ready.check(team, tmp_path / "state", env(tmp_path, git=PINNED, git_errors={
+        "/repos/wexby/api/issues": (403, "Resource not accessible by personal access token"),
+        "/repos/wexby/api/commits/main/statuses": (403, "Resource not accessible by personal access token")}))}[
+        "permissions"]
+    assert lacking.state == "missing" and lacking.detail.startswith(
+        "the token lacks Issues: read and Commit statuses: write, which the git connection uses: GitHub refused a "
+        "read of each in wexby/api (HTTP 403)")
+    assert lacking.fix == ("On GitHub, open the token in Settings, Developer settings, set Issues: Read-only and "
+                           "Commit statuses: Read and write, and save it.")
 
 
 def two_repos(repo: Path) -> None:
@@ -884,7 +938,7 @@ def test_a_repository_the_apps_installation_does_not_cover_is_missing_by_name(te
     by = {p.key: p for p in ready.check(team, tmp_path / "state", env(tmp_path, app=7, app_perms=GRANTED, git=web))}
     assert (by["github"].state, by["github"].detail) == ("missing", "Mandately's GitHub App is not installed on "
                                                                     "wexby/web, so the watch cannot read it")
-    assert by["github"].fix == ready.APP_FIX.format(repo="wexby/web")
+    assert by["github"].fix == ready.say(ready.READY["github:app_unconnected"], {"repo": "wexby/web"})
     assert "Add wexby/web under Repository access" in by["github"].fix
     assert by["statuses"].state == "skipped" and by["permissions"].state == "skipped"
     both = {**web, "/installation/repositories": {"repositories": [{"full_name": "Wexby/API"},
@@ -1133,7 +1187,7 @@ def test_a_job_whose_last_run_is_older_than_twice_its_cadence_is_missing_with_it
     led = local.open_ledger(state)
     last = schedule_cli._last(queue.runs(led)["report"])
     led.db.close()
-    assert by["schedule"].state == "missing" and by["schedule"].fix == ready.LATE_JOBS
+    assert by["schedule"].state == "missing" and by["schedule"].fix == ready.READY["schedule:ledger_late"]
     assert by["schedule"].detail == (f"the jobs' last runs on the ledger: {len(counted) - 1} of {len(counted)} ran "
                                      f"on time; late or failed: report ({last})")
     assert last.startswith("done ")

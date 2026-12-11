@@ -29,6 +29,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from mandately.core import said
+
 QUIET = 0.25                    # seconds a pass waits after the first signal, for the rest of its burst
 SKEW = timedelta(seconds=60)    # a signal this long before an event's time still names it: the board's clock and ours
 WINDOW = timedelta(hours=24)    # the missed changes the mark keeps, and core.health counts
@@ -99,7 +101,7 @@ def keep(ledger, wake: Wake | None, read, after: datetime | None, now: datetime)
     pass found. Nothing without a stream."""
     if wake is None:
         return 0
-    before = _read(ledger.marks(MARK).get(MARK))
+    before = said._read(ledger.marks(MARK).get(MARK)) or {}
     kept = [m for m in before.get("missed") or [] if datetime.fromisoformat(m["at"]) >= now - WINDOW]
     up = wake.up
     new = [{"ref": e.ref, "kind": e.kind, "at": e.at.isoformat()} for e in read
@@ -113,16 +115,8 @@ def keep(ledger, wake: Wake | None, read, after: datetime | None, now: datetime)
 
 def missed(ledger, now: datetime) -> list[dict]:
     """The board's changes the stream missed within WINDOW of `now`, oldest first: {ref, kind, at}."""
-    return [m for m in _read(ledger.marks(MARK).get(MARK)).get("missed") or []
+    return [m for m in (said._read(ledger.marks(MARK).get(MARK)) or {}).get("missed") or []
             if datetime.fromisoformat(m["at"]) >= now - WINDOW]
-
-
-def _read(raw: str | None) -> dict:
-    try:
-        got = json.loads(raw) if raw else {}
-    except ValueError:
-        return {}
-    return got if isinstance(got, dict) else {}
 
 
 def nudge(state: Path | None) -> None:

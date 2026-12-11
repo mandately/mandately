@@ -14,8 +14,7 @@ import { SettingCompany } from "./setting";
 
 /** One stage's card: the Detail's head (its kind, its name, a line on what it is, the files it reads), its columns and
  *  what spans them. */
-export type StageCard = { kind: string; name: string; about?: React.ReactNode; files?: readonly string[];
-  cols: readonly React.ReactNode[]; wide?: React.ReactNode };
+export type StageCard = React.ComponentProps<typeof Detail>;
 /** One tab: its words and hooks, its card, and what follows the card (or, with no card, the tab's sections). */
 export type Stage = { value: string; label: string; hooks?: Hooks; card?: StageCard; more?: React.ReactNode };
 /** The arrows: one path, or the main one and the states beside it (`mini`); a step never picks, so none is `on`. */

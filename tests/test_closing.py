@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from mandately.adapters.base import WritesOff
-from mandately.core import checks, closing, phases, plans, watch
+from mandately.core import asks, checks, closing, phases, plans, watch
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core.policy import Writes, load
 from mandately.evidence import chain
 from fake_http import board as multica_board, issue, multica_routes
@@ -365,7 +365,7 @@ def test_a_plan_item_whose_change_merged_closes_then_its_request(pol):
     assert [i.key for i in plans.items(led.get("board:WX-1"))] == ["WX-7", "WX-8"]
     run(pol, led, board, forge, 30)
     assert board.moved == ["WX-7", "WX-9"]               # WX-1's own change does not finish it
-    assert not closing.finishes(led.get("board:WX-1"), closing._Index(pol, led))
+    assert closing.left(led.get("board:WX-1"), closing._Index(pol, led))
     fl += change(44, "WX-8", 41, 50)
     run(pol, led, board, forge, 60)
     run(pol, led, board, forge, 180)
@@ -672,3 +672,61 @@ def test_multica_close_issue_needs_writes_and_a_done_status():
         multica_board({**multica_routes(), "/api/issue-statuses": STATUSES})[0].close_issue("WX-3")
     b, fake = multica_board(multica_routes(), writes=True)      # todo and in_review only
     assert b.close_issue("WX-3") is False and fake.sent == []
+
+
+@pytest.mark.parametrize("word", ["changes", "ok"])
+def test_stk_5295_a_request_whose_ask_is_answered_waits_out_its_quiet_time_whatever_the_word(pol, word):
+    """STK-5129 on 2026-12-09: every item closed, held only by an open test ask; a person's `changes: ...` at 07:52:28Z
+    closed the ask, and the request closed 7 s later, before the Conductor's run the reply woke had started, so the
+    points had no open request to be sorted under. The reply closes the ask in the pass that reads it, and the ask's own
+    issue closes on the board only after (core.inboxes), so the quiet time read no close. The control plane held a
+    request whose last child just closed for its whole 2 h clock, ask issues included (cp/closing.py:46 `QUIET`,
+    :276-283)."""
+    tl = [ev("issue.created", 0, "r1", "WX-1", status="in_progress", impact="D", title="The export"),
+          item(1, "WX-7", "WX-1"), plan(3, "WX-1", "WX-7")]
+    board, forge, led = Board(tl), Forge(change(41, "WX-7", 10, 20)), SQLiteLedger()
+    run(pol, led, board, forge, 5, first=True)
+    led.put(Row(id="board:WX-1/asks/c-ask", kind="ask", state="open", opened=mins(25), updated=mins(25),
+                refs=["board:WX-1", "board:WX-5"], data={"child": "WX-5", "asks_for": "test"}))
+    for n in (30, 160):
+        run(pol, led, board, forge, n)
+    assert board.moved == ["WX-7"] and closing.holding(led.get("board:WX-1"), closing._Index(pol, led, mins(160))) \
+        == ["an ask on it is open"]                                 # its item closed 140 min ago: only the ask holds
+    asks.answered(led.get("board:WX-1/asks/c-ask"), Transition(
+        "board:WX-1", mins(170), "in_progress", ANN.id, "person", event="c-reply", verdict="record",
+        rule=f"command.{word}"), led)
+    run(pol, led, board, forge, 170)                                # the pass that reads the reply
+    assert board.moved == ["WX-7"] and closes(led, "WX-1") == []
+    assert closing._quiet(led.get("board:WX-1"), closing._Index(pol, led, mins(200))) == [
+        "an ask on it was answered 30 min ago, and 120 min after an answer more of its work may still be filed"]
+    run(pol, led, board, forge, 285)                                # inside quiet_min after the answer
+    assert board.moved == ["WX-7"] and closes(led, "WX-1") == []
+    run(pol, led, board, forge, 291)                                # past it, with nothing filed: it closes
+    assert board.moved == ["WX-7", "WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.REQUEST]
+
+
+def test_stk_5295_a_request_planned_onto_itself_waits_out_its_quiet_time_after_an_answer_too(pol):
+    """The review's finding 1: work planned onto itself counts its own merge, not its items, so an answer on its ask
+    counted nothing there. Held past its merge's quiet time by a step, it closed in the pass that read a `changes`
+    on its ask, once the step closed too."""
+    tl = [ev("issue.created", 0, "r1", "WX-1", status="in_progress", impact="D", title="The export"),
+          plan(3, "WX-1", "WX-1"),
+          ev("step.opened", 8, "s1", "WX-4", step_id="WX-4", request="WX-1", person=ANN.id, what="Run the check")]
+    board, forge, led = Board(tl), Forge(change(42, "WX-1", 10, 20)), SQLiteLedger()
+    for n in (5, 21, 160):
+        run(pol, led, board, forge, n, first=n == 5)
+    led.put(Row(id="board:WX-1/asks/c-ask", kind="ask", state="open", opened=mins(25), updated=mins(25),
+                refs=["board:WX-1", "board:WX-5"], data={"child": "WX-5", "asks_for": "test"}))
+    assert board.moved == [] and closing._quiet(led.get("board:WX-1"), closing._Index(pol, led, mins(160))) == []
+    tl.append(ev("step.closed", 169, "s2", "WX-4", step_id="WX-4", request="WX-1", result="ok"))
+    asks.answered(led.get("board:WX-1/asks/c-ask"), Transition(
+        "board:WX-1", mins(170), "in_progress", ANN.id, "person", event="c-reply", verdict="record",
+        rule="command.changes"), led)
+    run(pol, led, board, forge, 170)                                # the step closed and the reply read: both lift
+    assert board.moved == [] and closes(led, "WX-1") == []
+    assert closing._quiet(led.get("board:WX-1"), closing._Index(pol, led, mins(200))) == [
+        "an ask on it was answered 30 min ago, and 120 min after an answer more of its work may still be filed"]
+    run(pol, led, board, forge, 285)                                # inside quiet_min after the answer
+    assert board.moved == [] and closes(led, "WX-1") == []
+    run(pol, led, board, forge, 291)
+    assert board.moved == ["WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.ITEM]

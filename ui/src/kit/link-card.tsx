@@ -7,7 +7,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { InLink } from "@/lib/in-link";
 import { DrawerLink, type DrawerAt } from "./drawer";
-import { useInApp } from "./link";
+import { OutLink, useInApp } from "./link";
 import type { Hooks } from "./parts";
 
 const LOOK = "link-card grid min-w-0 content-start gap-inline rounded-card border border-solid border-border bg-card p-card text-text no-underline";
@@ -36,7 +36,7 @@ export function LinkCard({ to, href, drawer, item, off, on, quiet, className, ch
   const goes = !off && (to !== undefined || href !== undefined || (drawer !== undefined && item !== undefined));
   const look = cn(LOOK, goes && GOES, on && "on border-accent", quiet && "quiet text-muted", off && "off", className);
   if (goes && to !== undefined) return <InApp to={to} className={look} {...rest}>{children}</InApp>;
-  if (goes && href !== undefined) return <a href={href} target="_blank" rel="noopener noreferrer" className={look} {...rest}>{children}</a>;
+  if (goes && href !== undefined) return <OutLink href={href} className={look} {...rest}>{children}</OutLink>;
   if (goes && drawer && item !== undefined) return <DrawerLink drawer={drawer} item={item} className={look} {...rest}>{children}</DrawerLink>;
   return <div className={look} aria-disabled={off ? "true" : undefined} {...rest}>{children}</div>;
 }

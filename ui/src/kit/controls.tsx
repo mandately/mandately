@@ -177,6 +177,15 @@ export type SegOption<T extends string> = readonly [T, string] | readonly [T, st
 /** One choice of a few, side by side: today's `seg`, a radiogroup of buttons with role radio and `aria-checked`
  *  (tests read the attribute: a native radio has none). Arrow keys move the choice, one tab stop for the group. An
  *  option switched off on its own is drawn and announced as off, and the arrow keys pass over it; the rest stay. */
+/** A tablist's arrow keys on item `i` of `n`: the next item the arrow points to that `may` take it, round from the end,
+ *  handed to `go`; any other key does nothing. */
+export function arrowTo(e: React.KeyboardEvent, i: number, n: number, go: (j: number) => void, may = (_j: number) => true) {
+  const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+  if (!by) return;
+  e.preventDefault();
+  for (let j = (i + by + n) % n; j !== i; j = (j + by + n) % n) if (may(j)) return go(j);
+}
+
 export function Segmented<T extends string>({ options, value, onPick, label, disabled, readOnly, className, demo, opens }: {
   options: readonly SegOption<T>[]; value: T | null | undefined; onPick?: (v: T) => void; label: string;
   disabled?: boolean; readOnly?: boolean; className?: string; demo?: string;
@@ -188,17 +197,8 @@ export function Segmented<T extends string>({ options, value, onPick, label, dis
   const off = (i: number) => !!disabled || opts[i].disabled;
   const chosen = opts.findIndex((o) => o.value === value);
   const at = chosen >= 0 && !off(chosen) ? chosen : Math.max(0, opts.findIndex((_, i) => !off(i)));   // the tab stop
-  const move = (e: React.KeyboardEvent, i: number) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!step || readOnly) return;
-    e.preventDefault();
-    for (let j = (i + step + opts.length) % opts.length; j !== i; j = (j + step + opts.length) % opts.length) {
-      if (off(j)) continue;
-      refs.current[j]?.focus();
-      onPick?.(opts[j].value);
-      return;
-    }
-  };
+  const move = (e: React.KeyboardEvent, i: number) => readOnly || arrowTo(e, i, opts.length, (j) => { refs.current[j]?.focus(); onPick?.(opts[j].value); },
+    (j) => !off(j));
   return (
     <div role="radiogroup" aria-label={label} aria-readonly={readOnly || undefined} aria-disabled={disabled || undefined}
       data-read-only={readOnly ? "" : undefined}

@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mandately.core import (checks, cracks, health, lander, needs_you, policy, roles, steps, timeouts, wait_kinds,
-                            waits, words)
+from mandately.core import (checks, cracks, health, lander, needs_you, policy, repeats, roles, steps, timeouts,
+                            wait_kinds, waits, words)
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core import lines as core_lines
 from test_headline_health import ANN, pol, rules  # noqa: F401 - `pol`, `rules` are fixtures
@@ -41,6 +41,18 @@ def found(pol, led, kind: str) -> list[dict]:
     if f is not None:
         assert ": " in core_lines.health_line(f, NOW, 24)       # its line reads
     return f.data["items"] if f is not None else []
+
+
+def held(pol, led) -> list[dict]:
+    """`machine_held`'s items and `stuck`'s: work machine_held counts that nothing it names holds is stuck's since
+    STK-5240."""
+    return found(pol, led, "machine_held") + found(pol, led, "stuck")
+
+
+def nameless(rid: str, state: str, since: datetime) -> dict:
+    """`stuck`'s item for work machine_held counts that nothing it names holds (STK-5240)."""
+    return {"row": rid, "since": since.isoformat(),
+            "blocks": [f"nothing it names holds it, and it stood still in `{state}` with no run on it"]}
 
 
 # --- the cases of 2026-12-01 ------------------------------------------------------------------------------------------
@@ -397,14 +409,175 @@ def test_case_7_a_word_from_the_page_no_pass_took(pol):
 
 
 # --- the control plane's cp-invariants (1f1b912d^:cp/steps/invariants.py) ---------------------------------------------
-def test_after_ancestor_an_after_that_names_work_above_it(pol):
+def test_stuck_a_wait_or_after_that_names_the_work_or_work_above_it(pol):
+    """STK-5216's `after` named its parent STK-5214, the Doctor's wait held it, and both stood still five hours
+    (STK-5240). Such a wait never ends: core.waits reads it as nothing, and `stuck` names it to be taken out. The
+    `after` half was the control plane's `after_ancestor` (invariants.py:1045-1062)."""
     led = SQLiteLedger()
     issue(led, "WX-1")
     issue(led, "WX-2", parent="WX-1", md={"after": "WX-1, WX-7"})
     issue(led, "WX-7")
-    assert found(pol, led, "after_ancestor") == [{"row": "board:WX-2", "names": ["WX-1"]}]
+    issue(led, "WX-3", parent="WX-1", md={"waiting_on": "WX-1's merge"}, wait_since=ago(4).isoformat())
+    issue(led, "WX-4", md={"waiting_on": "Ann, on WX-1"})                   # a person: it stands, WX-1 its context
+    wait = "itself or work above it, open while it is, so Mandately reads that wait as nothing: take it out"
+    assert found(pol, led, "stuck") == [{"row": "board:WX-2", "since": ago(10).isoformat(),
+                                         "blocks": [f"its wait names WX-1, {wait}"]},
+                                        {"row": "board:WX-3", "since": ago(4).isoformat(),
+                                         "blocks": [f"its wait names WX-1, {wait}"]}]
+    assert waits.held(led.get("board:WX-3"), pol, led, "2026-12-02") is None     # dispatch and the slots: nothing
+    assert waits.held(led.get("board:WX-4"), pol, led, "2026-12-02") == "waits on Ann, on WX-1"
     issue(led, "WX-2", parent="WX-1", md={"after": "WX-7"})
-    assert found(pol, led, "after_ancestor") == []
+    issue(led, "WX-3", parent="WX-1")
+    assert found(pol, led, "stuck") == []
+
+
+def test_stuck_landed_work_no_rule_closes_from_the_end_of_its_quiet_time(pol):
+    """STK-5143 stood merged from the end of its quiet time on 2026-12-07 until a person closed it the next day: its
+    close held on nothing, and no rule of core.closing closed it (STK-5240). Here a request with no plan whose own
+    change merged with no commit the Reviewer passed: its own change closes it, and none that counts does."""
+    led = SQLiteLedger()
+    issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "alone"}, plan=[
+        {"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "comment": "c1"}], opened=ago(30))
+    said(led, "board:WX-1", ago(20), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    merged_change(led, "WX-1", ago(3))
+    said(led, "git:wexby/api#5", ago(3), "github", "bot", event="m5")      # its merge, after the plan named it
+    issue(led, "WX-2", state="cancelled", closed=ago(5), parent="WX-1")
+    assert found(pol, led, "stuck") == []                       # it closes: a cancelled sub-issue is none
+    issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "alone"}, opened=ago(30),
+          plan=[{"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "comment": "c1"},
+                {"key": "WX-3", "title": "Its own build", "role": "Lander", "order": 2, "comment": "c1"}])
+    issue(led, "WX-3", state="cancelled", closed=ago(4), parent="WX-1")
+    assert found(pol, led, "stuck") == []                       # a cancelled item leaves its plan: it closes
+    issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "alone"}, opened=ago(30),
+          plan=[{"key": "WX-4", "title": "Its build", "role": "Lander", "order": 1, "comment": "c1"}])
+    issue(led, "WX-4", state="cancelled", closed=ago(4), parent="WX-1")
+    quiet_end = ago(3) + timedelta(minutes=120)
+    assert found(pol, led, "stuck") == [{"row": "board:WX-1", "since": quiet_end.isoformat(), "blocks": [
+        "its work landed and nothing holds its close, but no rule closes it: its own change closes it, and none that "
+        "counts carries a commit the Reviewer passed on it"]}]
+
+
+def test_stuck_never_names_a_request_held_open_for_its_class_s_quiet_days(pol):
+    """STK-5303, a class's request (lifecycle.yml `repeats`), landed on 12-09 and its done was refused until its class
+    read zero for 7 days; `stuck` named it from 12:13 that day, as work no rule closes. core.repeats closes it, so
+    neither `stuck` nor `machine_held` names it while its class row is open with its work's close kept."""
+    led = SQLiteLedger()
+    in_review(pol, led, "WX-1", ago(20), route={"kind": "request", "start": "alone"},
+              plan=[{"key": "WX-4", "title": "Its build", "role": "Lander", "order": 1, "comment": "c1"}])
+    said(led, "board:WX-1", ago(20), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    merged_change(led, "WX-1", ago(3))
+    said(led, "git:wexby/api#5", ago(3), "github", "bot", event="m5")
+    issue(led, "WX-4", state="cancelled", closed=ago(4), parent="WX-1")
+    assert [i["row"] for i in held(pol, led)] == ["board:WX-1"]
+    row = Row(id="repeat:escape src/x.py/1", kind=repeats.KIND, state=repeats.OPEN, opened=ago(20), updated=ago(2),
+              data={"class": "escape src/x.py", "kind": "escape", "round": 1, "issue": "WX-1"})
+    led.put(row)
+    assert [i["row"] for i in held(pol, led)] == ["board:WX-1"]                # its work never closed done yet
+    row.data[repeats.FIXED] = ago(2.5).isoformat()
+    led.put(row)
+    assert held(pol, led) == []                                 # it waits out its class's quiet days
+    row.state = repeats.CLOSED
+    led.put(row)
+    assert [i["row"] for i in held(pol, led)] == ["board:WX-1"]
+
+
+@pytest.mark.parametrize("kind", ["", "code"])
+def test_stuck_never_names_an_items_after_on_its_own_request_planned_onto_itself(pol, kind):
+    """STK-5390 (`after: STK-5169`, `after_kind: code`) was told to take out its `after` on its parent STK-5169, planned
+    onto itself, though core.dispatch `_after_met` holds it until STK-5169's own build lands (and is live, for `code`):
+    that wait ends (STK-5391). The same `after` under a request whose plan does not name itself, or on a grandparent,
+    never ends, and is still named; so is a person's wait on the parent. Intake's `_wait_above` reads it the same."""
+    from types import SimpleNamespace
+    from mandately.core import intake
+    led = SQLiteLedger()
+    md = {"after": "WX-1", **({"after_kind": kind} if kind else {})}
+    issue(led, "WX-1", route={"kind": "request", "start": "alone"}, plan=[
+        {"key": "WX-1", "title": "Its contract", "role": "Lander", "order": 1, "comment": "c1"},
+        {"key": "WX-2", "title": "Its reader", "role": "Lander", "order": 2, "after": ["WX-1"], "comment": "c1"}])
+    issue(led, "WX-2", parent="WX-1", md=md)
+    issue(led, "WX-3", parent="WX-2", md={"after": "WX-1"})                # its grandparent
+    issue(led, "WX-5", parent="WX-1", md={"waiting_on": "WX-1's merge"}, wait_since=ago(4).isoformat())
+    wait = "itself or work above it, open while it is, so Mandately reads that wait as nothing: take it out"
+    assert [i["row"] for i in found(pol, led, "stuck")] == ["board:WX-2", "board:WX-3", "board:WX-5"]  # no plan yet
+    said(led, "board:WX-1", ago(9), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    assert found(pol, led, "stuck") == [{"row": "board:WX-3", "since": ago(10).isoformat(),
+                                         "blocks": [f"its wait names WX-1, {wait}"]},
+                                        {"row": "board:WX-5", "since": ago(4).isoformat(),
+                                         "blocks": [f"its wait names WX-1, {wait}"]}]
+    for key, names in (("WX-2", []), ("WX-3", ["WX-1"]), ("WX-5", ["WX-1"])):
+        assert waits.on_itself(led.get(f"board:{key}"), pol, led) == names
+        intake._wait_above(SimpleNamespace(at=NOW), led.get(f"board:{key}"), pol, led)
+        assert [t.event for t in led.transitions(f"board:{key}") if t.rule == "intake.wait_above"] == \
+            [f"board:{key}#wait_above:WX-1" for _ in names]
+    assert waits.on_itself(led.get("board:WX-2"), pol, led, "WX-1's merge") == ["WX-1"]    # a wait about to be written
+    issue(led, "WX-1", route={"kind": "request", "start": "alone"}, plan=[
+        {"key": "WX-2", "title": "Its reader", "role": "Lander", "order": 1, "comment": "c1"}])
+    assert [i["row"] for i in found(pol, led, "stuck")] == ["board:WX-2", "board:WX-3", "board:WX-5"]
+
+
+def _passed_change(led, key: str, at: datetime, reviews: bool) -> None:
+    """`merged_change` at head `abc1234`, which the Reviewer passed on `key` when `reviews`."""
+    merged_change(led, key, at)
+    land = led.get("git:wexby/api#5")
+    land.data["head_sha"] = "abc1234"
+    led.put(land)
+    row = led.get(f"board:{key}")
+    row.data["reviews"] = [{"sha": "abc1234", "word": "pass", "by": "reviewer@wexby.test",
+                            "at": (at - timedelta(minutes=30)).isoformat()}] if reviews else []
+    led.put(row)
+
+
+def test_stuck_names_a_missing_pass_only_when_no_merged_change_carries_one(pol):
+    """STK-5303's landed change carried a commit the Reviewer passed, and `stuck` said none did: it said so of all work
+    its own change closes, without reading the pass (STK-5391). It says so only when none carries one, and otherwise
+    names what core.closing `due` found: a change merged before its plan named it, or its passed change merged."""
+    led = SQLiteLedger()
+    route, built = {"kind": "request", "start": "alone"}, [
+        {"key": "WX-4", "title": "Its build", "role": "Lander", "order": 1, "comment": "c1"}]
+    issue(led, "WX-1", state="in_review", route=route, opened=ago(30), plan=built)
+    said(led, "board:WX-1", ago(20), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    issue(led, "WX-4", state="cancelled", closed=ago(4), parent="WX-1")
+    _passed_change(led, "WX-1", ago(3), reviews=False)
+    said(led, "git:wexby/api#5", ago(3), "github", "bot", event="m5")
+    landed = "its work landed and nothing holds its close, but no rule closes it: its own change closes it, and "
+    quiet_end = (ago(3) + timedelta(minutes=120)).isoformat()
+    assert found(pol, led, "stuck") == [{"row": "board:WX-1", "since": quiet_end, "blocks": [
+        landed + "none that counts carries a commit the Reviewer passed on it"]}]
+    _passed_change(led, "WX-1", ago(3), reviews=True)
+    assert found(pol, led, "stuck") == []                       # it closes
+    said(led, "board:WX-1", ago(2.5), "mandately", "system", event=f"board:WX-1@{ago(3).isoformat()}")
+    assert found(pol, led, "stuck") == [{"row": "board:WX-1", "since": quiet_end, "blocks": [
+        landed + "its passed change merged"]}]                  # its close was recorded once and did not take
+
+    led = SQLiteLedger()
+    issue(led, "WX-1", state="in_review", route=route, opened=ago(30),
+          plan=[{"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "comment": "c1"}])
+    _passed_change(led, "WX-1", ago(3), reviews=True)
+    said(led, "git:wexby/api#5", ago(3), "github", "bot", event="m5")
+    said(led, "board:WX-1", ago(2), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    assert [i["blocks"] for i in found(pol, led, "stuck")] == [
+        [landed + "each of its changes merged before its plan named it"]]
+
+
+@pytest.mark.parametrize("state,outcome,closes", [("cancelled", "done", False), ("done", "cancelled", True)])
+def test_stuck_an_item_closed_again_is_read_by_the_state_it_closed_in_last(pol, state, outcome, closes):
+    """A row closed again keeps the outcome of its first close (core.engine: `row.outcome or state`): on the host's
+    12-08 export STK-2571 is done with outcome `cancelled` and STK-879 cancelled with outcome `done`. Done is read from
+    the state it is in, so an item done, then cancelled, leaves its plan, and one cancelled, then done, closes its
+    request (STK-5240)."""
+    led = SQLiteLedger()
+    issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "alone"}, opened=ago(30),
+          plan=[{"key": "WX-4", "title": "Its build", "role": "Lander", "order": 1, "comment": "c1"}])
+    said(led, "board:WX-1", ago(20), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+    merged_change(led, "WX-1", ago(3))
+    said(led, "git:wexby/api#5", ago(3), "github", "bot", event="m5")
+    item = issue(led, "WX-4", state=state, closed=ago(4), parent="WX-1")
+    item.outcome = outcome
+    led.put(item)
+    assert found(pol, led, "stuck") == ([] if closes else [{
+        "row": "board:WX-1", "since": (ago(3) + timedelta(minutes=120)).isoformat(), "blocks": [
+            "its work landed and nothing holds its close, but no rule closes it: its own change closes it, and none "
+            "that counts carries a commit the Reviewer passed on it"]}])
 
 
 def test_unreleased_work_an_agent_holds(pol):
@@ -543,19 +716,19 @@ def test_machine_held_merged_work_past_6_hours(pol):
     issue(led, "WX-1", state="merged")
     issue(led, "WX-3", state="todo")
     led.record(Transition("board:WX-1", ago(5), "merged", "github", "bot", from_state="in_review", event="e-m"))
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     led = SQLiteLedger()
     issue(led, "WX-1", state="merged")
     issue(led, "WX-3", state="todo")
     led.record(Transition("board:WX-1", ago(7), "merged", "github", "bot", from_state="in_review", event="e-m"))
-    assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "merged", "since": ago(7).isoformat()}]
+    assert held(pol, led) == [nameless("board:WX-1", "merged", ago(7))]
     issue(led, "WX-2", state="in_progress", parent="WX-1")      # its item moves it
     led.put(Row(id="board:WX-2/runs/r1", kind="run", state="started", opened=ago(1), updated=ago(1),
                 data={"request": "WX-2"}))
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     pol.selection = {"params": {"standing": ["WX-1"]}}          # nor does a standing issue ever end
     issue(led, "WX-2", state="done", closed=ago(1), parent="WX-1")
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
 
 
 def test_machine_held_work_an_agent_holds_that_stood_still(pol):
@@ -568,21 +741,20 @@ def test_machine_held_work_an_agent_holds_that_stood_still(pol):
     run = Row(id="board:WX-1/runs/r1", kind="run", state="done", opened=ago(8), updated=ago(7), closed=ago(7),
               data={"request": "WX-1"})
     led.put(run)
-    assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "in_progress",
-                                                "since": ago(7).isoformat()}]
+    assert held(pol, led) == [nameless("board:WX-1", "in_progress", ago(7))]
     run.closed = run.updated = ago(1)
     led.put(run)
-    assert found(pol, led, "machine_held") == []                # its run ended an hour ago
+    assert held(pol, led) == []                # its run ended an hour ago
     run.closed = run.updated = ago(7)
     led.put(run)
     issue(led, "WX-2", state="done", closed=ago(2), parent="WX-1")
-    assert found(pol, led, "machine_held") == []                # its item closed 2 hours ago
+    assert held(pol, led) == []                # its item closed 2 hours ago
     issue(led, "WX-2", state="done", closed=ago(8), parent="WX-1")
-    assert len(found(pol, led, "machine_held")) == 1
+    assert len(held(pol, led)) == 1
     issue(led, "WX-1", state="in_progress", assignee=ANN, assignee_type="person")
-    assert found(pol, led, "machine_held") == []                # a person moves their own work
+    assert held(pol, led) == []                # a person moves their own work
     issue(led, "WX-1", state="todo", assignee="agent-claude", assignee_type="agent")
-    assert found(pol, led, "machine_held") == []                # `todo` is the team's
+    assert held(pol, led) == []                # `todo` is the team's
 
 
 def test_machine_held_released_work_left_where_a_person_s_word_moves_it_that_no_inbox_lists(pol):
@@ -594,18 +766,18 @@ def test_machine_held_released_work_left_where_a_person_s_word_moves_it_that_no_
     row = issue(led, "WX-1", state="backlog")
     led.record(Transition("board:WX-1", ago(7), "backlog", ANN, "person", from_state="todo", event="e-held"))
     assert timeouts.on_a_person(row, pol, led)                  # before a pass kept Needs you: the state's word
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     led.set_mark(needs_you.KEPT, ago(1).isoformat())
     row = issue(led, "WX-1", state="backlog", needs_you={ANN: ["release"]})
     assert timeouts.on_a_person(row, pol, led)                  # its release waits on Ann's Inbox
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     row = issue(led, "WX-1", state="backlog")                   # released: nobody's Inbox lists it
     assert not timeouts.on_a_person(row, pol, led)
-    assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "backlog", "since": ago(7).isoformat()}]
+    assert held(pol, led) == [nameless("board:WX-1", "backlog", ago(7))]
     led.put(Row(id="board:WX-1/asks/a1", kind="ask", state="open", opened=ago(1), updated=ago(1),
                 refs=["board:WX-1", "board:WX-9"], data={"needs_you": {ANN: ["ask"]}}))
     assert timeouts.on_a_person(row, pol, led)                  # an ask about it is on Ann's Inbox
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     led.put(Row(id="board:WX-1/asks/a1", kind="ask", state="answered", opened=ago(1), updated=ago(1), closed=ago(1),
                 refs=["board:WX-1", "board:WX-9"], data={}))
     led.put(Row(id="board:WX-4", kind="step", state="open", opened=ago(1), updated=ago(1), refs=["board:WX-1"],
@@ -622,16 +794,21 @@ def test_machine_held_review_work_no_change_moves(pol):
     issue(led, "WX-1", state="in_review", assignee="agent-claude", assignee_type="agent")
     led.record(Transition("board:WX-1", ago(0.25), "in_review", "agent-claude", "agent", from_state="in_progress",
                           event="e"))
-    assert found(pol, led, "machine_held") == []                # inside the grace
+    assert held(pol, led) == []                # inside the grace
     led = SQLiteLedger()
     issue(led, "WX-1", state="in_review", assignee="agent-claude", assignee_type="agent")
     led.record(Transition("board:WX-1", ago(1), "in_review", "agent-claude", "agent", from_state="in_progress",
                           event="e"))
-    assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "in_review",
-                                                "since": ago(1).isoformat(), "change": "none"}]
+    assert held(pol, led) == [{"row": "board:WX-1", "state": "in_review", "since": ago(1).isoformat(), "change": "none"}]
+    f = next(f for f in health.check(pol, led, NOW, SINCE) if f.kind == "machine_held")
+    assert f.data["facts"]["board:WX-1"] == {     # its review holds it, which the `machine_held` heal reads (STK-5240)
+        "work": "WX-1", "state": "in_review", "held": [health.REVIEW],
+        "holds": "Its close waits on its review, with no open change: review it, or send it back."}
+    said(led, "board:WX-1", ago(0.25), "mandately", "bot", rule="state.entered", reason="Woke Conductor: review it.")
+    assert held(pol, led) == []                # its review was woken late, inside the grace (STK-5240)
     led.put(Row(id="git:wexby/api#5", kind="land", state="opened", opened=ago(1), updated=ago(1),
                 refs=["board:WX-1"]))
-    assert found(pol, led, "machine_held") == []                # its change moves it
+    assert held(pol, led) == []                # its change moves it
 
 
 def test_machine_held_a_deploy_riding_not_one_that_waits_for_a_word(pol):
@@ -672,30 +849,29 @@ def test_stk_4936_merged_work_a_persons_step_holds_is_found_only_once_the_step_c
     step = Row(id="board:WX-2", kind="step", state="filed", opened=ago(3), updated=ago(3), refs=["board:WX-1"],
                data={"request": "WX-1"})
     led.put(step)
-    assert found(pol, led, "machine_held") == []
+    assert held(pol, led) == []
     step.state, step.closed, step.outcome = "closed", ago(0.25), "closed"
     led.put(step)
-    assert found(pol, led, "machine_held") == []                # 15 minutes since the step closed
+    assert held(pol, led) == []                # 15 minutes since the step closed
     step.closed = ago(0.5)
     led.put(step)
-    assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "in_review",
-                                                "since": ago(0.5).isoformat(), "change": "none"}]
+    assert held(pol, led) == [{"row": "board:WX-1", "state": "in_review", "since": ago(0.5).isoformat(),
+                               "change": "none"}]
 
 
 def test_stk_4936_merged_work_held_by_its_quiet_time_alone_is_found_once_that_ends(pol):
     """STK-4769: its last item merged at 16:13, the finding fired at 16:41, and it closed by itself at 18:14, at the
     end of its quiet time (lifecycle.yml `landing.quiet_min`, 120). A clock that ends by itself has nobody to wake:
     such work counts from the end of its quiet time."""
-    for closed, held in ((1, False), (2.2, False), (2.5, True)):
+    for closed, late in ((1, False), (2.2, False), (2.5, True)):
         led = SQLiteLedger()
         in_review(pol, led, "WX-1", ago(3), plan=[{"key": "WX-2", "title": "Its item", "role": "Lander",
                                                     "order": 1}])
         issue(led, "WX-2", state="done", closed=ago(closed), parent="WX-1")
         merged_change(led, "WX-2", ago(closed))
         quiet_end = ago(closed) + timedelta(minutes=120)
-        assert found(pol, led, "machine_held") == ([{"row": "board:WX-1", "state": "in_review",
-                                                     "since": quiet_end.isoformat(), "change": "none"}]
-                                                   if held else []), closed
+        assert held(pol, led) == ([{"row": "board:WX-1", "state": "in_review", "since": quiet_end.isoformat(),
+                                    "change": "none"}] if late else []), closed
 
 
 def test_stk_4936_merged_work_an_exit_row_holds_is_found_naming_the_hold(pol, monkeypatch):
@@ -714,7 +890,7 @@ def test_stk_4936_merged_work_an_exit_row_holds_is_found_naming_the_hold(pol, mo
     f = next(f for f in health.check(pol, led, NOW, SINCE) if f.kind == "machine_held")
     assert f.data[health.FACTS]["board:WX-1"] == {"work": "WX-1", "state": "in_review",
                                                   "holds": f"Its close waits on this: {lacks}."}
-    assert core_lines._flow_item("machine_held", f.data["items"][0]).endswith(f"its close waits on: {lacks}")
+    assert core_lines._item("machine_held", f.data["items"][0]).endswith(f"its close waits on: {lacks}")
     step = Row(id="board:WX-3", kind="step", state="closed", opened=ago(3), updated=ago(2), closed=ago(2),
                outcome="closed", refs=["board:WX-1"])
     led.put(step)
@@ -740,10 +916,13 @@ def test_each_case_and_invariant_is_a_finding_row_on_a_made_team(pol):
     issue(led, "WX-8", state="blocked", assignee="agent-claude", assignee_type="agent")
     led.record(Transition("board:WX-8", ago(7), "blocked", ANN, "person", from_state="in_progress", event="e8"))
     pol.merged_to = {"request": "merged"}
-    issue(led, "WX-9", state="merged")
+    issue(led, "WX-9", state="merged", md={"more_lands": "yes"})          # another change of it lands later
     led.record(Transition("board:WX-9", ago(7), "merged", ANN, "person", from_state="in_review", event="e9"))
+    merged_change(led, "WX-9", ago(7), n=9)
     led.put(Row(id="board:WX-10", kind="step", state="filed", opened=ago(6), updated=ago(6), refs=["board:WX-5"],
                 data={"request": "WX-5"}))
+    led.put(Row(id="board:WX-5/asks/e3", kind="ask", state="open", opened=ago(6), updated=ago(6), refs=["board:WX-5"],
+                data={"who": [ANN]}))                           # its work closed since: `stale_asks`
     q = {"shape": {"what": "Which way?"}, "needs": "decide"}
     led.put(Row(id="board:WX-1/asks/e1", kind="ask", state="answered", opened=ago(30), updated=ago(28), closed=ago(28),
                 outcome="this", refs=["board:WX-1", "board:WX-11"], data={**q, "by": ANN, "child": "WX-11"}))
@@ -789,6 +968,22 @@ def test_stk_4739_a_refusal_clears_once_the_same_word_went_through_on_its_row_or
     said(led, "board:WX-1", ago(2), ANN, verdict="refuse", rule="command.release", event="again")
     assert units(led) == [["board:WX-2", "board:WX-5", "board:WX-1"]]        # refused again since: named again
 
+
+def test_stk_5387_a_land_the_git_connection_may_not_push_is_unpushed_lands_never_also_refused(pol):
+    """STK-4968 and STK-5370: each passed commit the App could not push was both `unpushed_lands`, which its heal lands,
+    and `refused`, which only escalates and stayed until the issue closed. A land refused for any other reason, on the
+    same row, is still `refused`."""
+    led = SQLiteLedger()
+    row = issue(led, "WX-1")
+    lander._refuse(row, "WX-1", "a" * 40, "wexby/api", "The App may not push it.", led, ago(5), lander.Result(),
+                   ask={"key": "k", "what": "Land it by hand.", "why": "It passed.", "how": [], "if_no_answer": "-"})
+    assert [i["sha"] for i in found(pol, led, "unpushed_lands")] == ["a" * 40]
+    assert "refused" not in [f.kind for f in health.check(pol, led, NOW, SINCE)]
+    lander._refuse(led.get("board:WX-1"), "WX-1", "b" * 40, "wexby/api", "Its files are not its own.", led, ago(4),
+                   lander.Result())
+    f = next(f for f in health.check(pol, led, NOW, SINCE) if f.kind == "refused")
+    assert f.units == ["board:WX-1"] and f.data["rules"] == {"board:WX-1": "lander.refused"}
+    assert [i["sha"] for i in found(pol, led, "unpushed_lands")] == ["a" * 40]
 
 def test_stk_4739_what_a_job_said_clears_once_the_job_ran_again_without_saying_it(pol):
     """Eight "Factory: stuck" lines stood until 24 hours after their last, though the job's next run said nothing."""

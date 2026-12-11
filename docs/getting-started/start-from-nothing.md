@@ -63,7 +63,8 @@ It does each step of the setup in order, says what it did, and stops only for yo
    prints where the daemon reads it, and proves it with one short turn on your model account.
 5. **The GitHub sign-in**, as the account your agents push as: enter the code it shows at github.com/login/device.
    Mandately uses this sign-in too. It clones your repository and registers it with the workspace. A board with no
-   project gets its first one, named for your repository: each piece of work belongs to a project.
+   project gets its first one, named for your repository: each piece of work belongs to a project. Then it turns off
+   Multica's wake for finished sub-issues, so an ask you answer wakes no agent on its work.
 
 On Multica Cloud, the accounts are made in your browser. `mand start` lists the steps, then asks for your workspace's
 slug and the Mandately account's token, hidden as you paste it.
@@ -86,9 +87,10 @@ for what each pack changes.
 `mandately/merge-check` to what main requires, and changes nothing else. With a GitHub App, main requires it from
 the App: read [Require the check from Mandately's App](on-a-multica-you-run.md#require-the-check-from-mandately-s-app).
 
-Then it starts Mandately's stack, adds your agents to the board, and checks the setup. It ends with "Nothing is
-missing" and the address of Overview, or with the first piece missing and its fix. Run it again after a fix: it goes on
-from where it stopped.
+Then it starts Mandately's stack, adds your agents to the board, and checks the setup. A new stack is ready after the
+watch's first pass, a few minutes after it starts, and `mand start` waits for that pass, up to 15 minutes. It ends with
+"Nothing is missing" and the address of Overview, or with the first piece missing and its fix. Run it again after a
+fix: it goes on from where it stopped.
 :::
 :::
 
@@ -165,6 +167,13 @@ Tokens. It starts with `mul_`.
 
 As a plain member, the account still watches, asks and records. It cannot make agents or add Mandately's server to
 your workspace: an owner or admin then does both by hand. [Read why it is an admin](on-a-multica-you-run.md#a-multica-account-for-mandately).
+:::
+
+::: step Turn off the wake for finished sub-issues
+Each ask Mandately files is a sub-issue of its work. When sub-issues finish, Multica wakes the agent of their parent
+issue and posts what that run says, so each answered ask would bring a comment nobody asked for. In your browser, as
+the owner, open your workspace's settings, then **Wakeups**, and turn off **On by default** under **When sub-issues
+finish**.
 :::
 
 ::: step Set up the daemon

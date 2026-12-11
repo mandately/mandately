@@ -1361,10 +1361,14 @@ class _Frames:
         return found
 
     def save(self, name: str) -> None:
-        """One screenshot, written to each folder: the whole page where someone collects the frames (MAND_SHOTS_DIR),
-        else the window, as on CI, where a whole page costs twice the time of a window."""
+        """One screenshot, written to each folder someone reads (`kept`): the whole page where someone collects the
+        frames (MAND_SHOTS_DIR), else the window, where a whole page costs twice the time of a window. On CI, with no
+        MAND_SHOTS_DIR, no one does, and no frame is taken (STK-5449)."""
+        into = [folder for folder in self.into if kept(folder)]
+        if not into:
+            return
         shot = self.page.screenshot(full_page=len(self.into) > 1)
-        for folder in self.into:
+        for folder in into:
             (folder / f"{name}-{_slug(self.srv.name)}-{self.width}-{self.scheme}.png").write_bytes(shot)
 
 
@@ -1393,6 +1397,22 @@ def _ids_shown(page, ids) -> list[str]:
     STK-3829), so for them it is []."""
     text = page.locator("[data-main]").inner_text()
     return [i for i in ids if i in text]
+
+
+def kept(folder: Path) -> bool:
+    """Whether someone reads a frame written to `folder`: MAND_SHOTS_DIR always, where a person collects the frames for
+    an issue; any other folder (a test's tmp_path) only off CI, where a person may open it. A CI run throws its tmp_path
+    away and no case reads those frames, so there a frame for one is not taken (STK-5449: 0.6 to 1.1 runner-minutes a
+    run)."""
+    import os
+    collect = os.environ.get("MAND_SHOTS_DIR")
+    return not os.environ.get("CI") or bool(collect) and Path(folder).resolve() == Path(collect).resolve()
+
+
+def snap(page, path: Path, **kw) -> None:
+    """`page.screenshot(path=path, **kw)` where someone reads it (`kept`), else nothing."""
+    if kept(Path(path).parent):
+        page.screenshot(path=str(path), **kw)
 
 
 def _shots(tmp_path) -> list[Path]:

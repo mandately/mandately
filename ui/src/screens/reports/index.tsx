@@ -17,7 +17,7 @@ import { ValueFrom, type From } from "@/kit/advanced";
 import { Button, NativeSelect } from "@/kit/controls";
 import { BarList, Metric, Metrics, WeekBars } from "@/kit/figures";
 import { PageTabs, ReadScreen, type Kept } from "@/kit/page";
-import { AppLink } from "@/kit/link";
+import { AppLink, OutLink } from "@/kit/link";
 import { Badge, Banner, Card, Hint, Label, NotBuiltSays, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
 import { Word } from "@/kit/word";
 import { api } from "@/lib/api";
@@ -144,8 +144,8 @@ export default function Reports(_: ScreenProps) {
 function GrafanaLink({ base, g, label = "Open in Grafana" }: { base?: string; g?: Grafana; label?: string }) {
   if (!base || !g) return null;
   return (
-    <a className="text-small text-accent underline underline-offset-2 hovered:text-accent-hover" href={`${base.replace(/\/$/, "")}/d/${g.uid}`} target="_blank" rel="noopener noreferrer"
-      data-grafana={g.uid} title={g.title}>{label}</a>
+    <OutLink className="text-small text-accent underline underline-offset-2 hovered:text-accent-hover" href={`${base.replace(/\/$/, "")}/d/${g.uid}`}
+      data-grafana={g.uid} title={g.title}>{label}</OutLink>
   );
 }
 

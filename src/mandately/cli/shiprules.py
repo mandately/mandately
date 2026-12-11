@@ -55,7 +55,6 @@ alone.
 """
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -75,12 +74,10 @@ ENGINE = "core/policy.py"           # ship.yml's defaults where the file leaves 
 ENVIRONMENTS = ["production"]       # adapters/github.py: the deployment environments that are deploys, by default
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
-def _at(layer: str, file: str, key: str, given: bool) -> dict:
-    return {"layer": layer, "file": file, "key": key, "set": given}
+_at = page.layer_at
 
 
 def _has(doc, key: str) -> bool:
@@ -321,30 +318,21 @@ def drawn(folder: Path) -> list[tuple[str, ...]]:
     return out
 
 
-def key_of(key) -> str:
-    """A setting's place in `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
-    return json.dumps([SHIP, *key], separators=(",", ":"))
-
-
 _SETTINGS: dict = {}
 
 
 def settings(admin, folder: Path) -> dict:
-    """What `/api/where` (cli/admin.py `Admin.where`) answers for each key the screen draws (`drawn`), by `key_of`: one
-    read for the whole screen, kept while ship.yml and connections.yml say the same."""
-    texts = (id(admin), page.text_of(folder, SHIP), page.text_of(folder, CONNECTIONS))
-    if _SETTINGS.get("texts") != texts:
-        out = {key_of(k): admin.where(SHIP, list(k)) for k in drawn(folder)}
-        _SETTINGS.clear()
-        _SETTINGS.update(texts=texts, settings=out)
-    return _SETTINGS["settings"]
+    """What `/api/where` (cli/admin.py `Admin.where`) answers for each key the screen draws (`drawn`), by cli/page.py `key_of`: one
+    read for the whole screen, kept while ship.yml and connections.yml say the same (cli/page.py `wheres`)."""
+    return page.wheres(admin, lambda: [(SHIP, k) for k in drawn(folder)],
+                       (id(admin), page.text_of(folder, SHIP), page.text_of(folder, CONNECTIONS)), _SETTINGS)
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Flows > Ships as the page keeps it (core.reads), with the rules' version alone, read through the watch's git
-    connection."""
-    return "flows-ships", lambda snap, now: data(policy, pg.folder, pg.connections(), snap, now, pg.forge())
+# Flows > Ships as the page keeps it (core.reads), with the rules' version alone, read through the watch's git
+# connection.
+KEPT = page.Kept(route="/api/flows-ships", key="flows-ships",
+                 compute=lambda pg, policy, snap, now: data(policy, pg.folder, pg.connections(), snap, now, pg.forge()))
 
 
 def api_flows_ships(call) -> dict:
@@ -357,12 +345,12 @@ def api_flows_ships(call) -> dict:
                 "settings": settings(pg.admin, pg.folder)}
     policy = pg.team.rules()
     with pg.opened() as led:
-        out = call.served(led, kept(pg, policy), policy.version)
+        out = call.served(led, KEPT.of(pg, policy), policy.version)
     return {**out, "settings": settings(pg.admin, pg.folder)}
 
 
 SCREEN = page.Screen("shiprules", paths={"area:flows-ships": "/flows/ships"},
                      views=("area:flows-ships",), get={"/api/flows-ships": api_flows_ships},
-                     kept=(page.Kept(kept, "/api/flows-ships"),),
+                     kept=(KEPT,),
                      fields=tuple(page.Field(SHIP, k, VIEW, part="tab") for k in FIELDS), files_only=FILES_ONLY,
                      checks={SHIP: lacking})

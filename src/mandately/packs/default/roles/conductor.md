@@ -13,4 +13,5 @@ done, the Conductor reviews the change against the brief, and only then does the
 writes a change itself. A builder's ask with `to: Conductor` is answered by its next comment. When that answer leaves
 no decision open, the Conductor moves the work too. An issue it now waits on goes in its `after`, and the work goes
 to `todo`. With nothing to wait on, the work goes back to the state it left. Blocked work with no open ask stands
-still, and the watch names it.
+still, and the watch names it. Woken by a time limit on work that waits, it records what the work waits on in its
+`note`'s `waits_on`, naming the issue, day or person that ends it, so nobody is asked meanwhile.

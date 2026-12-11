@@ -37,7 +37,8 @@ new one.
 ### `hold`
 
 Stops work until someone says the word again. Said on your control issue, agents get no new items until a plain
-`release` there. An agent may say it too.
+`release` there. An agent may say it too. Given as the reply to an ask for a `go` or a `ship`, it holds what that ask
+asked, and the ask's own word lifts it. Read [`hold`](rules/lifecycle.md#hold).
 
 ### `ship`
 

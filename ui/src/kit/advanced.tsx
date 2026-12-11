@@ -192,15 +192,20 @@ export function Detail({ kind, name, about, files, cols, wide }: {
         </div>
         {files && files.length ? <KeptIn files={files} /> : null}
       </div>
-      <div className="cols grid min-w-0 grid-cols-1 roomy:grid-cols-[repeat(var(--cols),minmax(0,1fr))]" style={{ "--cols": cols.length } as React.CSSProperties}>
-        {cols.map((c, i) => (
-          <div key={i} className="col flex min-w-0 flex-col gap-stack border-0 border-solid border-border p-card wide:p-card-wide [&+&]:border-t roomy:[&+&]:border-t-0 roomy:[&+&]:border-l">{c}</div>
-        ))}
-      </div>
+      <Cols cols={cols} />
       {wide}
     </section>
   );
 }
+
+/** A step's columns side by side, one under the other under the `roomy` width. */
+export const Cols = ({ cols }: { cols: readonly React.ReactNode[] }) => (
+  <div className="cols grid min-w-0 grid-cols-1 roomy:grid-cols-[repeat(var(--cols),minmax(0,1fr))]" style={{ "--cols": cols.length } as React.CSSProperties}>
+    {cols.map((c, i) => (
+      <div key={i} className="col flex min-w-0 flex-col gap-stack border-0 border-solid border-border p-card wide:p-card-wide [&+&]:border-t roomy:[&+&]:border-t-0 roomy:[&+&]:border-l">{c}</div>
+    ))}
+  </div>
+);
 
 /** What spans a step's columns: its milestones, how it went, its Advanced fold. */
 export function DetailWide({ children, className, ...rest }: React.HTMLAttributes<HTMLDivElement> & { [k: `data-${string}`]: string | undefined }) {

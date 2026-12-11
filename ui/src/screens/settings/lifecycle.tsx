@@ -226,29 +226,41 @@ function StateEditor({ model, kind, name, change, may }: ToolProps & { kind: str
   );
 }
 
+/** The rules form over some keys of the file (`props`, as its schema has them), or of a lifecycle's block (`kind`): a change
+ *  keeps the other keys and the file's order. */
+function SomeSettings({ props, model, orig, kind, name, starts, flushes, formChange, may }: Omit<ToolProps, "schema"> & {
+  props: Obj; kind?: string; name: string }) {
+  const sub = { type: "object", title: " ", properties: props };
+  const pick = (o: unknown) => (isObj(o) ? Object.fromEntries(Object.entries(o).filter(([k]) => k in props)) : {});
+  const of = (o: Obj) => (kind ? o[kind] : o);
+  return (
+    <RulesForm schema={sub} doc={pick(of(model))} name={name} starts={starts} flushes={flushes} disabled={!may}
+      onChange={(val, start) => formChange((m) => {
+        const next = fromForm(val, sub, pick(of(orig)), start) as Obj;
+        const rest = Object.fromEntries(Object.entries(of(m) as Obj).filter(([k]) => !(k in props)));
+        const block = orderLike(of(orig), { ...rest, ...next }) as Obj;
+        return kind ? { ...m, [kind]: block } : block;
+      })} />
+  );
+}
+
 /** A lifecycle's own settings beside its states (a request's `changes` and `merged`, a change's `unstarted_after_min`,
  *  who a run's end wakes), drawn by the rules form like the file's other settings (STK-3325). */
-function KindSettings({ model, orig, schema, kind, starts, flushes, formChange, may }: ToolProps & { kind: string }) {
+function KindSettings({ schema, kind, ...form }: ToolProps & { kind: string }) {
   const ks = isObj(schema?.properties) ? (schema!.properties as Obj)[kind] : null;
   const props = isObj(ks) && isObj(ks.properties) ? Object.fromEntries(Object.entries(ks.properties).filter(([k]) => !KIND_DRAWN.includes(k))) : {};
   if (!Object.keys(props).length) return null;
-  const sub = { type: "object", title: " ", properties: props };
-  const pick = (o: unknown) => (isObj(o) ? Object.fromEntries(Object.entries(o).filter(([k]) => k in props)) : {});
   return (
     <Card className="form-card" data-kind-settings={kind}>
       <h3 className="m-0 text-subheading">{`The ${kind}'s other settings`}</h3>
-      <RulesForm schema={sub} doc={pick(model[kind])} name={`kind:${kind}`} starts={starts} flushes={flushes} disabled={!may}
-        onChange={(val, start) => formChange((m) => {
-          const next = fromForm(val, sub, pick(orig[kind]), start) as Obj;
-          const rest = Object.fromEntries(Object.entries(m[kind] as Obj).filter(([k]) => !(k in props)));
-          return { ...m, [kind]: orderLike(orig[kind], { ...rest, ...next }) };
-        })} />
+      <SomeSettings props={props} kind={kind} name={`kind:${kind}`} {...form} />
     </Card>
   );
 }
 
 /** The lifecycle file's other settings (how a fix and an ask are marked, the team's own words), in the rules form. */
-function MoreSettings({ model, orig, schema, kinds, starts, flushes, formChange, may }: ToolProps & { kinds: string[] }) {
+function MoreSettings({ schema, kinds, ...form }: ToolProps & { kinds: string[] }) {
+  const { model } = form;
   const keys = Object.keys(model).filter((k) => !kinds.includes(k) && k !== "format");
   if (!keys.length) return null;
   if (!schema || !isObj(schema.properties)) {
@@ -259,19 +271,12 @@ function MoreSettings({ model, orig, schema, kinds, starts, flushes, formChange,
     );
   }
   const props = Object.fromEntries(Object.entries(schema.properties).filter(([k]) => !kinds.includes(k) && k !== "format"));
-  const sub = { type: "object", title: " ", properties: props };
-  const pick = (o: unknown) => (isObj(o) ? Object.fromEntries(Object.entries(o).filter(([k]) => k in props)) : {});
   // folded at rest (STK-4287's final sweep): the rest of the file, rarely changed
   return (
     <Fold id="lifecycle more" title="More settings" hooks={{ "data-more-settings": "lifecycle.yml" }}>
       {() => (
         <Card className="form-card">
-          <RulesForm schema={sub} doc={pick(model)} name="more" starts={starts} flushes={flushes} disabled={!may}
-            onChange={(val, start) => formChange((m) => {
-              const next = fromForm(val, sub, pick(orig), start) as Obj;
-              const rest = Object.fromEntries(Object.entries(m).filter(([k]) => !(k in props)));
-              return orderLike(orig, { ...rest, ...next }) as Obj;
-            })} />
+          <SomeSettings props={props} name="more" {...form} />
         </Card>
       )}
     </Fold>

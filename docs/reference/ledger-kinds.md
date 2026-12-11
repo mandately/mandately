@@ -99,7 +99,7 @@ opening and each resolving is a transition on the row, and so is each heal, unde
 and its move to `verifying`, under `findings.verifying`. A heal's command adds `findings.run`, a person's word on its
 ask, and `findings.ran`, the command's end on your stack with its exit code. A heal that did not hold is
 `findings.unhealed`, its move to `escalated` is `findings.escalated`, and each role woken about it is
-`findings.passed_on`. The dashboards and `mand health` still read what is wrong now themselves, and `mand health` adds
+`findings.passed_on`, the role in its `woke`. The dashboards and `mand health` still read what is wrong now themselves, and `mand health` adds
 each finding's state and age from its rows.
 
 The minutes an agent was [idle with work](rules/lifecycle.md#agents-idle-with-work) are kept beside the findings, one

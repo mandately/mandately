@@ -896,7 +896,7 @@ def test_every_ask_state_is_read_with_the_rule_that_puts_it_there(tmp_path):
 def test_an_asks_deadline_is_its_works_time_limit_where_its_state_has_one(tmp_path):
     """With a `timeout_h` on the state the work waits in, the ask says when the work is asked about again, with that
     key; without one, that it has no deadline, naming the same key."""
-    from mandately.cli import inbox as inbox_cli
+    from mandately.core import inbox_reads
     from screens.test_inbox import replies_world
     from test_inbox import read, rules
 
@@ -908,7 +908,7 @@ def test_an_asks_deadline_is_its_works_time_limit_where_its_state_has_one(tmp_pa
     assert before == {"text": "No deadline: lifecycle.yml gives backlog no time limit, so it waits for an answer.",
                       "rule": {"file": "lifecycle.yml", "key": "request.states.backlog.timeout_h"}, "none": True}
     row = next(r for r in led.rows(kind="ask") if r.refs == ["board:WX-8"])
-    got = inbox_cli.deadline(row, rules(tmp_path / "timed", lifecycle=timed), led, at)
+    got = inbox_reads.deadline(row, rules(tmp_path / "timed", lifecycle=timed), led, at)
     assert got["rule"] == {"file": "lifecycle.yml", "key": "request.states.backlog.timeout_h"}
     assert got["text"].startswith("WX-8 is asked about again at ") and got["text"].endswith(
         ", once it waits 6 hours in backlog."), got

@@ -797,11 +797,11 @@ def test_ready_says_the_stack_is_ok_only_when_its_watch_passed(machine):
     rows = [{"Service": s, "State": "running", "Health": "healthy"} for s in up_cli.SERVICES]
     healthy = Docker(ps=json.dumps(rows)).run
     now = datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc)
-    state, detail, fix = up_cli.status(healthy, passed=lambda url: None, now=now)
+    state, detail, fix, reason = up_cli.status(healthy, passed=lambda url: None, now=now)
     assert state == "missing" and detail.endswith("and the watch has not passed yet")
-    assert "docker compose logs mandately" in fix
+    assert "docker compose logs mandately" in fix and reason == up_cli.FIRST_PASS     # mand start waits on it
     state, detail, _ = up_cli.status(healthy, passed=lambda url: now - timedelta(hours=2), now=now)
-    assert state == "missing" and "the watch last passed" in detail
+    assert state == "missing" and "the watch last passed" in detail                 # no reason: nothing waits on it
     state, detail, _ = up_cli.status(healthy, passed=lambda url: now - timedelta(minutes=4), now=now)
     assert state == "ok" and "the watch passed at" in detail
 

@@ -39,7 +39,7 @@ control issue.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from mandately.cli import page
 from mandately.core import checks, metrics
@@ -56,8 +56,7 @@ TEAM, PACK, OWN_DEFAULT = page.TEAM, page.PACK, page.OWN_DEFAULT
 ENGINE = "core/playbooks.py"     # a team file without `projects`: the path is the engine's `PATH`, turning nothing on
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 def data(policy: PolicySet, ledger: Ledger | None, now: datetime) -> dict:
@@ -115,26 +114,7 @@ def origins(policy: PolicySet, names: list[str]) -> dict[str, dict]:
     return out
 
 
-def _at(layer: str, file: str, key: str, given: bool) -> dict:
-    return {"layer": layer, "file": file, "key": key, "set": given}
-
-
-# --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Flows > Projects as the page keeps it (core.reads), with the rules' version alone."""
-    return "flows-projects", lambda snap, now: data(policy, snap, now)
-
-
-def api_flows_projects(call) -> dict:
-    """GET /api/flows-projects: Flows > Projects (`data`), the stages read-only with where each value comes from, and
-    on the stack the projects at each and its last 90 days. `mand admin` on a laptop reads the rules alone (`read`
-    False)."""
-    pg = call.page
-    if pg.team is None:
-        return data(pg.rules_here(), None, datetime.now(timezone.utc))
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        return call.served(led, kept(pg, policy), policy.version)
+_at = page.layer_at
 
 
 # Each stage's settings (STK-4066), a row of the list as `[]`, drawn for the stage chosen while Edit rules is on; its name
@@ -142,7 +122,10 @@ def api_flows_projects(call) -> dict:
 HELD = tuple(page.Field(FILE, ("projects", "stages", "[]", *k), "area:flows-projects", part="stage")
              for k in (("exit",), ("who", "[]"), ("turns_on",), ("stay",)))
 
-SCREEN = page.Screen("stages", paths={"area:flows-projects": "/flows/projects"},
-                     views=("area:flows-projects",), get={"/api/flows-projects": api_flows_projects},
-                     kept=(page.Kept(kept, "/api/flows-projects"),), fields=HELD,
+# /api/flows-projects: Flows > Projects (`data`), the stages read-only with where each value comes from, and on the
+# stack the projects at each and its last 90 days, with the rules' version alone. `mand admin` on a laptop reads the
+# rules alone (`read` False).
+SCREEN = page.Screen("stages", paths={"area:flows-projects": "/flows/projects"}, views=("area:flows-projects",),
+                     kept=(page.Kept(route="/api/flows-projects", key="flows-projects",
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, now)),), fields=HELD,
                      not_built={"milestones": {"what": "milestones, a follow-up of the plan", "issue": "STK-3822"}})

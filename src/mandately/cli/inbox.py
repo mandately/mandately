@@ -9,8 +9,8 @@ count is one read of them (`counted`, STK-4878); this module makes each of its i
 lists, as the board's three tabs:
 
 - now, blocked until you answer, ranked: problems first (a run that failed on the model's sign-in, core.intake
-  `signin`; a ship that failed, cli/overview `failed`), then by how many open issues wait on the item, its impact class
-  and how long it has waited, each with the reason it sits where it does. In it: the asks open for this person
+  `signin`; a ship that failed, core.ship_reads `failed`), then by how many open issues wait on the item, its impact
+  class and how long it has waited, each with the reason it sits where it does. In it: the asks open for this person
   (core.asks, the whole ask from its row's `shape`: what, why, each reply with what it does, what happens with no
   answer), an agent's ask with its own replies, the quiet period's (core.shift), an appetite's (core.appetite), a late
   wait's (core.timeouts); the requests that wait for their release (core.intake `waiting_release`), and one `release`
@@ -67,8 +67,10 @@ For a change here: the Inbox (reworked to the canvas's AppInbox by STK-3714) is 
 fixture (tests/screens/test_inbox.py). A person's own word shows on the stored screen through `said_on`. It keeps each
 person's id beside the name (`waits_on`, a lever's `id`), and its request names them again by the names Multica gave at
 a sign-in (`renamed`, as core.names `holders` names who may), so a person nobody signed in as reads as their people.yml id.
-Each row names the rule an ask was raised under as a file and a key its schema holds (`cited`): a new rule line given to
-`asks.post`, `opened` or `turned_away` gets its row in `EXACT` or `FILES`, or it reads as lifecycle.yml `asks`, and
+Each row names the rule an ask was raised under as a file and a key its schema holds (core.inbox_reads `cited`, with
+the Inbox's other decisions: an ask's deadline, a release's consent, what settles and in what order, STK-5394): a new
+rule line given to `asks.post`, `opened` or `turned_away` gets its row in core/inbox_reads.py `EXACT` or `FILES`, or it
+reads as lifecycle.yml `asks`, and
 tests/test_inbox.py lists each line (STK-3714's review: a made-up `<stem>.yml` named `intake.yml` and `hosts.yml`).
 """
 from __future__ import annotations
@@ -77,14 +79,11 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 
 from mandately.cli import page
-from mandately.cli import overview as overview_cli
 from mandately.cli.common import UNPOSTED, ask_state
-from mandately.core import (appetite, asks, checks, control, delegation, deputies, engine, gate, health, incidents,
-                            intake, needs_you, phases, plans, projects, reactions, rerun, selection, ship_summary, shipper,
-                            steps, timeouts, watch)
-from mandately.core import schema as core_schema
+from mandately.core import (appetite, asks, checks, control, deputies, gate, health, intake, needs_you, plans, rerun,
+                            selection, ship_summary, shipper, steps, watch)
+from mandately.core import inbox_reads, ship_reads
 from mandately.core import words as core_words
-from mandately.core.checks import ISSUE
 from mandately.core.ledger import Ledger, Row
 from mandately.core.policy import PolicySet
 from mandately.core import names as core_names
@@ -105,10 +104,7 @@ def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _clock(at: datetime, policy: PolicySet) -> str:
-    """A time a person reads: "18:00 on 9 November", in the team's time zone."""
-    local = at.astimezone(policy.tz) if policy.tz else at
-    return f"{local:%H:%M} on {local.day} {local:%B}"
+_clock = inbox_reads.clock
 
 
 def class_name(policy: PolicySet, letter: str | None) -> str | None:
@@ -132,101 +128,13 @@ def _open(issue: str, label: str = "Open on the board") -> dict:
     return {"label": label, "open": issue}
 
 
-def _off(label: str, key: str) -> dict:
-    return {"label": label, "not_built": key}
-
-
 # --- the rule each row names (UI31) -------------------------------------------------------------------------------------
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
-
-
-ASKS = rule("lifecycle.yml", "asks")            # how an ask reaches its person, and the ask Mandately raises itself
+rule, ASKS = inbox_reads.rule, inbox_reads.ASKS     # ASKS: how an ask reaches its person, and the asks Mandately raises
 RANK = rule("core/needs_you.py", "rank")        # the order: problems, what blocks most, impact, the longest wait
-# Each rule line an ask row can carry (its `rule`, given to core.asks `post`, `opened` or `turned_away`), by the whole
-# line: the rules file and key that decide it, or the code that does where no rules key does (UI31).
-EXACT = {
-    intake.FILING_ASK: rule("selection.yml", "filing"),                        # what a filing lacks, asked once
-    selection.ASKED: rule("selection.yml", "params.delegated_release"),        # a release by delegation's ask
-    appetite.RULE: rule("playbooks.yml", "playbooks[].phases[].appetite"),     # past a phase's agent runs
-    phases.AGAIN_ASK: rule("playbooks.yml", "playbooks[].phases[].again"),     # work shaped again, to release
-    projects.STAYED: rule("playbooks.yml", "projects.stages[].stay"),          # a project past its stage's stay
-    incidents.SERVER: rule("lifecycle.yml", "incident"), "incident.no_ops": rule("lifecycle.yml", "incident"),
-    watch.CHECK_RULE: rule("core/gate.py", "merge_check"),                     # a word the merge check needs
-    gate.CONSENT_RULE: rule("core/gate.py", "merge_check"),                    # consent lines it misses
-    **{r: rule("lifecycle.yml", "reactions") for r in reactions.RULES.values()},     # a reaction row's ask
-}
-# By the line's first part, the rest its key in that file: `classes.C.merge` is classes.yml `C.merge` (a class by its
-# letter, under `classes`), `retention.ask` lifecycle.yml `retention.ask`, `checks.live_path` playbooks.yml `checks`.
-FILES = {"classes": "classes.yml", "people": "people.yml", "sensitive": "sensitive.yml", "lifecycle": "lifecycle.yml",
-         "ship": "ship.yml", "shift": "shift.yml", "retention": "lifecycle.yml", "checks": "playbooks.yml",
-         "zoom": "playbooks.yml"}
-WHOLE = {"retention"}                          # the first part stays in the key
-ALONE = {"checks", "zoom"}                     # the file's one key, whatever follows
-
-
-def in_file(file: str, key: str) -> bool:
-    """Does `key` name a key of the rules file `file` (its schema, core.schema `at_path`; `[]` any row of a list)? A
-    class's own key (`C.merge`, a class and one of its keys) reads under `classes`."""
-    path = key.replace("[]", ".[]").split(".")
-    return core_schema.at_path(file, path) is not None or \
-        file == "classes.yml" and len(path) > 1 and core_schema.at_path(file, ["classes", *path]) is not None
-
-
-def cited(raised: str | None) -> dict:
-    """The rule an ask was raised under (its row's `rule`), as a file and a key in it: a line `EXACT` names, then
-    `<file>.yml: <key>` (prices.yml `caps.month`), a timeout's `timeout.request.todo` (lifecycle.yml
-    `request.states.todo.timeout_h`, `.close` its `close_after_h`), then a first part `FILES` names. A key its file's
-    schema does not hold, a line none of these reads, and an ask an agent raised (`ask.agent`) are lifecycle.yml
-    `asks`: no file is ever made up from the line."""
-    line = str(raised or "").split("@", 1)[0].strip()
-    if line in EXACT:
-        return EXACT[line]
-    if ".yml: " in line:
-        file, key = line.split(": ", 1)
-        found = rule(file, key.split()[0] if key.split() else key)          # `spend <source>`: the key `spend`
-    elif line.startswith("timeout.") and line.count(".") >= 2:
-        block, state, *close = line.split(".")[1:]
-        found = rule("lifecycle.yml", f"{block}.states.{state}.{'close_after_h' if close else 'timeout_h'}")
-    else:
-        stem, _, key = line.partition(".")
-        if stem not in FILES or not key:
-            return ASKS
-        found = rule(FILES[stem], stem if stem in ALONE else f"{stem}.{key}" if stem in WHOLE else key)
-    return found if in_file(found["file"], found["key"]) else ASKS
 
 
 CLEAR = "Nothing waits for you."
 REPEATED = rule("core/health.py", "_repeated_asks")     # an issue asked the same question while the one before stood
-
-
-def deadline(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
-    """When an open ask stops waiting quietly: a timeout's ask by when its work closes on its own (core.needs_you
-    `closes_at`); any other by when the work it asks about passes its state's `timeout_h` and is asked about again
-    (core.timeouts `wait`). Where neither holds, it has none and waits for its answer; each with the rule that sets
-    it, and `none` where it has none (the Inbox's row leaves that line out: an ask waits for its answer)."""
-    if row.data.get("timeout"):
-        closes = needs_you.closes_at(row, policy, ledger)
-        late = ledger.get(str(row.data["timeout"].get("row") or ""))
-        key = f"{late.kind}.states.{late.state}.close_after_h" if late is not None else "asks"
-        if closes is not None:
-            return {"text": f"Closes on its own by {_clock(closes, policy)}.", "rule": rule("lifecycle.yml", key)}
-        return {"text": "Its wait asks again in its next round.", "rule": rule("lifecycle.yml", key.replace(
-            "close_after_h", "repeat_h"))}
-    work = ledger.get(row.refs[0]) if row.refs else None
-    w = timeouts.wait(work, policy, ledger, now) if work is not None and work.closed is None else None
-    if w is not None and not w.stalled:
-        due = w.since + timedelta(hours=w.limit)
-        key = f"{w.block}.states.{work.state}.timeout_h"
-        return {"text": f"{_key(work.id)} is asked about again at {_clock(due, policy)}, once it waits "
-                        f"{_n(round(w.limit), 'hour', 'hours') if w.limit >= 1 else 'its limit'} in {work.state}.",
-                "rule": rule("lifecycle.yml", key) if in_file("lifecycle.yml", key) else ASKS}
-    key = f"{timeouts.BLOCKS[work.kind]}.states.{work.state}.timeout_h" if work is not None and \
-        work.kind in timeouts.BLOCKS else None
-    if key and work.closed is None and in_file("lifecycle.yml", key):
-        return {"text": f"No deadline: lifecycle.yml gives {work.state} no time limit, so it waits for an answer.",
-                "rule": rule("lifecycle.yml", key), "none": True}
-    return {"text": "No deadline: it waits for an answer.", "rule": ASKS, "none": True}
 
 
 def _item(kind: str, tag: str, tone: str, issue: str, text: str, **more) -> dict:
@@ -315,7 +223,7 @@ def _said_on(item: dict, needs: str, control_issue: str | None) -> str:
 
 
 def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime, control_issue: str | None,
-         repeated: dict[str, tuple[str, int]]) -> dict:
+         repeated: dict[str, tuple[str, int]], person: str | None = None) -> dict:
     """An ask as its item: an agent's, a late wait's (one whose work closes on its own says by when), a decision of its
     own, or a word's."""
     shape = row.data.get("shape")
@@ -323,7 +231,7 @@ def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime,
     rule_ = str(row.data.get("rule") or "")
     item = _item("ask", "Ask", "ask", issue, "", id=row.id, since=row.opened.isoformat(),
                  child=str(row.data.get("child") or "") or None,     # its own ask issue (core.asks `own_issue`)
-                 rule=cited(rule_), on=list(row.data.get("who") or []))
+                 rule=inbox_reads.cited(rule_), on=asks.whom(row.data))
     if row.data.get("asked_by"):
         item["words"], who = _agent_ask(row, issue)
         item["text"] = str(row.data.get("what") or f"{who} asks on {issue}.")
@@ -341,7 +249,7 @@ def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime,
         item["sub"] = (shape or {}).get("why") or _raised_why(row, ledger)
         item["none"] = f"If no answer: {(shape or {}).get('if_no_answer') or 'it stays where it is.'}"
         closes = needs_you.closes_at(row, policy, ledger)
-        item.update(state=ask_state(row), deadline=deadline(row, policy, ledger, now))
+        item.update(state=ask_state(row), deadline=inbox_reads.deadline(row, policy, ledger, now))
         if closes is not None:
             item.update(when=closes.isoformat(), when_text=f"by {_clock(closes, policy)}")
             return item
@@ -370,13 +278,15 @@ def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime,
     item["state"] = ask_state(row)
     if (left := deputies.left_reason(row, ledger)) is not None:     # its box: why its person's deputy left it
         item["decided"] = LEFT_LINE.format(reason=left.rstrip("."))
+    elif person and (kept := deputies.kept_from(row, person, policy, ledger)) is not None:   # why it never went to it
+        item["decided"] = KEPT_LINE.format(reason=kept.rstrip("."))
     if isinstance(row.data.get("summary"), dict):       # a ship ask's summary (core.ship_summary, STK-4844),
         fresh = shipper.summary_now(row, policy, ledger, now) if row.closed is None else None
         said = fresh or row.data["summary"]             # worked out again while it stands: `ship all` deploys
         item["summary"] = ship_summary.lines(said)      # what waits when it is said
         item["summary_at"] = said.get("at") or row.opened.isoformat()
     if item["deadline"] is None:
-        item["deadline"] = deadline(row, policy, ledger, now)
+        item["deadline"] = inbox_reads.deadline(row, policy, ledger, now)
     if row.state == "unposted":
         item["notes"].append(UNPOSTED)
         item["acts"].append({"label": "Try again now", "retry": row.id})
@@ -401,21 +311,8 @@ def ask_items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, ski
     return [make(n) for n in now_], [make(n) for n in settles]
 
 
-# --- releases -----------------------------------------------------------------------------------------------------------
-def _consent_line(row: Row, policy: PolicySet, klass: str | None) -> tuple[bool, str]:
-    """(it may be released in one word with others, what its consent says)."""
-    if not policy.consent_of(klass or policy.default_class):
-        return True, "Its class needs no consent lines."
-    check = row.data.get("consent_check")
-    if check is None:
-        return False, "Mandately has not read its consent yet."
-    if check.get("missing"):
-        return False, f"Its consent lacks {', '.join(check['missing'])}. Add them to its description first."
-    return True, "Its consent has every line its class needs."
-
-
 def _release(row: Row, key: str, policy: PolicySet) -> dict:
-    ready, consent = _consent_line(row, policy, row.impact)
+    ready, consent = inbox_reads.consent_line(row, policy, row.impact)
     review = row.data["route"].get("start") == "review"
     item = _item("release", "Release", "word", key, row.data.get("title") or f"{key} waits for a release.",
                  since=row.opened.isoformat(), ready=ready, drafted=plans.draft(row) is not None,
@@ -560,7 +457,7 @@ def run_state(item: dict, policy: PolicySet, ledger: Ledger, person: str, now: d
             failed = failed_box(ran_says(landed, key, reply, policy))
         else:
             notes.append(RAN_NOTE + ran_says(landed, key, reply, policy))
-    elif not going and asked is None and (last := failed_run(ledger, key)) is not None:
+    elif not going and asked is None and (last := inbox_reads.failed_run(ledger, key)) is not None:
         failed = failed_box(failed_says(last, key, policy))
     acts = [a for a in item["acts"] if "run" not in a and "off" not in a]
     runner = steps.runner_of(ledger, person) or "your machine"
@@ -603,13 +500,6 @@ def failed_box(says: str) -> dict:
     """The box on a step whose last run did not work, which the page draws so it stands out: FAILED_TITLE, what the
     run did (`ran_says`, `failed_says`) and where to see what it printed (SEE_OUTPUT)."""
     return {"title": FAILED_TITLE, "says": says, "see": SEE_OUTPUT}
-
-
-def failed_run(ledger: Ledger, key: str) -> dict | None:
-    """The step's last run that did not work (core.steps `failures`) while the watch's `failed_steps` finding on it is
-    open (core.health), which outlives the runner's word on it (core.steps RAN_KEEP); else None."""
-    row = ledger.get(health.finding_id("failed_steps", f"board:{key}"))
-    return steps.failures(ledger).get(key) if row is not None and row.closed is None else None
 
 
 def failed_says(r: dict, key: str, policy: PolicySet) -> str:
@@ -674,6 +564,7 @@ DEPUTY_RULES = {deputies.COUNTED: rule("people.yml", "consent"), deputies.REFUSE
                 "back": rule("core/deputies.py", "escaped")}
 HOLD_DOES = "Holds {work} and sets your deputy back until its row in people.yml changes."
 LEFT_LINE = "Your deputy left this for you: {reason}."
+KEPT_LINE = "Not sent to your deputy: {reason}."       # core.deputies `route`: why it never reached it (STK-5242)
 
 
 def said(word: str) -> str:
@@ -766,22 +657,6 @@ def _waits(row: Row, key: str, on: str, policy: PolicySet, person: str) -> dict:
     return _about(item, policy, row)
 
 
-def ahead(items: list[dict], policy: PolicySet, ledger: Ledger, control_issue: str | None) -> None:
-    """Mark on each item what the Inbox written as text reads beside it: `refused`, what a person's `release` of the
-    work would be refused for now (core.engine `consent_gaps`, the check the word meets, in its `lacking` words;
-    the control plane's cp/steps/needs_you.py:664-665, from its intake's `release_refused`); and `about`, the work an
-    ask on its own issue (`child`), or an ask issue (`parent`), asks about, while that work is open and not standing,
-    which the control plane's row held (:654-657)."""
-    for i in items:
-        gaps = engine.consent_gaps(f"board:{i['issue']}", policy, ledger) if i["kind"] == "release" else []
-        if gaps:
-            i["refused"] = engine.lacking(i["issue"], gaps, policy, ledger)
-        work = i["issue"] if i.get("child") else i.get("parent") if i["kind"] == "ask_issue" else None
-        row = _request(ledger, work) if work else None
-        if row is not None and row.closed is None and not needs_you.standing(row, control_issue):
-            i["about"] = work
-
-
 # --- problems -----------------------------------------------------------------------------------------------------------
 SIGNIN_FIX = ("On the daemon's machine, make the token again as the install guide's step \"Give the daemon Claude "
               "Code\" says: run `claude setup-token`, sign in, and save the token it prints. Then run `mand ready` "
@@ -837,11 +712,11 @@ def _rerun_acts(key: str, asked: rerun.Rerun | None, person: str, policy: Policy
 
 
 def _ship(row: Row, ask: Row, policy: PolicySet, ledger: Ledger) -> dict:
-    """A ship that failed while its ask stands (cli/overview `card`, core.needs_you `ships`), with that ask's replies, for
-    whoever holds `ship`."""
-    f = overview_cli.card(row, ask)
+    """A ship that failed while its ask stands (core.ship_reads `card`, core.needs_you `ships`), with that ask's replies,
+    for whoever holds `ship`."""
+    f = ship_reads.card(row, ask)
     waiting = asks.waiting(f["issue"], ledger)
-    raised = cited(waiting[0].data.get("rule")) if waiting else rule("ship.yml", "smoke")
+    raised = inbox_reads.cited(waiting[0].data.get("rule")) if waiting else rule("ship.yml", "smoke")
     return _item("ship_failed", "Problem", "prob", f["issue"], f["head"], id=f["id"], since=f["at"], problem=True,
                  rule=raised if raised != ASKS else rule("ship.yml", "smoke"), on=policy.holders("ship"),
                  sub=f["why"] or "The check after the deploy failed.", rank="a deploy failed",
@@ -863,7 +738,7 @@ def items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control
     def make(n: dict) -> dict:
         row, key, kind = n["row"], n["issue"], n["kind"]
         if kind == "ask":
-            return _ask(row, key, policy, ledger, now, control_issue, repeated)
+            return _ask(row, key, policy, ledger, now, control_issue, repeated, person)
         if kind == "ship_failed":
             return _ship(row, n["ask"], policy, ledger)
         if kind == "release":
@@ -882,19 +757,11 @@ def items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control
     return make
 
 
-# --- what settles on its own --------------------------------------------------------------------------------------------
-def _holds(row: Row, person: str, policy: PolicySet) -> bool:
-    return person in policy.owner or person in ((row.data.get("route") or {}).get("holders") or [])
-
-
 def delegated_items(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
     """Work Mandately put to the Reviewer (core.delegation): its agree starts it, else this person is asked."""
-    wait = delegation.timeout((policy.selection or {}).get("params") or {})
     out = []
-    for p in delegation.waiting(ledger):
-        if not _holds(p.row, person, policy):
-            continue
-        key, by = _key(p.row.id), p.at + wait
+    for p, by in inbox_reads.delegated(policy, ledger, person):
+        key = _key(p.row.id)
         item = _item("delegated", "Release", "word", key, p.row.data.get("title") or key, since=p.at.isoformat(),
                      when=by.isoformat(), when_text=f"by {_clock(by, policy)}",
                      rule=rule("selection.yml", "params.delegated_release"),
@@ -912,14 +779,7 @@ def after_items(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
     """Released work that waits on an `after` naming open issues: core.reactions wakes it once they all close. Host-session
     work is left out: it waits for a session, and Needs you lists it once (core.needs_you `hosts`, STK-3502)."""
     out = []
-    for row in sorted(ledger.rows(kind="request"), key=lambda r: (r.opened, r.id)):
-        if row.closed is not None or (row.data.get("route") or {}).get("kind") == "host" \
-                or not _holds(row, person, policy):
-            continue
-        keys = list(dict.fromkeys(k.upper() for k in ISSUE.findall(checks.after_of(row, policy))))
-        waiting = [k for k in keys if (r := ledger.get(f"board:{k}")) is not None and r.closed is None]
-        if not waiting or not intake.released(row, policy, ledger):
-            continue
+    for row, waiting in inbox_reads.after_waits(policy, ledger, person):
         key = _key(row.id)
         item = _item("after", "After", "ask", key, row.data.get("title") or key, since=row.opened.isoformat(),
                      when=None, when_text=f"once {_names(waiting)} {'closes' if len(waiting) == 1 else 'close'}",
@@ -962,10 +822,6 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
         out["team"] = {**theirs, "now": again(theirs.get("now") or []),
                        "name": names.get(theirs.get("person")) or theirs.get("name")}
     return out
-
-
-def _settled_order(items: list[dict]) -> list[dict]:
-    return sorted(items, key=lambda i: (i.get("when") is None, i.get("when") or "", i["id"]))
 
 
 def watch_line(n: int) -> str:
@@ -1043,13 +899,9 @@ def data(policy: PolicySet, ledger: Ledger, *, person: str, control_issue: str |
     found = needs_you.found(policy, ledger, person, now, control_issue, items(policy, ledger, person, now, control_issue))
     blocked = needs_you.waiting_on(policy, ledger)
     now_ = needs_you.rank(found.now, blocked, now, list(policy.classes))
-    ahead(now_, policy, ledger, control_issue)
-    once: dict[str, dict] = {}
-    for i in found.later:                       # an issue once, as its first item
-        once.setdefault(i["issue"], i)
-    coming = sorted(needs_you.rank(list(once.values()), blocked, now, list(policy.classes)),
-                    key=lambda i: (i["coming"]["day"], i["issue"]))
-    settles = needs_you.aged(_settled_order([*delegated_items(policy, ledger, person),
+    inbox_reads.ahead(now_, policy, ledger, control_issue)
+    coming = inbox_reads.coming(found.later, blocked, now, list(policy.classes))
+    settles = needs_you.aged(inbox_reads.settled_order([*delegated_items(policy, ledger, person),
                                              *after_items(policy, ledger, person), *found.settles]), now)
     names, agents = core_names.names(policy, ledger), core_names.agent_names(policy, ledger)
     mine = deputy_items(policy, ledger, person, now) if deputies.of_person(policy, person) is not None else None
@@ -1117,11 +969,10 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str, now: da
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet, person: str):
-    """The Inbox as the page keeps it for `person` (core.reads), with the control issue."""
-    def compute(snap, now):
-        return data(policy, snap, person=person, control_issue=pg.control(snap), now=now)
-    return f"inbox:{person}", compute
+# The Inbox as the page keeps it for each person (core.reads), with the control issue.
+KEPT = page.Kept(route="/api/inbox", key="inbox", people=True, control=True,
+                 compute=lambda pg, policy, snap, now, person: data(policy, snap, person=person, now=now,
+                                                                    control_issue=pg.control(snap)))
 
 
 def api_inbox(call) -> dict:
@@ -1134,14 +985,14 @@ def api_inbox(call) -> dict:
                            "admin shows your rules only.", HTTPStatus.NOT_FOUND)
     policy = pg.team.rules()
     person = call.who(policy)
-    mine = kept(pg, policy, person)
+    mine = KEPT.of(pg, policy, person)
     owner = next(iter(policy.owner), None) if call.person.read_only else None
     with pg.opened() as led:
         with_control = page.read_with(policy, pg.control(led))
         out, at = call.screen(led, mine, with_control, said=lambda v, led_, _: said_on(
             v, policy, led_, person, pg.keeper.clock()))
         if owner is not None and owner != person:
-            theirs, _ = call.screen(led, kept(pg, policy, owner), with_control)
+            theirs, _ = call.screen(led, KEPT.of(pg, policy, owner), with_control)
             out = {**out, "team": {k: theirs.get(k) for k in ("person", "name", "now", "batch", "counts")}}
     return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
 
@@ -1261,7 +1112,7 @@ def api_ask_retry(call, body: dict) -> dict:
         row = led.get(ask)
         if row is None or row.kind != "ask":
             raise page.Refused("Mandately holds no such ask. Read the Inbox again.", HTTPStatus.NOT_FOUND)
-        who = list(row.data.get("who") or [])
+        who = asks.whom(row.data)
         if person not in who and person not in pol.owner:
             raise page.Refused(f"This ask is for {', '.join(who) or 'the owner'}, so only they can try it again.",
                                HTTPStatus.FORBIDDEN)
@@ -1291,6 +1142,6 @@ SCREEN = page.Screen("inbox", counted=counted, paths={"area:inbox": "/inbox"},
                      views=("area:inbox",), get={"/api/inbox": api_inbox},
                      post={"/api/rerun": api_rerun, "/api/step": api_step, "/api/step-run": api_step_run,
                            "/api/ask-retry": api_ask_retry},
-                     kept=(page.Kept(kept, "/api/inbox", people=True, control=True),),
+                     kept=(KEPT,),
                      verbs={"runner steps": "area:inbox"},
                      words={w: "area:inbox" for w in ("release", "go", "hold", "ship", "appetite", "project", "debt")})

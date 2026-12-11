@@ -30,7 +30,12 @@ while the run that filed it is still on its parent. One its run leaves on no pla
 `plan` files each item as a sub-issue of the request. An item starts unassigned in your board's todo status, so no run
 starts, with its role and what it waits on in its metadata. It carries the request's consent as written: the block in
 its description and every block a person who may release added, such as a confirmed draft. So an item never reaches
-past its request. An item's consent is its request's, so a brief that names its own is refused.
+past its request. An item's consent is its request's, so a brief that names its own is refused. The files an item
+changes are the `scope:` lines of its brief instead, one `scope: <repo>:<path>` line for each, outside any consent
+heading. Its box checks are read from them: before its change is open, an item with none is asked no other issue's
+check, and its filing lacks them where its block reaches one. A line with a wildcard, such as `tests/*`, reaches another
+issue's check only through a file its brief names in code, such as `tests/a.py` (read
+[What a filing names](../work-and-ships/who-starts-first.md#what-a-filing-names)).
 Then one comment on the request lists the plan:
 
 ```text title="the plan on WX-7"
@@ -93,8 +98,8 @@ given and a `stop` none, until `resume`. Read [Capacity](../agents-and-automatio
 
 When 2 items name the same file and neither waits on the other through `after`, they may run at once and conflict.
 `plan` files them and adds one line for each such pair to its answer: the 2 keys, the file, and what to do. Give one
-an `after` on the other, or make the shared piece its own item first. A file is one an item's own `scope:` lines
-name, or else a path its title or brief names in code, such as `src/app/login.py`. The line is a note, never a
+an `after` on the other, or make the shared piece its own item first. A file is one the `scope:` lines of an item's
+brief name, never its consent block, or else a path its title or brief names in code, such as `src/app/login.py`. The line is a note, never a
 refusal: a brief may name a file it only reads.
 
 A second call with the same items files only those whose titles the plan lacks. If your board stops part way, the

@@ -8,9 +8,12 @@ step with the metadata your board connection's `steps` names, and a person's sta
 ## Where steps come from
 
 An agent files a step with Mandately's `step` tool, under the issue it works on. The step says what to do, the command
-that does it, the text its output shows when it worked, and the word to reply. It names the owner, unless the agent
-names another person your rules name. A step is filed unassigned: it shows in its person's Inbox, never as an
-assignment. Its command is one line the shell can read: the tool refuses a command of several lines, or one that `bash
+that does it, the text its output shows when it worked, and the word to reply. It names the person the agent names,
+one of your rules' people. When the agent names nobody, it names the owner, unless the row for `*` in `people.yml`
+[`ask_to`](../workspace-management/people-and-rights.md#ask-to) names `filer`. Then it names the work's person, else
+the next match in that row, then the owner. A step is filed unassigned: it shows in its person's Inbox, never as an
+assignment. To hand a step to someone else, set its person on your board, in the metadata your board names it in, such
+as Multica's `step_person`: the next pass moves the step to their Inbox, and their reply closes it. Its command is one line the shell can read: the tool refuses a command of several lines, or one that `bash
 -n` cannot read, and one the runner would read back otherwise, and files nothing, so the agent fixes it while it still
 works on the issue. The command is written in backticks and read back as it stands, its backslashes included. Read
 [Mandately's tools](../agents-and-automation/mandatelys-tools.md#the-tools).

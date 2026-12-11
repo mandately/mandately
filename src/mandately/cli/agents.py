@@ -75,16 +75,6 @@ from mandately.core import setup_check
 from mandately.core.yamlio import yaml_load
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("agents")
-    p.add_argument("action", choices=["check", "push"],
-                   help="check: what differs, changing nothing; push: update the agents from the files")
-    p.add_argument("names", nargs="*", metavar="NAME", help="only these agents (default: every file)")
-    p.add_argument("--runtime", metavar="NAME", help="the runtime a new agent runs on, by name or id, when the "
-                                                     "workspace has more than one for Claude Code online")
-    rules_opts(p)
-
-
 def cmd_agents(args) -> int:
     from mandately.cli import local
     from mandately.cli.local import CliError
@@ -410,8 +400,9 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
     signin = setup_check.signin(readings)
     if ran is None:             # each agent's last DAYS days, unless the page's read side kept them (core.reads)
         ran = metrics.agent_runs(policy, ledger, now - timedelta(days=DAYS), now)
-    known = pushed_ids(ledger)
-    names, live = listed([d.name for d in defs], register, b["agents"], getattr(policy, "aliases", None) or {}, known)
+    known = agents.pushed_ids(ledger)
+    names, live = agents.listed([d.name for d in defs], register, b["agents"], getattr(policy, "aliases", None) or {},
+                                known)
     by_def = {d.name.lower(): d for d in defs}
     out = []
     for key, name in names.items():
@@ -490,33 +481,7 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
 TEAM, PACK = page.TEAM, page.PACK         # where a role's file comes from (UI30), as every screen says it
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
-
-
-def pushed_ids(ledger) -> dict[str, str]:
-    """{name, in lower case: the actor id its runs carry} for each agent the ledger kept a push of (its `agent` row)."""
-    return {str(r.data.get("name") or "").lower(): r.id.removeprefix("agent:")
-            for r in ledger.rows(kind="agent") if r.data.get("name")}
-
-
-def listed(files: list[str], register: list, live: list[dict], aliases: dict[str, str],
-           known: dict[str, str]) -> tuple[dict[str, str], dict[str, dict]]:
-    """Every agent the Agents screen lists, once ({name, in lower case: name}), and the board's agent each one is: the
-    names the agent files (`files`) and the register's roles give, joined to the board's agents `live` by
-    core.agents `joined`, then each board agent no file or role names, under its own name. The screen's cards and the
-    menu's count (`counted`) are both these."""
-    from mandately.core import agents
-    names: dict[str, str] = {}
-    for n in [*files, *(r.agent for r in register if r.agent)]:
-        names.setdefault(n.lower(), n)
-    joined = agents.joined(list(names.values()), live, aliases, known)
-    claimed = {str(a["id"]) for a in joined.values()}
-    for a in live:                          # the board's agents no file or role names, each under its own name
-        if a.get("name") and str(a["id"]) not in claimed:
-            names.setdefault(a["name"].lower(), a["name"])
-            joined.setdefault(a["name"].lower(), a)
-    return names, joined
+rule = page.rule
 
 
 def register_rows(register: list, ledger, control: str | None) -> list[dict]:
@@ -972,34 +937,21 @@ def texts(folder: Path, register: list) -> dict[str, dict]:
     return out
 
 
-def key_of(file: str, key) -> str:
-    """A setting's place in `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
-    import json
-    return json.dumps([file, *key], separators=(",", ":"))
-
-
 _SETTINGS: dict = {}
 
 
 def settings(admin, folder: Path, register: list, skill_names: list[str]) -> dict:
     """What `/api/where` (cli/admin.py `Admin.where`) answers for each key the tabs draw (`drawn`), and each team
     skill's description, by `key_of`: one read for the screen, kept while the files it reads say the same and main's
-    skills are the same. A key a file refuses (a mistake in it) answers its error, drawn under its row."""
+    skills are the same (cli/page.py `wheres`). A key a file refuses (a mistake in it) answers its error, drawn under
+    its row."""
     from mandately.cli import admin as admin_cli
     texts = (id(admin), tuple(sorted((p.relative_to(folder).as_posix(), p.read_text())
                                      for p in Path(folder).rglob("*.md") if p.is_file())),
              page.text_of(folder, ROUTING), page.text_of(folder, "prices.yml"), page.text_of(folder, "zones.yml"),
              tuple(skill_names), admin_cli.main_at(admin))
-    if _SETTINGS.get("texts") != texts:
-        out = {}
-        for file, key in [*drawn(folder, register), *((n, ("description",)) for n in skill_names)]:
-            try:
-                out[key_of(file, key)] = admin.where(file, list(key))
-            except admin_cli.Refused as e:
-                out[key_of(file, key)] = {"error": str(e)}
-        _SETTINGS.clear()
-        _SETTINGS.update(texts=texts, settings=out)
-    return _SETTINGS["settings"]
+    return page.wheres(admin, lambda: [*drawn(folder, register), *((n, ("description",)) for n in skill_names)],
+                       texts, _SETTINGS, (page.Refused,))
 
 
 BOARD_FOR = 15.0                    # seconds a person's read of the board's agents serves the menu's count again
@@ -1040,9 +992,10 @@ def _board_agents(call) -> list[dict]:
 
 def counted(call, ledger=None) -> dict:
     """The numbers beside Agents, Roles and Skills in the menu (/api/counts, cli/page.py `Screen.counted`): every agent
-    the screen lists (`listed`: the agent files', the register's and the board's own, the board read with the person's
-    own sign-in), the register's roles (as Roles counted before its read, agents.js `agFiles`), and the team's skills on
-    main. With no stack, or a board that does not answer, the agents are the files' and the register's."""
+    the screen lists (core.agents `listed`: the agent files', the register's and the board's own, the board read with
+    the person's own sign-in), the register's roles (as Roles counted before its read, agents.js `agFiles`), and the
+    team's skills on main. With no stack, or a board that does not answer, the agents are the files' and the
+    register's."""
     from mandately.cli import local
     from mandately.cli import skills as skills_cli
     from mandately.cli.local import CliError
@@ -1060,11 +1013,11 @@ def counted(call, ledger=None) -> dict:
     if live:
         aliases = getattr(pg.team.rules(), "aliases", None) or {}
         if ledger is not None:
-            known = pushed_ids(ledger)
+            known = agents.pushed_ids(ledger)
         else:
             with pg.opened() as led:
-                known = pushed_ids(led)
-    names, _ = listed([d.name for d in defs], register, live, aliases, known)
+                known = agents.pushed_ids(led)
+    names, _ = agents.listed([d.name for d in defs], register, live, aliases, known)
     try:
         skills = len(skills_cli.team_names(pg.admin.root, False))
     except (CliError, PolicyError, OSError):

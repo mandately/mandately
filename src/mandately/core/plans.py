@@ -47,7 +47,10 @@ each with what it was proposed from. Nobody picks them by hand:
     Drafted through Mandately's `plan` tool.
 
 The kind is plain from the playbook for an incident (a defect) and an epic (a feature), and asked of the person for
-the rest (`PLAIN`). `heard` keeps the draft on the request's row (`data.draft`, one `plan.drafted` transition) when the
+the rest (`PLAIN`). A draft may name the request's board project too, on a `Project:` line first. On the wake
+classes.yml `consent_fix` gives the Planner, Mandately sets the project, playbook and class the request lacks from its
+draft, never over a value set already (core.tools `_draft`, STK-5446); a draft a person asked for with `draft` sets
+nothing. `heard` keeps the draft on the request's row (`data.draft`, one `plan.drafted` transition) when the
 agent of a role that may plan posted it; an agent's `## Consent` block binds nothing (core.engine takes a block only from
 a person who may release). A draft binds once a person who may release confirms it: their comment (the issue page
 gives it as their word, core.words) says `release`, then the `## Consent` block as they confirmed or edited it, then the
@@ -75,6 +78,7 @@ from mandately.core.commands import _KEY_LINK
 from mandately.core.consent import unescape
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.lines import and_list, or_list
 from mandately.core.policy import PolicySet
 from mandately.core.reads import mine, peek
 from mandately.core.roles import Role
@@ -253,11 +257,13 @@ def merged_at(land: Row, merged: set, ledger: Ledger) -> datetime | None:
     return next((t.at for t in ledger.transitions(land.id) if t.to_state in merged), None)
 
 
-def onto_itself(req: Row) -> bool:
-    """Is the request planned onto itself alone: its plan's one item is the request? It then closes by its own change,
-    as an item does (core.closing `LEAVES`), not by its items."""
-    plan = req.data.get("plan") or []
-    return bool(plan) and names_itself(req) and len(plan) == 1
+def onto_itself(req: Row, gone=frozenset()) -> bool:
+    """Is the request planned onto itself alone: its plan's one item is the request, besides those of `gone` (the
+    upper-case keys of items that closed other than done, which left the plan)? It then closes by its own change, as an
+    item does (core.closing `LEAVES`), not by its items. STK-5143's plan was itself and STK-5153, cancelled as its
+    duplicate: it stood merged a day after it shipped, until a person closed it (STK-5240)."""
+    left = [i for i in req.data.get("plan") or [] if i["key"].upper() not in gone]
+    return bool(left) and names_itself(req) and len(left) == 1
 
 
 def planned(ledger: Ledger) -> list[Row]:
@@ -532,6 +538,7 @@ _PLAYBOOK = re.compile(r"^Playbook: (?P<v>[A-Za-z][\w-]*)\. From: (?P<from>.+)$"
 _CLASS = re.compile(r"^Class: (?P<v>[A-Za-z0-9][\w-]*)(?: \([^\n]*\))?\. From: (?P<from>.+)$")
 _KIND = re.compile(r"^Kind: (?P<v>[a-z]+)(?P<asked>, asked)?\. From: (?P<from>.+)$")
 _DONE = re.compile(r"^Done when: (?P<v>.+)$")
+_PROJECT = re.compile(r"^Project: (?P<v>.+)$")
 _CONFIRMED = re.compile(rf"^\s{{0,3}}#{{2,3}}\s*{CONFIRMED}\s*$", re.I)
 _VALUE = re.compile(r"^\s*(?P<k>playbook|class|kind)\s*:\s*(?P<v>[\w-]+)\s*$", re.I)
 _BOUND = re.compile(r"^[^\n]{1,300}$")
@@ -548,6 +555,7 @@ class Draft:
     kind_from: str                  # `the playbook` where the playbook makes the kind plain
     asked: bool = False             # the kind is asked of the person: the playbook leaves it open
     done: str | None = None         # done when, in one line; None when the draft names none
+    project: str | None = None      # the board project it names, which Mandately sets where the request has none
 
     def data(self) -> dict:
         d = asdict(self)
@@ -587,7 +595,7 @@ def check(policy: PolicySet, playbook: str, klass: str, kind: str, scope: list[s
         raise Invalid(f"`{klass}` is no class in classes.yml. It names {', '.join(sorted(policy.classes))}.")
     kind = (kind or "").strip().lower()
     if kind not in playbooks.KINDS:
-        raise Invalid(f"`{kind}` is no kind of work. A piece of work is a {_or(playbooks.KINDS)}.")
+        raise Invalid(f"`{kind}` is no kind of work. A piece of work is a {or_list(playbooks.KINDS)}.")
     if plain and plain_kind(book) and kind != plain_kind(book):
         raise Invalid(f"The playbook {book} makes the kind plain: it counts as a {plain_kind(book)}.")
     return book, klass, kind, consent_block(policy, klass, scope, keys, lines, known_keys)
@@ -622,23 +630,14 @@ def consent_block(policy: PolicySet, klass: str, scope: list[str], keys: list[st
         raise Invalid("The consent holds what looks like a credential. Name a key, never write it.")
     missing = consent.missing(text, policy.consent_of(klass) or ())
     if missing:
-        raise Invalid(f"Class {klass} needs {_and(missing)} lines in its consent, and these values lack them.")
+        raise Invalid(f"Class {klass} needs {and_list(missing)} lines in its consent, and these values lack them.")
     return text
-
-
-def _and(words) -> str:
-    words = list(words)
-    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
-
-
-def _or(words) -> str:
-    words = list(words)
-    return f"{', '.join(words[:-1])} or {words[-1]}"
 
 
 def draft_text(request: str, d: Draft, class_name: str) -> str:
     """The draft comment for `request`."""
     lines = [f"Draft for {request}, for a person who may release to confirm:",
+             *([f"Project: {d.project}"] if d.project else []),
              f"Playbook: {d.playbook}. From: {d.playbook_from}",
              f"Class: {d.klass} ({class_name}). From: {d.class_from}",
              f"Kind: {d.kind}{', asked' if d.asked else ''}. From: {d.kind_from}"]
@@ -659,7 +658,8 @@ def parse_draft(body: str | None) -> tuple[str, Draft] | None:
         return None
     found: dict[str, re.Match] = {}
     for ln in lines[1:at]:
-        for name, rx in (("playbook", _PLAYBOOK), ("class", _CLASS), ("kind", _KIND), ("done", _DONE)):
+        for name, rx in (("playbook", _PLAYBOOK), ("class", _CLASS), ("kind", _KIND), ("done", _DONE),
+                         ("project", _PROJECT)):
             m = rx.match(ln)
             if m and name not in found:
                 found[name] = m
@@ -669,7 +669,8 @@ def parse_draft(body: str | None) -> tuple[str, Draft] | None:
     return head["request"].upper(), Draft(
         playbooks.named(found["playbook"]["v"]), found["class"]["v"], kind["v"],
         "\n".join(lines[at + 1:-1]).strip(), found["playbook"]["from"].strip(), found["class"]["from"].strip(),
-        kind["from"].strip(), bool(kind["asked"]), found["done"]["v"].strip() if "done" in found else None)
+        kind["from"].strip(), bool(kind["asked"]), found["done"]["v"].strip() if "done" in found else None,
+        found["project"]["v"].strip() if "project" in found else None)
 
 
 def confirm_text(playbook: str, klass: str, kind: str, block_text: str, release: bool = True) -> str:
@@ -813,7 +814,7 @@ def _confirmed(event: Event, values: dict[str, str], row: Row, policy: PolicySet
     k = got.get("class")
     said = ", ".join(f"{f} {got[f]}" + (f" ({policy.classes[k].name})" if f == "class" else "")
                      for f in FIELDS if f in got)
-    changed = f" Changed from the draft: {_and([f'{f} (was {d[f]})' for f in edited])}." if edited else ""
+    changed = f" Changed from the draft: {and_list([f'{f} (was {d[f]})' for f in edited])}." if edited else ""
     ledger.record(Transition(row.id, event.at, row.state, who, "person", from_state=row.state,
                              event=f"{event.id}#confirmed", verdict="record", rule="plan.confirmed",
                              reason=f"{who} confirmed the Planner's draft: {said}.{changed}"))
@@ -865,7 +866,7 @@ def confirmation(policy: PolicySet, actor: str, ref: str, values: dict, ledger: 
     if not policy.has_role(who, "release"):
         held = words.holders(policy, "release")
         raise NoRight(f"Confirming the draft says release, which needs `release` in people.yml, and you hold none, so "
-                      f"nothing was recorded. {_and(held) + ' may say it' if held else 'Nobody may say it yet'}.")
+                      f"nothing was recorded. {and_list(held) + ' may say it' if held else 'Nobody may say it yet'}.")
     lines = [(str(k), str(b)) for k, b in values.get("lines") or []]
     book, klass, kind, text = check(policy, str(values.get("playbook") or ""), str(values.get("class") or ""),
                                     str(values.get("kind") or ""), [str(s) for s in values.get("scope") or []],

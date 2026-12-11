@@ -15,8 +15,8 @@ its ancestors and the control issue only. So the watch says it on each issue it 
    recorded on that issue's row (`ECHOED`), so a later pass posts nothing again. With the writes off, or in the watch
    week, nothing is posted and nothing waits; an echo the board refused waits as a ledger mark (`PENDING`) and is tried
    again on each later pass.
-3. The watch never takes the echo as a word: its first line is no command (core.commands `parse`), and it comes from
-   the account the watch posts as, which people.yml lists under `agents`, whose words the engine refuses.
+3. The watch never takes the echo as a word: it is Mandately's own post, which no reader of the pass reads a word from
+   (core.commands `unsaid`), and its first line is no command (core.commands `parse`).
 4. In a replay of the board (core.brief `replay`), the echo records the word on the issue it is on as the watch recorded
    it (`replayed`): the same rule and verdict, the person it names as the speaker, at the original comment's time, under
    the event id the watch's copy has, so it is never counted twice. It counts only from that account, unedited, on the

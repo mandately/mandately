@@ -204,14 +204,6 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, control_issue
     return out
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("inbox")
-    p.add_argument("--write", action="store_true", required=True,
-                   help="write each person's Inbox on their issue, when it changed")
-    p.add_argument("--dry-run", action="store_true", help="print each person's text instead, and write nothing")
-    rules_opts(p)
-
-
 def cmd_inbox(args) -> int:
     from mandately.cli import local
     root = _root(args)

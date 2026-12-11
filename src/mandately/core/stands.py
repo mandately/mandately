@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib.util
 import re
 
-from mandately.core import selection
+from mandately.core import asks, selection
 from mandately.core.ledger import Ledger
 from mandately.core.policy import FILES, WAIT_MERGE, PolicySet
 
@@ -125,7 +125,7 @@ def merge_held(out: dict, ix, below: list[str]) -> dict | None:
             return {"scenario": "merge_check", "tone": "warn", "head": "Held at the merge check", "change": ref,
                     "issue": k, "why": j.get("why"), "failed": j.get("conclusion") == "failure",
                     "needs": ask.data.get("needs") if ask is not None else None,
-                    "who": list(ask.data.get("who") or []) if ask is not None else [],
+                    "who": asks.whom(ask.data) if ask is not None else [],
                     "owner": owner, "said": CITED.sub("", why.split("\n", 1)[0]).strip() if why else "",
                     "since": j.get("since"), "rule": cite(named[1] if named else None, why_rule(j.get("why")))}
     return None
@@ -150,7 +150,7 @@ def node(n: dict, ix, ledger: Ledger, policy: PolicySet) -> dict:
     if n["kind"] == "ask":
         r = ix.rows.get(n["key"])
         return {"says": "open" if n["open"] else n["state"].replace("_", " "),
-                "who": list(r.data.get("who") or []) if r is not None else [],
+                "who": asks.whom(r.data) if r is not None else [],
                 "rule": cite(ask_rule({"id": n["key"]}, ix), rule("lifecycle.yml", "asks")) if r is not None
                 else rule("lifecycle.yml", "asks")}
     if n["kind"] == "review":

@@ -68,27 +68,33 @@ comment on the issue, mentioning nobody:
   is filed ahead of its request's release, `_item_serves`; a request: its
   project's outcome list has none, or `marks.serves` names an item of it or a standing issue), its consent lines (the
   kinds its class needs, classes.yml `consent`, its parents' under `consent_with_parent`, as the merge check reads
-  them), and its own box check where its own work reaches a path another issue's box check covers (its open change's
-  files, else its brief's own `scope:` lines, else its consent's, else its parents'; core.minter's named parts, each
-  counted once by command, and `shots`: each part of that check one of its own by name, which `verify_with` naming
-  the issue gives),
+  them), and its own box check where its own work reaches a path another issue's box check covers, in a folder that
+  check's commands name, where they name any folder of its change (`_read_by`, STK-5486; its open change's
+  files, else its brief's own `scope:` lines, else, for a request or host work, its consent's, else its parents', a
+  wildcard line of them reaching only a path its brief names in backticks, STK-5306; core.minter's named parts, each
+  counted once by command, and `shots`: each part of that check one of its own by name, which `verify_with` naming the
+  issue gives; an item with no open change and no brief `scope:` line lacks those
+  lines instead, where the block its request's plan copied into it reaches another issue's check, STK-5228),
   unless its change merged, its own box check passed under what it asks now, or its parts and the other's would run
   past the longest a check's parts may run, which its comment then says, or a pot prices a part of the other's
-  (`_covered`). This generalises
+  (`_covered`; its own parts are counted from the start, those connections.yml `cloud.parts` runs on its own paths
+  included, so a later pass never asks a check an earlier one said would not fit, STK-5406). This generalises
   the consent check at filing of STK-3326, one part of it: there is one place that decides what a filing lacks.
   Once per version (the set, the parts, the consent kinds and checks they read, and the description's block),
   recorded with every part in its reason and named in one comment on the issue with how to add each (`filing_text`).
-  Whoever filed it is told: with classes.yml `consent_fix` naming a role, the text of a request
-  not released yet wakes that role's agent on it instead of the comment, to add them from its brief (`post`,
-  `_woken`; STK-3326): the control plane's one wake of its Conductor per version of the block (cp/intake.py
-  `consent_route`, :539 `refusal_wake`, STK-2634); else an agent that filed it is woken with the text; else the
-  comment is posted, and a person who filed it, as people.yml names them, gets one ask for that version
-  (`_ask_filer`), which a later version closes as moved. Until it lacks nothing it waits: a person's `release` is
-  refused (core.engine `filing_gaps`), no proposal by delegation (core.delegation), no item given and no request handed
-  to plan (core.dispatch). The default pack's rows check an issue filed before the table first ran on the ledger, and
-  not edited since (`before_rule`, `first_ran`, `_edited`), as it was checked before: its consent lines alone, with the
-  same version, comment and refusal, and nothing held by dispatch (the kind `before`, `_before`); host-session work
-  and standing work are not checked. An ask,
+  It is told once the filing has settled: on the first pass that records no event of the issue, while that version is
+  still its last check, so a key a filing writes after its issue (Multica's metadata, one call a key) is read first
+  and never named (`post`, STK-5343); until then nobody is woken or asked. Whoever filed it is told: with classes.yml
+  `consent_fix` naming a role, the text of a request not released yet wakes that role's agent on it instead of the
+  comment, to add them from its brief (`post`, `_woken`; STK-3326): the control plane's one wake of its Conductor per
+  version of the block (cp/intake.py `consent_route`, :539 `refusal_wake`, STK-2634); else an agent that filed it is
+  woken with the text; else the comment is posted, and a person who filed it, as people.yml names them, gets one ask
+  for that version (`_ask_filer`), which a later version closes as moved. Until it lacks nothing it waits: a person's
+  `release` is refused (core.engine `filing_gaps`), no proposal by delegation (core.delegation), no item given and no
+  request handed to plan (core.dispatch). The default pack's rows check an issue filed before the table first ran on
+  the ledger, and not edited since (`before_rule`, `first_ran`, `_edited`), as it was checked before: its consent lines
+  alone, with the same version, comment and refusal, and nothing held by dispatch (the kind `before`, `_before`);
+  host-session work and standing work are not checked. An ask,
   a step, a closed issue and a board read are never checked; the project, playbook, class, outcome and check parts are
   new where the control plane checked consent alone.
 - refused (`intake.release_refused`, STK-3326): a person's `release` refused because the filing of the issue it is
@@ -126,10 +132,11 @@ A person's new comment on open work that waits on a person, where the control pl
 core.reactions' `wait.replied` reads, which may wake a role's agent to read the reply (cp/intake.py:1433
 `person_wait_reply`).
 
-A comment the board refused waits as a mark (`intake:<check>:<issue>`), and each pass with writes on tries it again
-until it is posted, the issue closes, or the comment no longer applies: each post, the first or a retry, checks first
-that the stray is still open in the owner's inbox, that the filing version it is about still lacks those parts,
-or that no run on the issue has ended well since the sign-in failed.
+A comment the board refused waits as a mark (`intake:<check>:<issue>`), as does a filing's first notice until its
+issue settles (`post`), and each pass with writes on tries it again until it is posted, the issue closes, or the
+comment no longer applies: each post, the first or a retry, checks first that the stray is still open in the owner's
+inbox, that the filing version it is about still lacks those parts, or that no run on the issue has ended well since
+the sign-in failed.
 With writes off nothing waits: the watch week only records.
 
 After the comments, `post` writes on the board the class of work a person's word set (core.engine `_take_class`), as
@@ -151,6 +158,7 @@ from mandately.core import asks, commands, consent, delegation, engine, plans, r
 from mandately.core import steps as core_steps
 from mandately.core.events import NAMES_ISSUE, Actor, Event
 from mandately.core.ledger import BASE, VIA, Ledger, Row, Transition
+from mandately.core.lines import and_list, or_list
 from mandately.core.policy import ALONE, ROUTES, PolicySet
 
 KINDS = ROUTES                  # a row's `routes` and a state's `ask_routes` name them (core.policy)
@@ -164,10 +172,13 @@ ISSUE_KINDS = ("issue.created", "issue.status", "issue.assigned", "issue.comment
 # a run that failed on the model's sign-in: the daemon's reason, or the provider's refusal in the run's error
 SIGNIN_REASON = "agent_error.provider_auth"
 SIGNIN_ERROR = re.compile(r"failed to authenticate|invalid (api key|bearer)|oauth token|\bapi error: 40[13]\b", re.I)
-MARK = "intake:"                # a comment the board refused: `intake:<check>:<issue>` -> its text; a near miss's
-                                # `intake:near_miss:<issue>#<comment's event id>`, one per comment
+MARK = "intake:"                # a comment the board refused, or a filing's held notice: `intake:<check>:<issue>` ->
+                                # its text; a near miss's `intake:near_miss:<issue>#<comment's event id>`, one per
+                                # comment
+SETTLING = "settling"           # in a mark's JSON: a filing's first notice, held until its issue settles (`post`)
 NEAR_MISS = "near_miss"
 UNMATCHED = "unmatched"         # a step's reply word without the text its `expect` names: the event id -> the note's id
+ABOVE = "wait_above"            # a wait or an `after` on the work itself or above it, refused (`_wait_above`)
 REPLY, REPLIED = "replied", "intake.replied"   # a person's reply on work under a person's wait (`_replied`)
 RELEASE = "released"            # a release's answers on a row: the `release`'s event id -> the comment's id
 RELEASED = "intake.released"    # a person's `release` answered on an issue it released (`_release`)
@@ -423,14 +434,17 @@ class Result:
     commented: int = 0          # comments posted on the board for the six checks
     uncommented: list[str] = field(default_factory=list)   # comments the board did not take: "<issue>: <why>"
     due: list[tuple[str, str, str, str, str]] = field(default_factory=list)   # (mark, issue, text, row key, of) to post
+    touched: set[str] = field(default_factory=set)      # issues with an event recorded this pass, but for its reads
     classes: list[tuple[str, str, str]] = field(default_factory=list)   # (issue, class, the word's event) to write
 
 
-def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, res: Result) -> None:
+def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, res: Result,
+           register: list[roles.Role] | None = None) -> None:
     """After the watch recorded `e` (its transition `t`; None when the ledger had it already): the issue's route when
     new or changed, a filing that lacks a part (`filing`), an assignment to the owner that is a stray. Each at the
     event's own time, so how a history is split into passes changes nothing, but for the moment the filing check first
-    ran (`first_ran`). What needs a comment waits in `res.due`."""
+    ran (`first_ran`). What needs a comment waits in `res.due`. `register`: the team's roles (the default pack's when
+    not given), whose agents a reply's wake would wake (`_replied`)."""
     if t is not None and e.source == "board" and e.kind == "run.finished":
         _signin(e, policy, ledger, res)
     if t is None or e.source != "board" or "/runs/" in e.ref:
@@ -440,6 +454,8 @@ def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, re
     row = ledger.get(f"board:{e.ref}")
     if row is None:
         return
+    if e.data.get("action") != "read":
+        res.touched.add(e.ref)                      # a filing's notice waits for a pass without one (`post`)
     r = route(e, row, policy, ledger)
     fresh = row.data.get("route") is None
     if row.data.get("route") != r.data():
@@ -447,6 +463,7 @@ def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, re
         res.routed += 1
     if carries_marks(e):
         _waited(e, row, fresh, policy, ledger)
+        _wait_above(e, row, policy, ledger)
     if t.from_state and t.from_state != t.to_state and (row.closed is not None) != policy.terminal(t.from_state):
         # it closed, or it was reopened: what is open under it is its own work now, or its items again
         if row.closed is None:
@@ -462,7 +479,7 @@ def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, re
     if e.kind == core_steps.UNMATCHED:
         _unmatched(e, row, ledger, res)
     if e.kind == "issue.comment":
-        _replied(e, row, policy, ledger)
+        _replied(e, row, policy, ledger, roles.pack() if register is None else register)
         said = core_steps.on_ask(e, row, policy, ledger)    # a step's reply on its ask issue, which the engine applied
         if said is not None and said.kind == core_steps.UNMATCHED and (step := ledger.get(f"board:{said.ref}")):
             _unmatched(said, step, ledger, res)
@@ -481,7 +498,20 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
     role classes.yml `consent_fix` names (`register`, the watch's role register) is woken on its issue with the text,
     to add them, instead of the comment (`_fixer`); else an agent that filed it is woken so; else the comment names
     them, and a person who filed it, as people.yml names them, is asked once for that version through `asker` (the
-    watch's poster, core.asks `post`) at `now`."""
+    watch's poster, core.asks `post`) at `now`.
+
+    The first notice of a filing's version waits until the filing has settled: it is kept as its mark (`SETTLING`)
+    and told on the first pass that records no event of its issue (`res.touched`, the watch's own read aside), if that
+    version is still the issue's last check and still lacks a part; nobody is woken or asked before then. A version
+    read on a pass with no event of its issue (a plan on its parent named it, core.plans `track`) is told at once. A
+    board may write a new issue in several calls: Multica keeps no metadata sent with a new issue, so the filing writes
+    each key after it (adapters/multica.py `file_issue`), and a pass can read the issue between them (STK-5342: told
+    it lacked its `playbook` and `serves` 14 s after its filing, as the last key landed, STK-5343). Each key that
+    lands is an event of the issue, read again as a new version, so the notice names only what is still missing, a
+    pass late and never lost. A pass with no event of the issue is the settle, not a fixed time: ported from the
+    control plane's `consent_route` (cp/intake.py:1019-1022), which read a request again once `CONSENT_SETTLE` (2
+    minutes, :153) old and on each board update; the pass needs no time value of a team's own. A comment the board
+    refused is tried again as before, unheld."""
     _answered_by_edit(policy, ledger, now or datetime.now(timezone.utc))
     due = res.due or ledger.marks(MARK)
     fixer = _fixer(board, policy, register) if due else None
@@ -493,12 +523,20 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
         if row is None or not _applies(row, held["key"], held.get("of"), policy):
             ledger.set_mark(mark, None)
             continue
+        if held.get(SETTLING) and ref in res.touched:
+            continue                                # still being written: it waits for a pass without an event of it
         wake = _woken(row, held["key"], fixer, policy, ledger, agents)
         _comment(mark, ref, _fixed(ref, held["text"], held["key"], wake, policy, ledger), row, held["key"],
                  held["of"], board, ledger, res, wake)
+        if held.get(SETTLING) and held["key"] == CHECKED and wake is None:
+            _ask_filer(row, held["of"], asker, policy, ledger, now or datetime.now(timezone.utc), res)
     for mark, ref, text, key, of in res.due:
         row = ledger.get(f"board:{ref}")
         if row is None or not _applies(row, key, of, policy):
+            continue
+        if key == CHECKED and ref in res.touched:   # a filing's first notice waits for it to settle (above)
+            if board is not None:
+                ledger.set_mark(mark, json.dumps({"text": text, "key": key, "of": of, SETTLING: True}))
             continue
         wake = _woken(row, key, fixer, policy, ledger, agents)
         _comment(mark, ref, _fixed(ref, text, key, wake, policy, ledger), row, key, of, board, ledger, res, wake)
@@ -664,6 +702,9 @@ class Filing:
     widens: tuple[str, ...] = ()            # its own `scope:` entries outside its parents' scope (`_widens`)
     unasked: tuple[tuple[str, str, str, int], ...] = ()     # each box check its scope covers that it is not asked
     #                                                 for, as `checks`, with the seconds both checks' parts would take
+    unscoped: bool = False                  # it lacks `check` as an item whose brief has no `scope:` lines (`_covered`)
+    wide: tuple[tuple[str, tuple[str, ...]], ...] = ()     # its own `scope:` entries that cover a path no deputy
+    #                                                 answers for, which its brief names none of, each with those paths
 
 
 def first_ran(policy: PolicySet, ledger: Ledger, now: datetime) -> None:
@@ -691,6 +732,7 @@ def _edited(e: Event, row: Row, ledger: Ledger) -> None:
 FIRST_LINE = "first_line"            # the row key: the description's first line as the last event that carried it read
 BODY = "body_changed_at"            # the row key: when its description last changed with its first line kept (`_described`)
 BRIEF = "brief_scope"               # the row key and the event's: its brief's own `scope:` lines (core.consent `brief`)
+NAMED = "brief_paths"               # the row key and the event's: the paths its brief names in backticks (`_covered`)
 
 
 def _described(e: Event, row: Row, ledger: Ledger) -> None:
@@ -701,13 +743,15 @@ def _described(e: Event, row: Row, ledger: Ledger) -> None:
     carries the first line as the description reads when it was read, so a change of both in one read counts as the
     first line's. The first line is kept as text, and routes nothing (AGENTS.md rule 5: no metadata holds it). So are
     the brief's own `scope:` lines (`BRIEF`), as the same read gives them, None when it gives none: what `_covered`
-    reads first, and no consent."""
+    reads first, and no consent; and the paths the brief names in backticks (`NAMED`, core.plans `paths_in`), which a
+    wildcard `scope:` line counts there only for."""
     line = e.data.get("first_line")
     if line is None:
         return
     kept, before, changed = row.data.get(FIRST_LINE), row.data.get(BODY), False
-    if row.data.get(BRIEF) != e.data.get(BRIEF):
-        row.data[BRIEF], changed = e.data.get(BRIEF), True
+    for k in (BRIEF, NAMED):
+        if row.data.get(k) != e.data.get(k):
+            row.data[k], changed = e.data.get(k), True
     if kept == line and e.kind == "issue.edited" and e.data.get("action") == "description_updated" and \
             (before is None or datetime.fromisoformat(before) < e.at):
         row.data[BODY], changed = e.at.isoformat(), True
@@ -768,19 +812,20 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
     klass = str(route.get("klass") or policy.default_class)
     lacks = _lacks(row, klass, policy, ledger)
     widens = _widens(row, policy, ledger) if verdict != BEFORE and "consent" in parts else []
+    wide = _wide(row, policy, ledger) if verdict != BEFORE and "consent" in parts else []
     found: dict = {}
 
     def covered():
         if "checks" not in found:
-            found["checks"], found["unasked"] = _covered(row, policy, ledger)
+            found["checks"], found["unasked"], found["unscoped"] = _covered(row, policy, ledger)
         return found["checks"]
     facts = {"has_project": lambda: bool(str(row.data.get("project") or "").strip()),
              "has_playbook": lambda: _has_playbook(row, policy),
              "has_class": lambda: route.get("read") not in (None, "default"),
              "serves_outcome": lambda: _item_serves(row, route, policy, ledger) if route["kind"] == "item" else
              _serves(row, policy, ledger),
-             "consent_complete": lambda: not lacks and not widens,
-             "scope_has_check": lambda: not covered()}
+             "consent_complete": lambda: not lacks and not widens and not wide,
+             "scope_has_check": lambda: not covered() and not found["unscoped"]}
     missing, unknown = [], []
     for part in parts:
         got = facts[selection.FILING_PARTS[part]]()
@@ -790,7 +835,8 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
             missing.append(part)
     return Filing(str(verdict), str(decided["why"]), tuple(missing), tuple(lacks) if "consent" in missing else (),
                   tuple(covered()) if "check" in missing else (), tuple(unknown), name, tuple(parts),
-                  tuple(widens) if "consent" in missing else (), tuple(found.get("unasked") or ()))
+                  tuple(widens) if "consent" in missing else (), tuple(found.get("unasked") or ()),
+                  "check" in missing and bool(found.get("unscoped")), tuple(wide) if "consent" in missing else ())
 
 
 def _bound(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
@@ -876,6 +922,43 @@ def _widens(row: Row, policy: PolicySet, ledger: Ledger) -> list[str]:
     return [f"{r}:{p}" for r, p in own if not consent.inside(up, r, p)] if up.scope else []
 
 
+def _wide(row: Row, policy: PolicySet, ledger: Ledger) -> list[tuple[str, tuple[str, ...]]]:
+    """The `scope:` entries of the issue's own blocks (core.consent `of_row`) that are wider than its work where it
+    counts (`wide`), its brief read from its description (`BRIEF`). None once the work started, as `_widens`."""
+    if not policy.deputies or engine.started(row.id, policy, ledger):
+        return []
+    return wide(consent.of_row(row.consent).scope, row.data.get(BRIEF), policy)
+
+
+def wide(scope: tuple[tuple[str, str], ...] | None, brief: str | None,
+         policy: PolicySet) -> list[tuple[str, tuple[str, ...]]]:
+    """The entries of `scope`, as `<repo>:<path>`, wider than a path a person's deputy never answers for (core.deputies
+    `power_held`: the rules' power files and sensitive.yml `never_deputy`): each covers such a path and reaches past it,
+    and no `scope:` line of the brief names it (`brief`: those of its description outside its `## Consent` block,
+    core.consent `brief`; text, AGENTS.md rule 5). Each comes with the paths it covers so. An entry inside such a path
+    (`mandately:ui/src/kit/setting.tsx` under `mandately:ui/*`) names it on purpose, and is never one. An ask about
+    such work never goes to a deputy (core.deputies `route`), so a line wider than the work keeps every ask on it with
+    the person (STK-5242: the `mandately:src/*` lines of STK-4968, STK-5026 and STK-5232, none of whose work touched the
+    admin app). Only where people.yml names a deputy: the filing check (`_wide`) and the `plan` tool's `request`
+    (core.tools `_file`). New: the control plane had no deputy."""
+    if not policy.deputies or not scope:
+        return []
+    from mandately.core import deputies             # it reads core.engine, which reads this module
+    named = {g for r, p in consent.parse(brief).scope or () for g in deputies.power_held(r, p, policy)}
+    out = []
+    for r, p in scope:
+        held = tuple(g for g in deputies.power_held(r, p, policy) if g not in named and not _within(g, r, p))
+        if held:
+            out.append((f"{r}:{p}", held))
+    return out
+
+
+def _within(held: str, repo: str, path: str) -> bool:
+    """Is the scope entry `repo:path` inside the held path `held` (`<repo>:<glob>`, or a path or glob of any repo)?"""
+    m = consent.ENTRY.match(held)
+    return consent.inside(consent.Consent(scope=((m["repo"], m["path"]) if m else (repo, held),)), repo, path)
+
+
 def _has_playbook(row: Row, policy: PolicySet) -> bool:
     """Does the issue's playbooks.yml `marks.playbook` metadata name one of the pack's playbooks (core.engine keeps it
     on the row as `playbook`, a person's confirmed value included)? Never the `default` an issue with none runs."""
@@ -923,7 +1006,7 @@ def _serves(row: Row, policy: PolicySet, ledger: Ledger):
 
 
 def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[str, str, str]],
-                                                                     list[tuple[str, str, str, int]]]:
+                                                                     list[tuple[str, str, str, int]], bool]:
     """Each box check of another issue whose change touched a path the issue's own work reaches, that the issue
     does not ask itself: (the issue that asks it, what the issue lacks of it as metadata to set, the first such path),
     one for each check. The ledger's own record of each check is its box row (core.minter: refs the change and the
@@ -934,32 +1017,60 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     command pasted. The paths are the work's own (STK-5021, K8): once a change of the issue is open, the files it
     touches (`_changed`, core.minter `own_paths`, as the merge check reads them), so a check whose change touched none
     of them is not asked; before that, its brief's own `scope:` lines (`BRIEF`: those of its description outside its
-    `## Consent` block, core.consent `brief`), else its consent's, and its parents' only where it has none (core.engine
-    `consent_of_row`, then `consent_of`: classes.yml `consent_with_parent`), a path in them as the merge check matches
-    one (core.consent `covers`). A parent's scope still binds the merge check; only this read changed. Before, the
-    scope was the lineage's, so STK-4394, an item that changed one file of the mandately repository, was asked 17
-    checks of another repository its request's wide scope met. Then it was its consent's, but the `plan` tool writes its
-    request's block into each item it files (core.tools `_plan`), so STK-5131, whose brief named two paths of the api,
-    was asked three checks through a runbook page only its request's block named (STK-5136). A path connections.yml `cloud.unboxed` names
-    (core.policy `boxless`) is no box check's: it asks none. An issue with no `scope:` line and no open change touches
-    no path. New: the control plane read only an issue's own `verify` (gate/gatekeeper.py:1065-1069), so STK-3374
+    `## Consent` block, core.consent `brief`), else, for a request or host work, its consent's, and its parents' only
+    where it has none (core.engine `consent_of_row`, then `consent_of`: classes.yml `consent_with_parent`), a path in
+    them as the merge check matches one (core.consent `covers`). A parent's scope still binds the merge check; only
+    this read changed. A path only a wildcard line reaches (a `*`, `?` or `[`, or a folder ending in `/`) counts
+    only where its brief names it in backticks (`NAMED`: the board's `brief_paths`, core.plans `paths_in` over its
+    description outside `## Consent`); a path a line names exactly counts as it is. STK-5297's brief had
+    `scope:` lines for `compiler/tests/*` and `api/tests/*` and named none of the files under them that STK-3804's,
+    STK-3930's, STK-3945's and STK-3064's changes touched, and was asked those four checks, about 3 hours of other
+    suites at every head (STK-5306). An item's `blind` read below matches its request's block plainly, as before.
+    Before, the scope was the lineage's, so STK-4394, an item that changed one file of the mandately repository, was
+    asked 17 checks of another repository its request's wide scope met. Then it was its consent's, but
+    the `plan` tool writes its request's block into each item it files (core.tools `_plan`), so STK-5131, whose brief
+    named two paths of the api, was asked three checks through a runbook page only its request's block named
+    (STK-5136). An item (its route's `kind`) with no open change and no brief `scope:` line is asked none: its block
+    says nothing of the paths it will change. Where that block would reach another issue's check, the third value is
+    True, and its filing lacks its `check` part for its brief's `scope:` lines (`filing_text` says how to add them),
+    told once per version as each part is: STK-5227, whose brief named its four files in prose, was asked five web
+    checks through its request's globs (STK-5228). A path connections.yml `cloud.unboxed` names (core.policy
+    `boxless`) is no box check's: it asks none. An issue with no `scope:` line and no open change touches no path.
+    New: the control plane read only an issue's own `verify` (gate/gatekeeper.py:1065-1069), so STK-3374
     changed files STK-3195's and STK-3401's check covers, asked none, and its change merged with no box check on
     2026-11-14. Until STK-4124 the overlap was a substring of the `verify` strings, so STK-4051's chain split into
     subshells no longer held STK-3064's command and sat 8 hours in `admitted`.
 
+    A check reaches only the folders its commands name (`_read_by`): of the paths of its change the issue reaches, one
+    counts only where a part of that check (its own `fixture` and `verify`, and those its `verify_with` names) names
+    the path's first segment in its command, compared with the first segments of that change's own paths alone. Where
+    its commands name none of them (a bare `npm test`), every path counts, as before. STK-5476, a one-key copy fix to
+    `app/src/i18n/locales/*/chat.json`, was asked STK-4052's check because STK-4052's change touched that file too,
+    though its `verify` ran only renderer tests, the admin e2e and a renderer script (`-w /app` inside its image names
+    no `app/`): up to an hour of other suites at every head. The paths `cloud.parts` reads (`ruled`) are not narrowed.
+
     Second, the checks it is not asked for, as the same three with the seconds its parts, those of the checks asked
     before it and that check's would take together (each part's `verify_timeout`, once by command, the larger where
     two parts share one, as core.minter `parts_of` runs them: `_seconds`): past the longest a check's parts may run
-    (core.minter MAX_CANDIDATE_TIMEOUT), no box could run them all. The limit is counted across
-    every check one pass asks, in the order the box rows were opened, oldest first: each check asked adds its parts to
-    the issue's, and a later check that would take them past it is not asked (STK-4567: STK-4393 was asked 17 checks
+    (core.minter MAX_CANDIDATE_TIMEOUT), no box could run them all. The count starts from every part the issue's own
+    check will run: its own `verify` and `verify_with` (`mine`) and the `cloud.parts` its own paths reach (below: its
+    open change's files, else its `scope:` lines as `touches` reads them, `_reached`, `_ruled`). The limit is counted
+    across every check one pass asks, in the order the box rows were opened, oldest first: each check asked adds its
+    parts to the issue's, and a later check that would take them past it is not asked (STK-4567: STK-4393 was asked 17 checks
     at once, each fitting alone, whose parts together came to about 54,000 seconds, and its box ran out of time). A
     check whose parts are all there already adds nothing. Counted by name before, three checks of one command took
     10,800 seconds where their one part runs 3,600, so STK-5130, STK-5131 and STK-5132 were each asked three checks,
-    then, once those were set and ran as one part, three more a minute later (STK-5136): one pass asks what fits. Nothing is asked of an issue whose change merged (`_merged`), or
+    then, once those were set and ran as one part, three more a minute later (STK-5136): one pass asks what fits.
+    Until STK-5406 the `cloud.parts` were added only inside the loop, at a row that still lacked something and whose
+    change hit those paths, so the total hung on which rows were met: STK-5401's first note asked STK-4051's check and
+    said STK-4234's would not fit, and once STK-4051 was set and its row skipped, the replay parts went uncounted and
+    the second note asked STK-4234's. Nothing is asked of an issue whose change merged (`_merged`), or
     whose own box check passed under what it asks now (`_passed`): the overlap is then the other issue's to cover, and
     a new `verify` would change the key its passed verdict is read by (STK-4096: STK-4028 was asked three times, the
     last after its change merged).
+
+    Third, whether it is an item whose brief lacks the `scope:` lines this read needs (above): its two lists are then
+    empty, as what its request's block reached is no check of its own.
 
     Only a box row of a change in a repository a box readies counts (core.policy `readies`, connections.yml
     `cloud.repos`), matched against a `scope:` line in that repository: a box check of a change no box readies has no
@@ -967,8 +1078,9 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     every mandately request whose scope covered its pages).
 
     A part connections.yml `cloud.parts` runs by itself on a change that touches the paths its scope covers there
-    (core.policy `box_parts`) is one of its own: a check those parts hold is never asked for by hand, and they count
-    toward its seconds (STK-4783: a change to the compiler or the api ran no replay check unless its issue named one).
+    (core.policy `box_parts`) is one of its own: a check those parts hold is never asked for by hand, read per box row
+    from the paths of that row's change the issue reaches, and they count toward its seconds from the start, read from
+    all its own paths (STK-4783: a change to the compiler or the api ran no replay check unless its issue named one).
 
     A check with a part a pot prices (core.spend `box_pot`: its own `verify` or a part its `verify_with` names, as a
     prices.yml `box_checks` row matches its command) is never asked of another issue, nor counted toward its seconds:
@@ -978,26 +1090,34 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     from mandately.core import minter, spend        # each reads core.asks, which reads the engine
     key = row.id.removeprefix("board:")
     bound = consent.parse(row.data.get(BRIEF))      # text: its brief's own lines, never its consent (AGENTS.md rule 5)
+    files = _changed(key, policy, ledger)
+    blind = files is None and not bound.scope and (row.data.get("route") or {}).get("kind") == "item"
     if not bound.scope:
-        bound = engine.consent_of_row(row, ledger)
+        bound = engine.consent_of_row(row, ledger)  # an item's: its request's copy, read only for `blind`
     if not bound.scope:
         bound = engine.consent_of(key, policy, ledger)  # its parents' scope only where it names none of its own
-    files = _changed(key, policy, ledger)
     if files is None and (bound is None or not bound.scope):
-        return [], []
+        return [], [], False
     boxes = reads.memo(ledger, "intake.boxes", lambda: list(ledger.rows(kind="box")))
     meta = row.data.get("metadata") or {}
     own, mine = minter.asks_of(meta), minter.parts_of(key, meta, ledger)
     if _merged(key, policy, ledger) or _passed(key, own, mine, boxes, meta, ledger):
-        return [], []
+        return [], [], False
+
+    named = frozenset(row.data.get(NAMED) or ())    # text: the paths its brief names (AGENTS.md rule 5)
+    exact = consent.Consent(scope=tuple((r, p) for r, p in bound.scope or ()
+                                        if not engine.WILD.search(p) and not p.endswith("/")))  # a line naming one path
 
     def touches(repo: str, path: str) -> bool:      # a path of another check's change this issue's change reaches
         if policy.boxless(repo, [path]):
             return False                            # no box check reads it (`cloud.unboxed`)
-        return (repo, path) in files if files is not None else bound.covers(repo, path)
+        if files is not None:
+            return (repo, path) in files
+        return bound.covers(repo, path) and (blind or path in named or exact.covers(repo, path))
     checks, unasked = [], []
     seen: set[str] = set()
-    took_by = _seconds(mine)            # the parts asked so far, by command, as `parts_of` runs them
+    reach = files if files is not None else _reached(bound, exact, named)
+    took_by = _seconds(minter.parts_of(key, meta, ledger, _ruled(reach, policy)))   # its own check's, from the start
     for box in boxes:
         issue = str(box.data.get("issue") or "")
         if not issue or issue.upper() == key.upper() or issue in seen or box.data.get("personal"):
@@ -1019,13 +1139,12 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
             hits = [str(p) for p in minter.own_paths(change) if touches(repo, str(p))]
             ruled = policy.box_parts(repo, hits)    # what a change of the issue on those paths runs by itself
             if hits and ruled:
-                ran = minter.parts_of(key, meta, ledger, ruled)
-                took_by = _seconds(ran, took_by)
-                lacks = _uncarried(issue, own, ran, asked, parts)
+                lacks = _uncarried(issue, own, minter.parts_of(key, meta, ledger, ruled), asked, parts)
                 if not lacks:
                     seen.add(issue)
                     break
-            hit = hits[0] if hits else None
+            read = _read_by(parts, minter.own_paths(change))
+            hit = next((h for h in hits if not read or h.split("/", 1)[0] in read), None)
             if hit:
                 seen.add(issue)
                 more = _seconds(parts, took_by) if "verify_with" in lacks[0] else {}
@@ -1036,7 +1155,41 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
                     took_by = more or took_by
                     checks.append((issue, " and ".join(lacks), hit))
                 break
-    return checks, unasked
+    return ([], [], True) if blind and (checks or unasked) else (checks, unasked, False)
+
+
+_WORDS = re.compile(r"[\s'\"`;&|()<>{}=,]+")  # what splits a command into the words that may name a folder
+
+
+def _read_by(parts: list, paths: list[str]) -> frozenset[str]:
+    """The folders of a change's own `paths` (each path's first segment) that a part of its check names in its command
+    (`_covered`): a word of it, split on whitespace, quotes and `;&|()<>{}=,`, less a leading `./`, that is the folder
+    or starts with `<folder>/`. A word that starts with `/`, or a URL, names no folder of the repository: `docker run -w
+    /app` reads no `app/`. Empty when the commands name none of them (a bare `npm test`): then which paths they read is
+    unknown. The words are the control plane's (tools/boxminter.py:3943 PATH_WORD, :3945 `named_paths`), which read
+    them only to carry a paid check over a head that changed docs alone."""
+    first = {p.split("/", 1)[0] for p in paths}
+    words = {w.removeprefix("./") for part in parts for w in _WORDS.split(part.command or "")
+             if w and not w.startswith("/") and "://" not in w}
+    return frozenset(f for f in first if f in words or any(w.startswith(f"{f}/") for w in words))
+
+
+def _reached(bound: consent.Consent, exact: consent.Consent, named: frozenset[str]) -> frozenset[tuple[str, str]]:
+    """The (repository, path) pairs an issue with no open change reaches by its `scope:` lines `bound`, as `_covered`
+    reads them: each line naming one path (`exact`), and each path its brief names (`named`) under a line of it."""
+    lines = bound.scope or ()
+    return frozenset({(r, p) for r, p in exact.scope or ()}
+                     | {(r, p) for p in named for r, _ in lines if bound.covers(r, p)})
+
+
+def _ruled(reach: frozenset[tuple[str, str]], policy: PolicySet) -> tuple[str, ...]:
+    """The issues whose own part connections.yml `cloud.parts` runs on a change that touches `reach` (core.policy
+    `box_parts`, by repository), each once, less the paths no box check reads (`cloud.unboxed`)."""
+    by: dict[str, list[str]] = {}
+    for repo, path in sorted(reach):
+        if not policy.boxless(repo, [path]):
+            by.setdefault(repo, []).append(path)
+    return tuple(dict.fromkeys(k for repo, paths in by.items() for k in policy.box_parts(repo, paths)))
 
 
 def _seconds(parts: list, took: dict[str, int] | None = None) -> dict[str, int]:
@@ -1142,13 +1295,15 @@ def _filing(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) 
         return
     version = hashlib.sha256(json.dumps([f.book, f.needs, list(f.missing), list(f.lacks), [list(c) for c in f.checks],
                                          row.consent.get("description") or "", *([list(f.widens)] if f.widens else []),
+                                         *([[[w, list(h)] for w, h in f.wide]] if f.wide else []),
                                          *([[list(c) for c in f.unasked]] if f.unasked else [])]
                                         ).encode()).hexdigest()[:12]
     if (row.data.get(CHECKED) or {}).get("version") == version:
         return
     klass = str((row.data.get("route") or {}).get("klass") or policy.default_class)
     row.data[CHECKED] = {"version": version, "playbook": f.book, "set": f.needs, "parts": list(f.missing),
-                         "missing": _lacks(row, klass, policy, ledger), "comment": None}
+                         "missing": _lacks(row, klass, policy, ledger), "comment": None,
+                         **({"unscoped": True} if f.unscoped else {})}
     ledger.put(row)
     _moved(row, e, ledger)
     if not f.missing:
@@ -1260,23 +1415,42 @@ def lacking(f: Filing, klass: str) -> str:
     """The parts a filing lacks, as one phrase: the consent lines by kind, the box checks by issue."""
     words = []
     for part in f.missing:
-        if part == "consent" and (f.lacks or f.widens):
+        if part == "consent" and (f.lacks or f.widens or f.wide):
             words += [f"the `## Consent` lines {_kinds(list(f.lacks))} that class {klass} needs"] if f.lacks else []
             words += [f"a `scope:` inside its parent's, where {_kinds(list(f.widens))} "
                       f"{'is' if len(f.widens) == 1 else 'are'} outside it (a sub-issue only narrows it)"] \
                 if f.widens else []
+            words += [f"a `scope:` no wider than its work, where {_kinds([w for w, _ in f.wide])} "
+                      f"{'covers' if len(f.wide) == 1 else 'cover'} a path only a person answers for, which its brief "
+                      "names none of"] if f.wide else []
         elif part == "check" and f.checks:
-            words.append(f"its own box check, as the check of {_and([c[0] for c in f.checks])} covers its scope")
+            words.append(f"its own box check, as the check of {and_list([c[0] for c in f.checks])} covers its scope")
+        elif part == "check" and f.unscoped:
+            words.append("the `scope:` lines of its brief, which its box checks are read from")
         else:
             words.append(WORDS[part])
-    return _and(words)
+    return and_list(words)
+
+
+def wide_text(line: str, held: tuple[str, ...], brief: str | None) -> str:
+    """Why the `scope:` entry `line` (`wide`) is wider than its work, and how to narrow it: to the brief's own `scope:`
+    lines inside it where it has some, else to the folders the work changes."""
+    r, _, p = line.partition(":")
+    inner = [f"{br}:{bp}" for br, bp in consent.parse(brief).scope or ()
+             if consent.inside(consent.Consent(scope=((r, p),)), br, bp)]
+    to = f"to {_kinds(inner)}, as its brief names" if inner else "to the folders the work changes"
+    return (f"`{line}` covers {and_list([f'`{h}`' for h in held])}, a path only a person answers for (sensitive.yml "
+            "`never_deputy`, or the rules' power files). Its brief names no path there, so every ask on it goes to the "
+            f"person, never to their deputy. Narrow the line {to}. Where the work does change such a path, name it in "
+            "a `scope: <repo>:<path>` line of its brief, outside `## Consent`.")
 
 
 def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: bool = False) -> str:
     """The comment on an issue whose filing lacks a part (`filing`): each part it lacks, with how to add it. `fix`: it
     wakes an agent (classes.yml `consent_fix`'s, or the agent that filed it, `post`), which writes them from the brief,
     so the text says so and that nobody is asked to paste them. A box check its scope covers that it is not asked for
-    (`_covered`) is named with why, when the comment names other parts."""
+    (`_covered`) is named with why, when the comment names other parts. An item whose brief has no `scope:` lines
+    (`unscoped`) is told to add them, with no `verify_with` or `shots` asked: no check is read before them."""
     from mandately.core import checks, minter       # each reads this module
     row = ledger.get(f"board:{ref}")
     data = row.data if row is not None else {}
@@ -1289,9 +1463,9 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
             books = list(policy.playbooks.playbooks) if policy.playbooks else []
             mark = policy.playbooks.marks.get("playbook", "playbook") if policy.playbooks else "playbook"
             lines.append(f"Its playbook: set its `{mark}` metadata to " + (
-                f"one of {_or([f'`{b}`' for b in books])}." if books else "the playbook it runs."))
+                f"one of {or_list([f'`{b}`' for b in books])}." if books else "the playbook it runs."))
         elif part == "class":
-            lines.append(f"Its class: set its `impact` metadata to one of {_or([f'`{c}`' for c in policy.classes])}.")
+            lines.append(f"Its class: set its `impact` metadata to one of {or_list([f'`{c}`' for c in policy.classes])}.")
         elif part == "outcome" and (data.get("route") or {}).get("kind") == "item":
             lines.append("The outcome item it serves: the plan of its request names it on its line (`, serves <n>`), "
                          "or a person says `release` on it.")
@@ -1313,6 +1487,13 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
                 lines.append(f"Its `scope:` inside its parent's: {_kinds(list(f.widens))} "
                              f"{'is' if len(f.widens) == 1 else 'are'} outside the scope of the issue above it, and a "
                              "sub-issue only narrows it. Take it out, or widen the parent's consent first.")
+            for line, held in f.wide:
+                lines.append(f"Its `scope:` no wider than its work: {wide_text(line, held, data.get(BRIEF))}")
+        elif part == "check" and f.unscoped:
+            lines.append("Its brief's `scope:` lines: it has none, and its `## Consent` block is its request's, so it "
+                         "says nothing of the files this item changes. Add one `scope: <repo>:<path>` line for each "
+                         "file it will change, in its brief, outside `## Consent`. Its box checks are then read from "
+                         "them.")
         elif part == "check":
             for issue, what, path in f.checks or (("another issue", "`verify_with` naming it", "a path"),):
                 named = (", beside any key it names already. Its check then runs that issue's `verify` once, as a "
@@ -1335,14 +1516,6 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
     else:
         tail = "It waits until each is there."
     return head + "\n" + "\n".join(f"- {ln}" for ln in lines) + "\n" + tail
-
-
-def _and(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1] if words else ""
-
-
-def _or(words: list[str]) -> str:
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1] if words else ""
 
 
 def _fixer(board: Board | None, policy: PolicySet, register: list | None) -> str | None:
@@ -1412,7 +1585,8 @@ def _ask_filer(row: Row, version: str, asker, policy: PolicySet, ledger: Ledger,
     if ledger.get(asks.row_id(key, raised)) is not None:
         return
     klass = str((row.data.get("route") or {}).get("klass") or policy.default_class)
-    f = Filing(str(check.get("set") or ""), "", tuple(check["parts"]), tuple(check.get("missing") or ()))
+    f = Filing(str(check.get("set") or ""), "", tuple(check["parts"]), tuple(check.get("missing") or ()),
+               unscoped=bool(check.get("unscoped")))
     move = "add them to the issue"
     ask = asks.Ask(ref=key, needs="decide", who=[who],
                    what=f"{key} is filed without {lacking(f, klass)}. Will you add them?",
@@ -1432,8 +1606,7 @@ def stray_text(ref: str, owner: str) -> str:
 
 
 def _kinds(kinds: list[str]) -> str:
-    named = [f"`{k}`" for k in kinds]
-    return named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    return and_list(f"`{k}`" for k in kinds)
 
 
 def _stray(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) -> None:
@@ -1521,12 +1694,14 @@ def near_miss_text(ref: str, said: str, unread: str, words: dict[str, str] | Non
             f"after it. To give the word, put it alone on the first line. To name {what} or add a note: `{form}`.")
 
 
-def _replied(e: Event, row: Row, policy: PolicySet, ledger: Ledger) -> None:
+def _replied(e: Event, row: Row, policy: PolicySet, ledger: Ledger, register: list[roles.Role]) -> None:
     """Record, once per comment, a person's new comment on open work under a person's wait (core.waits `replied_on`):
     the fact core.reactions' `wait.replied` reads, since a comment's own transition cannot be told from an edit's, the
-    comment's id in its data (BASE). It posts nothing."""
+    comment's id in its data (BASE). It posts nothing. Not for a comment that mentions an agent that fact wakes
+    (`_mentions_woken`)."""
     from mandately.core import waits                    # it reads core.checks, which reads this module
-    if e.data.get("edited") or e.actor.type != "person" or policy.is_agent(e.actor.id):
+    if e.data.get("edited") or e.actor.type != "person" or policy.is_agent(e.actor.id) or \
+            _mentions_woken(e, policy, register):
         return
     words = waits.replied_on(row, policy, ledger)
     if words:
@@ -1535,6 +1710,17 @@ def _replied(e: Event, row: Row, policy: PolicySet, ledger: Ledger) -> None:
                                  reason=f"{policy.person(e.actor.id)} replied on {e.ref}, which waits on {words}.",
                                  data={**({VIA: str(e.data["said_in"])} if e.data.get("said_in") else {}),
                                        BASE: e.id}))
+
+
+def _mentions_woken(e: Event, policy: PolicySet, register: list[roles.Role]) -> bool:
+    """Does the comment `e` mention the agent of a role a `wait.replied` reaction wakes (lifecycle.yml's `reply` row:
+    the Conductor)? Its mention woke that agent already, and a reply's wake would wake it a second time: the control
+    plane woke nobody "when the reply already mentions that agent" (cp/intake.py:1433-1437 `person_wait_reply`,
+    :1528-1529 `waker`). STK-5358: on STK-5263 a person's comment that mentioned the Conductor woke it, and the `reply`
+    row woke it again 12 s later, a run that read the comment as the look its wait was for."""
+    woken = {str(r.wake).lower() for r in policy.reactions if r.on == "wait.replied" and r.wake}
+    said = [Actor(str(m.get("id") or ""), str(m.get("name") or ""), "agent") for m in e.data.get("mentions") or []]
+    return any(plans.acts_as(a, g, policy) for g in register if g.name.lower() in woken for a in said)
 
 
 def _near_miss(e: Event, t: Transition, row: Row, policy: PolicySet, ledger: Ledger, res: Result) -> None:
@@ -1558,6 +1744,18 @@ def _near_miss(e: Event, t: Transition, row: Row, policy: PolicySet, ledger: Led
     res.near_misses += 1
     res.due.append((f"{MARK}{NEAR_MISS}:{e.ref}#{e.id}", e.ref, near_miss_text(e.ref, said, unread, policy.words),
                     NEAR_MISS, e.id))
+
+
+def _wait_above(e: Event, row: Row, policy: PolicySet, ledger: Ledger) -> None:
+    """Refuse, once for the issues it names, a wait or an `after` its marks name on the work itself or above it (core.waits
+    `on_itself`): recorded with why, and core.waits reads it as nothing; core.health `stuck` wakes the Conductor on it
+    with the same why (STK-5240)."""
+    from mandately.core import waits            # it reads this module's readers through core.checks
+    if names := waits.on_itself(row, policy, ledger):
+        ledger.record(Transition(row.id, e.at, row.state, INTAKE.id, INTAKE.type, from_state=row.state,
+                                 event=f"{row.id}#{ABOVE}:{','.join(names)}", verdict="record", rule=f"intake.{ABOVE}",
+                                 reason=f"Its wait names {', '.join(names)}: itself or work above it, open while it "
+                                        "is, so the wait never ends. Read as nothing."))
 
 
 def _unmatched(e: Event, row: Row, ledger: Ledger, res: Result) -> None:
@@ -1917,10 +2115,15 @@ def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetim
     own waits on it, the rows make it a candidate at `now` and the `auto_pass` rows let a pass propose (the next pass
     proposes it), or its release ask is open (the person has it as that ask).
     So D and E work the rows never propose (not filed ready, a person assigned, an item whose parent is not released)
-    waits here for a person's `release`, never unseen."""
+    waits here for a person's `release`, never unseen. Where people.yml `ask_to` names `filer`, it is listed only to
+    the holder a `release` ask about it goes to (core.asks `for_work`), so the row and the ask agree; every holder may
+    still say `release` (STK-5344: STK-5293 was listed to its filer and the owner)."""
     routed = [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None
               and (r.data.get("route") or {}).get("start") in ("release", "review")
-              and person in r.data["route"].get("holders", []) and not released(r, policy, ledger)]
+              and person in r.data["route"].get("holders", []) and not released(r, policy, ledger)
+              # a holder already: listed to the one its ask goes to, where `ask_to` says
+              and asks.for_work(policy, "release", r.id.removeprefix("board:"), ledger,
+                                r.data["route"]["holders"]) in (None, person)]
     review = [r for r in routed if r.data["route"]["start"] == "review"]
     delegated: set[str] = set()
     if review and selection.delegates(policy):

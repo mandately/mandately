@@ -50,6 +50,7 @@ from mandately.core import (asks, checks, commands, control, engine, incidents, 
                             zoom)
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import BASE, VIA, Ledger, Row, Transition, base_of, forwarded
+from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
 
 MARK = "ui:word:"               # a word that waits for the next pass: ui:word:<when, UTC>:<id> -> its JSON
@@ -95,10 +96,6 @@ class Said:
 def holders(policy: PolicySet, right: str | None) -> list[str]:
     """Who holds `right` under people.yml, as the engine reads it (core.policy `holders`)."""
     return policy.holders(right)
-
-
-def _names(people: list[str]) -> str:
-    return people[0] if len(people) == 1 else f"{', '.join(people[:-1])} and {people[-1]}"
 
 
 def check(policy: PolicySet, actor: str, ref: str, text: str, ledger: Ledger,
@@ -147,8 +144,8 @@ def check(policy: PolicySet, actor: str, ref: str, text: str, ledger: Ledger,
     if answer is not None:
         said, asked = answer[0], list(answer[1].data.get("who") or [])
         if who not in asked and not (answer[1].data.get("asked_by") and asks.may_reply(policy, answer[1], who)):
-            raise NoRight(f"`{said}` answers an ask put to {_names(asked) if asked else 'nobody'}, so nothing was "
-                          f"recorded. {_names(asked) if asked else 'Nobody'} may say it.")
+            raise NoRight(f"`{said}` answers an ask put to {and_list(asked) if asked else 'nobody'}, so nothing was "
+                          f"recorded. {and_list(asked) if asked else 'Nobody'} may say it.")
         return said, ref
     if ends is not None:
         book, phase, said = ends
@@ -158,7 +155,7 @@ def check(policy: PolicySet, actor: str, ref: str, text: str, ledger: Ledger,
             held = holders(policy, whose) if right else []
             named = "the owner" if whose == "owner" else f"whoever holds `{whose}`" if right else f"the {whose}"
             raise NoRight(f"`{said}` ends {phase.replace('_', ' ')} on the word of {named}, so nothing was recorded."
-                          + (f" {_names(held)} may say it." if held else ""))
+                          + (f" {and_list(held)} may say it." if held else ""))
         return said, ref
     if cmd is not None:
         said, right = cmd.word, cmd.right
@@ -170,7 +167,7 @@ def check(policy: PolicySet, actor: str, ref: str, text: str, ledger: Ledger,
         right = policy.right(right)
         why = "is the owner's answer" if right == "owner" else f"needs `{right}` in people.yml, and you hold none" \
             if right else "is for anyone people.yml names, and it does not name you"
-        who_may = f"{_names(held)} may say it" + (", as the owner in people.yml" if right == "owner" else "") \
+        who_may = f"{and_list(held)} may say it" + (", as the owner in people.yml" if right == "owner" else "") \
             if held else "Nobody may say it yet: people.yml gives it to no one"
         raise NoRight(f"`{said}` {why}, so nothing was recorded. {who_may}.")
     if cmd is not None and cmd.word == "draft":     # core.dispatch `drafts`: a request, once, before its release
@@ -218,7 +215,7 @@ def _box_word(policy: PolicySet, actor: str, ref: str, said: tuple[str, int | No
     if who != box.person and not policy.has_role(who, personal.RIGHT) and not policy.has_role(who, "owner"):
         may = list(dict.fromkeys([*([] if box.host else [box.person]), *holders(policy, personal.RIGHT)]))
         raise NoRight(f"`{word}` on {box.whose} is for {'' if box.host else f'{box.person}, '}the owner or whoever "
-                      f"holds `{personal.RIGHT}` in people.yml, so nothing was recorded. {_names(may)} may say it.")
+                      f"holds `{personal.RIGHT}` in people.yml, so nothing was recorded. {and_list(may)} may say it.")
     if said[0] == personal.UP and said[1] == 0:
         raise Refused(f"Say how many hours, 1 to {personal.most_hours(box)}, such as `up 4`. Nothing was recorded.")
     return word

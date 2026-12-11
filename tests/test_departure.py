@@ -15,7 +15,7 @@ from datetime import timedelta
 import pytest
 
 from conftest import FakeForge
-from mandately.core import shipper, watch
+from mandately.core import ship_summary, shipper, watch
 from mandately.core.events import Event
 from mandately.core.ledger import SQLiteLedger
 from mandately.core import lines as core_lines
@@ -180,8 +180,8 @@ def test_an_open_ask_whose_work_a_train_said_elsewhere_shipped_closes_as_answere
     ask = led.get(ask.id)
     assert (ask.state, ask.closed, ask.data["word"], ask.data["by"]) == ("answered", at(15), "ship", "ann")
     assert list(led.transitions(ask.id))[-1].reason == (
-        f"Shipped by the train of ann's `ship` at {shipper._on_day(at(12))} on WX-21, at 2222222: nothing waits for a "
-        "`ship` here any more.")
+        f"Shipped by the train of ann's `ship` at {ship_summary.at_time(at(12))} on WX-21, at 2222222: "
+        "nothing waits for a `ship` here any more.")
     assert depart(pol, led, board, forge, 16) == shipper.Departure() and len(board.asks()) == 1
 
 
@@ -351,7 +351,8 @@ def test_mand_departure_posts_nothing_in_the_watch_week_or_without_a_deploy(team
 
 
 def test_mand_departure_with_nothing_waiting_says_so_and_does_not_fail(team, capsys, monkeypatch):
-    """On 2026-11-16 nothing merged waited for a `ship`, and the 17:30 job failed in shipper._names([])."""
+    """On 2026-11-16 nothing merged waited for a `ship`, and the 17:30 job failed in shipper._names([]) (core.lines
+    `and_list` since)."""
     from types import SimpleNamespace
 
     from mandately import cli
@@ -369,4 +370,4 @@ def test_mand_departure_with_nothing_waiting_says_so_and_does_not_fail(team, cap
         "Nothing merged waits for a `ship`. No ask is posted.",
         "Merged code that ships alone waits for a deploy: WX-22. It rides the next deploy a `ship` starts."]
     assert board.asks() == []
-    assert shipper._names([]) == ""
+    assert core_lines.and_list([]) == ""

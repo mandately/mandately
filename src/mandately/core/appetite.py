@@ -294,14 +294,11 @@ def shows(c: Count) -> str:
 
 def standing(req: Row, ledger: Ledger, policy: PolicySet | None = None) -> Transition | None:
     """The appetite's hold on the request while it is the latest word that stood on the request and the issues above
-    it (core.engine `held` reads them all), so lifting it lifts no person's `hold`; else None."""
+    it (core.engine `held` reads them all, passing by a `hold` its ask's own word lifted, STK-5335), so lifting it
+    lifts no person's `hold`; else None."""
     t = standing_hold(req, ledger, policy)
-    if t is None:
-        return None
-    for rid in engine.lineage(req.id, req.data.get("parent"), ledger)[1:]:
-        if any(engine.hold_word(x, policy) and x.at >= t.at for x in engine.history(rid, ledger)):
-            return None
-    return t
+    s = engine.standing(engine.lineage(req.id, req.data.get("parent"), ledger), ledger, policy) if t else None
+    return t if s is not None and (s.row_id, s.event) == (t.row_id, t.event) else None
 
 
 def lift(req: Row, c: Count | None, ledger: Ledger, now: datetime,

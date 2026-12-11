@@ -11,7 +11,7 @@ import { useRights } from "@/lib/rights";
 import { orList } from "@/lib/words";
 import { lowerFirst, settingChange, settingLayerValue, settingNotSet, settingOwnProblem, settingRowKey, settingRowName, type Column } from "@/lib/setting-words";
 import { Button, Input } from "./controls";
-import { FileLink } from "./link";
+import { FileLink, OutLink } from "./link";
 import { MayNot } from "./people";
 import { Diff, Hint, Row, Said, Skeleton, Status } from "./parts";
 import { FilePr, type Entry, type Opened } from "./pull-request";
@@ -33,7 +33,7 @@ export type Control = {
   default?: { value?: unknown; says?: string; file: string; key: string } | null;
 };
 /** `unset`: what the key unset means, its schema's `x-unset`; `own_default.value`: the value Mandately's own default
- *  gives, where it is a constant of its file (cli/page.py `own_default`). */
+ *  gives, where it is a constant of its file (core/origins.py `own_default`). */
 export type Where = {
   file: string; key: string[]; at: string; title: string; help: string; unset?: string | null; control: Control | null;
   value: unknown; counts: string | null; own_default: { file: string; key: string; value?: unknown } | null;
@@ -154,7 +154,7 @@ export function SettingOpened({ file, at, pr, said, change }: { file: string; at
       <Hint className="mono font-code text-code">{`${file} · ${at}`}</Hint>
       <p className="m-0">
         {pr.held ? "The new value counts once the owner's go merges the pull request. " : "The new value counts once the pull request merges. "}
-        {pr.url ? <a href={pr.url} target="_blank" rel="noopener noreferrer">Open the pull request</a> : null}
+        {pr.url ? <OutLink href={pr.url}>Open the pull request</OutLink> : null}
       </p>
     </div>
   );
@@ -319,7 +319,7 @@ function SettingWith({ w, says, ops, title, keep, choices, whySaid, none, start,
       ) : null}
       <SettingLayers w={w} />
       <Hint className="setting-l">
-        {w.docs ? <><a href={w.docs} target="_blank" rel="noopener noreferrer" data-setting-docs="">{`Read about ${w.file}`}</a>{" · "}</> : null}
+        {w.docs ? <><OutLink href={w.docs} data-setting-docs="">{`Read about ${w.file}`}</OutLink>{" · "}</> : null}
         <FileLink path={w.file} docs={false} data-setting-file="">{`${w.file} in Files`}</FileLink>
       </Hint>
       {off === "no-field" ? <Hint data-setting-off="no-field">No field fits this value yet: change it in Files.</Hint>

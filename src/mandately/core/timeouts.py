@@ -58,11 +58,14 @@ once the last of those limits has nothing more to do in the spell (`spent_act`: 
 recorded that it wakes nobody, the work having entered before it first ran), that limit's `after_min` has passed since
 its last act, and no hold of the state stands, nor one the limit's own `unless` names (a run going on an item is no
 stall), nor a wait above the work (`waits_above`: the request it is part of may not start, as dispatch reads it, on
-an `after`, a park, a day to come, a person's wait or a hold); `item` and `request` are the route intake gave the work.
-On `ask` the work has a wait of one round from that act, `after_min` long, keyed as a state's wait: it asks whom the
-state's `ask` names, else its `owner`, with the state's `ask_replies`, else the request asks' three (STALLED), so its
-posting, its replies, its reminder and its close once the work leaves the state are those of the state's own asks. A
-reader without the clock reads such a wait once it is asked (`wait`). The control plane had none: its released build
+an `after`, a park, a day to come, a person's wait or a hold, or the item's own `after` on it); `item` and `request` are
+the route intake gave the work. The woken agent's answer is a wait it records (core.tools `note`'s `waits_on`, the
+`waits_on` mark, as the doctor's `wait`): on an issue or a day it holds the state (`waits_elsewhere`) until it ends,
+when the limit wakes again; one that opens with people of people.yml holds nothing, and they are asked in the owner's
+place (`named`). On `ask` the work has a wait of one round from that act, `after_min` long, keyed as a state's wait:
+it asks whom the state's `ask` names, else its `owner`, with the state's `ask_replies`, else the request asks' three
+(STALLED), so its posting, its replies, its reminder and its close once the work leaves the state are those of the
+state's own asks. A reader without the clock reads such a wait once it is asked (`wait`). The control plane had none: its released build
 stalled to its Conductor at 100 minutes and nobody was asked after (policy/lifecycle.yml:524), and STK-3230 sat in
 `admitted` 74 hours so (2026-11-12 to 11-15). So this is new.
 
@@ -98,11 +101,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-from mandately.core import adoption, asks, control, dispatch, intake, plans, reactions, selection
+from mandately.core import adoption, asks, checks, control, dispatch, intake, plans, reactions, selection, waits
 from mandately.core.events import Event
 from mandately.core.ledger import VIA, Ledger, Row, Transition, made_from
+from mandately.core.lines import said_hours
 from mandately.core.policy import ROUTED, PolicySet
 from mandately.core.reads import mine, peek
 from mandately.evidence import chain
@@ -369,14 +373,34 @@ def limited(row: Row, policy: PolicySet) -> bool:
 
 def held_by(row: Row, x) -> str | None:
     """Why the open row's time limits in its state wait now, in a few words (core.reactions `standing`), or None when
-    no hold of `holds` stands. `x`: one reading of what the holds read, for every row (core.reactions `reading`)."""
+    no hold of `holds` stands. `x`: one reading of what the holds read, for every row (core.reactions `reading`). A
+    wait that names a person (`named`) holds none of them: that person is asked in the owner's place."""
     names = holds(row, x.policy) if row.closed is None else ()
+    names = names[1:] if names[:1] == ("waits_elsewhere",) and named(row, x.policy, x.ledger, f"{x.now:%Y-%m-%d}") \
+        else names
     return reactions.standing(row, names, x) if names else None
 
 
+def named(row: Row, policy: PolicySet, ledger: Ledger, today: str = "") -> list[str]:
+    """The people of people.yml the work's own wait opens with (core.waits `person_words`, before its first colon, as a
+    `Waits on:` line names whom: `ann: the copy`; a person named after it is the wait's context, such as STK-4541's
+    "Mandately's merge check: CI at 4c6c07f7 ... (both looks answered ok by the owner)"), where the `stalled` table reads
+    the work (no state ask of its own does, `asked_after`) and a person's wait is the first of its own waits that holds
+    it (core.waits `read`, as core.reactions `waits_elsewhere` reads them): the `stalled` ask goes to them, never to the
+    owner in their place (`_owners`), and the wait holds none of the work's time limits (`held_by`), so they are asked
+    when the owner would have been. [] for any other wait, which holds them, so nobody is asked while it stands, and
+    the limits wake again once it ends (`note`'s lift). `today`: YYYY-MM-DD, the clock's day when "". New (STK-5309):
+    the control plane's stall asked nobody after its Conductor's wake (its policy/lifecycle.yml:524)."""
+    got = None if row.kind not in OTHERS or row.closed is not None or asked_after(row, policy) else waits.read(
+        policy.waits_holds, row, policy, ledger, today or f"{datetime.now(timezone.utc):%Y-%m-%d}", reactions.OWN_WAITS)
+    return sorted({policy.person(p) for p in checks._people(waits.person_words(row, policy).split(":", 1)[0],
+                                                            policy)}) if got is not None and got[0] == "person" else []
+
+
 def waits_above(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> str | None:
-    """The key of the open request the row is part of (its parent) while that request's work may not start at `now`,
-    as dispatch reads it before it gives one of its items (core.dispatch `ready`: released, waiting on nothing
+    """The key of the open request the row is part of (its parent) while that request's work may not start at `now`, or
+    the row's own `after` on it is not met, as dispatch reads them before it gives one of its items (core.dispatch
+    `ready`: released, waiting on nothing
     lifecycle.yml `waits.holds` names, so neither on an `after` on open work, a park, a day to come nor a person's wait,
     and no hold on it or above it); None when it may, or the row has no open parent. The `stalled` table's `wake_spent`
     reads it (`stalled`).
@@ -386,8 +410,12 @@ def waits_above(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> s
     ancestors' holds, so neither holds an item whose request waits on an `after`. Dispatch reads `ready` on the request
     whose plan lists the item, the item's parent, before it gives it (its pass and core.cracks `_ungiven`), and on no
     issue further up, so that is the one reading that holds such an item: the item is not asked about while it would not
-    be given. An issue further up counts as that `ready` reads it (a hold, and a date, a park or a person's wait through
-    `above`), never by its own `after` or release: an umbrella issue above a request may never be released itself.
+    be given. So does the item's own `after` on that request, as dispatch reads it there (core.dispatch `_after_met`:
+    the request's own land, its code live for `after_kind: code`), which core.waits `after_left` leaves out as the
+    work's own lineage: STK-4261 and STK-4878 were asked about while their request's code was not on main (2026-11-25,
+    12-04; STK-5309). An issue further up counts as that `ready` reads it (a hold, and a date, a park or a person's wait
+    through `above`), never by its own `after` or release: an umbrella issue above a request may never be released
+    itself.
     The row's own key is `mine` there (core.waits): an `after` or a `Waits on:` of the request that names only the item
     and closed issues is a wait on the item, never one that holds it, or the item could not move until it moved
     (STK-1880's `Waits on: STK-2024, the 14-day read ...` above STK-2024, whose ask the owner answered `park`).
@@ -397,10 +425,13 @@ def waits_above(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> s
     cp/steps/timeouts.py:79-81) and read no `after` above; its stall asked nobody, so the ask this guards is new."""
     parent = row.data.get("parent")
     up = ledger.get(f"board:{parent}") if parent else None
+    key = up.id.removeprefix("board:") if up is not None else ""
     if up is None or up.closed is not None or dispatch.ready(up, up.data.get("parent"), policy, ledger, now,
-                                                            frozenset({row.id.removeprefix("board:")})):
+                                                            frozenset({row.id.removeprefix("board:")})) and (
+            key.upper() not in checks.ISSUE.findall(checks.after_of(row, policy).upper())
+            or dispatch._after_met(key, key, waits.for_code(row, policy), up, policy, ledger)):
         return None
-    return up.id.removeprefix("board:")
+    return key
 
 
 def note(policy: PolicySet, ledger: Ledger, now: datetime, levers: control.Levers | None = None) -> int:
@@ -504,8 +535,11 @@ def owners(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[str, list[str]]
 
 
 def _owners(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[str, list[str]]:
-    """The state's `owner`, as the people it names, or as its `ask` names them."""
+    """The state's `owner`, as the people it names, or as its `ask` names them; the people the work's wait names in
+    their place, where the `stalled` table reads it (`named`)."""
     word = _word(row, policy)
+    if who := named(row, policy, ledger):
+        return word, who
     to = (states(policy, row.kind).get(row.state) or {}).get("ask")
     if to:
         return word, [p for p in asks.holders(policy, str(to)) if not policy.is_agent(p)]
@@ -570,11 +604,6 @@ def _listed(row: Row, ledger: Ledger) -> bool:
                                    for kind in ("ask", "step") for r in peek(ledger, kind, open_only=True))
 
 
-def _hours(n: float) -> str:
-    n = round(n, 1)
-    return f"{n:g} hour" + ("" if n == 1 else "s")
-
-
 def subject(row: Row) -> str:
     """The late unit, in a few words."""
     issue = issue_of(row)
@@ -607,7 +636,7 @@ def ask_for(w: Wait, needs: str, who: list[str], policy: PolicySet, now: datetim
     first = what[:1].upper() + what[1:] if w.row.kind not in ("request", "build", "land") else what  # a key keeps its case
     at = f"lifecycle.yml: {w.block}.states.{state}"
     spell = (now - (w.entered or w.since)).total_seconds() / 3600     # from its spell, where its limits counted later
-    waited = f"{first} has waited {_hours(spell)} in `{state}`. Its limit is {_hours(w.limit)}."
+    waited = f"{first} has waited {said_hours(spell)} in `{state}`. Its limit is {said_hours(w.limit)}."
     passed = (w.row.data.get("passed_over") or {}).get("why")     # core.dispatch `passed_over`
     waited += f" Not given out: {passed}." if passed else ""
     if w.round == ESCALATE:
@@ -615,19 +644,19 @@ def ask_for(w: Wait, needs: str, who: list[str], policy: PolicySet, now: datetim
         why = f"Your rules ask `{w.escalate_to}` when work still waits after 2 asks ({policy.rule(f'{at}.escalate_to')})."
     elif w.round == AGAIN:
         what_ = f"{waited} This is the second ask."
-        why = (f"Your rules let work wait {_hours(w.limit)} in `{state}`, then ask again after {_hours(w.repeat or 0)} "
+        why = (f"Your rules let work wait {said_hours(w.limit)} in `{state}`, then ask again after {said_hours(w.repeat or 0)} "
                f"({policy.rule(f'{at}.repeat_h')}).")
     else:
         what_ = waited
-        why = f"Your rules let work wait {_hours(w.limit)} in `{state}` ({policy.rule(f'{at}.timeout_h')})."
+        why = f"Your rules let work wait {said_hours(w.limit)} in `{state}` ({policy.rule(f'{at}.timeout_h')})."
     if w.round + 1 >= w.rounds and w.close_to:
-        then = f"In {_hours(w.close_after or 0)}, it moves to `{w.close_to}`."
+        then = f"In {said_hours(w.close_after or 0)}, it moves to `{w.close_to}`."
     elif w.round + 1 >= w.rounds:
         then = "Nobody is asked again while it waits there."
     elif w.round + 1 == ESCALATE:
-        then = f"In {_hours(w.repeat or 0)}, the people who hold `{w.escalate_to}` are asked."
+        then = f"In {said_hours(w.repeat or 0)}, the people who hold `{w.escalate_to}` are asked."
     else:
-        then = f"You are asked again in {_hours(w.repeat or 0)}."
+        then = f"You are asked again in {said_hours(w.repeat or 0)}."
     if w.replies:                               # the state's own replies (`ask_replies`): the control plane's
         means = _means(w, policy)               # ask_text (cp/steps/timeouts.py:550-558)
         woken = woke(w, policy, ledger) if ledger is not None else None
@@ -664,7 +693,7 @@ def _stalled_ask(w: Wait, needs: str, who: list[str], policy: PolicySet, now: da
             f"Its time limit ran at {at} (lifecycle.yml {r.key}): {t.reason} It has not moved since. "
     means = _means(w, policy)
     return asks.Ask(ref=issue_of(w.row) or "", needs=needs, who=who, word="decide",
-                    what=f"{first} has waited {_hours(spell)} in `{state}`, and a wake did not move it. Decide how it "
+                    what=f"{first} has waited {said_hours(spell)} in `{state}`, and a wake did not move it. Decide how it "
                          "goes on.",
                     why=f"{did}{w.stalled} ({policy.rule('selection.yml: stalled')}).",
                     options=[(r, means[r]) for r in w.replies],
@@ -746,9 +775,9 @@ def record(w: Wait, needs: str, who: list[str], policy: PolicySet, now: datetime
     """Record on the late row, once for this round of the wait, that it passed its limit and whom it is on."""
     names = ", ".join(who) or "nobody"
     again = {AGAIN: " Asked again.", ESCALATE: f" Asked `{w.escalate_to}` after 2 asks."}.get(w.round, "")
-    why = (f"Waited {_hours(w.hours(now))} in `{w.row.state}` since its last time limit acted, past that limit's "
-           f"{_hours(w.limit)}. {w.stalled}.") if w.stalled else \
-        f"Waited {_hours(w.hours(now))} in `{w.row.state}`, past its limit of {_hours(w.limit)}.{again}"
+    why = (f"Waited {said_hours(w.hours(now))} in `{w.row.state}` since its last time limit acted, past that limit's "
+           f"{said_hours(w.limit)}. {w.stalled}.") if w.stalled else \
+        f"Waited {said_hours(w.hours(now))} in `{w.row.state}`, past its limit of {said_hours(w.limit)}.{again}"
     ledger.record(Transition(w.row.id, now, w.row.state, asks.ASKER.id, asks.ASKER.type, from_state=w.row.state,
                              event=w.key, verdict="record", rule=policy.rule(f"timeout.{w.block}.{w.row.state}"),
                              reason=f"{why} It is on {names} (`{needs}`)."))
@@ -776,7 +805,8 @@ def mark(row: Row, w: Wait, ledger: Ledger) -> None:
 
 
 def asked(w: Wait, policy: PolicySet, ledger: Ledger) -> list[str]:
-    """Everyone asked in any round of the wait so far: the state's owners, and those of the asks on the ledger."""
+    """Everyone asked in any round of the wait so far: the state's owners, and those of the asks on the ledger. Each
+    ask's `who`, those who may answer it, not whose it is (core.asks `whom`): a `hold` from any of them ends the wait."""
     who = set(_owners(w.row, policy, ledger)[1])
     for r in ledger.rows(kind="ask"):
         t = r.data.get("timeout") or {}
@@ -917,8 +947,8 @@ def end(policy: PolicySet, ledger: Ledger, now: datetime) -> list[Row]:
 def close_note(w: Wait, policy: PolicySet, now: datetime) -> str:
     """The one note a close posts on the work's issue: what moved, why, the rule, and how to bring it back."""
     what, state, asks_ = subject(w.row), w.row.state, f"{w.rounds} ask" + ("" if w.rounds == 1 else "s")
-    return (f"{what} moved to `{w.close_to}`. It waited {_hours(w.hours(now))} in `{state}`, and nobody moved it "
-            f"after {asks_}.\nYour rules close work that still waits {_hours(w.close_after or 0)} after its last ask "
+    return (f"{what} moved to `{w.close_to}`. It waited {said_hours(w.hours(now))} in `{state}`, and nobody moved it "
+            f"after {asks_}.\nYour rules close work that still waits {said_hours(w.close_after or 0)} after its last ask "
             f"({policy.rule(f'lifecycle.yml: {w.block}.states.{state}.close_after_h')}).\n"
             f"To bring it back, move it to an open status on the board.")
 
@@ -929,9 +959,9 @@ def close(w: Wait, note: str | None, policy: PolicySet, now: datetime, ledger: L
     row.state, row.closed, row.outcome, row.updated = w.close_to, now, w.close_to, max(row.updated, now)
     row.data["timeout_close"] = {"wait": close_key(w), "from": state, "to": w.close_to, "comment": note}
     ledger.put(row)
-    why = (f"No end was seen in {_hours(w.hours(now))} in `{state}`, past its limit of {_hours(w.limit)}. Ended as "
+    why = (f"No end was seen in {said_hours(w.hours(now))} in `{state}`, past its limit of {said_hours(w.limit)}. Ended as "
            f"`{w.close_to}`.") if w.clock else \
-        (f"Waited {_hours(w.hours(now))} in `{state}`, {_hours(w.close_after or 0)} past its last ask, and nothing "
+        (f"Waited {said_hours(w.hours(now))} in `{state}`, {said_hours(w.close_after or 0)} past its last ask, and nothing "
          f"held it open. Closed to `{w.close_to}`.")
     ledger.record(Transition(row.id, now, str(w.close_to), asks.ASKER.id, asks.ASKER.type, from_state=state,
                              event=close_key(w), verdict="record", rule=policy.rule(f"timeout.{w.block}.{state}.close"),

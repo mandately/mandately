@@ -43,7 +43,6 @@ a person's own `shift end` shows through `said_on`.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from http import HTTPStatus
 
 from mandately.cli import page
 from mandately.core import incident_reads, incidents
@@ -54,10 +53,7 @@ from mandately.core.policy import PolicySet
 
 END_SHIFT = "shift end"
 CLOSED_DAYS = 30            # the days back the closed incidents reach, Mandately's own default
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 def data(policy: PolicySet, ledger: Ledger, conns: dict, now: datetime, control_issue: str | None = None) -> dict:
@@ -100,28 +96,6 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str) -> dict
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Work > Incidents as the page keeps it (core.reads), with the control issue."""
-    return "incidents", lambda snap, now: data(policy, snap, pg.connections(), now, pg.control(snap))
-
-
-def api_incidents(call) -> dict:
-    """GET /api/incidents: Work > Incidents, each incident open now with its path, holder, source and fix, those closed
-    in the last CLOSED_DAYS days, the shift that stands and the change fail rate (`data`), with the signed-in person's own `shift end` that waits for the next
-    pass read on top (`said_on`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Incidents reads your ledger, on your stack's page, where you sign in with Multica. Here, "
-                           "mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    person = call.who(policy)
-    mine = kept(pg, policy)
-    with pg.opened() as led:
-        out, at = call.screen(led, mine, page.read_with(policy, pg.control(led)),
-                              said=lambda v, led_, _: said_on(v, policy, led_, person))
-    return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
-
-
 def counted(call, ledger) -> dict:
     """The number beside Incidents in the menu (/api/counts, cli/page.py `Screen.counted`): the incidents open now that
     are not resolved, through `opened` alone, never the closed ones, the change fail rate or the shift (STK-4782)."""
@@ -129,6 +103,12 @@ def counted(call, ledger) -> dict:
     return {"area:incidents": sum(1 for i in found if i["state"] != "resolved") or None}
 
 
+# /api/incidents: Work > Incidents (`data`), with the control issue, the person's own `shift end` that waits for the
+# next pass read on top (`said_on`) and each person by name (`renamed`).
 SCREEN = page.Screen("incidents", counted=counted, paths={"area:incidents": "/work/incidents"},
-                     views=("area:incidents",), get={"/api/incidents": api_incidents},
-                     kept=(page.Kept(kept, "/api/incidents", control=True),), words={"shift end": "area:incidents"})
+                     views=("area:incidents",),
+                     kept=(page.Kept(route="/api/incidents", key="incidents", control=True, said=said_on,
+                                     renamed=renamed, refused=page.on_stack("Incidents"),
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now,
+                                                                                pg.control(snap))),),
+                     words={"shift end": "area:incidents"})

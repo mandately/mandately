@@ -75,10 +75,13 @@ from datetime import datetime, timedelta, timezone
 
 from mandately.core.events import Event
 from mandately.core.ledger import VIA, Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
 
 KEYS = {"do": "what", "run": "command", "expect": "expected", "returns": "returns", "reply": "reply"}
 UNMATCHED = "step.unmatched"    # the reply word, without the text `expect` names: data step_id, request, reply, expected
+PERSON = "step.person"          # its person set on the board after it was filed: data as `step.opened`'s; the
+#                                 step stays where it is, and its row names them (core.engine, STK-5344)
 MATCHED = "its output contained the expected text"     # the runner's reply says it (runner/person.py `reply`)
 ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~])")      # what a board's editor adds before a markdown character
 EMPHASIS = re.compile(r"(?<!\w)[*_~]+|[*_~]+(?!\w)")      # bold, italic or struck out around a word, never in one
@@ -141,8 +144,7 @@ def sends_back(returns: str | None, request: str | None, key: str) -> str | None
 
 def named(files: Collection[str]) -> str:
     """Files by name, as code, in a sentence: `a`, `b` and `c`."""
-    names = [f"`{f}`" for f in files]
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return and_list(f"`{f}`" for f in files)
 
 
 def refused(command: str, rows) -> str | None:

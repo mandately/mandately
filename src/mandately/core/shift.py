@@ -84,7 +84,8 @@ import yaml
 from mandately.core import asks, schema, selection
 from mandately.core.events import Event
 from mandately.core.ledger import Ledger, Row, Transition
-from mandately.core.playbooks import MARKS
+from mandately.core.lines import and_list
+from mandately.core.playbooks import MARKS, keyed_table
 from mandately.core.policy import PolicyError, upgraded
 from mandately.core.yamlio import yaml_load
 
@@ -184,17 +185,9 @@ def parse(text: str, is_person: Callable[[str], bool], where: str = FILE) -> Rul
                  Quiet(float(quiet["below"]), quiet["passes"]) if quiet is not None else None)
 
 
-def _mapping(raw: object, says: str, where: str) -> dict:
-    """A table the file keeps as a mapping, one row per key. The schema reads a list there as the page's rows; the
-    engine reads the file's mapping, each row filled (a row left empty that is a mapping reaches here as `{}`)."""
-    if raw is not None and (not isinstance(raw, dict) or any(v is None for v in raw.values())):
-        raise PolicyError(f"{where}: {says}")
-    return raw or {}
-
-
 def _services(raw: object, is_person: Callable[[str], bool], where: str) -> dict[str, Service]:
     out = {}
-    for name, spec in _mapping(raw, "`services` maps each service's name to what it measures and its owner",
+    for name, spec in keyed_table(raw, "`services` maps each service's name to what it measures and its owner",
                                where).items():
         at = f"{where}: services.{name}"
         owner = spec["owner"].strip()
@@ -211,7 +204,7 @@ def _triggers(raw: object, services: dict[str, Service], starts: tuple[str, ...]
     """Each trigger's rows, its schema checked (the shape of a row and of each fact): a row that raises it, a row that
     ends it, a catch-all last row, and the service of each `budget_` fact listed with its alert."""
     out = {}
-    for name, spec in _mapping(raw, "`triggers` maps each trigger's name to its `rows`", where).items():
+    for name, spec in keyed_table(raw, "`triggers` maps each trigger's name to its `rows`", where).items():
         at = f"{where}: triggers.{name}.rows"
         rows = tuple({"when": [str(t).strip() for t in r.get("when") or []], "then": r["then"], "why": r["why"].strip()}
                      for r in spec["rows"])
@@ -463,13 +456,13 @@ def run(policy: PolicySet, ledger: Ledger, register: list[Role], levers: Levers,
         if why is None:
             continue
         left = sorted({k for k, s in standing(issue, ledger, now_rules).open if (k, s) != (trig, subject)})
-        why += f" The shift stands on for {_and(f'`{k}`' for k in left)}." if left else \
+        why += f" The shift stands on for {and_list(f'`{k}`' for k in left)}." if left else \
             f" The shift stands on: {levers.shift.actor} said `shift` on {issue}." if levers.shift is not None else \
             " The shift ends: admission goes back to its usual order."
         _step(ENDED, trig, subject, ref, why, issue, ledger, now, res, writes)
     res.shift = standing(issue, ledger, now_rules, levers)
     if res.shift.open:
-        names = _and(sorted({f"`{k}`" for k, _ in res.shift.open}))
+        names = and_list(sorted({f"`{k}`" for k, _ in res.shift.open}))
         res.lines.append(f"Shift on {issue}, raised by {names}: {_kinds_phrase(res.shift.starts_first)} first, "
                          f"{_keeps_phrase(res.shift.keeps)}.")
     if writes and board is not None:
@@ -578,15 +571,10 @@ def _quiet_ask(q: Quiet, policy: PolicySet, issue: str, share: str, passes: int)
 
 
 # --- words ------------------------------------------------------------------------------------------------------------
-def _and(items) -> str:
-    items = list(items)
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
-
-
 def _kinds_phrase(kinds, capital: bool = True) -> str:
     """"Defects and risks start", as a sentence starts (`capital`) or inside one."""
     words = [k if k == "debt" else f"{k}s" for k in kinds]
-    out = f"{_and(words)} {'starts' if words == ['debt'] else 'start'}" if words else "nothing starts"
+    out = f"{and_list(words)} {'starts' if words == ['debt'] else 'start'}" if words else "nothing starts"
     return out[:1].upper() + out[1:] if capital else out
 
 
@@ -594,7 +582,7 @@ def _keeps_phrase(keeps) -> str:
     keeps = [f"`{k}`" for k in keeps]
     if not keeps:
         return "no class keeps its place"
-    return f"{_and(keeps)} {'keeps its' if len(keeps) == 1 else 'keep their'} place"
+    return f"{and_list(keeps)} {'keeps its' if len(keeps) == 1 else 'keep their'} place"
 
 
 def _subject(ref: str, ledger: Ledger) -> str:

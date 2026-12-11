@@ -38,7 +38,8 @@ from urllib.parse import quote, urlsplit
 
 from mandately.adapters.http import HttpError, NotConnected, TransportError
 from mandately.adapters.multica import MulticaBoard, board_server
-from mandately.core.names import RIGHTS, name_of
+from mandately.core import names as core_names
+from mandately.core.names import name_of
 
 COOKIE = "mand_session"
 STORE = "sessions.json"     # the sessions kept in the stack's state folder, sealed with its session key
@@ -97,20 +98,14 @@ class Person:
 
 
 def rights_of(policy, email: str, name: str = "") -> Person:
-    """The person a Multica email is under the rules, and their rights: owner (every right), else each right
-    people.yml's `roles` gives them, in the file's order. An agent's account holds none here: agents work through the
-    board, never this page. A person's deputy (people.yml `deputy`, core.deputies) signs in as its person with their
-    read rights alone: it reads what they read, and says nothing here (STK-4843)."""
-    from mandately.core import deputies
-    who = policy.person(email.strip().lower())
-    if (d := deputies.of_actor(policy, email.strip().lower())) is not None:
-        return Person(d.person, f"{name or d.board} for {d.person}", deputy=d.board)
-    if policy.is_agent(who):
-        return Person(who, name or who, agent=True)
-    owner = who in policy.owner
-    rights = tuple(dict.fromkeys([*(RIGHTS if owner else ()),
-                                  *(r for r, people in policy.roles.items() if who in people)]))
-    return Person(who, name or who, owner=owner, rights=rights)
+    """The person a Multica email is under the rules, and their rights (core.names `rights_of`, which decides them),
+    with the name Multica gives: a person's deputy is named for its person ("Ann's deputy for ann")."""
+    r = core_names.rights_of(policy, email)
+    if r["deputy"]:
+        return Person(r["id"], f"{name or r['deputy']} for {r['id']}", deputy=r["deputy"])
+    if r["agent"]:
+        return Person(r["id"], name or r["id"], agent=True)
+    return Person(r["id"], name or r["id"], owner=r["owner"], rights=r["rights"])
 
 
 

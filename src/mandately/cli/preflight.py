@@ -33,10 +33,6 @@ from mandately.cli.common import _ledger, _out, _root, _rules, _state
 from mandately.cli.local import CliError
 
 
-def options(verb, rules_opts) -> None:
-    rules_opts(verb("preflight"))
-
-
 def cmd_preflight(args) -> int:
     from mandately.cli import local
     root = _root(args)

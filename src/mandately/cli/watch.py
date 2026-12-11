@@ -223,10 +223,12 @@ def _watch(args, held: dict) -> int:
             _err(f"{now:%H:%M} {e} The next pass tries again.")
             _pass_failed(ledger, now, str(e), e, jobs)
         except Exception as e:  # noqa: BLE001 - a network or source error must not stop a week-long watch
+            lacks = _lacks(e, forge)
             if args.once:
-                raise CliError(f"The pass failed: {e}") from e
-            _err(f"{now:%H:%M} The pass failed ({e}). The next pass tries again.")
-            _pass_failed(ledger, now, str(e), e, jobs)
+                raise CliError(f"The pass failed: {lacks or e}") from e
+            _err(f"{now:%H:%M} " + (f"The pass failed: {lacks} The next pass tries again." if lacks else
+                                    f"The pass failed ({e}). The next pass tries again."))
+            _pass_failed(ledger, now, lacks or str(e), e, jobs)
         else:
             _pass_failed(ledger, now, None, None, jobs)
         first = False
@@ -275,6 +277,23 @@ def _words(state: Path, wake, held: dict) -> None:
     except OSError as e:
         _err(f"A word given on the page waits for the watch's next pass: the state folder holds no pipe to tell it "
              f"through ({e.strerror or e}).")
+
+
+def _lacks(e: BaseException, forge) -> str | None:
+    """A pass GitHub refused for a permission the git connection declares (adapters/github.py `refused`, NEEDS): the
+    permission and where to add it, for the App or the token the watch reads with; None for any other failure
+    (STK-5447: a token without Deployments failed every pass on the raw GraphQL error)."""
+    from mandately.adapters import github, needs
+    try:
+        call = github.refused(e)
+        got = needs.refusal("github", call) if call else None
+    except Exception:  # noqa: BLE001 - naming it never stops the watch: the raw error is said instead
+        return None
+    if got is None:
+        return None
+    app = forge is not None and forge.app is not None
+    return (f"{'the GitHub App' if app else 'the GitHub token'} lacks {needs.label(*got)}, so GitHub refused {call}. "
+            + needs.fix(dict([got]), app))
 
 
 def _pass_failed(ledger, now: datetime, why: str | None, err: BaseException | None, jobs) -> None:
@@ -487,19 +506,6 @@ def _follow(keeper, opened, failed) -> None:
                     close()
             led = None
         time.sleep(reads.POLL)
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("watch")
-    p.add_argument("--once", action="store_true", help="one pass, then stop")
-    p.add_argument("--since", metavar="DATE", help="where the first pass starts when there is no baseline")
-    p.add_argument("--page-reads", action="store_true",
-                   help="after each pass that moved the ledger, tell mand page apart from the watch, which then reads "
-                        "again the screens open on it (the stack sets it)")
-    rules_opts(p)
-    p = verb("page")
-    p.add_argument("address", metavar="HOST:PORT", help="where to serve the page, like 127.0.0.1:8780")
-    p.add_argument("--state", metavar="DIR", help="the watch's state folder (default: ~/.local/share/mandately/<repo>)")
 
 
 COMMANDS = {"watch": cmd_watch, "page": cmd_page}

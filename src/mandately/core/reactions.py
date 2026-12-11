@@ -54,6 +54,7 @@ from mandately.core import (agents, appetite, asks, checks, closing, control, di
 from mandately.core.checks import ISSUE
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import BASE, VIA, Ledger, Row, Transition, base_of
+from mandately.core.lines import and_list, said_hours
 from mandately.core.policy import (ACTS, ASKED, FILER, HEAL_UNREAD, HOLDERS_OF, HOLDS as HOLD_NAMES, NOTE, STARTS,
                                    TRAIN_FACTS, WAITS, PolicySet, Reaction, catches, lifts_hold)
 from mandately.core.roles import WRITES as WRITES_CHANGE, Role
@@ -630,9 +631,8 @@ def _target(r: Reaction, act: str, f: Fact, x: _Pass) -> Target | str:
             return f"{f.issue}: {dispatch.NOBODY_PLANS}" if who == "planner" else \
                 f"{f.issue}: {r.key} names {who}, which is no role of your register that an agent acts as"
     a = dispatch.board_agent(role, x.agents(), x.policy)
-    if a is None:
-        return f"{f.issue}: {dispatch.no_agent(role, 'to plan it' if act == 'assign' else 'to wake')}"
-    return Target("agent", f.issue, a, role.agent, role)
+    return f"{f.issue}: {dispatch.no_agent(role, 'to plan it' if act == 'assign' else 'to wake')}" if a is None else \
+        Target("agent", f.issue, a, role.agent, role)
 
 
 def _builder(f: Fact, x: _Pass) -> Actor | None:
@@ -657,9 +657,10 @@ def _session_work(row: Row) -> bool:
 
 
 def _asked(f: Fact, x: _Pass) -> Target:
-    """`asked`: the people the ask `f.work` is for (its `who`), mentioned on its own issue (its sub-issue, else the
-    issue it is about); nobody when it waits on the stack's Inbox alone, or its issue is closed on the board (the
-    control plane reminded no ask whose child was closed there, cp/steps/timeouts.py:1181 `child_open`)."""
+    """`asked`: the people the ask `f.work` is for (core.asks `whom`: its `to`, else its `who`), mentioned on its own
+    issue (its sub-issue, else the issue it is about); nobody when it waits on the stack's Inbox alone, or its issue is
+    closed on the board (the control plane reminded no ask whose child was closed there, cp/steps/timeouts.py:1181
+    `child_open`)."""
     a = f.work
     on = str(a.data.get("child") or "") or (a.refs[0].removeprefix("board:") if a.refs else "")
     if a.data.get("quiet") or not on:
@@ -667,7 +668,7 @@ def _asked(f: Fact, x: _Pass) -> Target:
     own = x.ledger.get(f"board:{on}")
     if own is not None and own.closed is not None:
         return Target("nobody", why=f"{on}, where it is asked, is closed on the board")
-    people = [p for p in a.data.get("who") or [] if not x.policy.is_agent(p)]
+    people = [p for p in asks.whom(a.data) if not x.policy.is_agent(p)]
     try:
         ids = tuple(asks.board_ids(x.board, x.policy, people))
     except Exception as err:  # noqa: BLE001 - a failed read stops the entry, as `_Pass.agents` does
@@ -717,13 +718,15 @@ def _ask(r: Reaction, f: Fact, event: str, x: _Pass) -> str | None:
     """Ask the row's `ask` (the owner, or a step's person, else the owner; on a train's fact, `holders of` a right: each
     person who holds it, for the reply the fact recommends, as core.shipper `_raise` asks them) in core.asks' shape: the
     word and replies the fact names in its data (`word`, `options`; the owner's `go` or `hold` without), its `why` and
-    `if_no`. Why the board did not take it, kept unposted for the next pass, or None."""
+    `if_no`. A host session's ask goes to the work's person in the owner's place, for a `go` (core.asks `host_person`).
+    Why the board did not take it, kept unposted for the next pass, or None."""
     d, person = f.data, steps.owner(x.policy, f.row) if r.ask == "person" else None
     right = r.ask.removeprefix(HOLDERS_OF) if r.ask.startswith(HOLDERS_OF) else None
+    host = asks.host_person(x.policy, f.issue, x.ledger) if r.on == "host.blocks" else None
     word = None if right else d.get("word") or "go"
     who = [p for p in asks.holders(x.policy, right) if not x.policy.is_agent(p)] if right else \
-        [person] if person else [p for p in x.policy.owner if not x.policy.is_agent(p)]
-    ask = asks.Ask(ref=f.issue, needs=right or d.get("needs") or "owner", word=word, who=who,
+        [person or host] if person or host else [p for p in x.policy.owner if not x.policy.is_agent(p)]
+    ask = asks.Ask(ref=f.issue, needs=right or d.get("needs") or ("go" if host else "owner"), word=word, who=who,
                    what=FACTS[r.on].said(r, f, None, x), why=d.get("why") or f"(lifecycle.yml {r.key})",
                    options=d.get("options") or [("go", "it goes on"),
                                                 ("hold", "it waits until someone says otherwise")],
@@ -864,9 +867,8 @@ def resets(t: Transition, agent: str, policy: PolicySet) -> bool:
     """Does the record `t` on a tripped item reset the trip of `agent`? A person's record (a comment, a word), never
     Mandately's own nor its board account's (`mine`); a move of the item's state; any other actor's record (a review, a
     merge, another agent's note). Never the agent's own that moves nothing: its runs' comments are the loop itself."""
-    if t.rule == TRIPPED or mine(t, policy):
-        return False
-    return t.actor_type == "person" or t.from_state != t.to_state or policy.person(t.actor) != agent
+    return not (t.rule == TRIPPED or mine(t, policy)) and (t.actor_type == "person" or t.from_state != t.to_state
+                                                           or policy.person(t.actor) != agent)
 
 
 def tripped(item: Row, key: str, agent: str, policy: PolicySet, ledger: Ledger) -> tuple[dict | None,
@@ -879,9 +881,8 @@ def tripped(item: Row, key: str, agent: str, policy: PolicySet, ledger: Ledger) 
         d = _trip(t)
         if d is not None and d["row"] == key and d["agent"] == agent:
             trip = d
-    if trip is None:
-        return None, None
-    return trip, next((t.at for t in hist if t.at > trip["at"] and resets(t, agent, policy)), None)
+    return (None, None) if trip is None else \
+        (trip, next((t.at for t in hist if t.at > trip["at"] and resets(t, agent, policy)), None))
 
 
 def trips(policy: PolicySet, ledger: Ledger) -> list[dict]:
@@ -1036,9 +1037,8 @@ def _waits_admission(f: Fact, x: _Pass) -> str | None:
     if why := dispatch.not_admitted(req, ("block", "hold")):
         return why
     params = x.policy.selection.get("params") or {}
-    if selection.issue_facts(_key(req), x.now, x.policy, x.ledger, params)["released"]() is False:
-        return f"its request {_key(req)} is not released"
-    return None
+    return f"its request {_key(req)} is not released" \
+        if selection.issue_facts(_key(req), x.now, x.policy, x.ledger, params)["released"]() is False else None
 
 
 def _head_on_main(f: Fact, x: _Pass) -> bool:
@@ -1071,10 +1071,9 @@ def _red_elsewhere(f: Fact, x: _Pass) -> bool:
         return False
     ref = f.row.id.removeprefix("git:")
     t = integrator.told_at(ref, str(j["sha"]), x.ledger)
-    if t is None or not t.data.get("tests"):
-        return False
-    return bool(integrator.shared(str(f.row.data.get("repo") or ""), ref, list(t.data["tests"]),
-                                  t.at - timedelta(days=x.policy.main.flaky_days), x.policy, x.ledger))
+    return t is not None and bool(t.data.get("tests")) and bool(integrator.shared(
+        str(f.row.data.get("repo") or ""), ref, list(t.data["tests"]), t.at - timedelta(days=x.policy.main.flaky_days),
+        x.policy, x.ledger))
 
 
 def handed_heads(work: Row, x: _Pass) -> dict[str, tuple[str, ...]]:
@@ -1164,17 +1163,15 @@ def _waits_slot(f: Fact, x: _Pass) -> bool:
             dispatch.shut_why(req, x.policy, x.ledger, x.now, x.levers) is not None:
         return False
     why = dispatch.gate(req, item, row, x.policy, x.ledger, x.register, x.now, x.levers, x.agents, x.used)
-    if isinstance(why, str):                            # no free slot: it waits in plan order
-        return why == dispatch.NO_SLOT
-    return any(r.closed is not None and r.closed > x.now - grace       # a slot just freed: dispatch gives it now
-               for r in dispatch._runs(x.policy.person(why[0].id), x.policy, x.ledger))
+    return why == dispatch.NO_SLOT if isinstance(why, str) else any(     # no free slot: it waits in plan order
+        r.closed is not None and r.closed > x.now - grace               # a slot just freed: dispatch gives it now
+        for r in dispatch._runs(x.policy.person(why[0].id), x.policy, x.ledger))
 
 
 def _paused(f: Fact, x: _Pass) -> str:
-    if x.levers.held is not None:
-        return "a `hold` stands on your control issue"
-    return f"a `{x.levers.mode}` stands on your control issue" + (", and it is not expedite work"
-                                                                  if x.levers.mode == "pause" else "")
+    return "a `hold` stands on your control issue" if x.levers.held is not None else \
+        f"a `{x.levers.mode}` stands on your control issue" + (", and it is not expedite work"
+                                                               if x.levers.mode == "pause" else "")
 
 
 OWN_WAITS = ("after", "date", "parked", "person")   # the waits of its own `waits_elsewhere` reads (lifecycle.yml rows)
@@ -1196,7 +1193,7 @@ def _waits(f: Fact, x: _Pass) -> str:
 
 def _open_under(f: Fact, x: _Pass) -> str:
     keys = x.open_under(f.work)
-    return f"{checks._and(keys)} {'is' if len(keys) == 1 else 'are'} open under it"
+    return f"{and_list(keys)} {'is' if len(keys) == 1 else 'are'} open under it"
 
 
 # What each hold says when it holds a state's time limits (core.timeouts `note`), in a few words
@@ -1362,10 +1359,8 @@ def _worker_work(run: Row, policy: PolicySet, ledger: Ledger) -> Row | None:
     Conductor's or a Reviewer's run on it is never read as the worker's."""
     issue, agent = str(run.data.get("request") or "").upper(), str(run.data.get("agent") or "")
     work = ledger.get(f"board:{issue}") if issue and agent else None
-    if work is not None and work.data.get("assignee_type") == "agent" and \
-            policy.person(str(work.data.get("assignee") or "")) == policy.person(agent):
-        return work
-    return None
+    return work if work is not None and work.data.get("assignee_type") == "agent" and \
+        policy.person(str(work.data.get("assignee") or "")) == policy.person(agent) else None
 
 
 def _run_ended(r: Reaction, x: _Pass) -> Iterator[Fact]:
@@ -1771,7 +1766,7 @@ def _agents(r: Reaction, x: _Pass) -> Iterator[Fact]:
     row = x.ledger.get(f"board:{key}") if key else None
     got = _differs(r, x) if row is not None else {}
     if got.get("since"):
-        names, one = checks._and(got["differ"]), len(got["differ"]) == 1
+        names, one = and_list(got["differ"]), len(got["differ"]) == 1
         yield Fact(row, row, f"{DIFFER}@{got['since']}", datetime.fromisoformat(got["since"]), data={
             "names": names, "one": one, "needs": "done", "word": "done",
             "options": [("done", "you pushed them, and the agents on the board match their files on main"),
@@ -1865,10 +1860,9 @@ def _after_ended(f: Fact) -> str:
 
 def _after_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
     item = "This item" if t is None or t.on == f.issue else f"{f.issue}, under this issue,"
-    if t is not None and t.kind == "note":
-        return (f"{item} came after {_after_ended(f)}. It waits on nothing now. It is host-session work, so no agent "
-                "is woken: the session that takes it reads this here.")
-    return f"{item} came after {_after_ended(f)}. It waits on nothing now: pick it up."
+    return f"{item} came after {_after_ended(f)}. It waits on nothing now" + (
+        ". It is host-session work, so no agent is woken: the session that takes it reads this here."
+        if t is not None and t.kind == "note" else ": pick it up.")
 
 
 def _after_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x: _Pass,
@@ -1886,9 +1880,8 @@ def _after_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x:
         return out + f" {t.why[0].upper()}{t.why[1:]}: left a note, nobody woken."
     if t.kind == "nobody":
         return out + f" {t.why[0].upper()}{t.why[1:]}: nobody was woken."
-    if t.role is not None:
-        return out + f" Nobody holds it or an issue above it: woke {t.who}, as the role that dispatches."
-    return out + f" Woke {_whom(t, x)}{'' if t.on == f.issue else f' on {t.on}'}."
+    return out + (f" Nobody holds it or an issue above it: woke {t.who}, as the role that dispatches." if t.role is not
+                  None else f" Woke {_whom(t, x)}{'' if t.on == f.issue else f' on {t.on}'}.")
 
 
 def _replied(r: Reaction, x: _Pass) -> Iterator[Fact]:
@@ -1953,45 +1946,55 @@ def _adoptable(r: Reaction, x: _Pass) -> Iterator[Fact]:
 def _found(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`finding.open` (heals.yml, core.heals): each finding row the watch keeps (core.health `keep`) of a kind the row
     reads that stands now, `open` or `verifying` from its `verify_at` on (`heals.due`), at the time its spell began,
-    one fact per spell and row. Its work is the issue the finding is about (`heals.work_of`), else the control issue,
-    where a wake about a finding with no issue goes, else the finding's own row, which reaches nobody. A product
-    alert's finding is Ops' (`owner: ops`, core.health OPS): no heal reads it."""
+    one fact per spell and row (`_on`). A product alert's finding is Ops' (`owner: ops`, core.health OPS): no heal
+    reads it."""
     for row in x.ledger.rows(kind="finding", open_only=True):
         kind, since = str(row.data.get("kind") or ""), str(row.data.get("since") or "")
         if row.closed is not None or kind not in r.kinds or not since or not heals.due(row, x.now) or \
                 row.data.get("owner") == "ops":
             continue
-        subject = str(row.data.get("subject") or "")
-        found = x.ledger.get(subject) if subject else None
-        issue = heals.work_of(found, x.ledger)
-        work = issue or (x.ledger.get(f"board:{x.control_issue}") if x.control_issue else None)
-        yield Fact(row, work or row, f"{row.id}@{since}#heal.{r.name}", datetime.fromisoformat(since),
-                   data={"finding": kind, "subject": subject, "row": found, "issue": issue,
-                         "facts": row.data.get("facts") or {},
-                         **({} if work else {"nowhere": "the finding names no issue, and the watch reads no control "
-                                                         "issue"})},
-                   carries={REACTION: r.name})
+        yield _on(row, x, f"{row.id}@{since}#heal.{r.name}", datetime.fromisoformat(since), r)
 
 
 def _escalated(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`finding.escalated` (core.heals `escalate`): each finding row the row `r.of_heal` escalated in its spell, still
-    `escalated`, whose roles to wake name `r.wake`, at the time it went on: one fact per spell and role. Its work is as
-    `finding.open`'s (`_found`)."""
+    `escalated`, whose roles to wake name `r.wake`, at the time it went on: one fact per spell and role (`_on`), and
+    one more core.heals UNSORTED after that role's wake while no sort was recorded on it since (core.heals
+    `unsorted`)."""
     for row in x.ledger.rows(kind="finding", open_only=True):
         e = row.data.get("escalated") or {}
         if row.closed is not None or row.state != "escalated" or e.get("by") != r.of_heal or \
                 r.wake not in (e.get("roles") or ()) or str(row.data.get("kind") or "") not in r.kinds:
             continue
-        subject = str(row.data.get("subject") or "")
-        found = x.ledger.get(subject) if subject else None
-        issue = heals.work_of(found, x.ledger)
-        work = issue or (x.ledger.get(f"board:{x.control_issue}") if x.control_issue else None)
-        yield Fact(row, work or row, f"{row.id}@{row.data.get('since')}#to.{r.name}", datetime.fromisoformat(e["at"]),
-                   data={"finding": row.data["kind"], "subject": subject, "row": found, "issue": issue,
-                         "facts": row.data.get("facts") or {},
-                         **({} if work else {"nowhere": "the finding names no issue, and the watch reads no control "
-                                                         "issue"})},
-                   carries={REACTION: r.name})
+        fact = _on(row, x, f"{row.id}@{row.data.get('since')}#to.{r.name}", datetime.fromisoformat(e["at"]), r)
+        yield fact
+        if (again := heals.unsorted(row, r.wake)) is not None:      # no sort since its wake: once more (STK-5255)
+            yield replace(fact, event=f"{fact.event}.unsorted", at=again,
+                          data={**fact.data, "unsorted": row.data["escalated"]["woke_at"][r.wake]})
+
+
+def _on(row: Row, x: _Pass, event: str, at: datetime | None, r: Reaction | None = None) -> Fact:
+    """The fact a heal row reads on the finding row `row`. Its work is the issue the finding is about
+    (`heals.work_of`), else the control issue, where a wake about a finding with no issue goes, else the finding's own
+    row, which reaches nobody."""
+    subject = str(row.data.get("subject") or "")
+    found = x.ledger.get(subject) if subject else None
+    issue = heals.work_of(found, x.ledger)
+    work = issue or (x.ledger.get(f"board:{x.control_issue}") if x.control_issue else None)
+    return Fact(row, work or row, event, at, data={"finding": str(row.data.get("kind") or ""), "subject": subject,
+                                                   "row": found, "issue": issue, "facts": row.data.get("facts") or {},
+                                                   **({} if work else {"nowhere": "the finding names no issue, and the "
+                                                                                  "watch reads no control issue"})},
+                carries={REACTION: r.name} if r is not None else {})
+
+
+def acting(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> Reaction | None:
+    """The heals.yml row that acts on the open finding row `row`: the first of its kind's own rows that reads it, else
+    the row that reads what no other row reads (core.policy `_others`); None when none does. Overview's Next says it
+    (STK-5240: a `machine_held` card said its own row's line while that row's `held in [...]` left it out)."""
+    x, kind = reading(policy, ledger, now), str(row.data.get("kind") or "")
+    f = _on(row, x, "", None)
+    return next((h for h in sorted(policy.heals, key=catches) if kind in h.kinds and row_reads(h, f, x)), None)
 
 
 def _entered(r: Reaction, x: _Pass) -> Iterator[Fact]:
@@ -2096,9 +2099,8 @@ def waits_why(judged: dict) -> tuple[str | None, str | None]:
     merge check, the forge's reason when the Integrator kept one (`judged.waits`, core.integrator `_wait`: pending,
     red, behind, ...), else the merge check's own (core.watch `_judged`)."""
     w = judged.get(WAITS) or {}
-    if judged.get("why") == "passed" and w.get("why"):
-        return str(w["why"]), w.get("since")
-    return judged.get("why"), judged.get("since")
+    return (str(w["why"]), w.get("since")) if judged.get("why") == "passed" and w.get("why") else \
+        (judged.get("why"), judged.get("since"))
 
 
 # The merge check's reasons that a person's word or the Reviewer answers (core.gate `Check.why`, core.integrator
@@ -2232,11 +2234,11 @@ def _entered_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
                 "why it ends here.")
     if f.row.kind == "ask":
         work = f.row.refs[0].removeprefix("board:") if f.row.refs else f.issue
-        return (f"Reminder: this ask has had no answer for {timeouts._hours((x.now - f.at).total_seconds() / 3600)} "
+        return (f"Reminder: this ask has had no answer for {said_hours((x.now - f.at).total_seconds() / 3600)} "
                 f"({work}, lifecycle.yml {r.key}). Reply on it, or say it no longer applies.")
     if r.after_min:
         only = [f"`{h}`" for h in f.data.get("only") or ()]
-        since = f", since only {selection._listed(only)} held its close," if only else \
+        since = f", since only {and_list(only)} held its close," if only else \
             ", since the wait that held it ended," if f.data.get("lifted") else ""
         at = f.data.get("entered") or f.at
         heads = named(f.row, x.policy, x.ledger)
@@ -2246,8 +2248,9 @@ def _entered_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
         what = NAMES_ISSUE.get(f.row.kind) if f.row.kind != "land" and f.work is not f.row else None
         return (f"{f'The {what} on {f.issue}' if what else f.issue} has been `{f.row.state}` for "
                 f"{int((x.now - at).total_seconds() // 60)} minutes{since} "
-                f"and has not moved (lifecycle.yml {r.key}). Move it on, ask a person, or park it with the reason; or "
-                f"say on it what it waits on.{waits}")
+                f"and has not moved (lifecycle.yml {r.key}). Move it on, ask a person, or park it with the reason. Or "
+                f"record what it waits on in your `note`'s `waits_on`, naming the issue, day or person that ends "
+                f"it.{waits}")
     owner = (timeouts.states(x.policy, f.row.kind).get(f.row.state) or {}).get("owner")
     heads = named(f.row, x.policy, x.ledger)
     one, which = len(heads) == 1, _which(heads)
@@ -2256,9 +2259,8 @@ def _entered_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
         return (f"{f.issue} is {f.row.state}: review {which}, the {'commit' if one else 'commits'} "
                 f"{' and '.join(passers)} passed, and give your verdict with Mandately's `review` tool at "
                 f"{'that commit' if one else 'each commit'}.")
-    if heads and owner == "reviewer":
-        return f"{f.issue} is {f.row.state}: review {which}."
-    return f"{f.issue} is {f.row.state}: {'review it' if owner == 'reviewer' else 'pick it up'}."
+    return f"{f.issue} is {f.row.state}: " + (f"review {which}." if heads and owner == "reviewer" else
+                                             "review it." if owner == "reviewer" else "pick it up.")
 
 
 def _which(heads: list[tuple[str, str, str]]) -> str:
@@ -2305,12 +2307,15 @@ def _stands(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`hold.stands`: a `hold` that stands on an open request, said on it (a person's, an agent's or the appetite's,
     core.appetite): the first of its own since the last word that lifted one on it or above it (core.engine `held`),
     so a second `hold` on held work is no new fact, and a hold above it is that issue's own. The control plane's
-    hold (tools/release_guard.py:1498 `hold`, cp/intake.py:1855, once per hold flag); one per hold, by its event."""
+    hold (tools/release_guard.py:1498 `hold`, cp/intake.py:1855, once per hold flag); one per hold, by its event. A
+    `hold` given as the reply to an ask for a `go` or a `ship` holds that merge or that deploy alone (core.engine
+    `answers`, STK-5335), so it stops no tree."""
     for row in x.ledger.rows(kind="request", open_only=True):
         if row.closed is not None or not engine.held(_lineage(row, x), x.ledger, x.policy):
             continue
-        lifted = _lifts(row, x)
-        own = [t for t in engine.history(row.id, x.ledger) if t.rule == engine.HOLD and t.verdict != "refuse"
+        lifted, mine = _lifts(row, x), engine.history(row.id, x.ledger)
+        bound = engine.answers(mine, x.policy)
+        own = [t for t in mine if t.rule == engine.HOLD and t.verdict != "refuse" and t.event not in bound
                and (not lifted or t.at >= lifted[-1].at)]
         if own:
             h = min(own, key=lambda t: t.at)
@@ -2320,13 +2325,17 @@ def _stands(r: Reaction, x: _Pass) -> Iterator[Fact]:
 def _lifted(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`hold.lifted`: the hold whose stop is kept on an open request's row (TREE) was lifted by a later word that lifts
     a hold, on it or above it (lifecycle.yml `hold.lifted_by`, or the appetite's own lift): the control plane's
-    `unhold` on a `release` or `appetite` (cp/intake.py:1184, :1852, tools/release_guard.py:1538). Once per hold; a
-    stop the board refused part way (`pending`) is restored as far as it went."""
+    `unhold` on a `release` or `appetite` (cp/intake.py:1184, :1852, tools/release_guard.py:1538). A stop kept for a
+    `hold` given as the reply to an ask for a `go` or a `ship` (one stopped before its ask was read, or before
+    STK-5335) is restored too by the word that ask asked, once no other hold stands (core.engine `answers`). Once per
+    hold; a stop the board refused part way (`pending`) is restored as far as it went."""
     for row in x.ledger.rows(kind="request", open_only=True):
         tree = row.data.get(TREE) or {}
         if row.closed is not None or not tree.get("hold") or tree.get("restored"):
             continue
         lift = next(iter(_lifts(row, x, datetime.fromisoformat(tree["at"]))), None)
+        if lift is None and not engine.held(_lineage(row, x), x.ledger, x.policy):
+            lift = engine.answers(engine.history(row.id, x.ledger), x.policy).get(tree["hold"])
         if lift is not None:
             yield Fact(row, row, f"{row.id}#{r.name}@{tree['hold']}", lift.at, data={"tree": tree, "lift": lift},
                        carries={REACTION: r.name})
@@ -2340,9 +2349,9 @@ def _backlog(policy: PolicySet, kind: str) -> tuple[str | None, str | None]:
 
 def _why(h: Transition, x: _Pass) -> str:
     """Why the tree is held, in the control plane's words: `<who>'s hold`, or the appetite's reason."""
-    if h.data.get(engine.HELD_BY) == appetite.HOLDER:
-        return "appetite: " + h.reason.split(": ", 1)[0].removeprefix("Held at ")
-    return f"{_plain(x.policy.person(h.actor), x, 'a person')}'s hold"
+    return "appetite: " + h.reason.split(": ", 1)[0].removeprefix("Held at ") \
+        if h.data.get(engine.HELD_BY) == appetite.HOLDER else \
+        f"{_plain(x.policy.person(h.actor), x, 'a person')}'s hold"
 
 
 def _stop(r: Reaction, f: Fact, event: str, x: _Pass, res: Result) -> None:
@@ -2679,9 +2688,8 @@ def _whom(t: Target, x: _Pass) -> str:
     """Who a record says a row woke, in words a person reads (STK-3867): an agent by its board name, a role's agent by
     the role's, a person by their people.yml id; never an email address, which reads as the owner, or as its agent or
     a person. The board's own mention keeps `t.who`."""
-    if t.kind == "agent":
-        return t.who if t.role is not None else _plain(x.name(t.actor.id), x, "its agent")
-    return checks._and([_plain(x.policy.person(p), x, "a person") for p in t.who.split(", ") if p])
+    return (t.who if t.role is not None else _plain(x.name(t.actor.id), x, "its agent")) if t.kind == "agent" else \
+        and_list([_plain(x.policy.person(p), x, "a person") for p in t.who.split(", ") if p])
 
 
 def _plain(name: str, x: _Pass, other: str) -> str:
@@ -2729,8 +2737,9 @@ FACTS: dict[str, _Kind] = {
                                                        f"`{f.data['sha'][:12]}`")),
     "host.blocks": _Kind(_host, lambda r, f, t, x: f"{f.issue} is host-session work that {f.data['request']} waits on, "
                                                    "and no session has taken it.",
-                         lambda r, f, t, moved, said, x: f"Asked the owner for a host session: {f.data['request']} "
-                                                         "waits on it.", over=_host_over),
+                         lambda r, f, t, moved, said, x: f"Asked {asks.host_person(x.policy, f.issue, x.ledger) or 'the owner'}"
+                                                         f" for a host session: {f.data['request']} waits on it.",
+                         over=_host_over),
     "step.blocks": _Kind(_steps, lambda r, f, t, x: str(f.row.data.get("what") or f.row.data.get("title") or f.issue),
                          _step_did),
     "agents.differ": _Kind(_agents, lambda r, f, t, x: "Push the agent files merged on main to the board.",

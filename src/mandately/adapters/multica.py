@@ -34,13 +34,15 @@ of these. For `mand skills push` (STK-2732), `put_skill` makes or updates a work
 `add_mcp_server` read and add to the workspace's MCP library, and `agent_mcp_servers` and `give_mcp_server` read and
 give an agent its servers; `role` is the login's role in the workspace (owner, admin or member); `repositories` and
 `add_repositories` read and add to the workspace's repository registry, as `multica repo add` does: a run starts in a
-checkout of a repository the workspace registers, and in an empty folder without one (STK-3019).
+checkout of a repository the workspace registers, and in an empty folder without one (STK-3019); `child_done_off`
+turns off Multica's wake of a parent's agent when its sub-issues close, for `mand start` (STK-5500).
 Before any workspace, `MulticaServer` makes what `mand start` needs on a Multica
 server of the team's own (STK-3079): an account by its emailed sign-in code, a workspace, invitations, and a personal
 access token, each call as Multica 0.8.1 serves it. For incidents and spend asks (STK-2691), `file_issue` files an issue in a
 project, assigned to a member or an agent (which starts its run), with its metadata set; when the issue is filed and a
 metadata key still fails after its retries, it raises PartlyFiled with the issue's key, and `set_metadata` sets the
-rest on that issue later. For the merge check's review request (STK-2684), `wake` posts on the issue mentioning one
+rest on that issue later; `set_project` puts an issue in a project, the one a request's filing lacked, from the
+Planner's draft (STK-5446). For the merge check's review request (STK-2684), `wake` posts on the issue mentioning one
 agent, so Multica starts that agent's run, with every other agent suppressed; the watch also uses it for the one retry
 of an assignment or a mention that started no run, which it reads live with `runs_since` (STK-3040). Mandately's
 `plan` tool files a plan's items through `file_issue` too, under their request (`parent`) and unassigned (STK-2685).
@@ -53,8 +55,8 @@ status in the same write, so the agent's run starts (on Multica an agent's issue
 `stop` on the control issue (STK-3039), `queued_runs` reads the runs not started yet from the workspace's task snapshot,
 `cancel_run` cancels one and `rerun` starts a cancelled one again, each by the issue's board id. Every write raises
 WritesOff until writes are on, refused by the board contract itself (adapters/base.py `Board`); `update_agent`, `create_agent`,
-`add_mcp_server`, `give_mcp_server` and `add_repositories` raise NotAllowed when the board refuses the login the change
-(HTTP 403). The write that closes work is `close_issue` (STK-3027): it moves an issue to the board's first done
+`add_mcp_server`, `give_mcp_server`, `add_repositories` and `child_done_off` raise NotAllowed when the board refuses
+the login the change (HTTP 403). The write that closes work is `close_issue` (STK-3027): it moves an issue to the board's first done
 status, and leaves one already done or cancelled as it is; the watch's close on landing (core.closing) moves an item
 whose change merged and a request whose last item closed, and `close_step` moves a person's step its reply closed.
 Three small things for how a person reads Mandately's posts (STK-3326): `signature`, an attribute the watch sets from
@@ -94,6 +96,8 @@ parent issue), person (its `step_person` metadata, else its assignee), title, wh
     its person's reply word,      step.unmatched   step_id, request, reply, expected: the step stays open
     without the text its                           (core.steps `lacks`, STK-4126)
     `expect` names
+    changed with no entry in      step.person      the above, as it is now: its `step_person` set on the board
+    the window (a metadata set)                    moves the step to its new person (STK-5344)
 An agent's run on an issue (as Multica's daemon reports it) adds, with the unit `<issue>/runs/<task id>`:
     made, and no daemon has       run.queued       job_id, request (the issue), agent, runner, trigger, attempt,
     started it                                     and, when the board says, trigger_comment (the event id of the
@@ -111,7 +115,8 @@ its stage and place on the board (`stage`, `position`, as Multica keeps them; an
 so an issue first seen through a later event is still classified, and a policy can name the board's
 projects, labels or metadata that mark a fix. When the description has a `## Consent` section, its lines come too, as
 written (`consent_block`): the core reads the bounds from them; its `scope:` lines outside that section come as
-`brief_scope` (core.consent `brief`), the paths its brief says it reaches. When the description changed since the filing, by
+`brief_scope` (core.consent `brief`), the paths its brief says it reaches, and the paths it names in backticks there as
+`brief_paths` (core.plans `paths_in`). When the description changed since the filing, by
 anyone, an agent included, `described` says when it last did (the timeline's `description_updated`), so a replay of the
 history knows a block it gives may have come later than the event (core.brief `dated`, STK-3854). Agent and system
 bookkeeping (task_completed, wakeup_triggered, ...) is left out: nobody decided anything there. The two events dated
@@ -190,10 +195,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Collection, Iterator, Mapping, Sequence
 
-from mandately.adapters.base import CAPABILITIES, Board, NotAllowed, PartlyFiled
+from mandately.adapters.base import CAPABILITIES, Board, NotAllowed, PartlyFiled, refuse
 from mandately.adapters.http import Client, HttpError, NotConnected, Transport, TransportError, origin
 from mandately.adapters import needs, websocket
-from mandately.core import consent, playbooks
+from mandately.core import consent, plans, playbooks
 from mandately.core import steps as core_steps
 from mandately.core.events import Actor, Event
 
@@ -774,6 +779,17 @@ class MulticaBoard(Board):
         if unset:
             raise RuntimeError(f"multica: the metadata {', '.join(unset)} is not set: {why}")
 
+    def set_project(self, ref: str, project: str) -> None:
+        """Put issue `ref` ("WX-31") in the project `project` (its name or id): the project a request's filing lacked,
+        from the Planner's draft (core.tools `_draft`, STK-5446). Raises ValueError for a project the workspace lacks,
+        and WritesOff until writes are on."""
+        try:
+            pid = self._project_id_of(str(project))
+        except NotConnected as e:
+            raise ValueError(str(e)) from e
+        self.http.send("PUT", f"/api/issues/{urllib.parse.quote(str(ref), safe='')}", {"project_id": pid},
+                       {"workspace_id": self.workspace["id"]}, idempotent=True)
+
     def assign(self, ref: str, agent: str) -> bool:
         """Give issue `ref` ("WX-31") to the agent `agent` (an actor id this board emits, `multica-agent:<id>`), so its
         run starts: an issue whose status is not in the todo category moves to the board's first todo status in the
@@ -1119,6 +1135,23 @@ class MulticaBoard(Board):
                         {"repos": [*have, *({"url": u} for u in new)]}, "the workspace's repositories")
         return new
 
+    def child_done_off(self) -> bool:
+        """Turn off Multica's `child_done` wake for the workspace, so a sub-issue that closes (an ask its reply
+        answered) runs no agent on its parent, a run whose output Multica would post itself (STK-5500). The rule's own
+        write, as Multica 0.8.1 serves it: `PUT /api/system-wakeups/child_done` with `{"enabled": false}`
+        (server/internal/handler/issue_system_wakeup.go:291) merges `system_wakeup_child_done: false` into the
+        workspace's settings, every other key kept, and turns off each issue's rule nobody changed by hand
+        (server/internal/service/issue_wakeup_system.go:776); a PATCH of the workspace's `settings` would replace the
+        object and reach only rules made after it (issue_wakeup_system.go:132). True when it wrote; False when the
+        workspace's rule is off already, with no write. Multica lets only a member who is the workspace's owner or
+        admin change it: NotAllowed otherwise."""
+        refuse(self, "agents")                  # a board-setup write, as `add_repositories` is
+        if any(isinstance(r, dict) and r.get("rule") == "child_done" and r.get("enabled") is False
+               for r in self._get("/api/system-wakeups") or []):
+            return False
+        self._write("PUT", "/api/system-wakeups/child_done", {"enabled": False}, "the workspace's child_done wake")
+        return True
+
     def first_project(self, title: str, description: str) -> str | None:
         """Make the project `title` when the workspace has none, as `multica project create` does: its title, or None
         when the workspace has a project already. A request names its board project (selection.yml `filing`), and a new
@@ -1461,6 +1494,9 @@ class MulticaBoard(Board):
         brief = consent.brief(issue.get("description"))
         if brief:
             common["brief_scope"] = brief
+        named = plans.paths_in(consent.outside(issue.get("description")))
+        if named:
+            common["brief_paths"] = named
         line = first_line(issue.get("description"))
         if line:
             common["first_line"] = line
@@ -1709,7 +1745,8 @@ class MulticaBoard(Board):
                 "reply": step.reply if step else "done", **({"blocks": blocks} if blocks else {})}
 
     def _step_events(self, issue: dict, entries: list[dict], since: datetime, until: datetime) -> list[Event]:
-        """A step's timeline: its filing, then what closed it (its person's reply, or a done or cancelled status). An
+        """A step's timeline: its filing, then what closed it (its person's reply, or a done or cancelled status), and
+        its person as it is now when it changed with no entry in the window (`step.person`). An
         entry `duplicate_marked` is the cancel Multica makes of an issue marked a duplicate (`_duplicate`), so it closes
         a step as cancelled too: until STK-3407 a step marked a duplicate stayed open on the ledger, and on its person's
         Inbox, for a week after the board cancelled it."""
@@ -1742,6 +1779,12 @@ class MulticaBoard(Board):
                 out.append(Event("board", "step.closed", at, ref, actor,
                                  {"step_id": ref, "request": base["request"], "result": result},
                                  id=f"multica:{e['id']}"))
+        changed = _ts(issue["updated_at"]) if issue.get("updated_at") else None
+        if not out and base["person"] and changed is not None and since <= changed < until:
+            # a metadata set, such as a step handed to another person, leaves no entry (`issue.edited` above): the step
+            # takes the person it names now, so their Inbox shows it and no longer the one it was filed for (STK-5344)
+            out.append(Event("board", core_steps.PERSON, changed, ref, SYSTEM,
+                             base, id=f"multica:{issue['id']}@{issue['updated_at']}"))
         return out
 
     def tagged(self, mark: Mapping[str, str]) -> list[str]:

@@ -32,12 +32,16 @@ stopped goes on from where it stopped when it is run again.
    (`up.gh_token`); a token of its own is a card on Integrations.
 7. The repository: cloned with gh into the home folder (or the checkout it runs in), git's name and email from the
    GitHub sign-in when git has none, and registered with the workspace. A board with no project gets its first one,
-   named for the repository at stage new development, since each request names its project (STK-5210).
+   named for the repository at stage new development, since each request names its project (STK-5210). Multica's
+   child_done wake is turned off on the workspace (`child_done_off`, STK-5500): it would run a parent's agent when its
+   sub-issues close, an ask answered among them, and post that run's output itself.
 8. The rules: mand init's 3 questions (`init_command.run_init`), the pull request, "Merge it now?" (gh merges it as
    the person signed in), then "Require Mandately's merge check on main?" (adapters/github.py `protect`) once the rules
    are on.
 9. `mand up` once (the stack, the wake hook, the schedule), then `mand agents push` (the agents, the repository
    registered, the control issue), then `mand ready`: "Nothing is missing", or the first piece missing with its fix.
+   When the only piece missing is the watch's first pass on the new stack, it says so and waits for that pass, up to
+   FIRST_PASS_WAIT, then checks again (`first_pass`, STK-5424).
 
 Multica's API for accounts, workspaces, invitations and tokens is read from Multica 0.8.1's source; a call it refuses
 prints the step to do by hand. Docker, the board and the person's terminal are behind `Io`, faked in
@@ -98,18 +102,6 @@ PUBLIC_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "liv
                "mac.com", "proton.me", "protonmail.com", "pm.me", "aol.com", "mail.com", "zoho.com", "fastmail.com",
                "hey.com", "tutanota.com", "tuta.io", "web.de", "mail.ru", "qq.com", "163.com", "ymail.com"}
 PUBLIC_ANY = {"gmx", "yahoo", "hotmail", "outlook", "live", "yandex"}
-
-
-def options(verb, _rules_opts) -> None:
-    p = verb("start")
-    p.add_argument("repository", nargs="?", metavar="OWNER/NAME",
-                   help="the GitHub repository that holds your rules (default: this checkout's, else asked)")
-    p.add_argument("--board", choices=["here", "cloud"],
-                   help="Multica on this server (here) or Multica Cloud (cloud), instead of the question")
-    p.add_argument("--workspace", metavar="SLUG", help="your workspace's slug (default: the repository's name)")
-    p.add_argument("--account-email", metavar="EMAIL",
-                   help="the Mandately account's email, an address your team reads (default: mandately@ and the "
-                        "owner's domain when it is a company's; asked for when it is a public one, such as gmail.com)")
 
 
 # --- what it reads from and says to the outside ---------------------------------------------------------------------
@@ -925,6 +917,23 @@ def first_project(name: str, b: Board, io: Io) -> None:
                "once the stack is up.")
 
 
+def child_done_off(b: Board, io: Io) -> None:
+    """Multica's child_done wake off on the board: when a sub-issue closes it runs the parent's agent, whose output
+    Multica posts itself, so an answered ask would wake its work's agent to post a reply nobody asked for (STK-5500)."""
+    from mandately.adapters import base, multica
+    try:
+        wrote = multica.MulticaBoard(workspace=str(b.workspace["id"]), server=b.server, token=b.token, writes=True,
+                                     transport=io.transport).child_done_off()
+    except base.NotAllowed:
+        return io.out("Multica refused to turn off its child_done wake: only a workspace owner or admin may. Make the "
+                      "Mandately account an admin of the workspace, then run mand start again.")
+    except Exception as e:  # noqa: BLE001 - said, with what to do; the setup goes on
+        return io.out(f"Could not turn off Multica's child_done wake ({_first(str(e))}). The setup goes on. Run mand "
+                      "start again to turn it off.")
+    io.out("Turned off Multica's child_done wake on your board: an answered ask wakes no agent on its work." if wrote
+           else "Multica's child_done wake is off on your board already.")
+
+
 # --- 8. the rules ---------------------------------------------------------------------------------------------------
 def rules_on(root: Path) -> Path | None:
     try:
@@ -1028,9 +1037,38 @@ def agents(root: Path, folder: Path | None, io: Io) -> None:
             io.out(f"Your agents are not on the board yet: {e}")
 
 
+# The longest `mand start` waits for the watch's first pass on the stack it started: as long as the stack's healthcheck
+# gives that pass (cli/up.py `stale`, WATCH_PASSED), so past it the stack is missing whatever the pass does (STK-5424).
+FIRST_PASS_WAIT = int(up_cli.WATCH_PASSED.total_seconds())
+FIRST_PASS_EVERY = 10   # seconds between two reads of the stack while it waits
+
+
+def first_pass(pieces: list, io: Io) -> bool:
+    """Whether the watch's first pass on the stack ended while `mand start` waited for it, which it does only when
+    that pass is all that is missing (cli/up.py FIRST_PASS). It reads the stack alone while it waits, never the rest."""
+    missing = [p for p in pieces if p.state == "missing"]
+    if not missing or any(p.key != "stack" or p.reason != up_cli.FIRST_PASS for p in missing):
+        return False
+    io.out(f"Waiting for the watch's first pass, up to {FIRST_PASS_WAIT // 60} minutes. It ends a few minutes after "
+           "the stack starts.")
+    began = io.clock()
+    while (waited := io.clock() - began) < FIRST_PASS_WAIT:   # the clock, as each read of the stack takes time too
+        io.sleep(min(FIRST_PASS_EVERY, FIRST_PASS_WAIT - waited))
+        read = io.ready.stack()
+        if not read or read[3:4] != (up_cli.FIRST_PASS,):
+            if read and read[0] == "ok":
+                io.out(f"The watch's first pass ended after a wait of {round(io.clock() - began)} seconds.")
+            return True
+    io.out(f"The watch's first pass has not ended after {FIRST_PASS_WAIT // 60} minutes.")
+    return False
+
+
 def finish(root: Path, b: Board, io: Io) -> int:
     state = local.state_dir(root)
-    pieces = ready_cli.check(root, state, io.ready, workspace=str(b.workspace.get("slug") or ""))
+    workspace = str(b.workspace.get("slug") or "")
+    pieces = ready_cli.check(root, state, io.ready, workspace=workspace)
+    if first_pass(pieces, io):
+        pieces = ready_cli.check(root, state, io.ready, workspace=workspace)
     with contextlib.suppress(Exception):
         ready_cli._keep(state, pieces)
     first = next((p for p in pieces if p.state == "missing"), None)
@@ -1058,6 +1096,7 @@ def cmd_start(args, io: Io | None = None) -> int:
     if name is None:
         name = local.github_repo(root)
     first_project(name, b, io)
+    child_done_off(b, io)
     folder = rules(root, name, b, io)
     if folder:
         protect(folder, io)

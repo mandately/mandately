@@ -14,8 +14,9 @@ Everyone who holds the right may still answer it. Read [`ask_to`](../workspace-m
 
 Mandately files the ask as an issue of its own, under the work it is about, titled `<issue> ask: <what>`. It is
 assigned to that person, so it is in their Inbox, and the ask is its one comment. Nobody is mentioned, and the work
-keeps whoever holds it. A word said on the ask issue counts for the work. Your board marks an ask issue as
-[`asks`](../reference/rules/lifecycle.md#asks) in `lifecycle.yml` says. An ask issue is not part of the work: it never keeps the
+keeps whoever holds it. When your board refuses to assign it to them, Mandately files it unassigned, says so in its
+description, and the ask's comment mentions them instead. A word said on the ask issue counts for the work. Your board
+marks an ask issue as [`asks`](../reference/rules/lifecycle.md#asks) in `lifecycle.yml` says. An ask issue is not part of the work: it never keeps the
 work open, and work whose change merges closes with its ask open.
 
 The ask issue's description names the person by the name your board gives them and says where to reply. It is filed in
@@ -84,6 +85,10 @@ comment leaves it open. The reply counts on the ask issue or on the work, and a 
 ask alone. A word said for the work on another issue counts too, such as `release` for several issues on your control
 issue. Mandately reads every open ask on each pass, so an answer already on the record closes its ask. The word that raised an ask never answers it: when your `ship` leaves a deploy waiting for another, the ask waits for that other `ship`. The ledger keeps the reply, who said it and when. An ask the board did not take is posted again on the next
 pass. It is dropped when the word came another way, or the work closed first.
+
+A `hold` that answers an ask for a `go` or a `ship` holds what the ask asked: that merge, or that deploy. A later `go`
+or `ship` from a person lifts it, as the ask offered. A `hold` on a release ask, or on the work itself, holds the work
+until a `release`. Read [`hold`](../reference/rules/lifecycle.md#hold).
 
 Each reply an ask offers is heard on the issue the ask is posted on, and does there what it does on the work. A `repin`
 said on an ask's own issue is for the train the ask is about: the one its `repin` reply names, such as `repin WX-12`,
@@ -161,7 +166,8 @@ An agent that is stuck on something only another agent decides, such as a send-b
 role with `ask`'s `to`, such as `to: Conductor`. Your rules name the roles it may ask, in `lifecycle.yml` `asks.roles`;
 any other is refused, with why. The ask is agent work: it wakes that role's agent on the issue and no person is asked.
 It closes on that agent's next comment on the issue, when another agent's run starts there, the asker's or another
-agent's, or on a new plan for the work. When that comment answers without mentioning the asker, Mandately wakes the
+agent's, or on a new plan for the work. A comment that `ask` or `plan` posted is the tool's, not that agent's answer: a
+plan closes the ask as a new plan and wakes nobody. When that comment answers without mentioning the asker, Mandately wakes the
 asker with it, in the words of a person's reply: "Conductor replied `look` on STK-12 to your ask about STK-12". An
 answer that mentions the asker starts its run on the board itself, so Mandately adds no wake.
 

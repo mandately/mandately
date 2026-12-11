@@ -13,7 +13,7 @@ agent, and its run goes on as before.
 
 A word goes on to an agent only when it addresses that agent's role. Today one word does: a `release` on a request
 with no plan is the cue for the role that plans. When that role's agent holds the request, its run goes on and plans
-it. Any other agent's run ends, as does every other word.
+it, and your reports count that run as work. Any other agent's run ends, as does every other word.
 
 The wake hook adds one line to the prompt of a run that a word woke: the run has nothing to do, and the line comes
 before any other instruction to reply. It says to call no tool and reply with the one word Done. Multica posts a
@@ -85,6 +85,13 @@ A Multica run does not load these two files: Claude Code reads them from the fol
 each run in its own folder, with your repository beneath it. Its agents get the tools from Multica's library instead.
 A Multica run does load the Claude Code settings of the user that runs the daemon, which is where the wake hook goes:
 [read how to install it](#install-the-wake-hook).
+
+Mandately's Claude Code plugin brings the same hook and server to every session a person starts, in any repository.
+It adds a skill that says how to work inside your rules: when to read the brief, check a path or ask a person. Cursor
+reads it too, without the hook. It is in the public repository from the version after 0.1.0. Install it with
+`pipx install mandately`, then `claude plugin marketplace add mandately/mandately` and
+`claude plugin install mandately@mandately`. In a repository where `mand init` wrote the two files, the brief then
+comes twice after a compaction.
 
 ### The hook
 

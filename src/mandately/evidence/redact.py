@@ -101,24 +101,20 @@ def data(value, where: str = "data") -> tuple[object, list[Finding]]:
     if isinstance(value, str):
         clean, kinds = text(value)
         return clean, [Finding(k, where) for k in kinds]
-    if isinstance(value, dict):
-        out, found = {}, []
-        for k, v in value.items():
-            path = f"{where}.{k}"
-            if isinstance(v, str) and v and SECRET_KEY.match(str(k)):
-                out[k], found = MARK.format("named-secret"), found + [Finding("named-secret", path)]
-                continue
-            out[k], f = data(v, path)
-            found += f
+    if not isinstance(value, (dict, list, tuple)):
+        return value, []
+    named = isinstance(value, dict)
+    out, found = {}, []
+    for k, v in value.items() if named else enumerate(value):
+        path = f"{where}.{k}" if named else f"{where}[{k}]"
+        if named and isinstance(v, str) and v and SECRET_KEY.match(str(k)):
+            out[k], found = MARK.format("named-secret"), found + [Finding("named-secret", path)]
+            continue
+        out[k], f = data(v, path)
+        found += f
+    if named:
         return out, found
-    if isinstance(value, (list, tuple)):
-        items, found = [], []
-        for i, v in enumerate(value):
-            clean, f = data(v, f"{where}[{i}]")
-            items.append(clean)
-            found += f
-        return (type(value)(items) if isinstance(value, tuple) else items), found
-    return value, []
+    return (type(value)(out.values()) if isinstance(value, tuple) else list(out.values())), found
 
 
 def event(e: Event) -> tuple[Event, list[Finding]]:

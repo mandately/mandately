@@ -23,9 +23,10 @@ from pathlib import Path
 import pytest
 
 from fake_cloud import FakeCloud
+from mandately.adapters.base import Conflict
 from mandately.adapters.conformance import check_cloud
 from mandately.cli import watch_lines
-from mandately.core import boxes, health, minter, policy, spend, watch
+from mandately.core import boxes, health, minter, policy, roles, spend, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from conftest import FakeBoard, FakeForge, aged, blanked
@@ -172,8 +173,8 @@ def pol(tmp_path: Path) -> policy.PolicySet:
 
 class World:
     def __init__(self, tmp: Path, pol, board: Board, forge: Forge, cloud: FakeCloud | None = None,
-                 cfg: boxes.Settings | None = None) -> None:
-        self.tmp, self.pol, self.board, self.forge = tmp, pol, board, forge
+                 cfg: boxes.Settings | None = None, register: list | None = None) -> None:
+        self.tmp, self.pol, self.board, self.forge, self.register = tmp, pol, board, forge, register
         self.cloud = cloud or FakeCloud(tmp / "cloud")
         self.cfg = cfg or boxes.Settings()
         self.ledger = SQLiteLedger(tmp / "ledger.db")
@@ -182,7 +183,8 @@ class World:
 
     def run(self, n: float) -> minter.BoxResult:
         self.last = watch.run_once(self.pol, self.ledger, self.board, self.forge, start=T0 - timedelta(minutes=5)
-                                   if self.first else None, now=mins(n), cloud=self.cloud, box_settings=self.cfg)
+                                   if self.first else None, now=mins(n), cloud=self.cloud, box_settings=self.cfg,
+                                   roles=self.register)
         self.first = False
         return self.last.boxes
 
@@ -1876,7 +1878,8 @@ def own(tmp_path, pol, cfg=None, **meta) -> World:
 
 class MergingForge(Forge):
     """A forge that gives a change merged onto its base branch, as GitHub's merge ref holds it. `merges`: by head, the
-    merged files and the base's commit, a reason it does not merge, or nothing while the merge is not made yet."""
+    merged files and the base's commit, a reason it cannot be merged, the files in conflict with the base (a list), or
+    nothing while the merge is not made yet."""
     capabilities = frozenset({"tree", "merged_tree"})
 
     def __init__(self, changes, trees, merges) -> None:
@@ -1889,6 +1892,8 @@ class MergingForge(Forge):
             return None
         if isinstance(m, str):
             raise ValueError(m)
+        if isinstance(m, list):
+            raise Conflict(f"it does not merge onto main at {'3' * 12}: conflicts in {', '.join(m)}", m)
         self.reads.append(f"merged:{sha}")
         return tar(m[0]), "main", m[1]
 
@@ -1993,6 +1998,135 @@ def test_a_change_that_does_not_merge_onto_main_gets_no_verdict_and_one_line_say
               cfg=boxes.Settings(setup="true", merged=True))
     res = w.check(2)
     assert "this git connection cannot give a change merged onto its base" in res.setup[0]
+
+
+# --- a change in conflict with its base: the Integrator's recovery job (STK-5233) ------------------------------------
+LANDER = Actor("multica-agent:a-land", "Lander", "agent")
+
+
+class Builders(Board):
+    """A board with a Lander on it, which takes a wake (`runs`)."""
+    capabilities = Board.capabilities | frozenset({"runs"})
+
+    def __init__(self, events: list[Event]) -> None:
+        super().__init__(events)
+        self.woken: list[tuple[str, str, str]] = []
+        self.refuse_wakes = 0
+
+    def people(self):
+        return [*super().people(), LANDER]
+
+    def wake(self, ref, agent, text):
+        if self.refuse_wakes:
+            self.refuse_wakes -= 1
+            raise RuntimeError("503 from the board")
+        self.woken.append((ref, agent, text))
+        return "c-wake"
+
+
+def with_lander() -> list:
+    return [*roles.pack(), roles.Role("roles/lander.md", "Lander", "Builds from briefs.", ("build", "ask"), "",
+                                      agent="Lander")]
+
+
+def conflicted(tmp_path, pol, board_cls=Builders) -> World:
+    """STK-5143's case: the change's box check is merged onto main, and it conflicts with main in one
+    file."""
+    forge = MergingForge([change()], {SHA1: OWN_TREE, SHA2: OWN_TREE},
+                         {SHA1: ["compiler/tests/toolserver/test_login_scripts.py"]})
+    return World(tmp_path, pol, board_cls([issue(verify="true")]), forge, cfg=boxes.Settings(setup="true", merged=True),
+                 register=with_lander())
+
+
+def test_stk_5233_a_box_check_that_does_not_merge_onto_main_wakes_its_builder_once_with_the_files_and_tries_no_more(
+        tmp_path, pol):
+    """STK-5143 and STK-4677: the box check of a change in conflict with main failed its setup
+    three times, its merge check waited on that box, so the Integrator's recovery job never came, and the doctor and the
+    Conductor woke the Lander by hand. Now its first try opens the recovery job, and no later try is made at the head."""
+    w = conflicted(tmp_path, pol)
+    res = w.check(2)
+    assert w.verdicts() == [] and len(res.setup) == 1
+    [(where, line)] = w.board.posted
+    assert where == "WX-7" and line == (
+        "No box verdict for wx/api@111111111111: it does not merge onto main at 333333333333: conflicts in "
+        "compiler/tests/toolserver/test_login_scripts.py. This is not a FAIL. Another try cannot fix a conflict, so "
+        "Mandately makes none at this commit: the commit that resolves it is checked.")
+    [(ref, who, text)] = w.board.woken
+    assert (ref, who) == ("WX-7", LANDER.id)
+    assert text.startswith("wx/api#5 conflicts with its base branch at `" + SHA1 + "`. Its box check cannot set up at "
+                           "this commit, because it does not merge onto its base, and its merge check waits on that "
+                           "box.\nChanged on both sides since it left its base: "
+                           "`compiler/tests/toolserver/test_login_scripts.py`.\n")
+    [t] = [x for x in w.ledger.transitions(f"git:{REF}") if x.rule == "integrator.recovery"]
+    assert t.reason == ("Conflicts with its base at 1111111: a recovery job for Lander on WX-7. Changed on both sides: "
+                        "compiler/tests/toolserver/test_login_scripts.py. Its box check could not set up, because it "
+                        "does not merge onto its base.")
+    assert w.ledger.marks("recovery:")["recovery:" + REF] == SHA1     # the Integrator's own mark: no second job
+    for n in (15, 30, 45, 60):                      # well past RETRY_AFTER, three times over: nothing more
+        w.run(n)
+    tries = [t for r in w.box_rows() for t in w.ledger.transitions(r.id) if t.rule == "minter.setup"]
+    assert len(tries) == 1 and tries[0].data["conflict"] == ["compiler/tests/toolserver/test_login_scripts.py"]
+    assert len(w.board.woken) == 1 and len(w.board.posted) == 1
+    want = minter.wanted({"ref": REF, "repo": "wx/api", "sha": SHA1, "issue": "WX-7"}, w.ledger, pol)
+    assert minter.recovering(want, w.ledger) and not minter.gave_up(want, w.ledger)
+    assert [f for f in health._boxes_unready(pol, w.ledger, mins(60)) if f.kind == "box_setup"] == []  # no doctor
+    assert [f for f in health._changes(pol, w.ledger, mins(60)) if f.kind == "held_merges"] == []
+
+
+def test_stk_5233_the_builders_new_head_that_merges_is_checked_and_nobody_is_woken_again(tmp_path, pol):
+    w = conflicted(tmp_path, pol)
+    w.check(2)
+    assert len(w.board.woken) == 1
+    w.forge.merges[SHA2] = ({**OWN_TREE, "main.txt": "from main\n"}, "3" * 40)
+    w.forge.moves.append(SHA2)                      # the Lander merged main and pushed: no `recheck`, no `verify_with`
+    w.check(20)
+    [text] = w.verdicts()
+    assert text.startswith("Verified on box: pass (exit 0) for wx/api@222222222222 at ")
+    assert len(w.board.woken) == 1
+    assert [x for x in w.ledger.transitions(f"git:{REF}") if x.rule == "integrator.recovery"][-1].data["sha"] == SHA1
+
+
+def test_stk_5233_a_recovery_job_the_board_refused_is_asked_again_and_a_persons_own_change_wakes_nobody(tmp_path,
+                                                                                                          pol):
+    w = conflicted(tmp_path, pol)
+    w.board.refuse_wakes = 1
+    w.run(2)                                        # the box is asked for before any file is read
+    w.cloud.settle()
+    res = w.run(3)
+    assert w.board.woken == [] and any("the recovery job's request: 503 from the board" in e for e in res.errors)
+    want = minter.wanted({"ref": REF, "repo": "wx/api", "sha": SHA1, "issue": "WX-7"}, w.ledger, pol)
+    assert not minter.recovering(want, w.ledger)
+    [found] = [f for f in health._boxes_unready(pol, w.ledger, mins(3)) if f.kind == "box_setup"]   # no job yet
+    assert found.data["boxes"][0]["tries"] == 1
+    w.run(4)                                        # no second try of the box, and the job is asked for again
+    assert [(ref, who) for ref, who, _ in w.board.woken] == [("WX-7", LANDER.id)]
+    assert len([t for r in w.box_rows() for t in w.ledger.transitions(r.id) if t.rule == "minter.setup"]) == 1
+    mine = tmp_path / "mine"
+    shutil.copytree(PACKS / "default", mine / ".mandately")
+    (mine / ".mandately" / "people.yml").write_text(f"owner: [{ANN}]\nroles:\n  release: [{ANN}]\n  go: [{ANN}, {DEV}]\n"
+                                                    "agents: [agent-claude]\n")
+    own_pol = policy.load(mine / ".mandately")      # DEV holds `go`: the change DEV opened is their own
+    w = conflicted(mine, own_pol)
+    w.check(2)
+    assert w.board.woken == [] and len(w.board.posted) == 1     # theirs: the line on its issue says why
+    found = [f for f in health._boxes_unready(own_pol, w.ledger, mins(4)) if f.kind == "box_setup"]
+    assert [f.units for f in found] == [[f"git:{REF}"]]         # no job stands, so it is a finding as before
+
+
+def test_stk_5233_a_setup_failure_that_is_no_conflict_is_tried_again_and_found_as_before(tmp_path, pol):
+    forge = MergingForge([change()], {SHA1: OWN_TREE}, {SHA1: "git could not merge wx/api@111111111111 onto main"})
+    w = World(tmp_path, pol, Builders([issue(verify="true")]), forge, cfg=boxes.Settings(setup="true", merged=True),
+              register=with_lander())
+    n = 2
+    while not any("the last of 3 tries" in t for _, t in w.board.posted):
+        w.run(n)
+        n += 5
+        assert n < 200
+    assert w.board.woken == [] and not any(r.startswith("recovery:") for r in w.ledger.marks("recovery:"))
+    tries = [t for r in w.box_rows() for t in w.ledger.transitions(r.id) if t.rule == "minter.setup"]
+    assert [t.data.get("conflict") for t in tries] == [None, None, None]
+    [found] = [f for f in health._boxes_unready(pol, w.ledger, mins(n)) if f.kind == "box_setup"]
+    assert found.units == [f"git:{REF}"] and found.data["boxes"][0]["gave_up"] is True
 
 
 def test_a_compose_box_checked_merged_onto_main_reads_its_compose_file_from_the_merge(tmp_path, pol):

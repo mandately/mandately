@@ -131,15 +131,6 @@ def _key(row_id: str) -> str:
     return row_id.removeprefix("board:").split("/", 1)[0]
 
 
-def _day(day: str) -> str:
-    """A day as a person reads it: 4 November 2026."""
-    try:
-        d = datetime.strptime(day, "%Y-%m-%d")
-    except ValueError:
-        return day
-    return f"{d.day} {d.strftime('%B %Y')}"
-
-
 def _issue(row: Row, ledger: Ledger) -> Row | None:
     """The board issue a row belongs to: itself, or the issue a run, an ask or a step refs."""
     if row.kind in BOARD:
@@ -237,7 +228,7 @@ def _wait_words(w: checks.Wait) -> str:
     """What a wait is on, in a few words: its own words, else the issues it comes after, with the day it should
     pass."""
     on = w.text or (f"after {', '.join(w.issues)}" if w.issues else "")
-    day = f"by {_day(max(w.days))}" if w.days else ""
+    day = f"by {checks._day(max(w.days))}" if w.days else ""
     return ", ".join(x for x in (on, day) if x) or "an event with no owner"
 
 

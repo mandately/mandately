@@ -30,7 +30,8 @@ from typing import Any, Iterator
 
 from mandately.core import migrations
 from mandately.core.ledger import (SCHEMA_VERSION, TRANSITION_COLUMNS, VERDICTS, Row, SchemaMismatch, SQLiteLedger,
-                                   Transition, _iso, counted, data_text, newer_message)
+                                   Transition, _iso, counted, data_text, newer_message, rows_sql, transitions_sql)
+from mandately.core.ledger import schema_of as schema_in   # this module's own schema_of(dsn) opens a connection
 from mandately.evidence import chain
 
 SCHEMA = """
@@ -104,8 +105,7 @@ class PostgresLedger:
         return {"rows", "transitions", "meta", "erased"} <= self._tables() and self._version() == SCHEMA_VERSION
 
     def _version(self) -> str | None:
-        r = self.db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
-        return r[0] if r else None
+        return schema_in(self.db)
 
     def put(self, row: Row) -> None:
         self.db.execute(
@@ -122,15 +122,7 @@ class PostgresLedger:
         return None if r is None else SQLiteLedger._row(r)
 
     def rows(self, kind: str | None = None, since: datetime | None = None, open_only: bool = False) -> Iterator[Row]:
-        q, args = f"SELECT {ROW_COLUMNS} FROM rows WHERE true", []
-        if kind:
-            q, args = q + " AND kind = %s", args + [kind]
-        if since:
-            q, args = q + " AND updated >= %s", args + [_iso(since)]
-        if open_only:
-            q += " AND closed IS NULL"           # the index rows_open: open work, not the ledger whole (STK-4742)
-        else:
-            counted(self, "rows")               # no index serves a kind or a time: each reads the table whole
+        q, args = rows_sql(self, ROW_COLUMNS, "%s", kind, since, open_only)
         for r in self.db.execute(q + " ORDER BY opened, id", args).fetchall():
             yield SQLiteLedger._row(r)
 
@@ -161,13 +153,7 @@ class PostgresLedger:
              chain.link(last[0] if last and last[0] else chain.GENESIS, t), data_text(t.data)))
 
     def transitions(self, row_id: str | None = None, since: datetime | None = None) -> Iterator[Transition]:
-        q, args = f"SELECT {TRANSITION_COLUMNS} FROM transitions WHERE true", []
-        if row_id:
-            q, args = q + " AND row_id = %s", args + [row_id]
-        if since:
-            q, args = q + " AND at >= %s", args + [_iso(since)]
-        if not row_id and not since:
-            counted(self, "transitions")
+        q, args = transitions_sql(self, "%s", row_id, since)
         for r in self.db.execute(q + " ORDER BY at, seq", args).fetchall():
             yield SQLiteLedger._transition(r[1:])
 
@@ -240,8 +226,7 @@ def schema_of(dsn: str) -> str | None:
     try:
         if not {"rows", "transitions", "meta", "erased"} <= _tables(db):
             return None
-        r = db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
-        return r[0] if r else None
+        return schema_in(db)
     finally:
         db.close()
 

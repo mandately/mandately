@@ -67,7 +67,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Mapping, Protocol
+from typing import Callable, Iterable, Iterator, Mapping, Protocol
 
 from mandately.core import brief, consent, engine, lander
 from mandately.core.events import Actor, Event
@@ -125,7 +125,7 @@ class Job:
     @classmethod
     def read(cls, value: str | Mapping) -> Job:
         d = json.loads(value) if isinstance(value, str) else dict(value)
-        if not d.get("issue") or not d.get("agent"):
+        if not isinstance(d, Mapping) or not d.get("issue") or not d.get("agent"):   # JSON that is no object names none
             raise ValueError("a job names its issue and its agent")
         return cls(str(d.get("id") or uuid.uuid4().hex[:12]), str(d["issue"]).upper(), str(d["agent"]),
                    tuple(map(str, d.get("scope") or ())), tuple(map(str, d.get("keys") or ())), d.get("zone"),
@@ -157,22 +157,22 @@ class LedgerJobs:
         self.ledger.set_mark(f"{MARK}{self.clock().isoformat()}:{job.id}", job.to_json())
         return job.id
 
-    def waiting(self) -> list[Job]:
-        out = []
-        for _, value in sorted(self.ledger.marks(MARK).items()):
+    def queued(self) -> Iterator[tuple[str, Job | None]]:
+        """Each mark of the queue, oldest first, with its job: None for a mark that is no job."""
+        for name, value in sorted(self.ledger.marks(MARK).items()):
             try:
-                out.append(Job.read(value))
+                yield name, Job.read(value)
             except (ValueError, TypeError):
-                continue
-        return out
+                yield name, None
+
+    def waiting(self) -> list[Job]:
+        return [job for _, job in self.queued() if job is not None]
 
     def pull(self) -> Job | None:
-        for name, value in sorted(self.ledger.marks(MARK).items()):
+        for name, job in self.queued():
             self.ledger.set_mark(name, None)
-            try:
-                return Job.read(value)
-            except (ValueError, TypeError):     # a mark that is no job: dropped, never a stopped runner
-                continue
+            if job is not None:                 # a mark that is no job: dropped, never a stopped runner
+                return job
         return None
 
 

@@ -289,6 +289,12 @@ def test_weekly_merges_propose_a_weekly_departure_on_friday(rules):
     assert (job["every"], job["day"], job["at"]) == ("week", "friday", "18:30")
     assert "# after the day's merges" in text                      # the job's comments kept
 
+    (rules / "schedule.yml").write_text("jobs: [departure\n")       # a file that does not parse: no edit is guessed
+    files = cli_defaults.edits(reading, cli_defaults.texts(rules))
+    (left,) = [x for x in cli_defaults.left_out(reading, files) if x.file == "schedule.yml"]
+    assert "schedule.yml" not in files and cli_defaults.left_line(left) == (
+        "Left out: the `departure` job. Its key could not be changed in .mandately/schedule.yml; change it by hand.")
+
 
 # --- instance 5: standing work ----------------------------------------------------------------------------------------
 def test_four_issues_that_never_close_with_runs_every_week_propose_standing_rows(rules):

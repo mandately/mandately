@@ -45,7 +45,6 @@ import os
 import re
 import shutil
 import subprocess
-import time
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,7 +52,8 @@ from typing import Callable, Mapping
 
 from mandately.adapters.base import Bill, utc_days
 from mandately.adapters.github import shared_with
-from mandately.adapters.http import Client, HttpError, NotConnected, Transport, urllib_transport
+from mandately.adapters.http import Client, NotConnected, Transport, urllib_transport
+from mandately.adapters.usage import Source
 from mandately.adapters import needs
 
 ADAPTER = "GcpCostsSpend"
@@ -69,7 +69,6 @@ REST = "google_cloud"                           # the key of every line no `serv
 TABLE = re.compile(r"^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+$")    # project.dataset.table
 KEY = re.compile(r"^[a-z][a-z0-9_-]*$")
 WAIT_MS = 60_000                                # how long BigQuery may take before the read fails
-MAX_PAGES = 50
 SQL = ("SELECT FORMAT_TIMESTAMP('%Y-%m-%d', usage_start_time) AS day, service.description AS service, currency, "
        "SUM(cost) AS cost, SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)) AS credits "
        "FROM `{table}` WHERE usage_start_time >= @since AND usage_start_time < @until GROUP BY 1, 2, 3")
@@ -83,16 +82,17 @@ def _stamp(at: datetime) -> str:
     return f"{at.astimezone(timezone.utc):%Y-%m-%d %H:%M:%S}+00:00"
 
 
-class GcpCostsSpend:
-    name = "gcp_costs"
+class GcpCostsSpend(Source):
+    name = kind = "gcp_costs"
     limits = False                              # no spending limit Mandately may set
+    no_limit = "a Cloud Billing budget only alerts, and nothing Mandately may set stops a Google Cloud service"
     period = "day"                              # a bill per UTC day: the export's usage days
+    most_pages = 50
 
     def __init__(self, budgets: Mapping[str, str] | None = None, table: str | None = None,
                  services: Mapping[str, str] | None = None, currency: str = "USD",
                  transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None, openssl: str | None = None) -> None:
-        env = os.environ if env is None else env
         if not isinstance(table, str) or not TABLE.match(table):
             raise NotConnected("gcp_costs: `table` is your billing export's table in BigQuery, like "
                                "my-project.billing.gcp_billing_export_v1_000000_000000_000000")
@@ -110,16 +110,9 @@ class GcpCostsSpend:
                 patterns[key] = re.compile(pattern, re.I)
             except re.error as e:
                 raise NotConnected(f"gcp_costs: `services.{key}` is not a regular expression ({e})") from e
-        budgets = {} if budgets is None else budgets
         keys = [*patterns, REST]
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected(f"gcp_costs: `budgets` maps each budget to the key whose cost it counts: "
-                               f"{', '.join(keys)}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("gcp_costs: `budgets` names one key for two budgets. Give each budget a key of its own, "
-                               "so each bill counts once")
-        stray = sorted(k for k in budgets.values() if k not in keys)
+        env = self._source(budgets, env, clock, f"the key whose cost it counts: {', '.join(keys)}")
+        stray = sorted(k for k in self.budgets.values() if k not in keys)
         if stray:
             raise NotConnected(f"gcp_costs: `budgets` names {stray[0]}, which is not a key of this connection. Its "
                                f"keys are {', '.join(keys)}: name it in `services` first")
@@ -148,11 +141,9 @@ class GcpCostsSpend:
         if not self.openssl:
             raise NotConnected("gcp_costs: the service account's token is signed with openssl, which this machine "
                                "lacks")
-        self.budgets, self.table, self.services, self.currency = dict(budgets), table, patterns, currency
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.table, self.services, self.currency = table, patterns, currency
         self.transport = transport or urllib_transport
         self._account = (account["client_email"], account["private_key"], account["project_id"])
-        self._token: tuple[str, float] | None = None    # (access token, when it expires, epoch seconds)
         self.http = Client(API, {}, self.transport)
         self.http.auth = self._access
 
@@ -178,10 +169,6 @@ class GcpCostsSpend:
                for lo, hi in days for k, (net, gross) in cost[f"{lo:%Y-%m-%d}"].items()]
         return sorted(out, key=lambda b: (b.since, b.key))
 
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("gcp_costs: a Cloud Billing budget only alerts, and nothing Mandately may set stops "
-                                  "a Google Cloud service")
-
     # --- the parts -----------------------------------------------------------------------------------------------
     def _rows(self, first: datetime, end: datetime) -> list[dict]:
         """[{day, service, currency, cost, credits}] of the usage in [first, end): one query, every page of it."""
@@ -196,7 +183,7 @@ class GcpCostsSpend:
             raise RuntimeError(f"gcp_costs: the BigQuery query did not finish in {WAIT_MS // 1000} s")
         job = got.get("jobReference") or {}
         out: list[dict] = []
-        for _ in range(MAX_PAGES):
+        for _ in self._pages("the query's rows"):
             fields = [str(f.get("name")) for f in (got.get("schema") or {}).get("fields") or []]
             if got.get("rows") and not {"day", "service", "currency", "cost", "credits"} <= set(fields):
                 raise RuntimeError(f"gcp_costs: BigQuery answered without its columns: {', '.join(fields)}")
@@ -215,26 +202,17 @@ class GcpCostsSpend:
                                  "timeoutMs": WAIT_MS}) or {}
             if not got.get("jobComplete", True):
                 raise RuntimeError(f"gcp_costs: the BigQuery query did not finish in {WAIT_MS // 1000} s")
-        raise RuntimeError(f"gcp_costs: the query's rows ran past {MAX_PAGES} pages")
 
     def _access(self) -> str:
         """An access token for BigQuery, read only, from a token request the service account's key signs; kept until a
         minute before it ends."""
-        now = time.time()
-        if self._token is not None and self._token[1] - 60 > now:
-            return self._token[0]
-        email, _, _ = self._account
-        signing = _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + "." + _b64url(json.dumps(
-            {"iss": email, "scope": SCOPE, "aud": LOGIN, "iat": int(now), "exp": int(now) + 600}).encode())
-        body = urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                                       "assertion": signing + "." + _b64url(self._sign(signing.encode()))}).encode()
-        status, _, raw = self.transport("POST", LOGIN, {"Content-Type": "application/x-www-form-urlencoded",
-                                                        "Accept": "application/json", "User-Agent": "mandately"}, body)
-        if not 200 <= status < 300:
-            raise HttpError("POST", LOGIN, status, b"")     # the answer may echo the request: never in a message
-        got = json.loads(raw)
-        self._token = (str(got["access_token"]), now + float(got.get("expires_in") or 3600))
-        return self._token[0]
+        def form(now: float) -> dict:
+            claims = {"iss": self._account[0], "scope": SCOPE, "aud": LOGIN, "iat": int(now), "exp": int(now) + 600}
+            signing = _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()) + "." + \
+                _b64url(json.dumps(claims).encode())
+            return {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                    "assertion": signing + "." + _b64url(self._sign(signing.encode()))}
+        return self._signed_in(LOGIN, form)
 
     def _sign(self, data: bytes) -> bytes:
         """RS256 over `data` with the account's private key, by openssl: the key goes to it through a pipe, never a

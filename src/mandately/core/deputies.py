@@ -364,14 +364,20 @@ def run_line(lines: tuple[str, ...], command: str | None) -> str | None:
     return None
 
 
-def _power(c: consent.Consent | None, policy) -> list[str]:
-    """The scope entries of `c` that name or cover a power file of the rules (`POWER`) or a path sensitive.yml
-    `never_deputy` names."""
-    from mandately.core.policy import RULES
+def _power(c: consent.Consent | None, policy) -> list[tuple[str, str]]:
+    """The scope entries of `c`, as (repo, path), that name or cover a power file of the rules (`POWER`) or a path
+    sensitive.yml `never_deputy` names."""
     if c is None:
         return []
-    return [p for r, p in c.scope or () if any(consent.overlaps(p, f"{RULES}{f}") for f in POWER)
-            or any(_overlaps(g, r, p) for g in policy.never_deputy)]
+    return [(r, p) for r, p in c.scope or () if power_held(r, p, policy)]
+
+
+def power_held(repo: str, path: str, policy) -> list[str]:
+    """What the scope entry `repo:path` names or covers that a deputy never answers for: each power file of the rules
+    (`POWER`, as `<rules folder><file>`) and each sensitive.yml `never_deputy` pattern it could hold a path of."""
+    from mandately.core.policy import RULES
+    return [f"{RULES}{f}" for f in POWER if consent.overlaps(path, f"{RULES}{f}")] + \
+        [g for g in policy.never_deputy if _overlaps(g, repo, path)]
 
 
 def _overlaps(entry: str, repo: str, path: str) -> bool:
@@ -413,7 +419,7 @@ def _never(d: Deputy, key: str, rows: list[Row | None], ask: Row | None, policy,
         if r is not None and r.impact and r.impact == top(policy):
             return f"{r.id.removeprefix('board:')} is class {r.impact}, the highest, whose acts are always a person's"
     if power := _power(engine.consent_of(key, policy, ledger), policy):
-        return f"{key}'s consent names {', '.join(power)}, a change only a person agrees to"
+        return f"{key}'s consent names {', '.join(p for _, p in power)}, a change only a person agrees to"
     if any(_own(d, r, ask if i == 0 else None, policy, ledger) for i, r in enumerate(rows)):
         return "it is its own act, which it never approves"
     return None
@@ -561,12 +567,14 @@ def leave(e: Event, d: Deputy, policy, ledger: Ledger) -> Row | None:
     """Deputy `d`'s comment `e`, which says no word, on the issue an ask that went to it was asked on: a decline, the
     act `left`, its first line the reason (`why`) and the rest what it checked (`checked`), whatever its wording. The
     ask stays open with its person; a leading "Left for <name>:" (`OWN_LEAD`) is dropped from the reason, which every
-    screen puts after its own words. None, recording nothing, for a comment anywhere else or one recorded before."""
+    screen puts after its own words. None, recording nothing, for a comment anywhere else, one recorded before, or one
+    a Mandately tool posted (core.asks `TOOLS_MARKS`: an ask or a plan is the tool's, never a decline, STK-5303)."""
+    from mandately.core import asks
     ask = asked_of(d, e.ref, policy, ledger)
     rid = f"{KIND}:{e.id}"
-    if ask is None or ledger.get(rid) is not None:
-        return None
     text = str(e.data.get("text") or "").strip()
+    if ask is None or ledger.get(rid) is not None or asks.from_tool(text, asks.TOOLS_MARKS):
+        return None
     first, _, rest = text.partition("\n")
     why = OWN_LEAD.sub("", " ".join(first.split()), count=1).rstrip(".") or "it said no word"
     work = ask.refs[0].removeprefix("board:") if ask.refs else e.ref
@@ -721,18 +729,49 @@ def routed(policy, ledger: Ledger | None, person: str | None, needs: str | None 
     """The deputy an ask for `person` about issue `ref` goes to on the board instead of them: one stands for them, the
     ask is not for a word a deputy never gives (`ship`, class A), and, where the ledger holds the issue, its consent
     names no power file and is inside their standing consent, so the deputy's answer can count. Else None: it goes to
-    the person, as before."""
-    if (needs is not None and (needs == NEVER_RIGHT or policy.right(needs) == NEVER_RIGHT)) or \
-            (impact is not None and impact == top(policy)):
-        return None
-    d = stands(policy, ledger, person)
-    if d is None or ledger is None or not ref or ledger.get(f"board:{ref}") is None:
-        return d
+    the person, as before (`route` says why)."""
+    return route(policy, ledger, person, needs, impact, ref)[0]
+
+
+def route(policy, ledger: Ledger | None, person: str | None, needs: str | None = None,
+          impact: str | None = None, ref: str | None = None) -> tuple[Deputy | None, str | None]:
+    """(the deputy `routed` gives, None), or (None, why an ask for `person` stays off their deputy) when people.yml names
+    one for them: a word only a person gives, class A work, the deputy set back after an escape, a scope line of the
+    work's consent that covers a power file or a `never_deputy` path (named), or a consent outside their standing
+    consent (`within`'s reason). (None, None) when nobody stands for them. The Inbox shows the reason on the ask's card
+    (cli/inbox.py `KEPT_LINE`, STK-5242). New: the control plane had no deputy."""
+    d = of_person(policy, person)
+    if d is None:
+        return None, None
+    if needs is not None and (needs == NEVER_RIGHT or policy.right(needs) == NEVER_RIGHT):
+        return None, f"it asks for `{needs}`, a word only a person gives"
+    if impact is not None and impact == top(policy):
+        return None, f"it is class {impact} work, the highest, whose words are always a person's"
+    if ledger is not None and (b := back(ledger, d)) is not None:
+        return None, f"the deputy was set back after an escape ({str(b.get('why') or '').rstrip('.')}) until its " \
+                     "row in people.yml changes"
+    if ledger is None or not ref or ledger.get(f"board:{ref}") is None:
+        return d, None
     from mandately.core import engine
     work = engine.consent_of(ref, policy, ledger)
-    if _power(work, policy) or not within(standing(policy, d.person), work, policy.standing_consent.get(d.person, ()))[0]:
+    if power := _power(work, policy):
+        lines = ", ".join(f"`scope: {r}:{p}`" for r, p in power)
+        return None, f"{ref}'s consent has {lines}, which covers a path only a person agrees to (sensitive.yml " \
+                     "`never_deputy`, or the rules' power files)"
+    ok, why = within(standing(policy, d.person), work, policy.standing_consent.get(d.person, ()))
+    return (d, None) if ok else (None, why)
+
+
+def kept_from(ask: Row, person: str, policy, ledger: Ledger) -> str | None:
+    """Why the open ask on `person`'s Inbox stayed off their deputy (`route`), for its card there; None when it went to
+    the deputy (`went_to`), nobody stands for them, or it is an ask of a role or one on an issue filed for it alone
+    (core.asks `facts`' `deputy` never routes those)."""
+    if ask.closed is not None or of_person(policy, person) is None or ask.data.get("to_role") or \
+            ask.data.get("on_issue") or went_to(ask, policy, ledger) is not None:
         return None
-    return d
+    work = ledger.get(ask.refs[0]) if ask.refs else None
+    return route(policy, ledger, person, ask.data.get("needs"), work.impact if work is not None else ask.impact,
+                 ask.refs[0].removeprefix("board:") if ask.refs else None)[1]
 
 
 def board_ids(board, policy, deputy: Deputy) -> list[str]:

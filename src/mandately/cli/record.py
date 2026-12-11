@@ -10,7 +10,8 @@ from the ledger the watch writes and the rules it reads, never counted here.
 - retention: each kind lifecycle.yml `retention` keeps for a number of days, with its closed rows, and tonight's
   removals as core.retention `due` reads them at the schedule's next `mand retention` run (schedule.yml), removing
   nothing;
-- keys: each key of the keys' registry by name only, never a value (evidence.rotation `load`): who holds it, its due
+- keys: each key of the keys' registry by name only, never a value (evidence.rotation `load`, core.record_reads `keys`,
+  which decides each one's state and order): who holds it, its due
   day and its state as the watch keeps it on its `rotation` row (lifecycle.yml `rotation.states`), else as keys.yml
   says today, and the keys keys.yml no longer names, retired;
 - training: each person's latest training record per topic, current or due, and the people named with none
@@ -39,7 +40,7 @@ Its calls (cli/page.py): `GET /api/record` is Record (STK-3732): the exports, re
 stored, and the ledger browser's page, found by an issue's key, a rule or a person and paged by `before`, with the
 chain's last links, both read by index in the request, never the ledger whole. The export itself is the page's own `POST
 /api/record` (cli/admin.py `record`). `POST /api/record/training` is Add a record (`api_training`, STK-4500): one
-person's training, written as the signed-in person through cli/evidence.py `train`, the rows `mand training` writes,
+person's training, written as the signed-in person through core.training `train`, the rows `mand training` writes,
 for a person who holds `release` (the owner holds every right), and shown at once (`said_on`, the mark `TRAINED`).
 A rules draft that holds a credential's shape is refused, naming its kind, never its value (`credential_shaped`, a
 check of every file, `page.Screen.checks`).
@@ -52,14 +53,13 @@ Export tab as a row of its own (`area:record:export`) beside Overview's record c
 """
 from __future__ import annotations
 
-import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 
 from mandately.cli import page as page_
-from mandately.core import metrics, reads
+from mandately.core import metrics, reads, record_reads
 from mandately.core import queue as core_queue
 from mandately.core import retention as core_retention
 from mandately.core import schedule as core_schedule
@@ -83,8 +83,7 @@ TRAINED = "record:trained"  # the mark Add a record keeps, its time: the stored 
 TRAIN = "release"           # the right Add a record needs, as Run now's (core.control RIGHT); the owner holds every one
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page_.rule
 
 
 def data(policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
@@ -92,7 +91,7 @@ def data(policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
     for keys.yml and schedule.yml."""
     t = tally(ledger)
     return {"read": True, "ledger": counts(ledger), "exports": exports(ledger),
-            "retention": retention(policy, ledger, folder, now), "keys": keys(policy, ledger, folder, now),
+            "retention": retention(policy, ledger, folder, now), "keys": record_reads.keys(policy, ledger, folder, now),
             "training": training(policy, ledger, now), "redacted": t["redacted"], "erasures": t["erasures"],
             "rules": {"chain": rule("evidence/chain.py", "link"), "export": rule("people.yml", "owner"),
                       "check": rule("core/passes.py", "recorded_in"), "redacted": rule("core/engine.py", "apply"),
@@ -188,40 +187,6 @@ def retention(policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
             "erasure_rule": rule("core/retention.py", "record_for")}
 
 
-def keys(policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
-    """Each key of the registry by name only: the keys with a due day first, soonest first, then the keys held and
-    never rotated here, then the retired. Its state is its `rotation` row's, as the watch keeps it, else what keys.yml
-    says today (`kept` False until the watch reads it); `from` says whether the team's keys.yml names it or the
-    default pack's rows (UI30). `problem` is keys.yml's mistake, when it has one."""
-    try:
-        reg = rotation.load(folder, policy)
-    except PolicyError as e:
-        return {"keys": [], "problem": str(e)}
-    today = now.astimezone(timezone.utc).date()
-    rows = {str(r.data.get("name") or r.id.removeprefix("rotation:")): r for r in ledger.rows(kind="rotation")}
-    out = []
-    for k in reg.keys:
-        row = rows.pop(k.name, None)
-        if k.due is not None:
-            kept = row is not None and row.closed is None
-            state = row.state if kept else "due" if today >= k.due else "current"
-            state_rule = rule("lifecycle.yml", f"rotation.states.{state}")
-        else:
-            kept, state, state_rule = False, "held", rule(rotation.FILE, f"keys.{k.name}.held_by")
-        out.append({"name": k.name, "state": state, "kept": kept, "due": k.due.isoformat() if k.due else None,
-                    "rotated": k.rotated.isoformat() if k.rotated else None, "every": k.every,
-                    "held_by": list(k.held_by), "from": "team" if k.name in reg.listed else "the default pack",
-                    "rule": rule(rotation.FILE, f"keys.{k.name}"), "state_rule": state_rule})
-    for name, row in sorted(rows.items()):
-        if row.state == "retired":
-            out.append({"name": name, "state": "retired", "kept": True, "due": row.data.get("due"), "rotated": None,
-                        "every": None, "held_by": [], "from": None, "rule": rule(rotation.FILE, f"keys.{name}"),
-                        "state_rule": rule("lifecycle.yml", "rotation.states.retired")})
-    order = {"due": 0, "current": 1, "held": 2, "retired": 3}
-    out.sort(key=lambda k: (order.get(k["state"], 4), k["due"] or "", k["name"]))
-    return {"keys": out, "problem": None}
-
-
 def training(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
     """Each person's latest record per topic, current or due, and the people people.yml names with none (core.metrics
     `literacy`, read at `now`)."""
@@ -302,9 +267,9 @@ def _day_of(value, what: str) -> datetime | None:
 
 def api_training(call, body: dict) -> dict:
     """POST /api/record/training {person, topic, evidence, on, valid_until}: Add a record, one person's training, as
-    `mand training` records it (cli/evidence.py `train`), written on the ledger as the signed-in person, who holds
+    `mand training` records it (core.training `train`), written on the ledger as the signed-in person, who holds
     `release` (the owner holds every right); a refusal in words, the right's naming who holds it, keeps nothing."""
-    from mandately.cli import evidence
+    from mandately.core import training
     pg = call.page
     if pg.team is None:
         raise page_.Refused("A training record is added on your stack's page, where you sign in with Multica. Here, "
@@ -335,7 +300,7 @@ def api_training(call, body: dict) -> dict:
     if until is not None and until <= at:
         raise page_.Refused("Valid until is on or before the day the training was done. Give a later day.")
     with pg.opened() as led:
-        said = evidence.train(policy, led, person, topic, proof, at, until, who, "person")
+        said = training.train(policy, led, person, topic, proof, at, until, who, "person")
         led.set_mark(TRAINED, now.isoformat())
     return {"person": person, "topic": topic, "says": " ".join(said), "at": now.isoformat()}
 
@@ -489,23 +454,14 @@ def drawn(folder, policy: PolicySet | None) -> list[tuple[str, tuple[str, ...]]]
             *((LIFECYCLE, ("retention", k["kind"])) for k in retention_kinds())]
 
 
-def key_of(file: str, key) -> str:
-    """A setting's place in `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
-    return json.dumps([file, *key], separators=(",", ":"))
-
-
 _SETTINGS: dict = {}
 
 
 def settings(admin, folder, policy: PolicySet | None) -> dict:
-    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting Record draws (`drawn`), by `key_of`: one
-    read for the screen, kept while keys.yml and lifecycle.yml say the same."""
-    texts = (id(admin), page_.text_of(folder, KEYS), page_.text_of(folder, LIFECYCLE))
-    if _SETTINGS.get("texts") != texts:
-        out = {key_of(f, k): admin.where(f, json.dumps(list(k))) for f, k in drawn(folder, policy)}
-        _SETTINGS.clear()
-        _SETTINGS.update(texts=texts, settings=out)
-    return _SETTINGS["settings"]
+    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting Record draws (`drawn`), by cli/page.py `key_of`: one
+    read for the screen, kept while keys.yml and lifecycle.yml say the same (cli/page.py `wheres`)."""
+    return page_.wheres(admin, lambda: drawn(folder, policy),
+                        (id(admin), page_.text_of(folder, KEYS), page_.text_of(folder, LIFECYCLE)), _SETTINGS)
 
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -556,9 +512,9 @@ def standards(folder) -> dict:
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Record as the page keeps it (core.reads), with the rules' version alone."""
-    return "record", lambda snap, now: data(policy, snap, pg.folder, now)
+# Record as the page keeps it (core.reads), with the rules' version alone.
+KEPT = page_.Kept(route="/api/record", key="record",
+                  compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder, now))
 
 
 def api_record(call) -> dict:
@@ -573,7 +529,7 @@ def api_record(call) -> dict:
     if before is not None and not before.isdigit():
         raise page_.Refused("A page starts before a row's number.", HTTPStatus.BAD_REQUEST)
     policy = pg.team.rules()
-    mine, now = kept(pg, policy), pg.keeper.clock()
+    mine, now = KEPT.of(pg, policy), pg.keeper.clock()
     with pg.opened() as led:
         out, at = call.screen(led, mine, policy.version,
                               said=lambda v, led_, at_: said_on(v, policy, led_, at_, now))
@@ -597,7 +553,7 @@ PATH_TABS = ("ledger", "export", "retention", "keys", "training", "standards")
 SCREEN = page_.Screen("record", paths={"area:record": "/record", **{f"area:record:{t}": f"/record/{t}" for t in PATH_TABS}},
                      views=("area:record",), get={"/api/record": api_record},
                       post={"/api/record/training": api_training},
-                      kept=(page_.Kept(kept, "/api/record"),),
+                      kept=(KEPT,),
                       fields=FIELDS, files_only=FILES_ONLY, checks={KEYS: due_before_rotated, "*": credential_shaped},
                       verbs={"ledger --kind": "area:record:ledger", "export": "area:record:export",
                              "retention": "area:record:retention", "training": "area:record:training",

@@ -55,8 +55,8 @@ Optional, like prices.yml: a team's `.mandately/` without it gets the default pa
 that file whole (its `limits` too: a key a team's file leaves out takes LIMITS' value). `load` returns the list of jobs
 (`Jobs`, with the file's `limits`) for a scheduler to read (adapters/base.py `Scheduler`: the
 ledger-backed queue in core/queue.py, Hatchet in adapters/hatchet.py); `last_due` is the time a job last fell due, which
-both read so a job runs once per due time; `crontab` and `systemd_units` render it for one machine, leaving out the jobs
-that are not runnable yet and naming them in a comment. A mistake raises PolicyError naming the file, the line and the
+both read so a job runs once per due time; `systemd_units` renders it for one machine, leaving out the jobs that are
+not runnable yet. A mistake raises PolicyError naming the file, the line and the
 key.
 
 A job marked `must` is one the engine needs, such as `watch` and the jobs its pass does: the default pack marks them,
@@ -94,7 +94,7 @@ FILE = "schedule.yml"     # its keys, their shapes and their words: admin/schema
 # so a pass that leaves one out loses nothing a later step reads (core.passes `due`, core.watch).
 PACED = ("proposals", "merge-check", "steward-canary", "boxes", "inboxes", "rotation", "stays")
 # When a late, failing or slow thing is told, in seconds, where the file gives no `limits` key for it. `silent` is the
-# stack's healthcheck's floor for the watch too (cli/up.py WATCH_PASSED); `failing` the control plane's rule for a step
+# stack's healthcheck's floor for the watch too (core/stack_reads.py WATCH_PASSED); `failing` the control plane's rule for a step
 # that failed every pass for 30 minutes (its dashboards' ledger-rules.yml `cp-three-failed-passes`).
 LIMITS = {"silent": 15 * 60, "failing": 30 * 60, "slow": 15 * 60, "watch": 15 * 60}
 # `watch_failing`: this many failed passes of the watch within this many seconds, good ones between them or not, is a
@@ -110,9 +110,8 @@ SHELL = re.compile(r"[|&;<>()$`\\\n]")  # shell syntax: cron's shell reads it, t
 PLAIN = "/usr/bin/env "                 # before a command of the team's own in a systemd unit, which finds a program
                                         # by an absolute path or a bare name only, never `scripts/hygiene.py`
 
-# Where one machine keeps the checkout, the tokens and `mand`, as the install guide names them; cron reads $HOME,
-# systemd's user units %h.
-CRON_PATHS = {"repo": "$HOME/src/your-repo", "env": "$HOME/.config/mandately/env", "mand": "$HOME/.local/bin/mand"}
+# Where one machine keeps the checkout, the tokens and `mand`, as the install guide names them, in systemd's user
+# units' %h.
 SYSTEMD_PATHS = {"repo": "%h/src/your-repo", "env": "%h/.config/mandately/env", "mand": "%h/.local/bin/mand"}
 
 
@@ -454,8 +453,7 @@ def next_due(j, now: datetime) -> datetime:
 
 # --- one machine: cron and systemd ------------------------------------------------------------------------------
 def cron(job: Job) -> str:
-    """The job's five crontab fields, in the machine's time; every minute for a cadence in seconds, cron's floor
-    (`crontab` gives such a job a line for each part of the minute)."""
+    """The job's five crontab fields, in the machine's time; every minute for a cadence in seconds, cron's floor."""
     unit, n = _cadence(job.every)
     hh, mm = (int(x) for x in (job.at or "00:00").split(":"))
     if unit in ("minute", "seconds"):
@@ -496,37 +494,11 @@ def _when(job: Job) -> str:
     return f"every {job.every}{on}" + (f" at {job.at}" if job.at else "")
 
 
-def _note(job: Job) -> str:
-    """What a rendered file says about a job it leaves out."""
-    if job.with_:
-        return f"{job.name}: done by the {job.with_} job's pass" + (f", {_when(job)}" if job.paced else "")
-    return f"{job.name}, {_when(job)}: not runnable yet ({job.later})"
-
-
-def _command(job: Job, mand: str, percent: str, plain: str = "") -> str:
-    """The job's command: a `mand` command with `mand` at the path given, any other as written after `plain`; a `%` in
-    its words written as `percent`, since cron and systemd both read `%` as their own."""
-    if is_mand(job.run):
-        return mand + " " + job.run.split(" ", 1)[1].replace("%", percent)
-    return plain + job.run.replace("%", percent)
-
-
-def crontab(jobs: list[Job], repo: str = CRON_PATHS["repo"], env: str = CRON_PATHS["env"],
-            mand: str = CRON_PATHS["mand"]) -> str:
-    """The lines to add to a crontab: each runnable job in `repo`, with the tokens from `env`. A job every N seconds
-    gets a line for each N seconds of the minute, each after a `sleep` of its offset, as cron starts nothing more often
-    than a minute."""
-    out = ["# Mandately's schedule, in this machine's time."]
-    for j in jobs:
-        if not j.runnable:
-            out.append(f"# {_note(j)}")
-            continue
-        unit, n = _cadence(j.every)
-        line = f"cd {repo} && set -a && . {env} && {_command(j, mand, chr(92) + '%')}"
-        out += [f"# {j.name}, {_when(j)}"] + ([f"{cron(j)} sleep {k}; {line}" if k else f"{cron(j)} {line}"
-                                               for k in range(0, 60, n)] if unit == "seconds" else
-                                              [f"{cron(j)} {line}"])
-    return "\n".join(out) + "\n"
+def _command(job: Job, mand: str) -> str:
+    """The job's command: a `mand` command with `mand` at the path given, any other as written after `PLAIN`; a `%` in
+    its words written as `%%`, since systemd reads `%` as its own."""
+    run = job.run.replace("%", "%%")
+    return mand + " " + run.split(" ", 1)[1] if is_mand(job.run) else PLAIN + run
 
 
 def systemd_units(jobs: list[Job], repo: str = SYSTEMD_PATHS["repo"], env: str = SYSTEMD_PATHS["env"],
@@ -541,7 +513,7 @@ def systemd_units(jobs: list[Job], repo: str = SYSTEMD_PATHS["repo"], env: str =
         out[f"mandately-{j.name}.service"] = (
             f"[Unit]\nDescription=Mandately: {j.name}\n\n"
             f"[Service]\nType=oneshot\nWorkingDirectory={repo}\nEnvironmentFile={env}\n"
-            f"ExecStart={_command(j, mand, '%%', PLAIN)}\n")
+            f"ExecStart={_command(j, mand)}\n")
         out[f"mandately-{j.name}.timer"] = (
             f"[Unit]\nDescription=Mandately: {j.name}, {_when(j)}\n\n"
             f"[Timer]\nOnCalendar={on_calendar(j)}\n"

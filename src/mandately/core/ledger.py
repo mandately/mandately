@@ -208,6 +208,40 @@ BASE_COLUMNS = "seq, row_id, at, to_state, actor, actor_type, from_state, event,
 TRANSITION_COLUMNS = BASE_COLUMNS + ", data"     # BASE_COLUMNS alone: a ledger before schema 4, which has no `data`
 
 
+def rows_sql(ledger, columns: str, mark: str, kind: str | None, since: datetime | None,
+             open_only: bool) -> tuple[str, list]:
+    """The query and arguments of a store's `rows`, before its order, with the driver's placeholder `mark` (`?`, `%s`).
+    `open_only` reads through the index `rows_open`; anything else reads the table whole, counted (`counted`)."""
+    q, args = f"SELECT {columns} FROM rows WHERE 1=1", []
+    if kind:
+        q, args = q + f" AND kind = {mark}", args + [kind]
+    if since:
+        q, args = q + f" AND updated >= {mark}", args + [_iso(since)]
+    if open_only:
+        q += " AND closed IS NULL"           # open work, not the ledger whole (STK-4742)
+    else:
+        counted(ledger, "rows")             # no index serves a kind or a time: each reads the table whole
+    return q, args
+
+
+def transitions_sql(ledger, mark: str, row_id: str | None, since: datetime | None) -> tuple[str, list]:
+    """The query and arguments of a store's `transitions`, before its order, as `rows_sql`."""
+    q, args = f"SELECT {TRANSITION_COLUMNS} FROM transitions WHERE 1=1", []
+    if row_id:
+        q, args = q + f" AND row_id = {mark}", args + [row_id]
+    if since:
+        q, args = q + f" AND at >= {mark}", args + [_iso(since)]
+    if not row_id and not since:
+        counted(ledger, "transitions")
+    return q, args
+
+
+def schema_of(db) -> str | None:
+    """The schema version a store's `meta` holds, or None before it holds one."""
+    r = db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
+    return r[0] if r else None
+
+
 def data_text(data: dict) -> str:
     """A transition's data as the stores keep it: sorted JSON."""
     return json.dumps(data or {}, sort_keys=True, ensure_ascii=False)
@@ -266,8 +300,7 @@ class SQLiteLedger:
         return self._version() == SCHEMA_VERSION
 
     def _version(self) -> str | None:
-        r = self.db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
-        return r[0] if r else None
+        return schema_of(self.db)
 
     def _migrate(self) -> None:
         """Bring an older ledger to SCHEMA_VERSION: to schema 3 by the steps from before any release, then by
@@ -326,15 +359,7 @@ class SQLiteLedger:
         SQLite refuses at once with "database is locked", whatever the busy timeout (STK-3765: the watch's pass beside
         the stack's page). `open_only`: the open rows alone (`closed` unset), read through the index `rows_open`, where a
         caller wants open work: the closed ones are most of a ledger (STK-4742)."""
-        q, args = "SELECT * FROM rows WHERE 1=1", []
-        if kind:
-            q, args = q + " AND kind = ?", args + [kind]
-        if since:
-            q, args = q + " AND updated >= ?", args + [_iso(since)]
-        if open_only:
-            q += " AND closed IS NULL"
-        else:
-            counted(self, "rows")               # no index serves a kind or a time: each reads the table whole
+        q, args = rows_sql(self, "*", "?", kind, since, open_only)
         for r in self.db.execute(q + " ORDER BY opened", args).fetchall():
             yield self._row(r)
 
@@ -360,13 +385,7 @@ class SQLiteLedger:
         return cur.rowcount == 1
 
     def transitions(self, row_id: str | None = None, since: datetime | None = None) -> Iterator[Transition]:
-        q, args = f"SELECT {TRANSITION_COLUMNS} FROM transitions WHERE 1=1", []
-        if row_id:
-            q, args = q + " AND row_id = ?", args + [row_id]
-        if since:
-            q, args = q + " AND at >= ?", args + [_iso(since)]
-        if not row_id and not since:
-            counted(self, "transitions")
+        q, args = transitions_sql(self, "?", row_id, since)
         for r in self.db.execute(q + " ORDER BY at, seq", args).fetchall():      # read whole, as `rows`
             yield self._transition(r[1:])
 

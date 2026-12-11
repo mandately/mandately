@@ -6,25 +6,20 @@
 // (Change its definition: each key of its file a setting in place, its instructions as the text pattern, Delete its
 // file; or Write its file); its header says where it runs and holds Push to the board and Open its file.
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ColHead, Layer } from "@/kit/advanced";
-import { Confirm } from "@/kit/confirm";
 import { Button } from "@/kit/controls";
 import { FirstRows } from "@/kit/first-rows";
 import { AppLink, LinkButton, fileAddress, useGo } from "@/kit/link";
 import { LinkCard } from "@/kit/link-card";
-import { toasts } from "@/kit/overlays";
 import { Who } from "@/kit/people";
 import { Badge, Card, Chip, Hint, Label, Row, RuleRef, Status } from "@/kit/parts";
 import { Prose } from "@/kit/prose";
-import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { pathOf } from "@/lib/paths";
-import { useRights } from "@/lib/rights";
-import { ago, andList, clockOf, pluralOf, slug } from "@/lib/words";
+import { ago, andList, pluralOf, slug } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
 import {
-  AgSetting, BodyText, DeleteFile, Naming, NewFile, OpenedLine, Sec, Top, WhereFrom, money, named, online,
+  AgSetting, BodyText, BoardPush, DeleteFile, Naming, NewFile, OpenedLine, Sec, Top, WhereFrom, money, named, online,
   type Agent, type AgentsRead, type UiOf,
 } from "./parts";
 
@@ -205,45 +200,14 @@ export function agentMeta(a: Agent): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** Push to the board (STK-3122): what mand agents push does for this one agent, behind the kit's confirm. POST
- *  /api/agents/push sends it through the watch's board connection, and the ledger keeps the push as yours. */
+/** Push to the board (STK-3122): what it sends of this agent. */
 function Push({ a }: { a: Agent }) {
-  const client = useQueryClient();
-  const rights = useRights();
-  const [asking, setAsking] = React.useState(false);
-  const [done, setDone] = React.useState<{ at: string; said: string[] } | null>(null);
-  const push = useMutation({
-    mutationFn: () => api<{ said?: string[]; at?: string }>("/api/agents/push", { agent: a.name }),
-    meta: { inPlace: true },
-    onSuccess: (r) => {
-      const at = clockOf(r.at || new Date().toISOString());
-      setAsking(false);
-      setDone({ at, said: r.said || [] });
-      toasts.add({ title: `You pushed ${a.name} to the board at ${at}.` });
-      void client.invalidateQueries({ queryKey: ["/api/agents"] });           // the board as the push left it
-    },
-    onError: () => setAsking(false),
-  });
   if (!a.definition) return null;
   const sends = !a.board ? "Mandately makes it on your Claude Code runtime from its file on main"
     : a.board.differs.length ? `It sends its ${andList(a.board.differs)} from its file on main`
     : "It sends what differs from its file on main, with the skills its file names";
   const waits = !a.board || a.board.differs.length || a.board.tools === false || !a.pushed || a.pushed.version !== a.definition.version;
-  return (
-    <div className="word ag-push grid min-w-0 justify-items-start gap-inline" data-push={a.name}>
-      <Confirm label="Push to the board" tone={waits ? "primary" : "quiet"} title={`Push ${a.name} to the board`}
-        question={`Push ${a.name} to the board? ${sends}. Mandately records the push as yours.`} yes="Push to the board"
-        busy={push.isPending} disabled={rights.starts().disabled} open={asking} buttonHooks={{ "data-starts-change": "" }}
-        onOpenChange={(o) => { setAsking(o); if (o) push.reset(); }} onYes={() => push.mutate()} />
-      {done ? (
-        <div className="ag-pushed-now grid gap-inline" role="status" data-pushed-now={a.name}>
-          <p className="posted m-0 text-small text-accent">{`You pushed ${a.name} to the board at ${done.at}.`}</p>
-          {done.said.map((line, i) => <Hint key={i}>{line}</Hint>)}
-        </div>
-      ) : null}
-      {push.isError ? <Status tone="bad" data-push-refused="">{push.error.message}</Status> : null}
-    </div>
-  );
+  return <BoardPush kind="agent" name={a.name} sends={sends} waits={!!waits} />;
 }
 
 /** The header's actions: Push to the board, and Open its file in Settings > Files. */

@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from functools import cache
 
 from mandately.core import engine, integrator, mainline, metrics, proposals, reads, review, selection, steward
-from mandately.core.asks import holders
+from mandately.core.asks import holders, whom
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.policy import WAIT_MERGE, PolicySet
+from mandately.core.stands import rule
 
 GATE, INTEGRATOR = "core/gate.py", "core/integrator.py"
 WAITS = ("person", "agent", "rule")             # whom a change waits on, in the order the list shows them
@@ -24,10 +27,7 @@ RECORDS_DAYS, RECORDS = 7, 30                   # the Integrator's records the l
 # the Integrator's tells: the change says them in the forge's words. `pending`, `red`, `main_red` and `land_set` are
 # its marks' (`_ci`).
 STUCK = ("behind", "conflict", "rule", "refused", "held", "own", "no_verdict", "no_run")
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+REVIEWS = ("review", "changes", "rounds")       # the merge check's reasons a change waits at a review step for
 
 
 def read(policy: PolicySet, ledger: Ledger, now: datetime, roles: dict[str, str] | None = None) -> dict:
@@ -86,7 +86,7 @@ def proposed(ledger: Ledger) -> list[dict]:
                                     [str(a.get("issue")) for a in d.get("answers") or [] if a.get("issue")]))
         e = d.get("evidence")
         behind = (f"{e['agreed']} of {e['compared']} comparisons of its decision agreed" if e else
-                  f"{d.get('word') or 'the same answer'} was answered the same way on {_and(issues)}" if issues else
+                  f"{d.get('word') or 'the same answer'} was answered the same way on {and_list(issues)}" if issues else
                   "the same answer was given 3 times")
         out.append({"id": r.id, "title": d.get("title") or "", "pull_request": d.get("pull_request"),
                     "branch": d.get("branch"), "path": d.get("path"), "issues": issues,
@@ -112,10 +112,6 @@ def _merges(r: Row, ledger: Ledger) -> str | None:
 
 def _key(row_id: str) -> str:
     return row_id.removeprefix("board:").split("/", 1)[0]
-
-
-def _and(xs: list[str]) -> str:
-    return xs[0] if len(xs) == 1 else f"{', '.join(xs[:-1])} and {xs[-1]}"
 
 
 def _open(r: Row) -> bool:
@@ -189,106 +185,55 @@ def _ci(ref: str, head: str, marks: dict, ledger: Ledger, stuck: dict | None = N
 def _why(c: dict, head: str, why: str | None, ci: dict, ask: Row | None, klass, policy: PolicySet, ledger: Ledger,
          work: Row | None, roles: dict[str, str]) -> dict:
     """Why the change stands where it does, in one sentence, who or what clears it (an agent by its role, `roles`),
-    whom it waits on, the word a person may give here, and the rule that decides it."""
-    issue, merge = c["issue"], f"classes.{c['class']}.merge"
-    who = list(ask.data.get("who") or []) if ask is not None else []
+    whom it waits on, the word a person may give here, and the rule that decides it: the first row of lifecycle.yml
+    `change.stands` that holds over the merge check's reason `why`, its CI (`_ci`) and the facts below (policy
+    STAND_FACTS), its `say`, `rule`, `clears` and `word` filled in."""
+    issue, right, how = c["issue"], klass.merge if klass else "go", ci.get("how") or ""
+    who = whom(ask.data) if ask is not None else []
     needs = str(ask.data.get("needs") or "") if ask is not None else ""
     go = {"word": "go", "issue": _where(c, ask), "text": "go", "right": "owner" if needs == "owner" else "go"}
-    out = {"says": "", "clears": [], "waits_on": None, "word": None, "rule": rule(GATE, "gate.merge_check"),
-           "round": None, "ci_how": ci.get("how") or ""}
-    if why == "passed":
-        out["rule"] = ci["rule"]
-        passed = _passed_review(issue, head, klass, policy, ledger)
-        if ci["how"] == "red":
-            out.update(says=f"A required check is red at {c['sha']}: {', '.join(ci['names']) or 'its CI'}. Its builder "
-                            "was told what failed.", clears=_builder(work, policy, roles), waits_on="agent")
-        elif ci["how"] == "main":
-            out.update(says=f"Red only where main is red too: {', '.join(ci['names'])}. It waits for main.",
-                       waits_on="rule")
-        elif ci["how"] == "unstarted":
-            out["says"] = f"Its required checks never started at {c['sha']}."
-        elif ci["how"] == "with":
-            out.update(says=f"Lands together with {', '.join(c['lands_with'])}: {ci['said']}".rstrip(),
-                       waits_on="rule")
-        elif ci["how"] == "refused":            # the forge's words, as the Integrator kept them (core.integrator)
-            said = ci["said"].rstrip(".") or "the forge gave no reason"
-            out.update(says=f"{passed}Not merged at {c['sha']}: {said}."
-                            + (" It is its author's own change to bring up to date or resolve." if ci["why"] == "own"
-                               else ""),
-                       waits_on="person" if ci["why"] == "own" else "rule")
-        elif ci["how"] == "running":
-            out["says"] = f"{passed}Merges when its required checks are green."
-        elif _stewards(issue, head, ledger):
-            out.update(says=f"{passed}{_stewards(issue, head, ledger)}The merge check passed. It merges on the "
-                            "watch's next pass.", rule=rule("sensitive.yml", "steward"))
-        else:
-            out.update(says=f"{passed}The merge check passed. It merges on the watch's next pass.",
-                       rule=rule("classes.yml", merge))
-    elif why == "go":
-        sent = steward.passed(issue, head, ledger) if needs == "owner" else None
-        if sent is not None and sent.get("word") == review.CHANGES:   # core.gate: the owner's go, the Steward's line
-            out.update(says=f"{sent.get('name') or 'The Steward'} asked for changes at {c['sha']}, so its owner's "
-                            f"paths wait for the owner's go. {_owners(ask)}", rule=rule("sensitive.yml", "steward"))
-        elif needs == "owner":
-            out.update(says=_owners(ask), rule=rule("sensitive.yml", "go_paths"))
-        else:
-            out.update(says=f"Waits for a go from {_or(who or holders(policy, klass.merge if klass else 'go'))}.",
-                       rule=rule("classes.yml", merge))
-        out.update(clears=_people(who or holders(policy, needs or (klass.merge if klass else "go")), policy),
-                   waits_on="person", word=go if go["issue"] else None)
-    elif why in ("review", "changes", "rounds"):
-        step, _, n = _review(issue, head, klass, policy, ledger)
-        out["round"] = {"n": n, "of": step.rounds} if step is not None and n else None
-        if why == "review":
-            names = policy.reviewers_of(engine._kind(issue, ledger), step) if step is not None else ()
-            by = [as_agent(n_, roles, policy) for n_ in names]
-            out.update(says=f"Waits for a review from {_or([x['name'] for x in by]) or 'the Reviewer'} at {c['sha']}.",
-                       clears=by, waits_on="agent",
-                       rule=rule("classes.yml", merge))
-        elif why == "changes":
-            out.update(says=f"Changes asked, round {n or 1} of {step.rounds if step else '?'}.",
-                       clears=_builder(work, policy, roles), waits_on="agent",
-                       rule=rule("classes.yml", "review_rounds"))
-        else:
-            out.update(says=f"Round {n} of changes is past its {step.rounds if step else ''} rounds: a person decides. "
-                            "`release` gives one more round; `go` lets it merge.",
-                       clears=_people(who or holders(policy, "release"), policy), waits_on="person",
-                       word=go if go["issue"] else None, rule=rule("classes.yml", "review_rounds"))
-    elif why == "consent":
-        # its ask's lines (core.gate `lines_of`) tell a credential name sensitive.yml `keys` finds from a scope path
-        lines = list(ask.data.get("lines") or []) if ask is not None else []
-        keys = bool(lines) and all(x.startswith("keys:") for x in lines)
-        out.update(says=f"Outside its issue's consent: {', '.join(f'`{x}`' for x in lines) or 'a path or a key'}. "
-                        "`widen` on the issue lets it in.",
-                   clears=_people(who or holders(policy, "release"), policy), waits_on="person",
-                   word={**go, "word": "widen", "text": "widen", "right": "release"} if go["issue"] else None,
-                   rule=rule("sensitive.yml", "keys") if keys else rule("classes.yml", "consent_scope"))
-    elif why == "hold":
-        by = engine.held([f"git:{c['ref']}"] + ([f"board:{issue}"] if issue else []), ledger, policy, also=("go",))
-        out.update(says=f"On hold: {by or 'someone'} said `hold`. It merges after a `go` or `release`.",
-                   clears=_people(holders(policy, "go"), policy), waits_on="person",
-                   word=go if go["issue"] else None, rule=rule("lifecycle.yml", "hold.lifted_by"))
-    elif why == "steward":
-        agent = as_agent(policy.steward.agent, roles, policy) if policy.steward is not None else \
-            {"name": "the Steward", "kind": "agent"}
-        out.update(says=f"Waits for {agent['name']}'s pass at {c['sha']}, or the owner's go.",
-                   clears=[agent], waits_on="agent", rule=rule("sensitive.yml", "steward"))
-    elif why in WAIT_MERGE:                         # lifecycle.yml `waits.merge`'s verdicts; the day its mark holds
-        day = str(((work.data.get("metadata") or {}) if work else {}).get(selection.marks_of(policy)["land_after"])
-                  or "")[:10]
-        out.update(says={"parked": f"{issue} is parked, so its change waits until the park ends.",
-                         "cancelled": f"{issue} was cancelled, so its change does not merge.",
-                         "land_after": f"{issue} holds the merge until {day or 'its day'}."}[why],
-                   waits_on="rule", rule=rule("lifecycle.yml", "waits.merge"))
-    elif why == "box":
-        out.update(says="Its test box check failed at this head, or has not answered yet.", waits_on="rule",
-                   rule=rule("core/minter.py", "verdict_of"))
-    elif why == "unjudged":
-        out.update(says="Not judged yet: what the merge check needs was not read. It is judged on the next pass.",
-                   waits_on="rule", rule=rule("core/watch.py", "UNJUDGED"))
-    else:
-        out["says"] = "The watch has not judged this head yet."
-    return out
+    step, _, n = _review(issue, head, klass, policy, ledger) if why in REVIEWS else (None, None, 0)
+    sent = cache(lambda: steward.passed(issue, head, ledger) if needs == "owner" else None)
+    lines = cache(lambda: list(ask.data.get("lines") or []) if ask is not None else [])
+    by = cache(lambda: [as_agent(x, roles, policy) for x in
+                        (policy.reviewers_of(engine._kind(issue, ledger), step) if step is not None else ())])
+    agent = cache(lambda: as_agent(policy.steward.agent, roles, policy) if policy.steward is not None else
+                  {"name": "the Steward", "kind": "agent"})
+    got = selection.Facts({
+        **{w: (lambda w=w: why == w) for w in ("passed", "go", "review", "changes", "rounds", "consent", "hold",
+                                                "steward", *WAIT_MERGE, "box", "unjudged")},
+        **{f"ci_{h}": (lambda h=h: how == h) for h in ("red", "main", "unstarted", "with", "refused", "running")},
+        "ci_own": lambda: ci.get("why") == "own", "steward_passed": lambda: bool(_stewards(issue, head, ledger)),
+        "steward_changes": lambda: sent() is not None and sent().get("word") == review.CHANGES,
+        "owner_paths": lambda: needs == "owner",
+        "consent_keys": lambda: bool(lines()) and all(x.startswith("keys:") for x in lines()),
+        "sha": lambda: c["sha"], "issue": lambda: issue, "class": lambda: c["class"], "ci_rule": lambda: ci["rule"],
+        "ci_names": lambda: ", ".join(ci["names"]), "ci_names_or": lambda: ", ".join(ci["names"]) or "its CI",
+        "lands_with": lambda: ", ".join(c["lands_with"]), "with_said": lambda: f": {ci['said']}".rstrip(),
+        "forge_said": lambda: ci["said"].rstrip(".") or "the forge gave no reason",
+        "review_passed": lambda: _passed_review(issue, head, klass, policy, ledger),
+        "stewards": lambda: _stewards(issue, head, ledger), "changes_by": lambda: sent().get("name") or "The Steward",
+        "owners": lambda: _owners(ask), "go_from": lambda: _or(who or holders(policy, right)),
+        "reviewers_or": lambda: _or([x["name"] for x in by()]) or "the Reviewer",
+        "round": lambda: n, "round_n": lambda: n or 1, "rounds_of": lambda: step.rounds if step else "?",
+        "rounds_set": lambda: step.rounds if step else "",
+        "consent_lines": lambda: ", ".join(f"`{x}`" for x in lines()) or "a path or a key",
+        "held_by": lambda: engine.held([f"git:{c['ref']}"] + ([f"board:{issue}"] if issue else []), ledger, policy,
+                                       also=("go",)) or "someone",
+        "steward_name": lambda: agent()["name"],
+        "day": lambda: str(((work.data.get("metadata") or {}) if work else {}).get(
+            selection.marks_of(policy)["land_after"]) or "")[:10] or "its day",
+        "builder": lambda: _builder(work, policy, roles), "reviewers": by, "steward_agent": lambda: [agent()],
+        "go_people": lambda: _people(who or holders(policy, needs or right), policy),
+        "release_people": lambda: _people(who or holders(policy, "release"), policy),
+        "go_holders": lambda: _people(holders(policy, "go"), policy), "go_word": lambda: go if go["issue"] else None,
+        "widen_word": lambda: {**go, "word": "widen", "text": "widen", "right": "release"} if go["issue"] else None})
+    then, row, _ = selection.decide(policy.change_stands, got)
+    said = selection.fill(row.get("rule"), got)
+    return {"says": selection.fill(row.get("say"), got) or "", "clears": selection.fill(row.get("clears"), got) or [],
+            "waits_on": None if then == "none" else then, "word": selection.fill(row.get("word"), got),
+            "rule": said if isinstance(said, dict) else rule(*said.split(" ", 1)) if said else rule(GATE, "gate.merge_check"),
+            "round": {"n": n, "of": step.rounds} if step is not None and n else None, "ci_how": how}
 
 
 def _stewards(issue: str | None, head: str, ledger: Ledger) -> str:

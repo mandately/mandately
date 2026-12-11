@@ -25,14 +25,13 @@ with the minutes and the gross the control plane wrote as facts (its header, :44
 """
 from __future__ import annotations
 
-import calendar
-import os
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Callable, Mapping
 
 from mandately.adapters.base import Bill, utc_days
-from mandately.adapters.http import Client, NotConnected, Transport
+from mandately.adapters.http import Client, Transport
+from mandately.adapters.usage import Source, month
 from mandately.adapters import needs
 
 ADAPTER = "GitHubActionsSpend"
@@ -44,11 +43,6 @@ PRODUCT = "actions"                             # the billing items counted: Act
 MINUTES = "minutes"                             # the unit of the items whose quantity is Actions minutes
 
 
-def _month(at: datetime) -> tuple[datetime, datetime]:
-    first = at.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return first, first + timedelta(days=calendar.monthrange(first.year, first.month)[1])
-
-
 def _when(item: dict) -> datetime | None:
     try:
         at = datetime.fromisoformat(str(item.get("date") or "").replace("Z", "+00:00"))
@@ -57,31 +51,21 @@ def _when(item: dict) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-class GitHubActionsSpend:
-    name = "github-actions"
+class GitHubActionsSpend(Source):
+    name, kind = "github-actions", "github_actions"
+    unit = "organization"
     limits = False                              # no spending limit Mandately may set
+    no_limit = "GitHub's spending limit is set on GitHub, by a person"
     period = "day"                              # a bill per UTC day
 
     def __init__(self, budgets: Mapping[str, str] | None = None, transport: Transport | None = None,
                  env: Mapping[str, str] | None = None, clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("github_actions: `budgets` maps each budget to the organization whose Actions bill it "
-                               "counts, like {ci: acme}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("github_actions: `budgets` names one organization for two budgets. Give each budget "
-                               "an organization of its own, so each bill counts once")
-        token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
-        if not token:
-            raise NotConnected("github_actions: no token. Set GITHUB_TOKEN, a token that may read the organization's "
-                               "billing, with GITHUB_API_URL beside it for GitHub Enterprise")
-        self.budgets = dict(budgets)
+        env = self._source(budgets, env, clock, "the organization whose Actions bill it counts, like {ci: acme}")
+        token = self._key(None, env, ("GITHUB_TOKEN", "GH_TOKEN"), "no token. Set GITHUB_TOKEN, a token that may "
+                          "read the organization's billing, with GITHUB_API_URL beside it for GitHub Enterprise")
         self.http = Client((env.get("GITHUB_API_URL") or API).rstrip("/"),
                            {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
                             "X-GitHub-Api-Version": "2022-11-28"}, transport)
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
@@ -89,7 +73,7 @@ class GitHubActionsSpend:
         days = utc_days(since, min(until, self.clock()))
         if not days:
             return []
-        months = sorted({_month(lo)[0] for lo, _ in days})
+        months = sorted({month(lo)[0] for lo, _ in days})
         out = []
         for org in sorted(set(self.budgets.values())):
             items = [it for first in months for it in self._items(org, first)]
@@ -98,9 +82,6 @@ class GitHubActionsSpend:
                 out.append(Bill(key=org, since=lo, until=hi, cost=net, currency=CURRENCY,
                                 parts={"gross": gross, "minutes": minutes}))
         return sorted(out, key=lambda b: (b.since, b.key))
-
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("github_actions: GitHub's spending limit is set on GitHub, by a person")
 
     # --- the parts -----------------------------------------------------------------------------------------------
     def _items(self, org: str, first: datetime) -> list[dict]:

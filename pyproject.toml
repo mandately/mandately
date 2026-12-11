@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mandately"
-version = "0.1.0"
+version = "0.1.1"
 description = "The operating model as code: decision rights per piece of work, one ledger, derived reports."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,6 +16,7 @@ dependencies = ["PyYAML>=6"]
 [project.urls]
 Homepage = "https://mandately.ai"
 Documentation = "https://mandately.dev"
+Source = "https://github.com/mandately/mandately"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-xdist>=3", "cryptography>=42"]   # CI runs pytest at `-n 4` on 4 vCPU (.github/workflows/ci.yml, STK-3758)

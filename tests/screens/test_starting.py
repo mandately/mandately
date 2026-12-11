@@ -436,6 +436,7 @@ def test_a_request_the_admission_skipped_waits_naming_its_row_with_the_wait_it_r
     row of selection.yml by its number, never the table alone; and a request held under a hold that no longer stands
     says the next pass admits it again, never that a hold stands."""
     from mandately.cli import starting as starting_cli
+    from mandately.core import starting_reads
     from mandately.core import reads, roles
     from test_reads import PINNED, STARTING_CONTROL, make_starting
     led = SQLiteLedger(tmp_path / "starting.db")
@@ -453,7 +454,7 @@ def test_a_request_the_admission_skipped_waits_naming_its_row_with_the_wait_it_r
                if r["key"] == key)
     assert (got["place"], got["waits_on"], got["rule"]["key"], got["rule"]["why"]) == (
         "waits", "rule", f"admission row {n}", f"{said} (waits on WX-9)")
-    assert got["why"] == f"{starting_cli._capital(starting_cli._bare(said))} (waits on WX-9)."
+    assert got["why"] == f"{starting_reads._capital(starting_reads._bare(said))} (waits on WX-9)."
     stale = next((i + 1, r["why"]) for i, r in enumerate(pol.selection.get("admit") or [])
                  if "mode_run" in [str(w).removeprefix("not ") for w in r.get("when") or []])
     row.data["admission"] = {**row.data["admission"], "verdict": "wait", "table": "admit", "why": stale[1]}

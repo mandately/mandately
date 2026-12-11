@@ -36,16 +36,14 @@ cap and its month cap (`CE_MAX_MONTH`).
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
-import os
 import re
-import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Mapping
 
+from mandately.adapters.aws import sign
 from mandately.adapters.base import Bill, utc_days
 from mandately.adapters.http import Client, NotConnected, Transport, urllib_transport
+from mandately.adapters.usage import Source
 from mandately.adapters import needs
 
 ADAPTER = "AwsCostsSpend"
@@ -63,48 +61,18 @@ BEDROCK = re.compile(r"bedrock", re.I)          # Cost Explorer's Bedrock servic
                                                 # "(Amazon Bedrock Edition)" model (the control plane's BEDROCK)
 
 
-def sign(method: str, url: str, headers: dict, body: bytes, key: str, secret: str, at: datetime,
-         session: str | None = None, region: str = REGION, service: str = SERVICE) -> dict:
-    """`headers` with AWS Signature Version 4 added (X-Amz-Date, X-Amz-Security-Token when `session`, Authorization):
-    every header given is signed, with the host."""
-    u = urllib.parse.urlsplit(url)
-    stamp, day = at.strftime("%Y%m%dT%H%M%SZ"), at.strftime("%Y%m%d")
-    out = {**headers, "X-Amz-Date": stamp, **({"X-Amz-Security-Token": session} if session else {})}
-    signed = {k.lower(): " ".join(str(v).strip().split()) for k, v in {**out, "Host": u.netloc}.items()}
-    names = sorted(signed)
-    query = "&".join(sorted(f"{urllib.parse.quote(k, safe='-_.~')}={urllib.parse.quote(v, safe='-_.~')}"
-                            for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True)))
-    request = "\n".join([method, urllib.parse.quote(u.path or "/", safe="/-_.~"), query,
-                         "".join(f"{n}:{signed[n]}\n" for n in names), ";".join(names),
-                         hashlib.sha256(body or b"").hexdigest()])
-    scope = f"{day}/{region}/{service}/aws4_request"
-    to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(request.encode()).hexdigest()])
-    k = f"AWS4{secret}".encode()
-    for part in (day, region, service, "aws4_request"):
-        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
-    signature = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
-    out["Authorization"] = (f"AWS4-HMAC-SHA256 Credential={key}/{scope}, SignedHeaders={';'.join(names)}, "
-                            f"Signature={signature}")
-    return out
-
-
-class AwsCostsSpend:
-    name = "aws"
+class AwsCostsSpend(Source):
+    name, kind = "aws", "aws_costs"
+    unit = "account"
     limits = False                              # no spending limit Mandately may set
+    no_limit = "an AWS account has no spending limit that stops it"
     period = "day"                              # a bill per UTC day
 
     def __init__(self, budgets: Mapping[str, str] | None = None, count: str = "billed",
                  max_requests_month: int | None = None, transport: Transport | None = None,
                  env: Mapping[str, str] | None = None, clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str)
-                                                       and ACCOUNT.match(k) for b, k in budgets.items()):
-            raise NotConnected("aws_costs: `budgets` maps each budget to the 12-digit AWS account whose cost it counts, "
-                               "in quotes, like {aws: \"123456789012\"}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("aws_costs: `budgets` names one account for two budgets. Give each budget an account of "
-                               "its own, so each bill counts once")
+        env = self._source(budgets, env, clock, "the 12-digit AWS account whose cost it counts, in quotes, like "
+                           "{aws: \"123456789012\"}", ACCOUNT.match)
         if count not in COUNTS:
             raise NotConnected("aws_costs: `count` is billed (what the account is billed, after credits and refunds) "
                                "or usage (the cost before them)")
@@ -116,14 +84,15 @@ class AwsCostsSpend:
         if not key or not secret:
             raise NotConnected("aws_costs: no AWS key. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, for a user or "
                                "role that may call ce:GetCostAndUsage")
-        self.budgets, self.count, self.max_month = dict(budgets), count, max_requests_month
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.count, self.max_month = count, max_requests_month
         session, send = env.get("AWS_SESSION_TOKEN") or None, transport or urllib_transport
 
         def signed(method: str, url: str, headers: dict, body: bytes | None) -> tuple:
             headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
-            headers.update({"Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": TARGET})
-            return send(method, url, sign(method, url, headers, body or b"", key, secret, self.clock(), session), body)
+            headers.update({"Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": TARGET,
+                            **({"X-Amz-Security-Token": session} if session else {})})
+            return send(method, url, sign(method, url, headers, body or b"", key, secret, REGION, SERVICE,
+                                          self.clock()), body)
 
         self.http = Client(API, {}, signed)
         self.requests: dict[str, int] = {}      # requests made, by UTC day (YYYY-MM-DD) and month (YYYY-MM)
@@ -190,5 +159,3 @@ class AwsCostsSpend:
                                 currency=unit, parts=parts))
         return out
 
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("aws_costs: an AWS account has no spending limit that stops it")

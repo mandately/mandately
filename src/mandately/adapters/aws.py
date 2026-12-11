@@ -71,11 +71,11 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Callable, Mapping
 
-from mandately.adapters.base import (GONE, KEEP, RUNNING, STARTING, STOPPED, STOPPING, Machine, Missing, NotAllowed,
-                                     NotReady, refuse, tags)
+from mandately.adapters.base import (GONE, KEEP, RUNNING, STARTING, STOPPED, STOPPING, Machine, Missing, NotReady,
+                                     refuse, tags)
 from mandately.adapters import needs
 from mandately.adapters.http import Client, HttpError, NotConnected, Transport
-from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell
+from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell, first_free, not_allowed
 
 ADAPTER = "AwsCloud"
 SETTINGS = ("writes", "region", "type", "image", "subnet", "security_group", "address", "disk_gb")   # never a token
@@ -210,21 +210,13 @@ class AwsMachines:
         refuse(self, "cloud")
         params = {**self._run_params(name, labels, self._image()),
                   "UserData": base64.b64encode(user_data.encode()).decode()}
-        tried = []
-        for typ in self.types:
-            for subnet in self.subnets:
-                try:
-                    tree = self._call("RunInstances", {**params, **self._net(subnet), "InstanceType": typ})
-                except HttpError as e:
-                    code, said = _error(e)
-                    if code in NO_CAPACITY:
-                        tried.append(f"{typ} in {subnet or 'the default subnet'}")
-                        continue
-                    if code in REFUSED or e.status in (401, 403):
-                        raise NotAllowed("aws", f"instances ({code or e.status}: {said})") from e
-                    raise
-                return _text(tree, "instancesSet/item/instanceId") or ""
-        raise RuntimeError(f"aws: no capacity: {', '.join(tried)}")
+
+        def run(typ: str, subnet: str | None) -> str:
+            return _text(self._call("RunInstances", {**params, **self._net(subnet), "InstanceType": typ}),
+                         "instancesSet/item/instanceId") or ""
+        return first_free("aws", "instances", run, [(f"{typ} in {subnet or 'the default subnet'}", (typ, subnet))
+                                                    for typ in self.types for subnet in self.subnets], _error,
+                          NO_CAPACITY, REFUSED, "no capacity")
 
     def machine(self, id: str) -> Machine | None:
         if not id.startswith("i-"):
@@ -298,8 +290,7 @@ class AwsMachines:
             tree = self._call("AllocateHosts", params)
         except HttpError as e:
             code, said = _error(e)
-            if code in (*REFUSED, "HostLimitExceeded") or e.status in (401, 403):
-                raise NotAllowed("aws", f"dedicated hosts ({code or e.status}: {said})") from e
+            not_allowed(e, code, said, "aws", "dedicated hosts", (*REFUSED, "HostLimitExceeded"))
             raise
         host = _text(tree, "hostIdSet/item")
         if not host:
@@ -332,8 +323,7 @@ class AwsMachines:
                 if code in NO_ADDRESS:
                     tried.append(str(subnet))
                     continue
-                if code in REFUSED or e.status in (401, 403):
-                    raise NotAllowed("aws", f"instances ({code or e.status}: {said})") from e
+                not_allowed(e, code, said, "aws", "instances", REFUSED)
                 raise
             return _text(tree, "instancesSet/item/instanceId") or ""
         raise RuntimeError(f"aws: no free address for a machine on host {host}: {', '.join(tried)}")
@@ -348,8 +338,7 @@ class AwsMachines:
             code, said = _error(e)
             if code in HOST_NOT_FOUND:
                 return
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("aws", f"dedicated hosts ({code or e.status}: {said})") from e
+            not_allowed(e, code, said, "aws", "dedicated hosts", REFUSED)
             raise
         if id in [i.text for i in tree.findall("successful/item")]:
             return
@@ -384,8 +373,7 @@ class AwsMachines:
             code, said = _error(e)
             if code in SUBNET_NOT_FOUND:
                 raise Missing(f"aws: a subnet of `cloud.subnet` ({named}) is not in {self.region} ({said})") from e
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("aws", f"subnets ({code or e.status}: {said})") from e
+            not_allowed(e, code, said, "aws", "subnets", REFUSED)
             raise
         zones = {_text(i, "subnetId"): _text(i, "availabilityZone") for i in tree.findall("subnetSet/item")}
         out: list[str | None] = [s for s in self.subnets if zones.get(s) == zone]
@@ -420,8 +408,7 @@ class AwsMachines:
             code, said = _error(e)
             if code in NOT_FOUND and gone_ok:
                 return
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("aws", f"instances ({code or e.status}: {said})") from e
+            not_allowed(e, code, said, "aws", "instances", REFUSED)
             raise
 
     def _call(self, action: str, params: Mapping[str, str]) -> ET.Element:

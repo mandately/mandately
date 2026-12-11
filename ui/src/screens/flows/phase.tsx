@@ -2,7 +2,7 @@
 // its last 14 days, what the rules would have decided in the watch week, its budget, what ends it and whose word, who does
 // the work, the request template, the loops on it, and Advanced; then the playbook's own settings and every playbook's.
 import * as React from "react";
-import { Advanced, Detail, DetailWide, Fold, Layer } from "@/kit/advanced";
+import { Advanced, Cols, Detail, DetailWide, Fold, Layer } from "@/kit/advanced";
 import { AgentsBehind, RolesFor } from "@/kit/agents";
 import { Button } from "@/kit/controls";
 import { EvidenceRow, WeekBars } from "@/kit/figures";
@@ -51,11 +51,7 @@ export function PhaseDetail({ ph }: { ph: Phase }) {
       </div>
       <Would ph={ph} />
       <Card className="detail gap-0 p-0 wide:p-0">
-        <div className="cols grid min-w-0 grid-cols-1 roomy:grid-cols-3">
-          {[<><Layer kind="decide" /><BudgetSet ph={ph} /></>, <><Layer kind="decide" /><WordSet ph={ph} /></>, <><Layer kind="connect" /><Doer ph={ph} /></>].map((c, i) => (
-            <div key={i} className="col flex min-w-0 flex-col gap-stack border-0 border-solid border-border p-card wide:p-card-wide [&+&]:border-t roomy:[&+&]:border-t-0 roomy:[&+&]:border-l">{c}</div>
-          ))}
-        </div>
+        <Cols cols={[<><Layer kind="decide" /><BudgetSet ph={ph} /></>, <><Layer kind="decide" /><WordSet ph={ph} /></>, <><Layer kind="connect" /><Doer ph={ph} /></>]} />
       </Card>
       <Loops ph={ph} />
       <Card className="detail gap-0 p-0 wide:p-0"><DetailWide className="fl-core border-t-0"><PhaseSet ph={ph} /></DetailWide></Card>

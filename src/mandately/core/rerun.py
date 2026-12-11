@@ -40,13 +40,14 @@ from datetime import datetime, timezone
 
 from mandately.adapters.base import (CAPABILITIES, CORE, DECLARED, DECLARED_READS, Board, WritesOff, methods,
                                       offers)
-from mandately.core import agents as core_agents, control, engine
+from mandately.core import agents as core_agents, commands, control, engine
 from mandately.core.ledger import Ledger, Row, Transition
 
 MARK = "rerun:"                         # `rerun:<issue>` -> the ask and what came of it, as JSON
 ASKED, STARTED, FAILED = "rerun.asked", "rerun.started", "rerun.failed"
 PROOF = "ready:"                        # the setup check's readings, a mark per machine (cli/ready.py `record`)
 STARTS = ("assign", "wake", "rerun")    # the board's writes that start an agent's run on an issue (adapters/base.py)
+POSTS = ("comment", "reply", "wake", "comment_files")    # the board's writes that post a comment, returning its id
 
 
 @dataclass(frozen=True)
@@ -300,7 +301,9 @@ class Gated(Board):
     issue waits for the sign-in check, the write raises `Waits` and the board is never called. Every other member of
     the board contract (adapters/base.py: `name`, `writes`, `CORE`, `DECLARED`, `DECLARED_READS` and each capability's
     methods) is the board's own, passed on by name, so the gated board declares the board's capabilities and offers
-    nothing the contract does not name; a declared member set on it (the watch's `signature`) is set on the board."""
+    nothing the contract does not name; a declared member set on it (the watch's `signature`) is set on the board. Each
+    comment it posts (`POSTS`) keeps its id as a core.commands POSTED mark, so the pass that reads it back takes no word
+    from it (core.commands `unsaid`)."""
 
     def __init__(self, board, ledger: Ledger) -> None:
         self._board, self._ledger = board, ledger
@@ -329,8 +332,18 @@ def _started(name: str):
 
 for _name in ("name", "writes", *DECLARED):
     setattr(Gated, _name, _member(_name))
+def _kept(call):
+    def post(self, ref, *args, **kwargs):
+        if got := call(self, ref, *args, **kwargs):
+            self._ledger.set_mark(f"{commands.POSTED}{got}", str(ref))
+        return got
+    post.__name__ = call.__name__
+    return post
+
+
 for _name in (*CORE, *DECLARED_READS, *(m for c in CAPABILITIES for m in methods(c))):
-    setattr(Gated, _name, _started(_name) if _name in STARTS else _passed(_name))
+    _call = _started(_name) if _name in STARTS else _passed(_name)
+    setattr(Gated, _name, _kept(_call) if _name in POSTS else _call)
 
 
 def gated(board, ledger: Ledger):

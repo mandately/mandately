@@ -30,7 +30,6 @@ no error until its settings are updated.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -38,6 +37,7 @@ from pathlib import Path
 from typing import Callable
 
 from mandately.cli import local
+from mandately.cli.common import _err, hook
 from mandately.cli.local import CliError
 from mandately.core import brief as core_brief
 from mandately.core import control as core_control
@@ -103,24 +103,17 @@ def main(stdin: str, env: Env | None = None, err=None, cwd: str | None = None) -
     """Print the brief: as the hook's JSON when Claude Code runs it, as text when a person does. Exit 0; when the board
     could not be read, say why on stderr and exit 1, which Claude Code shows once and lets the session go on."""
     env = env or Env()
-    try:
-        payload = json.loads(stdin or "{}")
-        root = repo_root(Path(cwd or payload.get("cwd") or os.getcwd()).resolve())
-        text = brief(root, env) if root else None
-    except Exception as e:      # the brief is a reminder: a failure leaves the session as it is
-        why = str(e).rstrip(".") or type(e).__name__
-        (err or _stderr)(f"Mandately could not write the brief ({why}). The session goes on without it, and the "
-                         "merge check still decides the merge.")
+    got = hook(stdin, cwd, lambda here: (root := repo_root(here)) and brief(root, env),
+               lambda why: (err or _err)(f"Mandately could not write the brief ({why}). The session goes on without "
+                                         "it, and the merge check still decides the merge."))
+    if got is None:             # the brief is a reminder: a failure leaves the session as it is
         return 1
+    payload, text = got
     if text and payload.get("hook_event_name"):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     elif text:
         print(text)
     return 0
-
-
-def _stderr(s: str) -> None:
-    print(s, file=sys.stderr)
 
 
 def settings_with_hooks(existing: dict | None, add: dict | None = None) -> dict:
@@ -156,12 +149,6 @@ def cmd_brief(args) -> int:
 
 def cmd_check(args) -> int:
     return 0
-
-
-def options(verb, rules_opts) -> None:
-    # The hooks of earlier versions still run `mand check <event>` until a repository's settings are updated: it stays
-    # a command, unlisted, that answers nothing.
-    verb("check").add_argument("event", nargs="*")
 
 
 COMMANDS = {"brief": cmd_brief, "check": cmd_check}

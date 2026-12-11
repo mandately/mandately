@@ -50,10 +50,11 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from mandately.adapters.base import PartlyFiled, offers
+from mandately.adapters.base import offers
 from mandately.core import asks, checks, intake, metrics, outcomes, phases, words, zoom
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import BASE, VIA, Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.playbooks import CLASS, Block, BlockError, block, block_text, stage_name, zoom_of
 from mandately.core.policy import PolicySet
 from mandately.core.roles import Role
@@ -81,10 +82,6 @@ MATRIX_RULE = {"file": "core/phases.py", "key": "phases.matrix_full"}  # an epic
 def names(ledger: Ledger) -> list[str]:
     """Every project the watch has read a block for, or none, in name order."""
     return sorted(k.removeprefix(checks.MARK) for k in ledger.marks(checks.MARK))
-
-
-def _key(row: Row) -> str:
-    return row.id.removeprefix("board:")
 
 
 def _phases(rows: list[Row], policy: PolicySet, ledger: Ledger, s: phases.Seen) -> dict | None:
@@ -137,7 +134,7 @@ def _findings(rows: list[Row]) -> tuple[dict[str, list[str]], list[dict]]:
             check, subject = kept.get("check"), str(kept.get("subject") or "")
             if check not in by:
                 continue
-            key = subject if checks.ISSUE.fullmatch(subject) else str(kept.get("request") or _key(r))
+            key = subject if checks.ISSUE.fullmatch(subject) else str(kept["request"])     # kept by every finding
             if key not in by[check]:
                 by[check].append(key)
             f = checks.Finding.of(kept)
@@ -276,7 +273,7 @@ def mover(policy: PolicySet, ledger: Ledger, actor: str, project: str) -> dict |
         why = f"{person} is an agent's account. Only a person moves a project on."
     elif not may:
         held = _people(policy, who)[1]
-        says = f"{words._names(held)} may say it" if held else f"Nobody may say it yet: people.yml names no {who}"
+        says = f"{and_list(held)} may say it" if held else f"Nobody may say it yet: people.yml names no {who}"
         why = (f"For class {klass} work, {stage_name(st.name)} ends on the word of {_whose(policy, who)}, and you are "
                f"not. {says}.")
     return {"words": list(st.exit), "from": st.name, "to": nxt.name, "class": klass, "who": who, "may": may,
@@ -327,7 +324,7 @@ def no_right(policy: PolicySet, actor: str) -> str:
     if policy.has_role(who, RIGHT):
         return ""
     held = holders(policy)
-    may = f"{words._names(held)} may change it" if held else "Nobody may change it yet: people.yml gives it to no one"
+    may = f"{and_list(held)} may change it" if held else "Nobody may change it yet: people.yml gives it to no one"
     return f"Changing a project's outcome list or zoom needs `{RIGHT}` in people.yml, and you hold none. {may}."
 
 
@@ -753,18 +750,9 @@ def _ask_stay(row: Row, o: dict, board, policy: PolicySet, ledger: Ledger, now: 
     needs, who = _people(policy, (st.who or {}).get(klass) or "owner")
     at, title = stage_name(st.name), f"{name} has been at {stage_name(st.name)} for {_days(o['days'])}"
     if not kept.get("issue"):
-        try:
-            try:
-                kept["issue"] = board.file_issue(title, f"{_stayed(name, st, o, policy, ledger)}\n\nFiled by "
-                                                        f"Mandately from playbooks.yml. The ask below waits for "
-                                                        f"{', '.join(who) or 'nobody'}.")
-            except PartlyFiled as err:          # the issue exists: keep its key, never file it again
-                kept["issue"] = err.key
-                failed.append(f"project {name}: {err}")
-        except NotImplementedError:
-            return
-        except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-            failed.append(f"project {name}: {err}")
+        if asks.issue_for(board, kept, "issue", title, f"{_stayed(name, st, o, policy, ledger)}\n\nFiled by "
+                          f"Mandately from playbooks.yml. The ask below waits for {', '.join(who) or 'nobody'}.",
+                          failed, f"project {name}") is None:
             return
         ledger.put(row)
     rule = policy.rule(STAYED)
@@ -779,10 +767,8 @@ def _ask_stay(row: Row, o: dict, board, policy: PolicySet, ledger: Ledger, now: 
                    if_no_answer=f"{name} stays at {at}. Nobody is asked again until it moves on and stays too long "
                                 "at the next stage.",
                    word="go")
-    made, why = asks.post(ask, Event("board", "projects.stay", now, kept["issue"], asks.ASKER,
-                                     id=f"{row.id}@{kept['since']}#ask"), rule, now, post, ledger)
-    if why is not None:
-        failed.append(f"{ask.ref}: {why}")
+    made = asks.tried(ask, Event("board", "projects.stay", now, kept["issue"], asks.ASKER,
+                                 id=f"{row.id}@{kept['since']}#ask"), rule, now, post, ledger, failed)
     if made is not None:
         kept["ask"] = made.id
         ledger.put(row)

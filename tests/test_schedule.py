@@ -19,47 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKS = ROOT / "src" / "mandately" / "packs"
 PACK = PACKS / "default"
 
-CRONTAB = """\
-# Mandately's schedule, in this machine's time.
-# watch, every minute
-* * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand watch --once
-# baseline, every hour
-0 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand baseline --if-none
-# dashboards, every 15 minutes
-*/15 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand dashboards --once
-# runs: done by the watch job's pass
-# timeouts: done by the watch job's pass
-# incidents: done by the watch job's pass
-# spend: done by the watch job's pass
-# rotation: done by the watch job's pass
-# proposals: done by the watch job's pass, every hour
-# leaks, every hour
-0 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand leaks
-# merge-check: done by the watch job's pass
-# dispatch: done by the watch job's pass
-# isolation, every 10 minutes
-*/10 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand runner check
-# skills, every 10 minutes
-*/10 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand skills push
-# notices, every 5 minutes
-*/5 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand health --push
-# rerun, every minute
-* * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand ready --rerun
-# signin, every hour
-0 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand ready --signin
-# boxes: done by the watch job's pass
-# steward-canary: done by the watch job's pass
-# digest, every day at 07:00: not runnable yet (STK-2621)
-# retention, every day at 03:00
-0 3 * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand retention --apply
-# report, every week on friday at 09:00
-0 9 * * 5 cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand report
-# departure, every day at 18:30
-30 18 * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand departure
-# defaults, every month on day 1 at 06:00
-0 6 1 * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand defaults --propose
-"""
-
 UNITS = """\
 # mandately-watch.service
 [Unit]
@@ -468,7 +427,7 @@ def test_a_mistake_names_its_line_and_key(rules, text, needle):
 
 
 @pytest.mark.parametrize("spec, cron, calendar", [
-    ("every: 10 seconds", "* * * * *", "*-*-* *:*:00/10"),     # cron's floor is a minute: `crontab` adds the rest
+    ("every: 10 seconds", "* * * * *", "*-*-* *:*:00/10"),     # cron's floor is a minute
     ("every: minute", "* * * * *", "*-*-* *:*:00"),
     ("every: 15 minutes", "*/15 * * * *", "*-*-* *:00/15:00"),
     ("every: hour", "0 * * * *", "*-*-* *:00:00"),
@@ -486,32 +445,24 @@ def test_each_cadence_reads_the_same_in_cron_and_systemd(spec, cron, calendar):
     assert (schedule.cron(job), schedule.on_calendar(job)) == (cron, calendar)
 
 
-def test_a_job_every_n_seconds_gets_a_line_for_each_part_of_the_minute_in_cron_and_a_timer_to_the_second():
-    """STK-4785: the watch every 10 seconds. Cron starts a line once a minute at most, so the job has one line for each
-    15 seconds here, each after a sleep of its offset; systemd's timer fires to the second, as its default accuracy is a
+def test_a_job_every_n_seconds_gets_a_timer_to_the_second():
+    """STK-4785: the watch every 10 seconds. Systemd's timer fires to the second, as its default accuracy is a
     minute."""
     jobs = schedule.parse("jobs:\n  watch:\n    every: 15 seconds\n    run: mand watch --once\n")
-    lines = [line for line in schedule.crontab(jobs).splitlines() if not line.startswith("#")]
-    tail = "cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && $HOME/.local/bin/mand watch --once"
-    assert lines == [f"* * * * * {tail}", f"* * * * * sleep 15; {tail}", f"* * * * * sleep 30; {tail}",
-                     f"* * * * * sleep 45; {tail}"]
-    assert "# watch, every 15 seconds" in schedule.crontab(jobs)
     timer = schedule.systemd_units(jobs)["mandately-watch.timer"]
     assert "OnCalendar=*-*-* *:*:00/15\nAccuracySec=1s\nPersistent=true\n" in timer
     assert "AccuracySec" not in schedule.systemd_units(schedule.parse(
         "jobs:\n  watch:\n    every: minute\n    run: mand watch --once\n"))["mandately-watch.timer"]
 
 
-def test_a_percent_sign_in_a_command_is_escaped_for_cron_and_systemd():
+def test_a_percent_sign_in_a_command_is_escaped_for_systemd():
     jobs = schedule.parse("jobs:\n  r:\n    every: day\n    run: mand report --since 2026-11-16%\n")
-    assert r"--since 2026-11-16\%" in schedule.crontab(jobs)
     assert "ExecStart=%h/.local/bin/mand report --since 2026-11-16%%\n" in schedule.systemd_units(jobs)[
         "mandately-r.service"]
 
 
-def test_the_default_schedule_renders_as_pinned_for_cron_and_systemd():
+def test_the_default_schedule_renders_as_pinned_for_systemd():
     jobs = schedule.load(PACK)
-    assert schedule.crontab(jobs) == CRONTAB
     assert "".join(f"# {n}\n{t}" for n, t in schedule.systemd_units(jobs).items()) == UNITS
 
 
@@ -522,17 +473,12 @@ def test_the_install_guide_starts_and_stops_the_schedule_with_one_command_each()
     assert "cat > ~/.config/systemd/user" not in guide and "crontab -e" not in guide
 
 
-def test_a_command_of_the_teams_own_parses_and_runs_as_written_in_cron_and_systemd():
+def test_a_command_of_the_teams_own_parses_and_runs_as_written_in_systemd():
     jobs = schedule.parse("jobs:\n  hygiene:\n    every: hour\n    run: python3 scripts/hygiene.py --act\n"
                           "  nightly:\n    every: day\n    at: \"05:15\"\n    run: scripts/nightly.sh 'a b' 10%\n"
                           "  watch:\n    every: minute\n    run: mand watch --once\n")
     assert [(j.name, j.runnable, schedule.is_mand(j.run)) for j in jobs] == [
         ("hygiene", True, False), ("nightly", True, False), ("watch", True, True)]
-    tab = schedule.crontab(jobs)
-    assert ("0 * * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && python3 "
-            "scripts/hygiene.py --act\n") in tab
-    assert "15 5 * * * cd $HOME/src/your-repo && set -a && . $HOME/.config/mandately/env && scripts/nightly.sh 'a b' 10\\%\n" in tab
-    assert "&& $HOME/.local/bin/mand watch --once\n" in tab                  # a `mand` job is as it was
     units = schedule.systemd_units(jobs)
     assert "ExecStart=/usr/bin/env python3 scripts/hygiene.py --act\n" in units["mandately-hygiene.service"]
     assert "ExecStart=/usr/bin/env scripts/nightly.sh 'a b' 10%%\n" in units["mandately-nightly.service"]

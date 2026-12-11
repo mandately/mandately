@@ -37,6 +37,7 @@ some waits reads the rows whose verdict it names (selection `only`). The facts (
                         people.yml, an agent, a day still to come, ISO or in prose), once every one of them closed. For
                         a reader that names the work it reads the wait for (`mine`), those count as closed: a request
                         whose `Waits on:` names its own item holds nothing for that item (core.timeouts `waits_above`).
+                        So does the work itself and every issue above it, which stay open while it is (`on_itself`).
     ended_undone        (merge) its issue ended in a terminal state that is not done.
     land_after_to_come  (merge) its `land_after` mark's day is still to come.
 
@@ -74,7 +75,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from mandately.core import checks, engine, reads, selection
+from mandately.core import checks, engine, plans, reads, selection
 from mandately.core.ledger import Ledger, Row
 from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.policy import PolicySet
@@ -103,12 +104,45 @@ def after_left(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = fr
     each open one and, for work that waits for their code (`for_code`), each closed one whose merged code is not live
     yet (`code_met`). Before STK-4305 only the open ones: an issue closes at its merge, before any deploy, so a row of
     `[after_open, mark.after_kind is code, not after_live]` held nothing past the merge (STK-4280)."""
-    up = {r.removeprefix("board:").upper() for r in engine.lineage(row.id, row.data.get("parent"), ledger)}
+    up = lineage(row, ledger)
     keys = dict.fromkeys(k for k in checks.ISSUE.findall(checks.after_of(row, policy).upper())
                          if k not in up and k not in mine)
     code = for_code(row, policy)
     return [k for k in keys if (r := ledger.get(f"board:{k}")) is not None and
             (r.closed is None or code and code_met(k, ledger) is None)]
+
+
+def lineage(row: Row, ledger: Ledger) -> set[str]:
+    """The work's own lineage as upper-case keys: itself and the issues above it, which stay open while it is."""
+    return {r.removeprefix("board:").upper() for r in engine.lineage(row.id, row.data.get("parent"), ledger)}
+
+
+def on_itself(row: Row, policy: PolicySet, ledger: Ledger, words: str | None = None) -> list[str]:
+    """The issues of the work's own lineage (`lineage`) its `after` names, or its person's wait with no reason of its
+    own (`reason`): each stays open while the work is, so a wait on it never ends, and `after_left` and `named_closed`
+    read it as nothing, for dispatch and the WIP slots alike. `words`: a wait about to be written, read in place of the
+    marks (core.heals `_wait` refuses it, core.intake `_wait_above` says so). New (STK-5240): STK-5216's `after` named
+    its parent STK-5214, the Doctor's wait on it held it, STK-5214 gave its slot up, and both stood still five hours;
+    the control plane dropped only an `after` on its own lineage (cp/intake.py:84-86).
+    Its marks' `after` on its parent request planned onto itself is none (`own_request`): core.dispatch `_after_met`
+    holds the item until that request's own build lands, as the control plane's `own_work` held the request
+    (cp/closing.py:144-155), so the wait ends. STK-5390 (`after: STK-5169`, `after_kind: code`) was told to take out
+    the wait that kept it from starting before STK-5169's contract was live (STK-5391)."""
+    person, up = person_words(row, policy) if words is None else words, lineage(row, ledger)
+    after = "" if words is not None else checks.after_of(row, policy)
+    own = own_request(row, ledger) if after else None
+    said = [*(k for k in checks.ISSUE.findall(after.upper()) if k != own),
+            *checks.ISSUE.findall(("" if reason(person, policy) else person).upper())]
+    return [k for k in dict.fromkeys(said) if k in up]
+
+
+def own_request(row: Row, ledger: Ledger) -> str | None:
+    """The upper-case key of the work's parent request when that request's plan names the request itself (core.plans
+    `self_planned_at`): an item's `after` on it waits for that request's own land, which core.dispatch `_after_met`
+    reads, and ends. None for any other parent."""
+    parent = row.data.get("parent")
+    req = reads.look(ledger, f"board:{parent}") if parent else None      # read for its plan alone, as `lineage` does
+    return str(parent).upper() if req is not None and plans.self_planned_at(req, ledger) is not None else None
 
 
 def _after(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset) -> str | None:
@@ -298,7 +332,8 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
             "above_waits": lambda: _above(row, policy, ledger, today, names),
             "released_since_park": lambda: _answered(row, ledger),
             "released_since_wait": lambda: _answered(row, ledger),
-            "named_closed": lambda: _ended(person_words(row, policy), policy, ledger, mine, today),
+            "named_closed": lambda: _ended(person_words(row, policy), policy, ledger, mine | lineage(row, ledger),
+                                           today),
             "ended_undone": ended,
             "land_after_to_come": land_after}
 

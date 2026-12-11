@@ -27,6 +27,9 @@ section of `.mandately/connections.yml`, in a pull request like any other change
 - With every write of the board on, Multica writes a project's `## Outcomes` block once a person changed its outcome
   list or zoom on your stack's Projects page, or moved it on to its next stage there (`project_block`,
   `set_project_block`). It replaces only that block, and keeps the rest of the project's description as written.
+- With every write of the board on, Multica puts a request whose filing lacked a project in the one the Planner's
+  draft names (`set_project`). It sets a missing playbook and impact class from the same draft (`set_metadata`), and
+  keeps any value already set.
 - Multica reads your agents' runs from each agent's own list, every pass, because a run starts and ends without
   changing its issue. It reads the agents Multica lists for the account, and a workspace admin is listed every agent. Each pass also asks for the end of every run the ledger still holds open (`run_ends`). An end
   one pass missed is then recorded by the next. A board with `runs` gives the same event `events` gives for that end,
@@ -180,7 +183,7 @@ what a board can do.
   `workspace`, `server`, `truncated`, and the reads `statuses`, `estimate` and `usage`. Subclass `Board` and you have
   each default; set the ones your board knows.
 - **Its capabilities.** Each is a small set of methods your board offers whole or leaves out whole. Name the ones it
-  offers in `capabilities`, as Multica does with all six:
+  offers in `capabilities`, as Multica does with all seven:
 
 | capability | what Mandately does with it | methods |
 |---|---|---|
@@ -190,11 +193,13 @@ what a board can do.
 | `inbox` | keeps each person's board Inbox in step with the ledger | `with_token`, `inbox`, `archive`, `subscribers`, `unsubscribe`, `unassign` |
 | `agents` | pushes your agent files, skills, repositories and Mandately's server to your board's agents, and lends seats | `agents`, `update_agent`, `create_agent`, `runtimes`, `skills`, `put_skill`, `repositories`, `add_repositories`, `mcp_servers`, `add_mcp_server`, `agent_mcp_servers`, `give_mcp_server` |
 | `stream` | starts the watch's pass within seconds of a change on your board, and counts the changes the stream missed (`push_missed`); the pass still reads `events` from its cursor | `stream` |
+| `set_project` | puts a request whose filing lacked a project in the one the Planner's draft names | `set_project` |
 
 Each method's docstring in `base.py` says what it gives and what it raises. Mandately asks `offers(board,
 "runs")` before it calls a method of a capability, and leaves that work undone on a board without it: a board without
-`issues` gets each ask as a comment, on one without `runs` Mandately starts no agent's run, and one without `stream`
-is read at the watch's cadence alone.
+`issues` gets each ask as a comment, on one without `runs` Mandately starts no agent's run, one without `stream`
+is read at the watch's cadence alone, and on one without `set_project` the Planner's run puts a request in its
+project itself.
 
 ### The forge contract
 
@@ -233,6 +238,7 @@ A forge is one contract too, `Forge` in `base.py`, in the same three parts.
 | `deployment_run` | links a deployment to the run that made it | `deployment_run` |
 | `rollback` | starts your own rollback on a `rollback` | `rollback` |
 | `last_deploys` | learns what each repository last shipped, when the watch starts | `last_deploys` |
+| `past_reverts` | reads each repository's reverts of the 30 days before the watch's window back, once | `past_reverts` |
 | `same_as_base` | leaves out of the merge check the files main already holds as they are | `same_as_base` |
 | `sizes` | holds a change whose files are larger than `max_blob` | `sizes` |
 | `patches` | reads the diff of a file the forge listed without one, to check a consent's keys | `patches` |
@@ -342,7 +348,10 @@ in the section, one or a list, and passes them to the reading on its first pass 
 
 ### Write another spend source
 
-1. Implement `Spend` from `base.py`: `name`, `budgets`, `usage(since, until)` and `set_limit(key, amount)`.
+1. Implement `Spend` from `base.py`: `name`, `budgets`, `usage(since, until)` and `set_limit(key, amount)`. Subclass
+   `usage.Source` for the parts every source shares. Its `_source` checks `budgets` and keeps the clock. `_key` and
+   `_hosted` read the token beside its server. `usage.words` names each key, and `_one_each` refuses a budget that
+   names a word two keys share. `_limit_key` comes before a limit is set, and `_pages` and `_read` page a list.
 2. Return one `Bill` per key and period, with the period the provider can say, in its own currency. A provider that
    reports days sets `period = "day"` on the class and gives one bill per key and UTC day, from its midnight; the
    budget's month is the sum of its days. A provider with running totals only gives the month so far. A later read of
@@ -353,7 +362,8 @@ in the section, one or a list, and passes them to the reading on its first pass 
 4. In `set_limit`, call `base.refuse(self, "spend")` first, which raises `base.WritesOff` until `writes: true`, and
    raise `ValueError`, before any write, for a key the
    provider does not have. Set the limit to start again each UTC month, and return the limit the provider now holds.
-   A provider with no spending limit sets `limits = False` on the class: its `set_limit` raises `NotImplementedError`,
+   A provider with no spending limit sets `limits = False` and `no_limit`, the reason, on the class: its `set_limit`
+   (`usage.Source`'s) raises `NotImplementedError`,
    its bills carry no `limit`, and Mandately never asks it to set one. A provider that holds whole amounts only sets
    `limit_step` (Portkey: 1) and sets the step at or below the amount asked, never above it.
 5. Name the class in `ADAPTER` and the keys of its own in `SETTINGS`. Read the token from the environment, paired with
@@ -522,7 +532,8 @@ The short way is a cloud account's machines:
    one.
 4. Call `base.refuse(self, "cloud")` first in `make`, `stop`, `start` and `delete`, which raises `base.WritesOff` until
    writes are on. Raise `base.NotAllowed` for a refusal or an
-   account limit. A capacity refusal moves on to the next size or place you were given.
+   account limit (`machines.not_allowed`). A capacity refusal moves on to the next size or place you were given
+   (`machines.first_free` does both in `make`).
 5. Wrap it in `machines.MachineCloud`, name that class in `ADAPTER` and its settings in `SETTINGS`. Name each variable
    its credentials are read from in `NEEDS`, with `machines.BOX_KEY`, as `hetzner.py` does.
 6. Test against recorded responses, never a live account. `tests/test_clouds.py` shows a stand-in for each of the

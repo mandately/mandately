@@ -128,7 +128,9 @@ def test_its_own_parent_is_dropped_and_never_waited_on(pol):
     a_pass(pol, led, board, 5, first=True)
     board.said(close("WX-1", 6, "a6"))
     assert a_pass(pol, led, board, 10).lifted == 1
-    assert [w[0] for w in board.woken] == ["WX-5"] and lifts(led, "WX-6") == []    # WX-6 waits on its parent alone
+    assert [w[:2] for w in board.woken] == [("WX-5", AGENT.id), ("WX-5", CONDUCTOR.id), ("WX-6", CONDUCTOR.id)]
+    assert lifts(led, "WX-6") == []         # WX-6 waits on its parent alone; `stuck` tells the Conductor (STK-5240)
+    assert all("its wait names WX-4, itself or work above it" in w[2] for w in board.woken[1:])
     [t] = lifts(led, "WX-5")
     assert "Its `after` also named WX-4, its own lineage, which stays open while it is." in t.reason
 

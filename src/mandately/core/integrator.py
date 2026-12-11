@@ -46,6 +46,9 @@ head (STK-2985), what the control plane's `cp/steps/land.py` restack did for a c
   otherwise it waits for a new review. A conflict over any other file goes to the builder, with those files named.
   The control plane's pick skipped a commit that only echoed main (tools/land.py:262-266, `echoes_main` :150-159),
   and a conflict in its restack went to its Integrator (:442-494); the merge over the copies is new.
+  A change whose box check runs on its merge with the base (core.minter, `cloud.merged`) can conflict before its
+  merge check passes: that check waits on the box, so the forge never refuses it. The Minter's first try then opens
+  the same recovery job for that head (`recover`, STK-5233), under the same mark, so none opens here again.
 A change whose merge check passed and none of whose required checks started (each `expected`: GitHub runs a pull
 request's checks on its merge with the base, so a change in conflict gets none), while the forge started no run of its
 checks there (`Forge.started`, read last: a required check that sums the others up, a job that needs every lane, reports
@@ -1301,10 +1304,36 @@ def _by_hand(c: dict, names: list[str], run: int, err: Unpermitted, policy: Poli
     return permits.row_id(issue, key) if asked else None
 
 
+def recover(ref: str, sha: str, issue: str, files: list[str], board, policy: PolicySet, ledger: Ledger,
+            register: list[Role], now: datetime) -> tuple[bool, list[str]]:
+    """Change `ref`'s box check cannot set up at head `sha` because it does not merge onto its base (core.minter
+    `Conflicted`): its merge check waits on that box, so the forge never refuses a merge and `_update` never runs.
+    The same recovery job a refused merge in conflict gets (`_recover`, the mark `recovery:<ref>`), for `issue`, once
+    for the head, so the Integrator opens no second one there. A person's own change stays theirs (`person_of`, as
+    `_update` leaves it): nobody is woken. (whether a job stands for this head, the lines of a request the board
+    refused, tried again on the next pass). New: the control plane stopped a box at a branch that did not merge onto
+    main and never retried it (tools/boxminter.py:2291-2298, CONFLICT_EXPIRE :1311), and its land PR's conflict went to
+    the Integrator's restack through the gate's conflict note (:1299-1300); here the Minter hands it to this job."""
+    if ledger.marks(RECOVERY + ref).get(RECOVERY + ref) == sha:
+        return True, []
+    row = ledger.get(f"git:{ref}")
+    data = row.data if row is not None else {}
+    if person_of(data.get("author"), policy) is not None:
+        return False, []
+    res = Result()
+    c = {"ref": ref, "sha": sha, "issue": issue, "repo": data.get("repo"), "number": data.get("number")}
+    _recover(c, files, board, policy, ledger, register, now, res, BOX_SAID, box=True)
+    return ledger.marks(RECOVERY + ref).get(RECOVERY + ref) == sha, res.failed
+
+
+BOX_SAID = "Its box check could not set up, because it does not merge onto its base"
+
+
 def _recover(c: dict, files: list[str], board, policy: PolicySet, ledger: Ledger, register: list[Role],
-             now: datetime, res: Result, said: str = "") -> bool:
+             now: datetime, res: Result, said: str = "", box: bool = False) -> bool:
     """Change `c` conflicts with its base: wake the agent of a role that may build on its issue, once for its head,
-    naming the files changed on both sides and the issue's consent. False when there is no issue or no such agent."""
+    naming the files changed on both sides and the issue's consent. False when there is no issue or no such agent.
+    `box`: found by its box check's setup (`recover`), before its merge check passed."""
     ref, sha = c["ref"], c["sha"]
     issue = c.get("issue") if c.get("issue_from", "title") in NAMES_ISSUE else None
     wakes = offers(board, "runs")       # the watch gives the board only where the gate writes (core.writing)
@@ -1320,7 +1349,7 @@ def _recover(c: dict, files: list[str], board, policy: PolicySet, ledger: Ledger
     bounds = engine.consent_of(issue, policy, ledger)
     scope = [f"{r}:{p}" for r, p in bounds.scope] if bounds is not None and bounds.scope is not None else None
     try:
-        board.wake(issue, agent.id, recovery_text(ref, sha, issue, files, scope))
+        board.wake(issue, agent.id, recovery_text(ref, sha, issue, files, scope, box))
     except NotImplementedError:
         return True                             # this board cannot: it waits
     except Exception as err:  # noqa: BLE001 - a request the board refused is tried again on the next pass
@@ -1389,14 +1418,18 @@ def no_run_text(ref: str, sha: str, after: int, who: str | None) -> str:
             f"{start}")
 
 
-def recovery_text(ref: str, sha: str, issue: str, files: list[str], scope: list[str] | None) -> str:
-    """What the agent of a role that may build hears about a change in conflict with its base."""
+def recovery_text(ref: str, sha: str, issue: str, files: list[str], scope: list[str] | None,
+                  box: bool = False) -> str:
+    """What the agent of a role that may build hears about a change in conflict with its base. `box`: its box check
+    found it, and its merge check waits on that box."""
     both = ("Changed on both sides since it left its base: " + ", ".join(f"`{f}`" for f in files) + "."
             if files else "The forge named no file changed on both sides.")
     bounds = (f"Stay within the consent of {issue}: " + ", ".join(f"`{p}`" for p in scope) + "."
               if scope else f"The consent of {issue} binds no paths: change only what the conflict needs.")
-    return (f"{ref} conflicts with its base branch at `{sha}`. Its merge check passed at this commit, and the forge "
-            "cannot bring it up to date on its own.\n"
+    why = ("Its box check cannot set up at this commit, because it does not merge onto its base, and its merge check "
+           "waits on that box." if box else
+           "Its merge check passed at this commit, and the forge cannot bring it up to date on its own.")
+    return (f"{ref} conflicts with its base branch at `{sha}`. {why}\n"
             f"{both}\n"
             f"Resolve the conflict on its branch. {bounds} Write no new feature: a change that needs more goes back "
             "to its issue.\n"

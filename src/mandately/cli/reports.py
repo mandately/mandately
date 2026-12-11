@@ -14,9 +14,10 @@ baseline, read from the ledger the watch writes and counted by core.metrics alon
   the three of `HEADLINE` are marked; a number a constant of core.metrics bounds (`OWN_DEFAULTS`: oversight hours, its
   caps in `OVERSIGHT_CAPS`) names it as Mandately's own default with the caps in words (`own_default`, `caps`);
 - baseline: whether one is recorded, when (its file's time) and over what window (`based`), and Measure again: a
-  person's Run now on the schedule's baseline job (`baseline_job`, the job with `unless: recorded`), whose Run now
-  measures again and replaces the recorded baseline (core.schedule `Job.asked_run`, STK-4550), with the Run now that
-  waits, the run going and the last one a Run now made, who asked and how it ended (`again_now`, from marks alone);
+  person's Run now on the schedule's baseline job (core.report_reads `baseline_job`, the job with `unless: recorded`),
+  whose Run now measures again and replaces the recorded baseline (core.schedule `Job.asked_run`, STK-4550), with the
+  Run now that waits, the run going and the last one a Run now made, who asked and how it ended (`again_now`, from marks
+  alone);
 - merged: merged changes in each of the last four weeks up to the one shown, beside the baseline's per week;
 - flow: the median hours in each state (core.metrics `flow`), in lifecycle.yml's order, and the work in progress; and
   `rows`, the same beside last week and the baseline's window as `mand report` says them (cli/common `flow_cell`);
@@ -32,10 +33,10 @@ baseline, read from the ledger the watch writes and counted by core.metrics alon
 - grafana: the stack's dashboard that draws each part (deploy/grafana), linked where the stack knows Grafana's address;
   dashboards: the six, each with the part of the app that draws the same numbers (`DASHBOARDS`);
 - slicing: the five filters (core.metrics `FACTS`), each with the values the week's requests hold as core.metrics
-  `sliced` reads them (`options`); with one chosen (`by`, a core.metrics `Slice`), every read above counts only the
-  slice's rows (`measure`, `flow`, `verdicts`, `dora`). The baseline and the report sections are not sliced by
-  core.metrics: while a filter is on they say so ("whole team, not sliced"), each with its rule, and the baseline's
-  numbers are not shown beside the slice's;
+  `sliced` reads them (core.report_reads `options`); with one chosen (`by`, a core.metrics `Slice`), every read above
+  counts only the slice's rows (`measure`, `flow`, `verdicts`, `dora`). The baseline and the report sections are not
+  sliced by core.metrics: while a filter is on they say so ("whole team, not sliced"), each with its rule, and the
+  baseline's numbers are not shown beside the slice's;
 - idle: the minutes idle with work waiting, and held by each reason a person set, per day of the week and per agent
   (core.idle, `idle_week`, STK-4545), never sliced;
 - issue_age: drawn switched off (cli/admin.py NOT_BUILT): issue age and burn-up are the parity table's gap.
@@ -57,7 +58,7 @@ it reads the baseline from the watch's state folder, so its `reports_srv` (tests
 `state=` to `serve_team`, which the shared `scenario` fixture does not. It is read with the baseline file's time and
 the page's copy of schedule.yml (`kept_with`: the rules' version holds neither), so a baseline measured again is read
 at once, never after `reads.MAX_AGE`, and Measure again's marks
-(`again_now`) are read on top of the stored read, so a person's Run now and the run it makes show at once. Its five filters pass `by` to `measure`, `flow`, `verdicts` and `dora`; their options (`options`) read each
+(`again_now`) are read on top of the stored read, so a person's Run now and the run it makes show at once. Its five filters pass `by` to `measure`, `flow`, `verdicts` and `dora`; their options (core.report_reads `options`) read each
 request's fact as core.metrics `sliced` does, which offers no list of them, so tests/test_reads.py holds every option to
 `sliced`. The baseline (`rebase`) and the report sections are not sliced, so with a filter on they say "whole team, not
 sliced".
@@ -70,10 +71,9 @@ from http import HTTPStatus
 from pathlib import Path
 
 from mandately.cli import dashboards, page
-from mandately.cli import overview as overview_cli
 from mandately.cli.common import (DELIVERY, _fmt, _span, _unit, _week, _window, delivery_notes, flow_cell,
                                   times_on, training_state)
-from mandately.core import control, metrics
+from mandately.core import control, metrics, overview_reads, report_reads
 from mandately.core.ledger import Ledger
 from mandately.core.policy import PolicySet
 from mandately.core import lines as core_lines
@@ -130,8 +130,7 @@ OUTCOME_TITLE = "By the outcome layer's rules"           # as `mand headline` an
 MEASURE_AGAIN = "measure-again"
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 def caps() -> dict:
@@ -181,19 +180,6 @@ def parse_by(spec: str | None) -> metrics.Slice | None:
 def by_key(by: metrics.Slice | None) -> str | None:
     """A slice as a request names it (`class:C`, `project:` for None): the inverse of `parse_by`."""
     return None if by is None else f"{by.fact}:{by.value or ''}"
-
-
-def baseline_job(folder: Path | None) -> str | None:
-    """The schedule's baseline job, as the page's copy of schedule.yml names it: the runnable job with `unless:
-    recorded`, whose Run now measures again; None where the schedule has none or does not read."""
-    if folder is None:
-        return None
-    from mandately.core import schedule
-    try:
-        jobs = schedule.load(folder)
-    except Exception:  # noqa: BLE001 - a schedule that does not read has no baseline job here; Loops names its mistake
-        return None
-    return next((j.name for j in jobs if j.runnable and j.unless == "recorded"), None)
 
 
 def based(state: Path | None, raw: dict | None, bw: tuple[datetime, datetime] | None, job: str | None = None) -> dict:
@@ -256,15 +242,15 @@ def data(policy: PolicySet, ledger: Ledger, state: Path | None, now: datetime, w
     """Everything Reports shows (above) for the ISO week `week` (None: this week so far), from the snapshot `ledger`;
     `state` the watch's state folder, where the baseline is, `control_issue` where `watch` is said, `by` the slice
     every core.metrics read counts (None: the whole team, as before the filters) and `job` the schedule's baseline job
-    (`baseline_job`), which Measure again asks to run now."""
+    (core.report_reads `baseline_job`), which Measure again asks to run now."""
     since, until, label = _week(week, False, now)
     ps, pu = since - timedelta(days=7), since
     seen, seen_last = metrics.recorded(ledger, since, until), metrics.recorded(ledger, ps, pu)
-    raw = overview_cli.baseline(state)
+    raw = report_reads.baseline(state)
     bw = _window(raw)
     this = metrics.measure(policy, ledger, since, until, by)
     last = metrics.measure(policy, ledger, ps, pu, by) if seen_last else None
-    deploys = overview_cli.ships_measured(ledger)          # the ledger holds a deploy, in the slice or not
+    deploys = overview_reads.ships_measured(ledger)          # the ledger holds a deploy, in the slice or not
     base, base_delivery = metrics.rebase(policy, ledger, raw, bw, deploys)
     if by is not None:                                     # the baseline is the whole team's: never beside a slice
         base, base_delivery = None, None
@@ -297,21 +283,21 @@ def data(policy: PolicySet, ledger: Ledger, state: Path | None, now: datetime, w
 
 def idle_week(ledger: Ledger, since: datetime, until: datetime) -> dict:
     """The minutes idle with work waiting, and held by each reason a person set or a limit, per day of the week shown
-    and per agent (core.idle, as Overview reads today's: cli/overview.py `idle_day`), the days with a measure only. Whole
+    and per agent (core.idle, as Overview reads today's: core.overview_reads `idle_day`), the days with a measure only. Whole
     team: a slice does not cut it."""
     from mandately.core import idle
     days = [d for d in idle.days(ledger)
             if since.date().isoformat() <= d and datetime.fromisoformat(f"{d}T00:00:00+00:00") < until]
-    return {"days": [{"day": d, "agents": overview_cli.idle_day(ledger, d)} for d in days],
+    return {"days": [{"day": d, "agents": overview_reads.idle_day(ledger, d)} for d in days],
             "rule": rule("core/idle.py", "record")}
 
 
 def slicing(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: metrics.Slice | None,
             based: bool) -> dict:
-    """The five filters (core.metrics FACTS), each with the values the requests the week touched hold (`options`),
-    the one chosen (`by`, as `by_key` names it), and while one is on what it does not cover: the baseline (when one is
-    recorded) and the report sections, each the whole team's, with its rule."""
-    found = options(policy, ledger, since, until)
+    """The five filters (core.metrics FACTS), each with the values the requests the week touched hold (core.report_reads
+    `options`), the one chosen (`by`, as `by_key` names it), and while one is on what it does not cover: the baseline
+    (when one is recorded) and the report sections, each the whole team's, with its rule."""
+    found = report_reads.options(policy, ledger, since, until)
     names = core_names.names(policy, ledger)
     label = lambda fact, v: names.get(policy.person(v)) or v if fact == "agent" else v        # noqa: E731
     chosen = None if by is None else {"fact": by.fact, "value": by.value, "key": by_key(by),
@@ -323,45 +309,6 @@ def slicing(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
                        "none": by_key(metrics.Slice(f, None))} for f in metrics.FACTS],
             "by": chosen, "rule": rule(METRICS, "sliced"),
             "baseline": {"says": NOT_SLICED, "rule": rule(METRICS, "rebase")} if by is not None and based else None}
-
-
-def options(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime) -> dict[str, list[str]]:
-    """Each fact's values among the requests with a transition in [since, until), sorted, read as core.metrics `sliced`
-    reads a request's fact (its own, else the nearest issue's above it; kind through core.outcomes `kind_of`, playbook
-    through core.zoom `playbook_of`, agent from the counted runs on the issue). A request with no value is in the
-    "None" slice, which the page offers on every filter: it is no option here. tests/test_reads.py holds each option to
-    `sliced` itself, so the two never read a fact apart."""
-    from mandately.core import outcomes, zoom
-    from mandately.core.playbooks import NOT_TYPED
-    requests = {r.id: r for r in ledger.rows(kind="request")}
-    touched = [requests[rid] for rid, ts in metrics._by_row(ledger).items()
-               if rid in requests and any(since <= t.at < until for t in ts)]
-    ran: dict[str, set[str]] = {}
-    for r in metrics.counted_runs(ledger):
-        if r.data.get("agent"):
-            ran.setdefault(metrics.run_issue(r), set()).add(str(r.data["agent"]))
-
-    def above(row):
-        seen: set[str] = set()
-        while row is not None and row.id not in seen:
-            seen.add(row.id)
-            yield row
-            parent = row.data.get("parent")
-            row = requests.get(f"board:{str(parent).upper()}") if parent else None
-
-    def first(row, field) -> str | None:
-        return next((str(field(r)) for r in above(row) if field(r)), None)
-
-    out: dict[str, set[str]] = {f: set() for f in metrics.FACTS}
-    for row in touched:
-        kind = outcomes.kind_of(row, ledger)
-        book = zoom.playbook_of(row, policy, ledger)
-        out["project"].add(first(row, lambda r: r.data.get("project")))
-        out["class"].add(first(row, lambda r: r.impact))
-        out["kind"].add(None if kind == NOT_TYPED else kind)
-        out["playbook"].add(book.name if book else None)
-        out["agent"] |= ran.get(row.id.removeprefix("board:").upper(), set())
-    return {f: sorted(v for v in vs if v is not None) for f, vs in out.items()}
 
 
 def weeks(now: datetime) -> list[dict]:
@@ -440,9 +387,8 @@ def flow(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
     p = metrics.flow(policy, ledger, *previous, by=by) if previous else None
     b = metrics.flow(policy, ledger, *bw) if bw else None
     med, n = f["time_in_state_median_h"], f["time_in_state_n"]
-    order = [s for s in policy.states if s in med] + [s for s in med if s not in policy.states]
-    seen = {*med, *((p or {}).get("time_in_state_median_h") or {}), *((b or {}).get("time_in_state_median_h") or {})}
-    every = [s for s in policy.states if s in seen] + sorted(seen - set(policy.states))
+    order, every = report_reads.state_order(policy, med, (p or {}).get("time_in_state_median_h"),
+                                            (b or {}).get("time_in_state_median_h"))
     rows = [{"key": "wip", "label": "Work in progress at the end", "text": str(f["wip_at_end"]),
              "last": (str(p["wip_at_end"]) if p else "not measured") if previous else None,
              "baseline": str(b["wip_at_end"]) if b else None}]
@@ -573,7 +519,7 @@ def kept(pg, policy: PolicySet, week: str | None = None, by: metrics.Slice | Non
     """Reports as the page keeps it (core.reads), with the control issue: this week unsliced is read again after each
     pass; another week or a slice is kept once asked for."""
     def compute(snap, now):
-        return data(policy, snap, pg.state, now, week, pg.control(snap), by, baseline_job(pg.folder))
+        return data(policy, snap, pg.state, now, week, pg.control(snap), by, report_reads.baseline_job(pg.folder))
     key = "reports" + (f":{week}" if week else "") + (f"|by={by_key(by)}" if by else "")
     return key, compute
 

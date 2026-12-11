@@ -127,6 +127,20 @@ def test_each_capabilitys_writes_are_its_own_methods_and_conformance_calls_each_
     assert set(WRITES) == set(CAPABILITIES) == set(CALLS)
 
 
+def test_a_board_written_for_0_1_that_declares_issues_still_passes_and_offers_no_set_project():
+    """A connection a team wrote for 0.1.x declares `issues` with the methods it had then. `set_project`, which the
+    Planner's draft uses to put a request in its project (STK-5446), is a capability of its own, so that connection
+    still passes `check_board` after an upgrade, and Mandately leaves the project unset on it. A method added to
+    `issues` would fail every such connection: add a capability instead."""
+    assert methods("issues") == ("file_issue", "file_step", "set_metadata", "close_issue", "close_step", "move_issue",
+                                 "reopen", "set_description", "resolve_comment", "comment_files", "comment_images",
+                                 "reply")
+    old = offering("issues")
+    assert check_board(old, SINCE, UNTIL) == [] and not offers(old, "set_project")
+    assert methods("set_project") == ("set_project",) and check_board(offering("issues", "set_project"), SINCE,
+                                                                      UNTIL) == []
+
+
 def test_the_adoption_preview_keeps_every_write_of_the_contract():
     """The preview's board sends no write (core.adoption `Kept`): its list is the contract's, so a write added to a
     capability is kept too. Before STK-3621 its own list lacked `reopen`, `reply`, `create_agent`, `add_mcp_server` and
@@ -158,7 +172,7 @@ def test_an_unknown_capability_or_a_writes_that_is_no_bool_is_named():
     assert check_board(odd, SINCE, UNTIL) == [
         "`writes` is true or false, not 'yes'",
         "declares the capability 'teleport', which the Board contract has not: one of issues, projects, runs, inbox, "
-        "agents, stream"]
+        "agents, stream, set_project"]
     with pytest.raises(KeyError, match="teleport"):
         offers(Minimal(), "teleport")
 

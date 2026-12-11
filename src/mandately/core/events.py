@@ -42,7 +42,8 @@ RUN_KINDS = (
 STEP_KINDS = (
     "step.opened",      # data: step_id, request, person (whose step it is), what, command, expected, reply, filed_by
     "step.closed",      # data: step_id, request, result (ok, failed, cancelled)
-)   # and core.steps `UNMATCHED`, the reply word without the text `expect` names: recorded, and the step stays open
+)   # and core.steps `UNMATCHED`, the reply word without the text `expect` names: recorded, and the step stays open;
+#   and core.steps `PERSON`, its person set on the board since: its row names them, and the step stays where it is
 ACTOR_TYPES = ("person", "agent", "bot")
 
 

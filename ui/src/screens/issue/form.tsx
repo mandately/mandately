@@ -15,8 +15,7 @@
 // `[data-confirm]`, `[data-confirm-q]`, `[data-edit]`, `[data-confirm-waits]`, `[data-confirm-error]`, `[data-draft-word]`,
 // `[data-draft-refused]`.
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Confirm } from "@/kit/confirm";
+import { Confirm, useAsk } from "@/kit/confirm";
 import { Button, Checkbox, Input, NativeSelect, Segmented } from "@/kit/controls";
 import { Meter } from "@/kit/figures";
 import { Card, Chip, Hint, Label, Row, Said, Status } from "@/kit/parts";
@@ -171,30 +170,19 @@ const KIND_Q = "Is it a feature, a defect, a risk or debt?";
 
 function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; done: () => void }) {
   const { d, again } = useIssue();
-  const client = useQueryClient();
   const i = d.issue, f = d.form, r = d.rules, may = f.may_release;
   const [st, setSt] = React.useState<FormState>(() => {
     const kept = FORMS.get(d.key) || { editing: false, add: "", v: { playbook: dr.playbook, class: dr.class, kind: dr.kind,
       scope: dr.scope.slice(), keys: dr.keys.slice(), lines: dr.lines.map((l) => l.slice() as [string, string]) } };
     return editAsked ? { ...kept, editing: true } : kept;
   });
-  const [asking, setAsking] = React.useState(false);
   const top = React.useRef<HTMLParagraphElement>(null);
   const v = st.v;
   const plain = (book: string) => (f.playbooks.find((b) => b.name === book) || {}).kind || null;
   const cls = f.classes.find((c) => c.key === v.class) || { key: v.class, name: v.class, needs: [] };
   const kindNow = plain(v.playbook) || v.kind;      // a plain kind shows; the one picked stays for a later playbook
-  const confirm = useMutation({
-    mutationFn: () => api("/api/confirm", { issue: d.key, playbook: v.playbook, class: v.class, kind: kindNow, scope: v.scope, keys: v.keys, lines: v.lines }),
-    meta: { inPlace: true },
-    onSuccess: () => {
-      FORMS.delete(d.key);
-      setAsking(false);
-      void client.invalidateQueries({ queryKey: ["/api/words"] });
-      again();
-    },
-    onError: () => setAsking(false),
-  });
+  const { m: confirm, ask } = useAsk(() => api("/api/confirm", { issue: d.key, playbook: v.playbook, class: v.class, kind: kindNow,
+    scope: v.scope, keys: v.keys, lines: v.lines }), () => { FORMS.delete(d.key); again(); }, ["/api/words"]);
   const keep = (next: FormState) => { FORMS.set(d.key, next); setSt(next); };
   const set = (k: keyof Values, x: Values[keyof Values], editing = st.editing) => { keep({ ...st, editing, v: { ...st.v, [k]: x } }); confirm.reset(); };
   // Inbox's Edit: editing, then the form scrolled into view, and the address no longer asks for it
@@ -278,8 +266,7 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
         <Row data-form-acts="">
           <Confirm label="Confirm and release" tone="primary" yes="Confirm and release" title="Confirm and release"
             question={`Confirm the draft as ${d.key}'s consent and say release? Both are recorded on the ledger as you, and work starts within it on Mandately's next pass.`}
-            open={asking} onOpenChange={(o) => { setAsking(o); if (o) confirm.reset(); }} onYes={() => confirm.mutate()} busy={confirm.isPending}
-            buttonHooks={{ "data-confirm": "" }} askHooks={{ "data-confirm-q": "" }} />
+            {...ask} buttonHooks={{ "data-confirm": "" }} askHooks={{ "data-confirm-q": "" }} />
           <Button data-edit="" aria-pressed={st.editing} onClick={() => keep({ ...st, editing: !st.editing })}>{st.editing ? "Done editing" : "Edit"}</Button>
         </Row>
       )}

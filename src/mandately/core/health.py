@@ -38,8 +38,9 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   that still spent more than WORD_RUN_OUTPUT output tokens: the run read its brief instead of ending, so the wake hook
   (`mand wake`) is missing on the machine that runs the agents, or does not load there.
 - refused: units with a transition in the window that the rules refused (verdict `refuse`), each unit once. A word's
-  copies on the rows it was said for, and retention's erasure records, are not counted. A unit leaves once the same
-  rule went through on its row since (`proceed`, a copy said elsewhere included), or its row closed since.
+  copies on the rows it was said for, and retention's erasure records, are not counted, nor a land the git connection
+  may not push (core.lander `lander.unpermitted`): that is `unpushed_lands`, below, whose heal lands it. A unit leaves
+  once the same rule went through on its row since (`proceed`, a copy said elsewhere included), or its row closed since.
 - repeated_asks: issues asked the same question again while an earlier asking of it still stands: open `ask` rows by
   issue, word and question (`shape.what` and the change it waits on, `merges`), a timeout's included, more than one,
   most first; `at` is when the first was asked again. Asks that ask different things (a go per held change, two
@@ -108,7 +109,19 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   the rules' own wait, not a crack: STK-5037); asked_again,
   an open ask whose question a person answered before on the same issue (STK-4522), a time limit's and an incident's
   asks left out, which ask again by design (`_one_ask`); ask_issues, an ask and its own issue out of step past
-  SETTLE, the ask over and its issue open with no other ask on it (STK-4343), or the reverse; stale_steps, a
+  SETTLE, the ask over and its issue open with no other ask on it (STK-4343), or the reverse; stale_asks, an open
+  ask to a person whose reason ended past SETTLE: the work it is about closed after it was raised (core.asks
+  `closed_with_work`, here once it missed), the change it waits on (`merges`) merged or closed, the commit it asks a
+  person to land (core.lander's key) is carried by a change that is open or merged, or every place of a departure's
+  `ship` ask has nothing left to ship: each request its own train issue names was reverted, or shipped by a deploy of
+  that place's workflow (`_left_to_ship`); an ask of several places is left alone while the ledger cannot tell which
+  of them a request needs, so cd-prod shipping first never ends the eas-release train's ask. An ask whose own issue
+  closed is `ask_issues`', an answered one is over. Its facts give why, which the default pack's `close ask` heal says
+  as it ends the ask by rule (core.heals `_ended`), never with a person's word: STK-4613's ask to land e2a5c71 by hand
+  stood after #1824 carried it, and a `hold` given to clear it held the whole request (STK-4648). The control plane
+  ended a timeout ask whose rule no longer held, and a land's once its row closed, with a note saying why (cp/steps/
+  timeouts.py:736-829 `expire_asks`, `land_ask_over`); it had no answer for a commit carried elsewhere or a train with
+  nothing left; stale_steps, a
   person's step filed while its work was open and still
   open past SETTLE after it closed (STK-4484; a step filed after is a later check, STK-3364); failed_steps, an open
   step whose last run on its person's machine did not work, by the runner's word (core.steps FAILED, `failures`:
@@ -126,14 +139,27 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   (STK-4536), `slots` (STK-4507) and `held_admissions` above.
   The last two name what the owner did by hand on 2026-12-02, which the doctor may do under a grant (STK-4996):
   unpushed_lands, a passed commit of open work the git connection may not push (core.lander UNPERMITTED), whose land
-  a person was asked for (the control plane's App held `workflows: write` and pushed such a land itself,
-  tools/create_github_app.py:36); agents_differ, the agents on the board that differ from their files on main, as
-  lifecycle.yml's `agents_differ` row last read them (core.reactions DIFFER), else nothing (the control plane's
-  hygiene compared them each run and asked a person once an episode to push them, tools/hygiene.py:86, :203).
+  a person was asked for, counted here only and never also as `refused` (STK-5387; the control plane's App held
+  `workflows: write` and pushed such a land itself, tools/create_github_app.py:36); agents_differ, the agents on the
+  board that differ from their files on main, as lifecycle.yml's `agents_differ` row last read them (core.reactions
+  DIFFER), else nothing (the control plane's hygiene compared them each run and asked a person once an episode to push
+  them, tools/hygiene.py:86, :203).
   The rest port the control plane's checks that STK-2582 deleted with cp-invariants (its cp/steps/invariants.py at
   1f1b912d^, the line numbers below), each with what it does otherwise and why:
-  - after_ancestor, an `after` that names work above it, which `after_left` leaves out so it holds nothing
-    (:1045-1062 `after_ancestor`; cp/intake.py:84-86 dropped such an entry, as core.waits does).
+  - stuck, an open request or item that would not close if every wait it names ended (STK-5240), each with what
+    blocks it (`blocks`, in its facts, which the default pack's `stuck` heal tells the Conductor in the pass it is
+    kept): a wait or an `after` that names the work itself or work above it, open while it is, so it never ends
+    (core.waits `on_itself`, which reads it as nothing; its `after` half was the control plane's :1045-1062
+    `after_ancestor`, and cp/intake.py:84-86 dropped such an entry, as core.waits does), never an item's `after` on its
+    own request planned onto itself, which waits for that request's own land (core.dispatch `_after_met`, STK-5391);
+    work whose own change landed, whose close nothing holds (core.closing `settle`'s record, `data.held`, read as it
+    stands: a phase's exit rows took 3 s a row to read again) and no rule of core.closing reaches, from the end of its
+    quiet time (STK-5143 stood merged a day after it shipped, its plan itself and a cancelled duplicate), with what
+    core.closing `due` found (a missing pass only when no merged change carries one, `_own_change`); and
+    machine_held's work that nothing it names holds, which that finding named "No rule names what holds it." and no
+    heal read for 18.7 hours (`other_kinds`). Never a request held open for its
+    class's quiet days (core.repeats `held_quiet`), which core.repeats closes (STK-5303 was found from 12-09 while it
+    waited out its 7 days). New: the control plane had no check of whether open work could close.
   - unreleased_work, a request or an item nobody released (core.intake `released`) that an agent or the squad holds,
     or that nobody holds in the state the board's `todo` means, once quiet for SETTLE, unless a `draft` gave it to the
     Planner or it is a standing issue (:1116-1137 `todo_leak` with tools/release_guard.py:438-443, STK-938, and
@@ -291,7 +317,7 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   trigger that raised it and when, and the kinds of work it starts first and the classes that keep their place. `at`
   is when the first of them raised it.
 
-Callers format; `check` only reads. A new kind needs its line in core/lines.py `health_line` too: a kind it does
+Callers format; `check` only reads. A new kind needs its row in core/lines.py `HEALTH` too: a kind it does
 not know falls through to the isolation check's line, which fails on a finding with no time.
 
 `keep(policy, ledger, now)` keeps what `check` finds on the ledger, as finding rows (STK-4539), once in each pass of the
@@ -322,12 +348,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Sequence
 
-from mandately.core import (checks, control, cracks, ends, engine, incidents, intake, metrics, passes, proposals,
-                            push, queue, reactions, said, schedule, seats, selection, shift, shipper, spend,
-                            starts, steward, timeouts, waits)
+from mandately.core import (asks, checks, control, cracks, ends, engine, incidents, intake, metrics, passes,
+                            proposals, push, queue, reactions, said, schedule, seats, selection, shift, shipper, spend,
+                            stack_reads, starts, steward, timeouts, waits)
 from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row, Transition, forwarded
-from mandately.core.policy import PolicySet
+from mandately.core.lines import and_list
+from mandately.core.policy import RULES, PolicySet
 from mandately.core.reads import peek
 from mandately.core.review import unpassed as left_unpassed
 from mandately.core.roles import MANDATELY, Role
@@ -335,9 +362,9 @@ from mandately.evidence import chain
 
 KINDS = ("late", "failed_runs", "failed_jobs", "said", "unstarted", "loops", "word_runs", "refused", "repeated_asks", "unposted_asks",
          "strays", "held_admissions", "slots", "idle_with_work", "finished_open",
-         "cracks", "dated_after", "own_item_waits", "stale_waits", "dated_waits", "freed_waits", "after_ancestor",
+         "cracks", "dated_after", "own_item_waits", "stale_waits", "dated_waits", "freed_waits", "stuck",
          "unreleased_work", "twins", "standing_closed", "blocked_unasked", "machine_held", "asked_again", "ask_issues",
-         "stale_steps", "failed_steps", "idle_wakes", "unfound_passes", "untaken_words", "unpushed_lands",
+         "stale_asks", "stale_steps", "failed_steps", "idle_wakes", "unfound_passes", "untaken_words", "unpushed_lands",
          "agents_differ", "unclear",
          "stuck_projects", "ended_rules", "untriaged", "alerts", "alone_unshipped", "after_failed", "unverdicted",
          "over_cap", "unpushed_notices",
@@ -362,7 +389,7 @@ RUNNER_AFTER = timedelta(seconds=120)   # a job queued this long with no runner 
 #                                         stuck at 120 s (tools/runner_view.py:1-35)
 DASHBOARDS_AFTER = timedelta(minutes=45)    # three of `mand dashboards`' 15-minute writes missed
 ISOLATION = "runner:isolation"          # the mark: {"at", "zones", "containers", "findings", "seen"}, as JSON
-WATCH_AFTER = timedelta(minutes=15)     # the stack's healthcheck's floor (cli/up.py WATCH_PASSED)
+WATCH_AFTER = timedelta(minutes=15)     # the stack's healthcheck's floor (core/stack_reads.py WATCH_PASSED)
 ISOLATION_AFTER = timedelta(minutes=30)     # three runs of the default schedule's isolation job (every 10 minutes)
 JOB_AFTER = timedelta(seconds=schedule.LIMITS["silent"])    # a due time this long past with no run is a missed run:
                                         # schedule.yml `limits.silent`, where the schedule is not known
@@ -378,7 +405,8 @@ SEEN, CLEARED = f"{metrics.FINDINGS}seen", f"{metrics.FINDINGS}cleared"
 SEEN_AT = "findings"                    # the cursor of the last pass that kept the findings: an open row's last seen
 FACTS = "facts"                         # a Finding's data and a finding row's: what a heal reads of each subject
 CAUSE = "cause"                         # a Finding's data, by subject, and a spell's `seen` transition's: what caused
-#                                         it, where its kind names one (`refused`, `late`): core.repeats counts by it
+#                                         it, where its kind names one (`refused`, `late`, `machine_held`, `main`):
+#                                         core.repeats counts by it, a part's path its class (`class_of`)
 SPELL_KEYS = ("heal", "verify_at", "escalate", "tries", "healed_at",    # a spell's heals (core.heals), and how they
               "streak", "failing_since", "escalated", "run_on")         # failed and went on: set anew in each spell
 RUN_ON = "run_on"                       # a finding row's data: since when a run on its work keeps its spell (RUN_KEEPS)
@@ -586,30 +614,24 @@ def failed_jobs(ledger: Ledger, now: datetime, jobs: Sequence[schedule.Job] | No
                                          **({"said": run.said} if run.said else {})}))
         elif job is not None and (due := schedule.last_due(job, now - after, tz)) > run.due:
             found.append((due, {"job": name, "failed": False, "due": due.isoformat(), "exit": None}))
-    if not found:
-        return None
     return Finding("failed_jobs", len(found), [j["job"] for _, j in found], min(at for at, _ in found),
-                   {"jobs": [j for _, j in found]})
+                   {"jobs": [j for _, j in found]}) if found else None
 
 
 def _said(ledger: Ledger, now: datetime) -> Finding | None:
     told = said.standing(ledger, now, said.SHOWN, {name: run.started for name, run in queue.runs(ledger).items()
                                                    if run.finished is not None})
-    if not told:
-        return None
     return Finding("said", len(told), [d["key"] for d in told], datetime.fromisoformat(told[0]["first"]),
                    {"said": [{"job": d.get("job") or "", "kind": d["kind"], "text": d["text"], "count": d["count"],
-                              "last": d["last"]} for d in told]})
+                              "last": d["last"]} for d in told]}) if told else None
 
 
 def _unstarted(policy: PolicySet, ledger: Ledger) -> Finding | None:
     got = starts.missed(ledger)
-    if not got:
-        return None
     return Finding("unstarted", len(got), [r.id for r, _ in got], at=datetime.fromisoformat(got[0][1]["missed"]),
                    data={"starts": [{"row": r.id, "agent": e["name"], "via": e["via"], "since": e["since"],
                                      "retried": e["retried"], "tries": starts.tries(e)} for r, e in got],
-                         "retries": policy.run_starts.retries})
+                         "retries": policy.run_starts.retries}) if got else None
 
 
 def _loops(policy: PolicySet, ledger: Ledger) -> Finding | None:
@@ -629,11 +651,9 @@ def _word_runs(ledger: Ledger, since: datetime, now: datetime) -> Finding | None
     woken = [r for r in peek(ledger, "run") if metrics.woken_by_word(r) and r.closed is not None
              and since <= r.closed < now]
     spent = sorted((r for r in woken if _output_tokens(r) > WORD_RUN_OUTPUT), key=lambda r: (r.closed, r.id))
-    if not spent:
-        return None
     return Finding("word_runs", len(spent), [r.id for r in spent],
                    data={"woken": len(woken), "issues": [timeouts.issue_of(r) for r in spent],
-                         "output_over": WORD_RUN_OUTPUT})
+                         "output_over": WORD_RUN_OUTPUT}) if spent else None
 
 
 def _refused(ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
@@ -641,10 +661,12 @@ def _refused(ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
     took the same rule with `proceed` later (a person's `release` that stood, a kept one, core.intake `_kept`), or the
     row closed after it (its work is done: a change a person pushed by hand). One read of the window's transitions, and
     of each refused unit's row (STK-4739: STK-3670 and STK-3671 stayed open 24 hours after the owner's `release` stood,
-    STK-4786 after mandately#613 merged)."""
+    STK-4786 after mandately#613 merged). A land the git connection may not push (core.lander's `unpermitted` rule) is
+    `unpushed_lands`', whose heal lands it, never also this one, which only escalates (STK-5387)."""
     refused: dict[str, tuple[str, datetime]] = {}
     for t in ledger.transitions(since=since):
-        if t.at >= now or t.verdict not in ("refuse", "proceed") or chain.is_erasure(t):
+        if (t.at >= now or t.verdict not in ("refuse", "proceed") or chain.is_erasure(t)
+                or t.rule.split("@", 1)[0] == "lander.unpermitted"):    # `unpushed_lands`' until it lands
             continue
         rule, was = t.rule.split("@", 1)[0], refused.get(t.row_id)
         if t.verdict == "refuse" and was is None and not forwarded(t):     # a copy's refusal counts where it was said
@@ -661,11 +683,9 @@ def _held_admissions(ledger: Ledger) -> Finding | None:
     held = sorted(((datetime.fromisoformat(a["at"]), r.id, a) for r in ledger.rows(kind="request", open_only=True)
                    if r.closed is None and (a := r.data.get("admission") or {}).get("verdict") == "not_compared"),
                   key=lambda x: (x[0], x[1]))
-    if not held:
-        return None
     return Finding("held_admissions", len(held), [rid for _, rid, _ in held], at=held[0][0],
                    data={"held": [{"row": rid, "why": a.get("why"), "unknown": list(a.get("unknown") or [])}
-                                  for _, rid, a in held]})
+                                  for _, rid, a in held]}) if held else None
 
 
 PERSON_CHANGES = ("look", "go")         # a change's waits `_named_wait` names only with their ask open
@@ -788,26 +808,26 @@ def _idle_with_work(policy: PolicySet, ledger: Ledger, now: datetime, register: 
     if register is None:
         return None
     found = [i for i in (idle.read(policy, ledger, now, register) if got is None else got) if i.work]
-    if not found:
-        return None
     return Finding("idle_with_work", len(found), [i.subject for i in found],
                    data={"agents": [{"row": i.subject, "agent": i.agent, "role": i.role, "work": i.work,
                                      "slots": i.slots, "held": i.held} for i in found],
                          FACTS: {i.subject: {"role": i.role, "why": i.why(), "slots": [s["key"] for s in i.slots]}
-                                 for i in found}})
+                                 for i in found}}) if found else None
 
 
 PASSING = ("quiet", "run", "ask")       # what holds a close for a while only, its quiet time and an agent's run, or
 #                                         asks its person already: an open ask (STK-4766, module doc)
 # the facts a kind gives each subject that a heal's text may name (core.policy `_heal`)
 TEXT_FACTS = {"machine_held": ("work", "state", "holds"),
+              "stuck": ("blocks",),
               "unclear": ("lacks",),
               "finished_open": ("holds",),
               "failed_steps": ("step", "request", "command", "exit", "expected"),
               "dated_waits": ("dates",)}
 PERSON_HOLDS = ("step", "ask")          # what holds a close on a person: their open step, an open ask (`machine_held`)
-UNPASSED = "unpassed"                   # what a `machine_held` finding of work in review that no change names holds: no
-#                                         review passed it with nothing to land (core.review `standing`), its `held` fact
+UNPASSED, REVIEW = "unpassed", "review"     # what a `machine_held` finding of work in review that no change names
+#                                         holds, its `held` fact: no review passed it with nothing to land (core.review
+#                                         `standing`); or else, quiet with no open change, its review (STK-5240)
 NO_PASS = ("no change names it, and no review passed it with nothing to land: pass it with nothing to land, or send "
            "it back")
 
@@ -819,7 +839,7 @@ def _finished_open(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding 
     for key, row in ix.issues.items():
         kids = ix.kids.get(key, [])
         if row.closed is not None or row.kind != "request" or not kids or any(k.closed is None for k in kids) or \
-                not any(k.outcome == closing.done_state(k, policy) for k in kids) or checks.standing(row, policy) or \
+                not any(k.state == closing.done_state(k, policy) for k in kids) or checks.standing(row, policy) or \
                 asks.is_issue(row, policy) or ix.released_at(row) is None or \
                 set(closing.left(row, ix)) - set(closing.BY_ITEMS) or closing.due(row, policy, ledger, ix):
             continue
@@ -843,19 +863,15 @@ def _cracks(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Rol
     if register is None:
         return None
     found = [c for c in cracks.find(policy, ledger, now, register) if c.case in cracks.OWN]
-    if not found:
-        return None
     return Finding("cracks", len(found), [f"board:{c.issue}" for c in found], at=found[0].since,
-                   data={"cracks": [{"issue": c.issue, "why": c.why} for c in found]})
+                   data={"cracks": [{"issue": c.issue, "why": c.why} for c in found]}) if found else None
 
 
 def _dated_after(policy: PolicySet, ledger: Ledger) -> Finding | None:
     dated = sorted(((r.opened, r.id, ds) for r in ledger.rows(kind="request", open_only=True)
                     if r.closed is None and (ds := checks.dates_of(r, policy))), key=lambda x: (x[0], x[1]))
-    if not dated:
-        return None
     return Finding("dated_after", len(dated), [rid for _, rid, _ in dated],
-                   data={"items": [{"row": rid, "dates": ds} for _, rid, ds in dated]})
+                   data={"items": [{"row": rid, "dates": ds} for _, rid, ds in dated]}) if dated else None
 
 
 def _unclear(policy: PolicySet, ledger: Ledger, now: datetime, named: set[str]) -> Finding | None:
@@ -911,12 +927,15 @@ def _flow(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime, nam
             kids.setdefault(str(r.data["parent"]).upper(), []).append(r)
     work = [r for r in issues if r.closed is None]
     today = now.date().isoformat()
+    stuck = _stuck_work(policy, ledger, now, work)
+    held = _machine_held(policy, ledger, now, named | {i["row"] for i in stuck}, kids, stuck)
     return [_own_item_waits(policy, work, kids), _stale_waits(policy, ledger, work, kids, today),
             _dated_waits(policy, ledger, work, today), _freed_waits(work, now),
-            _after_ancestor(policy, ledger, work), _unreleased(policy, ledger, work, now), _twins(policy, ledger, work),
-            _standing_closed(policy, ledger), _blocked_unasked(policy, ledger, work, kids, now),
-            _machine_held(policy, ledger, now, named, kids), _asked_again(ledger), _ask_issues(ledger, now),
-            _stale_steps(ledger, now), _failed_steps(ledger), _idle_wakes(ledger, since, now),
+            _found("stuck", stuck, facts={i["row"]: {"blocks": f"It cannot close: {'; '.join(i['blocks'])}."}
+                                          for i in stuck}), _unreleased(policy, ledger, work, now),
+            _twins(policy, ledger, work), _standing_closed(policy, ledger),
+            _blocked_unasked(policy, ledger, work, kids, now), held, _asked_again(ledger), _ask_issues(ledger, now),
+            _stale_asks(ledger, now), _stale_steps(ledger, now), _failed_steps(ledger), _idle_wakes(ledger, since, now),
             _unfound(ledger, work), _untaken_words(ledger, now), _unpushed_lands(work), _agents_differ(ledger)]
 
 
@@ -937,21 +956,10 @@ def _named(words: str) -> list[str]:
     return list(dict.fromkeys(checks.ISSUE.findall(words.upper())))
 
 
-def _below(key: str, kids: dict[str, list[Row]]) -> dict[str, Row]:
-    """Every issue under the issue `key`, at every level, by its key."""
-    out, todo = {}, [key]
-    while todo:
-        for k in kids.get(todo.pop(), []):
-            if _key(k) not in out:
-                out[_key(k)] = k
-                todo.append(_key(k))
-    return out
-
-
 def _tree(row: Row, ledger: Ledger, kids: dict[str, list[Row]]) -> set[str]:
     """The rows of the work's whole lineage: its top issue (core.engine `lineage`) and every issue under that."""
     top = engine.lineage(row.id, row.data.get("parent"), ledger)[-1]
-    return {top, *(k.id for k in _below(top.removeprefix("board:").upper(), kids).values())}
+    return {top, *(k.id for k in selection.below(kids, top.removeprefix("board:").upper(), _key).values())}
 
 
 def _standing(policy: PolicySet) -> set[str]:
@@ -967,7 +975,7 @@ def _own_items(row: Row, policy: PolicySet, kids: dict[str, list[Row]]) -> list[
     wait's words naming the two are context. STK-5141 and STK-5129 each waited on a person's reply to their own open
     ask; `after own` put the ask in their `after` and left the mark, which named the person, so the next pass found it
     again and the doctor sorted it `wait` by hand (STK-5206). A person's step is a row of its own kind, never in `kids`."""
-    below, after = _below(_key(row), kids), set(_named(checks.after_of(row, policy)))
+    below, after = selection.below(kids, _key(row), _key), set(_named(checks.after_of(row, policy)))
     return [k for k in _named(waits.person_words(row, policy)) if k in below and below[k].closed is None
             and not (k in after and intake.kind_of(below[k]) == "ask")]
 
@@ -1009,7 +1017,7 @@ def _dated_waits(policy: PolicySet, ledger: Ledger, work: list[Row], today: str)
     Conductor naming them (STK-5145)."""
     asked = checks.asked(policy, ledger)
     items = [{"row": r.id, "dates": days} for r in work if (days := waits.dated(r, policy, ledger, today, asked))]
-    return _found("dated_waits", items, facts={i["row"]: {"dates": checks._and(i["dates"])} for i in items})
+    return _found("dated_waits", items, facts={i["row"]: {"dates": and_list(i["dates"])} for i in items})
 
 
 # an admission's verdicts that are a row of the rules holding a request back (selection.yml `admit`): `block` (a full
@@ -1031,15 +1039,52 @@ def _freed_waits(work: list[Row], now: datetime) -> Finding | None:
         and (r.data.get("admission") or {}).get("verdict") not in HELD_BACK])
 
 
-def _after_ancestor(policy: PolicySet, ledger: Ledger, work: list[Row]) -> Finding | None:
-    """Work whose `after` names work above it, which stays open while it is, so the `after` holds nothing (core.waits
-    `after_left` leaves its lineage out)."""
-    items = []
+def _stuck_work(policy: PolicySet, ledger: Ledger, now: datetime, work: list[Row]) -> list[dict]:
+    """The open requests and items that would not close if every wait they name ended (module docstring, `stuck`),
+    each with what blocks it and since when; `_machine_held` adds its work that nothing named holds. A request held
+    open for its class's quiet days (core.repeats `held_quiet`) is none: core.repeats closes it."""
+    from mandately.core import asks, closing, repeats   # each reaches core.dispatch or this module: read at the call
+    ix, items, quiet = closing._Index(policy, ledger, now), [], repeats.held_quiet(ledger)
     for r in work:
-        up = {x.removeprefix("board:").upper() for x in engine.lineage(r.id, r.data.get("parent"), ledger)[1:]}
-        if up and (named := [k for k in _named(checks.after_of(r, policy)) if k in up]):
-            items.append({"row": r.id, "names": named})
-    return _found("after_ancestor", items)
+        key = _key(r)
+        if intake.kind_of(r) not in ("request", "item") or checks.standing(r, policy) or asks.is_issue(r, policy) or \
+                key in quiet:
+            continue
+        if up := waits.on_itself(r, policy, ledger):
+            items.append({"row": r.id, "since": r.data.get(waits.SINCE) or r.opened.isoformat(), "blocks": [
+                f"its wait names {and_list(up)}, itself or work above it, open while it is, so Mandately reads "
+                "that wait as nothing: take it out"]})
+        elif ix.lands.get(key) and ix.landed(key) and not r.data.get("held") and \
+                not set(closing.left(r, ix)) - set(closing.BY_ITEMS) and not closing.due(r, policy, ledger, ix, []):
+            got = closing.quiet_from(r, ix)     # from the end of its quiet time, never work a person moved back since
+            since = got[0] + policy.landing_quiet if got else r.updated
+            by_items = closing.left(r, ix) and not closing.alone(r, ix)
+            if (closing.reopened_at(r, policy, ledger) or since) <= since:
+                items.append({"row": r.id, "since": since.isoformat(), "blocks": [
+                    "its work landed and nothing holds its close, but no rule closes it: " + (
+                        _own_change(r, ix) if not by_items else "it closes by its items, and none of them is done"
+                        if not any(k.state == closing.done_state(k, policy) for k in ix.kids.get(key, ())) else
+                        "it closes by its items once its own change lands after its plan named it")]})
+    return items
+
+
+def _own_change(row: Row, ix) -> str:
+    """Why the merged changes of work its own change closes did not close it, as core.closing `due` reads them: none
+    counts for it (`_Index.closes`), none carries a commit the Reviewer passed (`_passed`) where its close needs one
+    (`left` holds, as on work with nothing to close by, `alone`), each merged before its plan named it, or else no
+    rule took the change. Before STK-5391 the second was said of every such row, unread: STK-5303's landed change
+    carried its pass."""
+    from mandately.core import closing, plans     # core.closing reaches this module: read at the call
+    merged = [x for x in ix.lands.get(_key(row), ()) if ix.closes(x, row)]
+    passed = any(closing._passed(x, row) for x in merged)
+    if not merged:
+        return "its own change closes it, and none of its merged changes counts for it"
+    if closing.left(row, ix) and not passed:
+        return "its own change closes it, and none that counts carries a commit the Reviewer passed on it"
+    at = plans.self_planned_at(row, ix.ledger) if plans.names_itself(row) else None
+    if not any(closing._since(x, at, ix) for x in merged):
+        return "its own change closes it, and each of its changes merged before its plan named it"
+    return f"its own change closes it, and its {'passed ' if passed else ''}change merged"
 
 
 def _unreleased(policy: PolicySet, ledger: Ledger, work: list[Row], now: datetime) -> Finding | None:
@@ -1116,31 +1161,42 @@ def _no_person(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
 
 
 def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[str],
-                  kids: dict[str, list[Row]]) -> Finding | None:
+                  kids: dict[str, list[Row]], stuck: list[dict]) -> Finding | None:
     """Open work in a state no person moves (`_no_person`), MACHINE_AFTER past its `timeout_h` there, or past the time
     it last moved without one, that no finding before names (`named`); and a deploy still `riding` so long (the
     shipper's state, core.shipper RIDING). Work an agent or the squad holds in the state the board's `in_review` means
     is named once quiet for lifecycle.yml `cracks.after_min` when no open change names it: nothing moves it to done.
-    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed or a hold
-    of its time limit lifted, the latest of them; work that landed (core.closing `_Index.landed`) whose close only its
+    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed, a hold
+    of its time limit lifted or Mandately woke someone on it or moved it (a hand-in's wake, late while a seat sat out a
+    limit, or a send-back whose move the board has not echoed yet), the latest of them; work that landed (core.closing
+    `_Index.landed`) whose close only its
     quiet time holds (PASSING), from when that ends (core.closing `quiet_from`). Work that landed whose close something
     else holds carries what holds it (`holds`, core.closing `holds`); its facts give the heal's text `{work}`, `{state}`
     and `{holds}`. Work in review that no change names, whose reviewer's run since the hand-in ended with no pass with
     nothing to land and no send-back (core.review `unpassed`), holds UNPASSED, in its facts only (`held`, which the
     heal's `held` fact reads where no merge wrote one), so the `machine_held` heal asks the Conductor to pass it so or
-    send it back (STK-5124: STK-5010 and STK-5121 got no heal, "No rule names what holds it."). Left out: the state the board's `blocked` means (`blocked_unasked`), work with an open issue or a
+    send it back (STK-5124: STK-5010 and STK-5121 got no heal, "No rule names what holds it."); review work quiet
+    with no open change and no hold whose review is still to come (no reviewer's run since the hand-in, no send-back,
+    no pass standing) holds REVIEW, so the same heal asks the Conductor to review it or send it back, unless a time
+    limit of its state reads it (lifecycle.yml `limits`, core.timeouts `first_wake`), which wakes whom it names, or its
+    head carries files outside it (core.reactions STRAYS), which its worker puts back first. Work of the board that
+    nothing it names holds and no time limit of its state reads, 6 hours past its limit, goes to `stuck` instead, onto
+    its
+    items (`stuck`); a deploy says it has not come back (STK-5240). Left out: the state the board's `blocked` means (`blocked_unasked`), work with an open issue or a
     person's step under it (by the step's `board:` ref, as `_slot_holds` reads it), work that landed whose close a
     person's step or ask holds (PERSON_HOLDS), work with a run going, work something named holds as `slots` reads it
     (`_named_wait`: a wait of
     lifecycle.yml, such as a change's `land_after` day, or a change waiting for a person's look or go, asked), an ask's
-    issue, a step and host-session work, which wait on a person, and the control issue, standing issues and standing
-    work, which never end."""
-    from mandately.core import closing      # closing reaches core.dispatch, which reaches this module
+    issue, a step and host-session work, which wait on a person, a request held open for its class's quiet days, which
+    core.repeats closes (`held_quiet`), and the control issue, standing issues and standing work, which never end."""
+    from mandately.core import closing, repeats, timeouts   # each reaches core.dispatch or this module
     blocked, review = policy.state_for("blocked") or "blocked", policy.state_for("in_review") or "in_review"
     held_work = [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None and r.id not in named and
                  r.state != blocked and _no_person(r, policy, ledger)]
     items: list[dict] = []
-    unpassed: set[str] = set()              # rows held UNPASSED, said in the finding's facts only
+    review_of: dict[str, bool | None] = {}  # quiet review work's read (core.review `unpassed`): held UNPASSED, or
+    #                                         REVIEW while its review is still to come, in the finding's facts only
+    causes: dict[str, str] = {}             # each row's class (`held_by`)
     if held_work:
         today = now.date().isoformat()
         running, ended = set(), {}
@@ -1155,7 +1211,7 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
                 changes.setdefault(k, []).append(c)
         changing = {k for k, cs in changes.items() if any(c.closed is None for c in cs)}
         asked = [a for a in ledger.rows(kind="ask", open_only=True) if a.closed is None]
-        never = _standing(policy) | {str(control.at_issue(ledger) or "").upper()}
+        never = _standing(policy) | {str(control.at_issue(ledger) or "").upper()} | set(repeats.held_quiet(ledger))
         steps: dict[str, list[Row]] = {}       # a person's steps, by the issue their `board:` ref names, as `_slots`
         for s in peek(ledger, "step"):
             if on := next((x.removeprefix("board:").upper() for x in s.refs if x.startswith("board:")), ""):
@@ -1163,47 +1219,99 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
         quiet_holds = any(h["then"] == "quiet" for h in policy.landing_holds)
         ix = None
         for r in held_work:
-            key, below = _key(r), list(_below(_key(r), kids).values())
+            key, below = _key(r), list(selection.below(kids, _key(r), _key).values())
             below += [s for k in (key, *(_key(b) for b in below)) for s in steps.get(k, ())]
             if intake.kind_of(r) not in ("request", "item") or key in running | never or \
                     (r.data.get("route") or {}).get("start") == "standing" or any(k.closed is None for k in below):
                 continue
             since = max([_entered(r, ledger), *([ended[key]] if key in ended else []),
-                         *(k.closed for k in below if k.closed is not None)])
-            limit = timedelta(hours=float((policy.states.get(r.state) or {}).get("timeout_h") or 0))
-            holder = r.data.get("assignee_type") in ("agent", "squad")
+                         *(k.closed for k in below if k.closed is not None),
+                         *(t.at for t in ledger.transitions(r.id) if t.actor == reactions.BOT.id and
+                           t.reason.startswith(("Woke ", "Moved to `")))])     # a wake or a move Mandately made on it
+            limit, holder = timedelta(hours=float((policy.states.get(r.state) or {}).get("timeout_h") or 0)), \
+                r.data.get("assignee_type") in ("agent", "squad")
             if not (r.state == review and key not in changing and holder and now - since >= policy.crack_after or
                     now - since - limit >= MACHINE_AFTER) or _named_wait(r, asked, policy, ledger, today, changes):
                 continue
             why: list[tuple[str, str]] = []
             ix = ix or closing._Index(policy, ledger, now)
-            if ix.landed(key):              # what holds the close of work that landed (core.closing `holds`)
+            landed = ix.landed(key)
+            if landed:              # what holds the close of work that landed (core.closing `holds`)
                 why = closing.holds(r, ix)
                 if {name for name, _ in why} & set(PERSON_HOLDS):
                     continue                # a person's step or ask: it waits on them
                 if quiet_holds and not {name for name, _ in why} - set(PASSING) and \
                         (got := closing.quiet_from(r, ix)) is not None:
                     since = max(since, got[0] + policy.landing_quiet)   # its quiet time ends by itself: from then
-            quiet = r.state == review and key not in changing and holder and now - since >= policy.crack_after
-            if quiet and not changes.get(key) and not why and left_unpassed(r, policy, ledger):
-                unpassed.add(r.id)          # a read its review left standing: the Conductor's to pass or send back
+            quiet = r.state == review and key not in changing and holder and now - since >= policy.crack_after and \
+                not (r.data.get(reactions.STRAYS) or {}).get("files")      # else its worker puts them back first
+            if quiet and not why:           # its review left a read standing (UNPASSED), is to come (None) or acted
+                review_of[r.id] = left_unpassed(r, policy, ledger) and not changes.get(key)
             if quiet or now - since - limit >= MACHINE_AFTER:
                 items.append({"row": r.id, "state": r.state, "since": since.isoformat(),
                               **({"change": "none"} if quiet and now - since - limit < MACHINE_AFTER else {}),
                               **({"holds": [text for _, text in why]} if why else {})})
+                causes[r.id] = held_by(r.kind, r.state, why, landed)
     limit = timedelta(hours=float((policy.ship_states.get(shipper.RIDING) or {}).get("timeout_h") or 0))
     items += [{"row": r.id, "state": r.state, "since": since.isoformat()} for r in ledger.rows(kind="ship", open_only=True)
               if r.closed is None and r.state == shipper.RIDING and
               now - (since := _entered(r, ledger)) - limit >= MACHINE_AFTER]
+    limited = {i["row"] for i in items if i["row"].startswith("board:") and   # its state's limits wake on it
+               timeouts.first_wake(ledger.get(i["row"]), policy)}
+    stuck += [{"row": i["row"], "since": i["since"], "blocks": [f"nothing it names holds it, and it stood still in "
+                                                                 f"`{i['state']}` with no run on it"]}
+              for i in items if i["row"].startswith("board:") and not {"holds", "change"} & set(i) and
+              not review_of.get(i["row"]) and i["row"] not in limited]
+    items = [i for i in items if not i["row"].startswith("board:") or {"holds", "change"} & set(i) or
+             review_of.get(i["row"]) or i["row"] in limited]
     found = _found("machine_held", items)
     if found is not None:                   # what a heal's text names of each (heals.yml `machine_held`)
         found.data[FACTS] = {i["row"]: {"work": i["row"].removeprefix("board:") if
                                         i["row"].startswith("board:") else f"The deploy {i['row']}", "state": i["state"],
                                         "holds": f"Its close waits on this: {'; '.join(i['holds'])}." if i.get("holds")
-                                        else f"Its close waits on this: {NO_PASS}." if i["row"] in unpassed
-                                        else "No rule names what holds it.",
-                                        **({"held": [UNPASSED]} if i["row"] in unpassed else {})} for i in items}
+                                        else f"Its close waits on this: {NO_PASS}." if review_of.get(i["row"])
+                                        else "Its close waits on its review, with no open change: review it, or "
+                                        "send it back." if i.get("change") else "Its deploy has not come back.",
+                                        **({"held": [UNPASSED]} if review_of.get(i["row"]) else
+                                           {"held": [REVIEW]} if review_of.get(i["row"], False) is None and
+                                           i["row"] not in limited else {})}
+                         for i in items}
+        found.data[CAUSE] = {i["row"]: causes.get(i["row"]) or held_by("ship", i["state"], []) for i in items}
     return found
+
+
+def held_by(kind: str, state: str, why: list[tuple[str, str]], landed: bool = False) -> str:
+    """What holds a `machine_held` row of `kind` in `state`, as its class (core.repeats `class_of`): the lifecycle.yml
+    `landing.holds` row that holds its close (`why`, core.closing `holds`); for work that `landed` with none, the
+    catch-all row that says nothing holds it, `landing.holds.none`, though it stayed open; else its state's row, the part
+    no rule moves it out of. STK-5238: STK-4936's work had landed and STK-5124's had no change, both in review; STK-5143
+    was a third cause."""
+    return f"{RULES}lifecycle.yml: " + (f"landing.holds.{why[0][0]}" if why else "landing.holds.none" if landed
+                                        else f"{kind}.states.{state}")
+
+
+def cause_of(kind: str, subject: str, ledger: Ledger, at: datetime) -> str:
+    """What caused a spell of `kind` on `subject` found at `at` whose `seen` transition carries no cause, kept before
+    its kind's detector gave one (STK-5238), read from the ledger where it can be: for `machine_held` the state its
+    work was in then and whether a change for it or an issue under it had merged by then (`held_by`; no hold was
+    recorded), for `main` its repository and check (`_main`); "" for any other."""
+    row = ledger.get(subject) if kind in ("machine_held", "main") and subject else None
+    if row is None:
+        return ""
+    if kind == "main":
+        return _checked(row)
+    went = [t for t in ledger.transitions(row.id) if t.at <= at and t.to_state]
+    key = row.id.removeprefix("board:").upper()
+    under = {key, *(r.id.removeprefix("board:").upper() for k in ("request", "build") for r in ledger.rows(kind=k)
+                    if str(r.data.get("parent") or "").upper() == key)}
+    landed = any(c.closed is not None and c.closed <= at and c.outcome != "closed" and metrics.change_issues(c) & under
+                 for c in ledger.rows(kind="land"))
+    return held_by(row.kind, max(went, key=lambda t: t.at).to_state if went else row.state, [], landed)
+
+
+def _checked(row: Row) -> str:
+    """A `main` row's cause: its repository and check, each run red on them one time the class came back."""
+    return f"{row.data.get('repo')}: {row.data.get('check')}" if row.data.get("repo") else ""
 
 
 def _entered(row: Row, ledger: Ledger) -> datetime:
@@ -1262,6 +1370,100 @@ def _ask_issues(ledger: Ledger, now: datetime) -> Finding | None:
             continue
         asks.setdefault(issue.id, {"ask_row": a.id})
     return _found("ask_issues", items, facts=asks)
+
+
+def _on_day(at: datetime) -> str:
+    return f"{at:%H:%M} UTC on {at.day} {at:%B}"
+
+
+PLACE = re.compile(r"^(?P<repo>\S+) \((?P<flow>[^()]+)\)$")    # a train's place, `<repo> (<w>)` (core.shipper)
+
+
+def _stale_asks(ledger: Ledger, now: datetime) -> Finding | None:
+    """Open asks to a person whose reason ended past SETTLE (module doc), each once, by the first reason that holds:
+    the work it is about closed after it was raised, the change it waits on merged or closed, the commit it asks a
+    person to land is carried by a change open or merged, or a departure's `ship` ask names nothing left to ship. An
+    ask whose own issue closed is `ask_issues`'. Its facts are the ask and why, which `close ask` says as it ends it."""
+    from mandately.core import lander           # it reads core.integrator, which reads this module
+    lands = peek(ledger, "land")
+    items, facts = [], {}
+    for a in peek(ledger, "ask", open_only=True):
+        child = ledger.get(f"board:{str(a.data['child']).upper()}") if a.data.get("child") else None
+        if a.closed is not None or not asks.whom(a.data) or not a.refs or (child is not None and child.closed):
+            continue                            # over, a role's ask, or `ask_issues`'
+        on, work, change = a.refs[0].removeprefix("board:"), ledger.get(a.refs[0]), a.data.get("merges")
+        land = ledger.get(f"git:{change}") if change else None
+        held = lander.by_hand(asks.raised_by(a) or "")
+        carried = next((c for c in lands if held and held[1].lower() in lander.heads_of(c)
+                        and (c.closed is None or c.data.get("merged_sha"))), None) if held else None
+        if work is not None and work.closed is not None and work.closed >= a.opened:
+            ended, at, why = "closed", work.closed, f"{on} closed at {_on_day(work.closed)}"
+        elif land is not None and land.closed is not None and land.closed >= a.opened:
+            merged = bool(land.data.get("merged_sha"))
+            ended, at = "change", land.closed
+            why = f"{change} {'merged' if merged else 'closed'} at {_on_day(land.closed)}"
+        elif carried is not None:
+            ended, at = "carried", max(a.opened, carried.opened)
+            why = f"{carried.id.removeprefix('git:')} carries {held[1][:7]}, so nobody needs to land it by hand"
+        elif (left := _left_to_ship(a, lands, ledger)) is not None and not left[0]:
+            ended, at = "train", max(a.opened, left[1])
+            why = f"nothing it names is left to ship: {', '.join(a.data.get('named') or [])}"
+        else:
+            continue
+        if now - at <= SETTLE:
+            continue
+        items.append({"row": a.id, "on": on, "ended": ended, "at": at.isoformat()})
+        facts[a.id] = {"ask_row": a.id, "why": why}
+    return _found("stale_asks", items, facts=facts)
+
+
+def _left_to_ship(a: Row, lands: list[Row], ledger: Ledger) -> tuple[list[str], datetime] | None:
+    """For a departure's `ship` ask: the requests that still have something to ship in one of its places, and the latest
+    time one of the others was found to have nothing left there; None for any other ask, and for an ask whose places the
+    ledger cannot tell apart. Each place (a train issue the ask names, `data.issues`) is read alone: the requests its
+    own train issue names (core.shipper `_ticket` `members`), each with something left there while a change of it merged
+    in the place's repository that no change reverted (`reverted_by_sha`, core.engine) and no successful deploy of THAT
+    place shipped (`shipped.changes` of a `ship` row of its repository, by its workflow when it names one). A request
+    two places ship (a team's production and app-release trains) is left until both shipped it, and one with a change
+    only the other place deploys stays left there: never ended early. A request with no merged change on the ledger is
+    left. A place whose train issue names no request on the ledger: the ask's own list (`named`) when it is the ask's
+    one place, else None, as the ledger cannot tell which places a request needs. An ask with no train issue: a request
+    is left until each of its changes was reverted, as no place's deploy can be read. Read from the ledger alone, as
+    health reads no forge: the shipper's own reading (core.shipper `waiting`) also asks the forge which workflows a
+    change's paths choose."""
+    if a.data.get("asks_for") != "ship" or not a.data.get("departure") or not a.data.get("named"):
+        return None
+    named, issues = [str(k) for k in a.data["named"]], dict(a.data.get("issues") or {})
+    wins = [r for r in peek(ledger, "ship") if r.data.get("state") == "success" or r.state == "success"]
+    places: list[tuple[set[str], list[Row], list[str]]] = []    # (repositories, its deploys, requests), one a place
+    for unit, key in issues.items():
+        t, m = shipper._ticket(key, ledger) or {}, PLACE.match(str(unit))
+        repo = t.get("repo") or (m["repo"] if m else str(unit))
+        flow = t["flow"] if "flow" in t else m["flow"] if m else None
+        members = [str(k) for k in t.get("members") or []]
+        if not members and len(issues) > 1:
+            return None                         # which of the requests this place needs is not on the ledger
+        deploys = [w for w in wins if w.data.get("repo") == repo
+                   and flow in (None, (w.data.get("shipped") or {}).get("workflow"))]
+        places.append(({repo}, deploys, list(dict.fromkeys([*members, *(named if len(issues) == 1 else [])]))))
+    if not places:                              # no train issue: only a revert is read
+        places.append((set(a.data.get("pin") or {}), [], named))
+    left, gone = [], a.opened
+    for repos, deploys, names in places:
+        for name in names:
+            mine = [c for c in lands if c.data.get("merged_sha") and c.data.get("repo") in repos
+                    and (shipper.request(c)[0] == name or c.id == f"git:{name}")]
+            if not mine:
+                left.append(name)               # no change of it on the ledger: nothing says it shipped
+            for c in mine:
+                reverted = bool(c.data.get("reverted_by_sha"))
+                shipped = [w for w in deploys
+                           if c.id.removeprefix("git:") in ((w.data.get("shipped") or {}).get("changes") or ())]
+                if not reverted and not shipped:
+                    left.append(name)
+                    break
+                gone = max([gone, c.updated if reverted else min(w.closed or w.updated for w in shipped)])
+    return list(dict.fromkeys(left)), gone
 
 
 def _stale_steps(ledger: Ledger, now: datetime) -> Finding | None:
@@ -1394,12 +1596,10 @@ def _stuck(policy: PolicySet, ledger: Ledger) -> Finding | None:
 
 def _ended_rules(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
     gone = ends.ended(policy.selection, ledger, now)
-    if not gone:
-        return None
     return Finding("ended_rules", len(gone), [f"{ends.FILE}:{e.table}[{e.index}]" for e in gone],
                    at=min(e.at for e in gone),
                    data={"rules": [{"file": ends.FILE, "table": e.table, "row": e.index, "why": e.why, "until": e.until,
-                                    "at": e.at.isoformat()} for e in gone]})
+                                    "at": e.at.isoformat()} for e in gone]}) if gone else None
 
 
 def _repeated_asks(ledger: Ledger) -> Finding | None:
@@ -1449,11 +1649,9 @@ def _unposted(ledger: Ledger) -> Finding | None:
 def strays(policy: PolicySet, ledger: Ledger) -> Finding | None:
     """The open strays in the owner's inbox (core.intake), oldest assignment first; None when there are none."""
     rows = intake.open_strays(policy, ledger)
-    if not rows:
-        return None
     return Finding("strays", len(rows), [r.id for r in rows],
                    at=datetime.fromisoformat(rows[0].data["stray"]["at"]),
-                   data={"owners": sorted({r.data["stray"]["owner"] for r in rows})})
+                   data={"owners": sorted({r.data["stray"]["owner"] for r in rows})}) if rows else None
 
 
 def _untriaged(ledger: Ledger) -> Finding | None:
@@ -1473,12 +1671,10 @@ def _alone_unshipped(policy: PolicySet, ledger: Ledger, now: datetime) -> Findin
         return None
     late = [(at, w) for w in shipper.alone_waits(ledger) if now - (at := datetime.fromisoformat(w["since"]))
             > timedelta(hours=hours)]
-    if not late:
-        return None
     return Finding("alone_unshipped", len(late), [w["row"] for _, w in late], late[0][0],
                    {"waits": [{"key": w["key"], "class": w["class"], "repos": list(w["repos"]),
                                "hours": round((now - at).total_seconds() / 3600, 1)} for at, w in late],
-                    "limit_h": hours})
+                    "limit_h": hours}) if late else None
 
 
 def _after_failed(ledger: Ledger) -> Finding | None:
@@ -1486,44 +1682,35 @@ def _after_failed(ledger: Ledger) -> Finding | None:
     `behind`), each unit the leader's train issue, where its fix is asked for."""
     from mandately.core import shipper
     got = shipper.behind(ledger)
-    if not got:
-        return None
     return Finding("after_failed", len(got), [f"board:{b['issue']}" for b in got], datetime.fromisoformat(got[0]["at"]),
-                   {"behind": got})
+                   {"behind": got}) if got else None
 
 
 def _over_cap(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
     rows = [r for r in spend.current(policy, ledger, now) if r.state == "past_cap"
             and not spend.is_pot(policy.caps.get(r.data.get("budget"), {}))]     # a pot's steps were asked about
-    if not rows:
-        return None
     return Finding("over_cap", len(rows), [r.id for r in rows],
                    data={"budgets": [{"budget": r.data["budget"], "mtd": r.data.get("mtd"), "cap": r.data.get("cap"),
-                                      "currency": r.data.get("currency") or ""} for r in rows]})
+                                      "currency": r.data.get("currency") or ""} for r in rows]}) if rows else None
 
 
 def _unpushed(ledger: Ledger) -> Finding | None:
     from mandately.core import notify           # notify reads this module's watch finding
     marks = notify.failed(ledger)
-    if not marks:
-        return None
     return Finding("unpushed_notices", len(marks), [m["key"] for m in marks], at=datetime.fromisoformat(marks[0]["at"]),
                    data={"notices": [{"chat": m["chat"], "text": m.get("text"), "tries": m.get("tries"),
-                                      "error": m.get("error")} for m in marks]})
+                                      "error": m.get("error")} for m in marks]}) if marks else None
 
 
 def _proposals(ledger: Ledger) -> Finding | None:
     rows = proposals.open_proposals(ledger)
-    if not rows:
-        return None
     return Finding("proposals", len(rows), [r.id for r in rows],
                    data={"proposals": [{"pull_request": r.data.get("pull_request"), "title": r.data.get("title")}
-                                       for r in rows]})
+                                       for r in rows]}) if rows else None
 
 
 def _watch(ledger: Ledger, now: datetime, after: timedelta) -> Finding | None:
-    passes = [c for c in (ledger.cursor("watch:board"), ledger.cursor("watch:git")) if c is not None]
-    last = max(passes) if passes else None
+    last = stack_reads.watch_passed(ledger)
     if last is not None and now - last <= after:
         return None
     return Finding("watch", 1, at=last, data={"after_minutes": round(after.total_seconds() / 60)})
@@ -1611,7 +1798,8 @@ def _main(ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
                    red[0].updated if red else None,
                    {"red": [{"row": r.id, "repo": r.data.get("repo"), "check": r.data.get("check"),
                              "end": r.data.get("end"), "since": r.updated.isoformat(),
-                             "told": (r.data.get("told") or {}).get("to")} for r in red], "flaky": flaky})
+                             "told": (r.data.get("told") or {}).get("to")} for r in red], "flaky": flaky,
+                    CAUSE: {r.id: _checked(r) for r in [*red, *flaked]}})
 
 
 def _canary(policy: PolicySet, ledger: Ledger) -> Finding | None:
@@ -1729,25 +1917,15 @@ def _stack(ledger: Ledger, now: datetime) -> Finding | None:
     every 5 minutes from host/crontab:68), and restarted nothing."""
     from mandately.core import notify, reads     # both read this module
     down = []
-    beat = _json(ledger.marks(notify.BEAT).get(notify.BEAT))
+    beat = said._read(ledger.marks(notify.BEAT).get(notify.BEAT)) or {}
     gap = beat.get("gap") or {}
     if gap.get("since") and not gap.get("resumed"):
         down.append(("scheduler", datetime.fromisoformat(gap["since"])))
-    wrote = _json(ledger.marks(reads.DASHBOARDS).get(reads.DASHBOARDS)).get("at")
+    wrote = (said._read(ledger.marks(reads.DASHBOARDS).get(reads.DASHBOARDS)) or {}).get("at")
     if wrote and now - datetime.fromisoformat(wrote) > DASHBOARDS_AFTER:
         down.append(("dashboards", datetime.fromisoformat(wrote)))
-    if not down:
-        return None
     return Finding("stack", len(down), [name for name, _ in down], min(at for _, at in down),
-                   {"services": [{"service": name, "since": at.isoformat()} for name, at in down]})
-
-
-def _json(raw: str | None) -> dict:
-    try:
-        got = json.loads(raw) if raw else {}
-    except ValueError:
-        return {}
-    return got if isinstance(got, dict) else {}
+                   {"services": [{"service": name, "since": at.isoformat()} for name, at in down]}) if down else None
 
 
 def _runner(ledger: Ledger, now: datetime) -> Finding | None:
@@ -1756,7 +1934,7 @@ def _runner(ledger: Ledger, now: datetime) -> Finding | None:
     queued = []
     for name, raw in ledger.marks(RUNNER_JOBS).items():
         at, _, jid = name.removeprefix(RUNNER_JOBS).rpartition(":")
-        job = _json(raw)
+        job = said._read(raw) or {}
         try:
             put = datetime.fromisoformat(at)
         except ValueError:
@@ -1776,9 +1954,11 @@ def _boxes_unready(policy: PolicySet, ledger: Ledger, now: datetime) -> list[Fin
     """The Minter's verdicts on its boxes. `box_setup`: the box checks of open changes and release candidates whose box
     setup failed at their head and that have no verdict yet (core.minter `setups`): the setup cannot ready a box, as
     when its script is missing (exit 127), each with its tries and the last reason, and whether the Minter gave up
-    (SETUP_TRIES). `orphan_boxes`: boxes up with no open box row of their own: those carrying this ledger's label whose
-    delete failed (the Minter's sweep, `box:orphan/<id>`, still deleting), and those a team's check reports
-    (core.said `found`), which it may not label. The control plane re-ran a failed setup once and then told the
+    (SETUP_TRIES). A change that does not merge onto its base whose builder has the Integrator's recovery job for its
+    head (core.minter `recovering`, STK-5233) is left out: it waits on that builder, not on Mandately. `orphan_boxes`:
+    boxes up with no open box row of their own: those carrying this ledger's label whose delete failed (the Minter's
+    sweep, `box:orphan/<id>`, still deleting), and those a team's check reports (core.said `found`), which it may not
+    label. The control plane re-ran a failed setup once and then told the
     Conductor (tools/boxminter.py:154-166), and named an orphan box only, deleting none (tools/hygiene.py:313-315,
     345-349)."""
     from mandately.core import minter
@@ -1787,7 +1967,7 @@ def _boxes_unready(policy: PolicySet, ledger: Ledger, now: datetime) -> list[Fin
              (w := minter.wanted(minter.at_row(r), ledger, policy))]
     for want in [*wants, *minter.candidates(ledger)]:
         failed = minter.setups(want, ledger)
-        if failed and minter.verdict_for(want, ledger) is None:
+        if failed and minter.verdict_for(want, ledger) is None and not minter.recovering(want, ledger):
             setups.append((failed[-1].at, want, failed))
     if setups:
         setups.sort(key=lambda x: (x[0], x[1].ref))

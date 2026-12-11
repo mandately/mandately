@@ -4,11 +4,11 @@ import * as React from "react";
 import { Advanced, ColHead, ValueFrom, type From, Layer } from "@/kit/advanced";
 import { Button, NativeSelect, Input } from "@/kit/controls";
 import { BarList } from "@/kit/figures";
-import { AppLink, useGo } from "@/kit/link";
+import { AppLink, OutLink, useGo } from "@/kit/link";
 import { type Kept, ReadScreen } from "@/kit/page";
 import { AsOf, Badge, Card, Hint, IssueRef, Label, NotBuiltSays, NotRead, Row, RuleRef, Said, Says, Status, Table, type Tone } from "@/kit/parts";
 import { type Step, PathView } from "@/kit/path";
-import { Who } from "@/kit/people";
+import { WhoLine } from "@/kit/people";
 import type { Opened } from "@/kit/pull-request";
 import { Setting, type SettingProps, type Where } from "@/kit/setting";
 import { RulesTable } from "@/kit/setting-fields";
@@ -56,15 +56,7 @@ function useHolder() {
     ? { says: "whoever it is assigned to", people: [], agent: null } : whoOf(o));
 }
 
-function WhoLine({ o }: { o?: string | null }) {
-  const w = useHolder()(o);
-  return (
-    <Row className="fp-who-l gap-inline" data-holder={o || "owner"}>
-      {w.people.map((n) => <Who key={n} name={n} mark />)}{w.agent ? <Who name={w.agent} kind="agent" mark /> : null}
-      <Hint as="span">{w.says}</Hint>
-    </Row>
-  );
-}
+const Holder = ({ o }: { o?: string | null }) => <WhoLine w={useHolder()(o)} data-holder={o || "owner"} />;
 
 /** One value the rules give and nobody changes here: its label, what it is, where it comes from. */
 function FrField({ k, label, children, froms = [] }: { k: string; label: string; children: React.ReactNode; froms?: (From | null | undefined)[] }) {
@@ -79,7 +71,7 @@ function FrField({ k, label, children, froms = [] }: { k: string; label: string;
 
 /** Who a holder is, under its setting: the people it names and where they come from (people.yml, STK-3975). */
 const WhoIs = ({ k, o, from }: { k: string; o?: string | null; from?: From | null }) =>
-  <FrField k={k} label="That is" froms={[from]}><WhoLine o={o} /></FrField>;
+  <FrField k={k} label="That is" froms={[from]}><Holder o={o} /></FrField>;
 
 /** Decide: when nobody answers. `timeout_h` asks the holder, `repeat_h` asks again, `escalate_to` asks a role third. */
 function Waits({ d, kind, st, what }: { d: Read; kind: string; st: St; what: string }) {
@@ -145,7 +137,7 @@ function FrOpened({ pr, does, hooks }: { pr: Opened; does: string; hooks: Record
   const said = `Opened ${pr.pull_request || "the pull request"}`;
   return (
     <p className="posted m-0 text-accent" role="status" {...hooks}>
-      {pr.url ? <a href={pr.url} target="_blank" rel="noopener noreferrer">{said}</a> : said}{`: ${does}`}
+      {pr.url ? <OutLink href={pr.url}>{said}</OutLink> : said}{`: ${does}`}
     </p>
   );
 }

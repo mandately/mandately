@@ -460,6 +460,27 @@ def test_the_note_is_posted_on_the_issue_as_the_agent(pol):
                                "Checked:\n- pytest: 12 passed\n\nNot checked:\n- the page on a phone")
 
 
+def test_stk_5309_a_note_with_waits_on_records_what_the_work_waits_on_in_its_mark_before_it_posts(pol):
+    """An agent a time limit woke answers with what the work waits on: `note`'s `waits_on` records it in the waits_on
+    mark as the doctor's `wait` does (core.heals `_wait`), so the `stalled` table reads it (core.timeouts), and the
+    note says so. A wait that names nothing that ends it, or names the work itself, is refused: nothing is written and
+    nothing posted (STK-5243: 19 of 20 `stalled` asks came after such an answer in prose)."""
+    b, fake = connect(timeline(), extra={("PUT", "/api/issues/WX-7/metadata/waiting_on"): {}})
+    s = mcp.Server(tools.TOOLS, lambda: tools.Context(policy=pol, board=b, env=RUN, repo="wexby/api", on=True),
+                   tools.INSTRUCTIONS, "0.0.0")
+    for words, says in (("the copy", "a wait names what ends it"), ("WX-7's merge", "the wait names WX-7: WX-7 itself")):
+        r = call(s, "note", {"issue": "WX-7", "summary": "It waits.", "waits_on": words})
+        assert r["isError"] and text(r).startswith(f"Refused, nothing posted: {says}")
+    assert [p for m, p, _, _ in fake.sent if m in ("PUT", "POST")] == []
+    r = call(s, "note", {"issue": "WX-7", "summary": "Nothing to move: it waits on WX-9.", "waits_on": "WX-9's merge"})
+    did = "Recorded what WX-7 waits on, in its `waiting_on` mark: WX-9's merge"
+    assert not r["isError"] and text(r) == f"Your note is on WX-7. {did}"
+    assert [(p, body) for m, p, _, body in fake.sent if m == "PUT"] == [
+        ("/api/issues/WX-7/metadata/waiting_on", {"value": "WX-9's merge", "type": "string"})]
+    (body,) = posts(fake, "/api/issues/WX-7/comments")
+    assert body["content"] == f"Note from claude: Nothing to move: it waits on WX-9.\n\n{did}"
+
+
 def test_an_agent_ask_answered_by_someone_it_did_not_ask_stays_open_and_any_reply_of_one_who_may_closes_it(pol):
     """A decide ask closes on any reply of a person who may answer (the control plane's cp/intake.py:173, STK-3436),
     not only on one of its replies: Ann's prose answers it; dev's `widen` before it, without the right, does not."""

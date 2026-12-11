@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: BUSL-1.1
 """What the commands share: printing, the times a person types, the state folder, the ledger and the rules every verb
-opens, the report's formats, the stack's loop pacing and the options many verbs take. A command module takes them from
-here, never from `cli/__init__.py`, and this module imports no command, so a change to one command reaches only the
-tests that run it (STK-3765)."""
+opens, the report's formats and the stack's loop pacing; the options many verbs take are cli/__init__.py `RULES` and
+`WINDOW`. A command module takes them from here, never from `cli/__init__.py`, and this module imports no command, so a
+change to one command reaches only the tests that run it (STK-3765)."""
 from __future__ import annotations
 
-import argparse
+import json
+import os
 import re
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -27,7 +28,8 @@ class Ending:
 
 
 def _and(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    """`names` as a sentence lists them: "a", "a and b", "a, b and c"; none is the empty string."""
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
 def _out(s: str = "") -> None:
@@ -51,24 +53,28 @@ def renamed_in(found, names: dict[str, str], keys: tuple[str, ...] = (), texts: 
     person who signed in reads by name and anyone else by their people.yml id (cli/inbox.py `renamed`): a string under
     one of `keys` that is an id, each id of a list under one of `lists`, and each id in a sentence under one of `texts`.
     A list the page compares with the signed-in person's id is left out of `lists`, and keeps its ids."""
-    def walk(x, key=None):
-        if isinstance(x, dict):
-            return {k: walk(v, k) for k, v in x.items()}
-        if isinstance(x, list):
-            return [names.get(v) or v if key in lists and isinstance(v, str) else walk(v) for v in x]
-        if isinstance(x, str) and key in keys:
-            return names.get(x) or x
-        if isinstance(x, str) and key in texts:
-            return called(x, names)
-        return x
-    return walk(found)
+    def said(s, key, listed):
+        if key in (lists if listed else keys):
+            return names.get(s) or s
+        return s if listed or key not in texts else called(s, names)
+    return strings_in(found, said)
+
+
+def strings_in(x, said, key=None):
+    """`x`, a screen's read, with each string in it as `said(s, key, listed)` gives it: `key` the key it sits under,
+    `listed` true for a string item of a list (the list's key); a list in a list sits under no key."""
+    if isinstance(x, dict):
+        return {k: strings_in(v, said, k) for k, v in x.items()}
+    if isinstance(x, list):
+        return [said(v, key, True) if isinstance(v, str) else strings_in(v, said) for v in x]
+    return said(x, key, False) if isinstance(x, str) else x
 
 
 def agent_roles(policy, register, rows=()) -> dict[str, str]:
     """Each agent's role by its id (as people.yml resolves it, `policy.person`), so a screen names an agent by the
-    role it acts as, never by its board id or email (cli/starting.py `place`): the register's role whose agent is the
-    id itself or a name people.yml's `aliases` give it, either way round, in any case; else the role dispatch gave the
-    agent work as on the request `rows` (`dispatched`, `drafting` and `planning`, the latest last). An agent neither
+    role it acts as, never by its board id or email (core/starting_reads.py `place`): the register's role whose agent is
+    the id itself or a name people.yml's `aliases` give it, either way round, in any case; else the role dispatch gave
+    the agent work as on the request `rows` (`dispatched`, `drafting` and `planning`, the latest last). An agent neither
     names keeps its id."""
     out: dict[str, str] = {}
     given = [g for row in rows if row.kind == "request"
@@ -90,20 +96,12 @@ def agent_roles(policy, register, rows=()) -> dict[str, str]:
     return out
 
 
-
 def by_role(found, policy, roles: dict[str, str], keys: tuple[str, ...]):
     """A screen's read (`found`) with each agent `roles` knows (`agent_roles`, or a board name it was given) said by
     its role: a string under one of `keys`. A person is never in `roles`, so they keep their id for `renamed_in`; a
     list keeps its ids, as the page compares them with the signed-in person's."""
-    def walk(x, key=None):
-        if isinstance(x, dict):
-            return {k: walk(v, k) for k, v in x.items()}
-        if isinstance(x, list):
-            return [walk(v) for v in x]
-        if isinstance(x, str) and key in keys:
-            return roles.get(policy.person(x)) or roles.get(x) or x
-        return x
-    return walk(found)
+    return strings_in(found, lambda s, key, listed: s if listed or key not in keys else
+                      roles.get(policy.person(s)) or roles.get(s) or s)
 
 
 # --- an ask's state, as the Inbox and the issue page draw it (2.86, UI31) ---------------------------------------------
@@ -131,6 +129,18 @@ def ask_state(row) -> dict:
 
 def _err(s: str) -> None:
     print(s, file=sys.stderr, flush=True)
+
+
+def hook(stdin: str, cwd: str | None, read, failed):
+    """A Claude Code hook's payload, `stdin`'s JSON, and what `read` finds in the folder it runs in (`cwd`, else the
+    payload's, else here), as a pair; on any failure None, once `failed` was told why: a hook is a reminder, never a
+    gate (cli/check.py and cli/wake.py `main`)."""
+    try:
+        payload = json.loads(stdin or "{}")
+        return payload, read(Path(cwd or payload.get("cwd") or os.getcwd()).resolve())
+    except Exception as e:
+        failed(str(e).rstrip(".") or type(e).__name__)
+        return None
 
 
 # --- times -------------------------------------------------------------------------------------------------------
@@ -357,20 +367,3 @@ class _Pace:
                  "schedule.yml), so the next starts at once.")
         self.behind = left <= 0
         return max(0.0, left)
-
-
-# --- the options many verbs take --------------------------------------------------------------------------------------
-def rules_opts(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--unmerged", action="store_true",
-                   help="read the files in .mandately/ instead of the rules merged on main (for a rehearsal)")
-    p.add_argument("--state", metavar="DIR", help="where the ledger and the baseline live (default: "
-                                                  "~/.local/share/mandately/<repo>)")
-
-
-def window_opts(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--week", metavar="YYYY-Www", help="the week to report, like 2026-W47 (default: this week)")
-    p.add_argument("--last", action="store_true", help="last week, beside the week before it")
-    p.add_argument("--since", metavar="DATE",
-                   help="report from DATE instead of a week, beside the same length of time before it")
-    p.add_argument("--until", metavar="DATE", help="report up to DATE (default: now)")
-    p.add_argument("--json", action="store_true", help="the numbers as JSON")

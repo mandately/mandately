@@ -21,21 +21,6 @@ from mandately.cli.local import CliError
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("replay")
-    p.add_argument("export", help="the export's folder, as mand export writes it")
-    p.add_argument("--table", required=True, metavar="NAME", help="the table to read, such as loop")
-    p.add_argument("--at", required=True, metavar="SHA", help="the old commit of Mandately, such as main's")
-    p.add_argument("--code", metavar="DIR",
-                   help="the Mandately checkout that holds the old commit (default: the one this mand runs from)")
-    p.add_argument("--rules", metavar="DIR",
-                   help="your rules folder (default: .mandately/ in this repository)")
-    p.add_argument("--old-rules", metavar="DIR", help="the rules the old side reads (default: --rules)")
-    p.add_argument("--allowed-signers", metavar="FILE",
-                   help="check the export's signature against your team's published key first")
-    p.add_argument("--json", action="store_true", help="print every difference as JSON")
-
-
 def _n(count: int, one: str, many: str) -> str:
     return f"{count:,} {one if count == 1 else many}"
 

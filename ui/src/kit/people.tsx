@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { READ_ONLY, useRights } from "@/lib/rights";
 import { orList } from "@/lib/words";
 import { Button } from "./controls";
-import { Hint, Said, type Hooks } from "./parts";
+import { Hint, Row, Said, type Hooks } from "./parts";
 
 export { IssueRef } from "./parts";
 
@@ -82,3 +82,12 @@ export function ReadOnlySays({ className }: { className?: string }) {
   if (useRights().may(null)) return null;
   return <p className={cn("hint m-0 text-small text-muted", className)} data-read-only="">{READ_ONLY}</p>;
 }
+
+/** Whose word a rule names, on one line: each person's circle and the agent's square, then what it says (`says`, else the
+ *  rule's own words). */
+export const WhoLine = ({ w, says, ...rest }: Hooks & { w: { people: string[]; agent: string | null; says: string }; says?: string }) => (
+  <Row className="fp-who-l gap-inline" {...rest}>
+    {w.people.map((n) => <Who key={n} name={n} mark />)}{w.agent ? <Who name={w.agent} kind="agent" mark /> : null}
+    <Hint as="span">{says ?? w.says}</Hint>
+  </Row>
+);

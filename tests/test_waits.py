@@ -265,7 +265,9 @@ def test_a_board_read_checks_no_consent_and_the_issues_next_event_does(pol):
     board.held.append(edit("WX-1", 3, impact="C", first_line="Ready to release (impact C)", metadata={}))
     res = run(pol, led, board, 4)
     assert [t.rule for t in led.transitions("board:WX-1") if t.rule == "intake.incomplete"] == ["intake.incomplete"]
-    assert res.intake.incomplete == 1 and [ref for ref, _, _ in board.posted] == ["WX-1"]
+    assert res.intake.incomplete == 1 and board.posted == []
+    run(pol, led, board, 5)                             # a pass with no event of it: its notice is told (STK-5343)
+    assert [ref for ref, _, _ in board.posted] == ["WX-1"]
 
 
 def test_stk_3231_an_open_row_intake_never_routed_is_read_from_the_board_once_or_listed_once_for_a_person(pol):
@@ -482,6 +484,19 @@ def test_a_slot_holder_that_becomes_host_session_work_gives_its_slot_up(pol):
     (freed,) = [t for t in led.transitions("board:WX-1") if t.rule == selection.FREED]
     assert freed.reason == ("WX-1 gives its slot up while its work waits on no agent (host-session work: a "
                             "session's): A2: host-session work waits in its queue for a session.")
+
+
+def test_a_slot_holder_admitted_before_its_class_was_kept_reads_its_class_from_the_rows(pol):
+    """An `admission` without `class` (kept before the class was): the slot's class is the class row's (dispatch
+    `_class`), standard when that names none of selection's classes."""
+    events = [filed("WX-1", 0, "f1", D_LINE), release("WX-1", 1)]
+    led = ledger_of(pol, events, 2)
+    admitted(pol, led, "WX-1", 2)
+    r = row(led, "WX-1")
+    del r.data["admission"]["class"]
+    led.put(r)
+    assert dispatch.admit(pol, led, mins(2), control.Levers()) == {"WX-1"}
+    assert dispatch._class("WX-1", pol, led, mins(2)) == "standard"
 
 
 @pytest.mark.parametrize("line, holds, got, wait", [

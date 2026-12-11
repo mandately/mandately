@@ -18,7 +18,7 @@ import { MakeControl } from "@/kit/control";
 import { FeedCard, FeedDue, RuleTip } from "@/kit/feed-card";
 import { FirstRows } from "@/kit/first-rows";
 import { Metric, Metrics, SplitBar } from "@/kit/figures";
-import { AppLink, LinkButton, useGo } from "@/kit/link";
+import { AppLink, LinkButton, OutLink, useGo } from "@/kit/link";
 import { LinkCard } from "@/kit/link-card";
 import { LinksOut } from "@/kit/links-out";
 import { PageTabsOf, ReadScreen, type Kept } from "@/kit/page";
@@ -301,7 +301,7 @@ function OffCard({ r, d, openControls }: { r: OffRow; d: Data; openControls: () 
         <RuleTip rule={r.rule} />
       </span>}>
       {body ? <p className="need-x m-0"><Said text={body} /></p> : null}
-      {/* what comes next (STK-5011): cli/overview.py `history` */}
+      {/* what comes next (STK-5011): core/overview_reads.py `history` */}
       {r.next ? <p className="need-s m-0 text-small text-muted" data-off-next=""><Said text={r.next} /> <RuleTip rule={r.next_rule} /></p> : null}
       {r.repeat ? <p className="need-s m-0 text-small text-muted" data-off-repeat="">Its repeat request is open: <IssueRef issue={r.repeat} /></p> : null}
     </FeedCard>
@@ -377,7 +377,7 @@ function Cleared({ r, d, openControls }: { r: OffRow; d: Data; openControls: () 
   }
   if (r.how === "here") return <a className="hint text-small" href="#controls" onClick={(e) => { e.preventDefault(); openControls(); }}>{r.label}</a>;
   const href = links[r.where || ""];
-  return href ? <a className="hint text-small" href={href} target="_blank" rel="noopener noreferrer">{r.label}</a> : <Hint as="span">{r.label}</Hint>;
+  return href ? <OutLink className="hint text-small" href={href}>{r.label}</OutLink> : <Hint as="span">{r.label}</Hint>;
 }
 
 // The first run: your first week, while the watch week stands.

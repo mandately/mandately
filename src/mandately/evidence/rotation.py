@@ -53,11 +53,11 @@ from typing import Callable, Collection, Mapping
 
 import yaml
 
-from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import asks, schema
+from mandately.adapters.base import offers
+from mandately.core import asks
 from mandately.core.events import Event
 from mandately.core.ledger import Ledger, Row, Transition
-from mandately.core.policy import DEFAULT_PACK, PolicyError, PolicySet
+from mandately.core.policy import DEFAULT_PACK, PolicyError, PolicySet, checked
 from mandately.core.yamlio import yaml_load
 from mandately.evidence import redact
 
@@ -195,10 +195,7 @@ def parse(text: str) -> Keys:
     for i, s in enumerate(scan if isinstance(scan, list) else ()):
         if isinstance(s, str) and redact.text(s)[1]:
             raise PolicyError(f"{FILE}: scan[{i}] holds a credential. The file names keys, never their values")
-    try:
-        doc = schema.read(FILE, doc)
-    except schema.Invalid as e:
-        raise PolicyError(str(e)) from None
+    doc = checked(FILE, doc)
     out = [_key(str(name), spec) for name, spec in (doc.get("keys") or {}).items()]
     return Keys(tuple(out), tuple(doc.get("scan") or ()), version=hashlib.sha256(text.encode()).hexdigest()[:8])
 
@@ -222,9 +219,7 @@ def _key(name: str, spec: dict) -> Key:
 def _holders(v: object) -> tuple[str, ...]:
     """`held_by`: one holder or a list of them, each stack:<service>, runner:<zone> or outside:<holder> (the schema's
     shape, checked already)."""
-    if v is None:
-        return ()
-    return tuple(dict.fromkeys(v if isinstance(v, list) else [v]))
+    return () if v is None else tuple(dict.fromkeys(v if isinstance(v, list) else [v]))
 
 
 def check(keys: Keys, declared: Mapping[str, str], services: Collection[str],
@@ -316,12 +311,9 @@ def read(keys: Keys, ledger: Ledger, now: datetime) -> list[Row]:
     rotated = [k for k in keys.keys if k.due is not None]       # a key held and never rotated here has no row
     for k in rotated:
         state = "due" if today >= k.due else "current"
-        row = ledger.get(row_id(k.name))
-        if row is None:
-            row = Row(id=row_id(k.name), kind="rotation", state=state, opened=now, updated=now)
-            frm = None
-        else:
-            frm = row.state
+        old = ledger.get(row_id(k.name))
+        row = old or Row(id=row_id(k.name), kind="rotation", state=state, opened=now, updated=now)
+        frm = old.state if old else None
         again = f"#reopened@{now.isoformat()}" if row.closed is not None else ""    # named again after it retired
         moved = frm != state or bool(again) or row.data.get("due") != k.due.isoformat()
         data = {**row.data, "name": k.name, "due": k.due.isoformat(),
@@ -378,27 +370,15 @@ def _ask(row: Row, keys: Keys, board, policy: PolicySet, ledger: Ledger, now: da
          failed: list[str]) -> None:
     """One ask per key and due day, on an issue filed for it."""
     d, due = row.data, row.data["due"]
-    asked = d.get("ask") or {}
-    if asked.get("due") != due:
-        asked = {"due": due}
+    asked = d["ask"] if (d.get("ask") or {}).get("due") == due else {"due": due}     # a new due day: a new ask
     if asked.get("row") or not offers(board, "issues"):
         return                                  # asked already, or a board that cannot file an issue
-    k = next(k for k in keys.keys if k.name == d["name"])
+    k = keys.row(d["name"])
     who = [p for p in asks.holders(policy, keys.owner) if not policy.is_agent(p)]
     if not asked.get("issue"):
-        try:
-            try:
-                asked["issue"] = board.file_issue(
-                    f"Rotate {k.name}: due on {_date(k.due)}",
-                    f"{reading(k, 'due')}\n\nFiled by Mandately from {FILE}. The ask below waits for "
-                    f"{', '.join(who) or 'nobody'}.")
-            except PartlyFiled as err:          # the issue exists: keep its key, never file it again
-                asked["issue"] = err.key
-                failed.append(f"rotation {k.name}: {err}")
-        except NotImplementedError:
-            return
-        except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-            failed.append(f"rotation {k.name}: {err}")
+        if asks.issue_for(board, asked, "issue", f"Rotate {k.name}: due on {_date(k.due)}",
+                          f"{reading(k, 'due')}\n\nFiled by Mandately from {FILE}. The ask below waits for "
+                          f"{', '.join(who) or 'nobody'}.", failed, f"rotation {k.name}") is None:
             return
         d["ask"] = asked
         ledger.put(row)
@@ -415,10 +395,8 @@ def _ask(row: Row, keys: Keys, board, policy: PolicySet, ledger: Ledger, now: da
                    if_no_answer=f"the key stays in use. Nobody is asked again about {k.name} until its due day "
                                 "changes.",
                    word="go")
-    made, why = asks.post(ask, Event("board", "rotation", now, asked["issue"], asks.ASKER, id=f"{row.id}@{due}#ask"),
-                          rule, now, post, ledger, asks.raised_from(f"{row.id}@{due}", row.id, ledger))
-    if why is not None:
-        failed.append(f"{ask.ref}: {why}")
+    made = asks.tried(ask, Event("board", "rotation", now, asked["issue"], asks.ASKER, id=f"{row.id}@{due}#ask"),
+                      rule, now, post, ledger, failed, asks.raised_from(f"{row.id}@{due}", row.id, ledger))
     if made is not None:
         asked["row"] = made.id
         d["ask"] = asked

@@ -102,12 +102,15 @@ def test_a_heal_that_fails_max_times_escalates_once_a_spell(tmp_path, monkeypatc
     assert board.woken == [("WX-1", DOCTOR.id, "The watch finds cracks on WX-1 since 09:00 UTC on 16 November, and 2 "
                             "heals did not hold, the last `wait`. It has stood 5 min, with too little history for a "
                             "normal time. Sort it within your rights: record a real wait, do the upkeep, or say on it "
-                            "what needs a person. By hand, its row lets you `clear wait`.")]
+                            "what needs a person. Name it in the `heal` tool's `finding`: `finding:cracks:board:WX-1`. "
+                            "By hand, its row lets you `clear wait`.")]
     assert heals.people_at(led.get(rid)) == mins(5)             # its people read it from the doctor's wake on
-    for n in (6, 30, 90):                                       # once a spell: no second wake, no second escalation
-        assert still_there(pol, led, n) == (0, 0) and heal(pol, led, board, n).done == {}
+    for n in (6, 30, 90, 120):                                  # once a spell: no second escalation, and one more
+        assert still_there(pol, led, n) == (0, 0) and heal(pol, led, board, n).done == (   # wake an hour on, as the
+            {"finding.escalated": 1} if n == 90 else {})       # doctor recorded no sort (STK-5255)
+    assert board.woken[-1][2].startswith("No sort was recorded on it since your wake at 09:05 UTC on 16 November")
     assert [to for _, to, rule in moves(led, rid) if rule in (heals.ESCALATED, heals.PASSED_ON)] == \
-        ["escalated", "escalated"]
+        ["escalated", "escalated", "escalated"]
 
     row = led.get(rid)                                          # it clears, and comes back: a new spell
     row.state, row.closed, row.outcome = "resolved", mins(100), "resolved"
@@ -119,7 +122,7 @@ def test_a_heal_that_fails_max_times_escalates_once_a_spell(tmp_path, monkeypatc
     still_there(pol, led, 122)
     heal(pol, led, board, 123)
     assert still_there(pol, led, 124) == (1, 1) and heal(pol, led, board, 125).done == {"finding.escalated": 1}
-    assert len(board.woken) == 2
+    assert len(board.woken) == 3
 
 
 def test_a_register_with_no_doctor_passes_it_by_and_its_people_read_it_at_once(tmp_path):
@@ -191,7 +194,7 @@ def test_two_escalations_in_a_day_make_one_digest_through_notify(tmp_path):
     assert chat.got[0].text == (
         "Mandately could not fix 2 findings by itself, as of 17 November 2026 09:00 UTC. Each waits for a person.\n"
         "- WX-1: `cracks` since 16 November 2026 09:00 UTC. 2 heals did not hold, the last `wait`. Woke the doctor "
-        "role first. For the owner.\n"
+        "role first. Its wakes went unsorted: the doctor role, woken twice, recorded no sort. For the owner.\n"
         "- WX-2: `cracks` since 16 November 2026 14:00 UTC. 2 heals did not hold, the last `wait`. Woke the doctor "
         "role first. For the owner.")
     assert push(24 * 60 + 30) == []                             # one a day
@@ -233,7 +236,7 @@ def test_a_made_team_with_the_default_pack_sends_an_unhealed_finding_to_the_doct
     assert [(ref, who) for ref, who, _ in board.woken] == [("WX-1", DOCTOR.id)]
     for n in (201, 202, 203, 204):                              # WX-3, the second of the day
         run(n)
-    assert [ref for ref, *_ in board.woken] == ["WX-1", "WX-3"]
+    assert [ref for ref, *_ in board.woken] == ["WX-1", "WX-1", "WX-3"]    # WX-1's once more: no sort on it
     run(600)
     assert [n for n in chat.got if n.kind == "finding.digest"] == []
     run(24 * 60 + 1)
@@ -241,6 +244,6 @@ def test_a_made_team_with_the_default_pack_sends_an_unhealed_finding_to_the_doct
     assert len(digests) == 1 and digests[0].text.startswith("Mandately could not fix 3 findings by itself")
     assert [line.split(" since")[0] for line in digests[0].text.splitlines()[1:]] == [
         "- WX-1: `dated_after`", "- WX-3: `dated_after`", "- WX-1: `unreleased_work`"]
-    assert [ref for ref, *_ in board.woken] == ["WX-1", "WX-3", "WX-1"]
+    assert [ref for ref, *_ in board.woken] == ["WX-1", "WX-1", "WX-3", "WX-3", "WX-1", "WX-1"]   # each once more
     run(24 * 60 + 2)
     assert len([n for n in chat.got if n.kind == "finding.digest"]) == 1

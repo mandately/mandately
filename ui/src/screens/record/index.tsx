@@ -12,7 +12,7 @@
 // the Word too), each for a person who holds `release`.
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
-import { Button, Field, Input, Segmented } from "@/kit/controls";
+import { arrowTo, Button, Field, Input, Segmented } from "@/kit/controls";
 import { BarList } from "@/kit/figures";
 import { useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
@@ -551,14 +551,7 @@ function Standards({ d }: { d: Rec }) {
   if (s.problem) return <Status tone="warn" data-standards-problem="">{s.problem}</Status>;
   const at = Math.max(0, groups.findIndex((g) => g.standard === picked)), g = groups[at];
   const pick = (i: number) => setPicked(i ? groups[i].standard : null);
-  const move = (e: React.KeyboardEvent, i: number) => {          // a tablist's keys: the arrows move the pick
-    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    const j = (i + by + groups.length) % groups.length;
-    tiles.current[j]?.focus();
-    pick(j);
-  };
+  const move = (e: React.KeyboardEvent, i: number) => arrowTo(e, i, groups.length, (j) => { tiles.current[j]?.focus(); pick(j); });
   return (
     <div className="rc-std grid min-w-0 gap-card" data-standards-from={s.from}>
       <Hint>Each row says how a rule supports an obligation of a standard, never that your team meets it. Mandately checks the file each time it reads it, and this tab only reads it.</Hint>

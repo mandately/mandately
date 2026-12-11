@@ -108,8 +108,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Iterable
 
-from mandately.adapters.base import Bill, PartlyFiled, WritesOff, offers
-from mandately.core import asks
+from mandately.adapters.base import Bill, WritesOff, offers
+from mandately.core import asks, said
 from mandately.core.events import Event
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import PolicySet
@@ -419,7 +419,7 @@ def bill(source, policy: PolicySet, ledger: Ledger, now: datetime) -> list[str]:
     first = _since(source, policy, ledger, month_of(now)[0])
     counted = isinstance(getattr(source, "requests", None), dict)
     if counted:                                 # the requests it made before this process, as the ledger keeps them
-        kept = _loads(ledger.marks(REQUESTS + source.name).get(REQUESTS + source.name))
+        kept = said._read(ledger.marks(REQUESTS + source.name).get(REQUESTS + source.name)) or {}
         source.requests = {**{str(k): int(v) for k, v in kept.items()},
                            **{k: max(v, int(kept.get(k, 0))) for k, v in source.requests.items()}}
     try:
@@ -506,17 +506,9 @@ def estimate(source, policy: PolicySet, ledger: Ledger, now: datetime) -> list[s
     return []
 
 
-def _loads(raw: str | None) -> dict:
-    try:
-        got = json.loads(raw) if raw else {}
-    except ValueError:
-        return {}
-    return got if isinstance(got, dict) else {}
-
-
 def _read(name: str, ok: bool, ledger: Ledger, now: datetime) -> None:
     """Keep a read of the connection `name`: its last good read and its first try."""
-    was = _loads(ledger.marks(READ + name).get(READ + name))
+    was = said._read(ledger.marks(READ + name).get(READ + name)) or {}
     ledger.set_mark(READ + name, json.dumps({"ok": now.isoformat() if ok else was.get("ok"),
                                              "tried": was.get("tried") or now.isoformat()}))
 
@@ -538,7 +530,7 @@ def silent(policy: PolicySet, ledger: Ledger, now: datetime) -> list[tuple[str, 
         return []
     out = []
     for name, raw in sorted(ledger.marks(READ).items()):
-        d = _loads(raw)
+        d = said._read(raw) or {}
         ok = datetime.fromisoformat(d["ok"]) if d.get("ok") else None
         last = ok or (datetime.fromisoformat(d["tried"]) if d.get("tried") else None)
         if last is not None and now - last >= timedelta(hours=hours):
@@ -668,22 +660,12 @@ def _ask_month(row: Row, board, policy: PolicySet, ledger: Ledger, now: datetime
     pace = f" At this pace it spends {_money(d['pace'], cur)} by the end of the month." if d.get("pace") else ""
     lower = f" {_runs(d['unpriced'], 'has')} no cost, so the total is a lower bound." if d.get("unpriced") else ""
     share = round(100 * d["mtd"] / d["cap"]) if d.get("cap") else 0
-    try:
-        if not d.get("ask_issue"):
-            try:
-                d["ask_issue"] = board.file_issue(
-                    f"Spend: {d['budget']} at {share}% of its cap for {month}",
-                    f"{reading(row)}\n\nFiled by Mandately from the daily spend reading. The ask below waits for the "
-                    "owner.")
-            except PartlyFiled as err:          # the issue exists: keep its key, never file it again
-                d["ask_issue"] = err.key
-                failed.append(f"spend {d['budget']}: {err}")
-            ledger.put(row)
-    except NotImplementedError:
-        return
-    except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-        failed.append(f"spend {d['budget']}: {err}")
-        return
+    if not d.get("ask_issue"):
+        if asks.issue_for(board, d, "ask_issue", f"Spend: {d['budget']} at {share}% of its cap for {month}",
+                          f"{reading(row)}\n\nFiled by Mandately from the daily spend reading. The ask below waits for "
+                          "the owner.", failed, f"spend {d['budget']}") is None:
+            return
+        ledger.put(row)
     issue = d["ask_issue"]
     rule = policy.rule(f"prices.yml: caps.{d['budget']}")
     paces = spec.get("pace", True)
@@ -700,10 +682,10 @@ def _ask_month(row: Row, board, policy: PolicySet, ledger: Ledger, now: datetime
                                  "the work goes on. ")
                                 + f"Spend is read again each day, and nobody is asked again about {d['budget']} in "
                                   f"{month}.")
-    made = _post_ask(ask, Event("board", "spend", now, issue, asks.ASKER, id=f"{row.id}#ask"), rule, now, post,
-                     ledger, failed)
+    made = asks.tried(ask, Event("board", "spend", now, issue, asks.ASKER, id=f"{row.id}#ask"), rule, now, post,
+                      ledger, failed)
     if made is not None:
-        d["ask"] = made
+        d["ask"] = made.id
         ledger.put(row)
 
 
@@ -719,22 +701,12 @@ def _ask_unknown(row: Row, board, policy: PolicySet, ledger: Ledger, now: dateti
     if any(r.data.get("unknown_ask") for r in ledger.rows(kind="spend")
            if r.data.get("reading") and r.data.get("budget") == d["budget"]):
         return                                  # asked in an earlier month: one ask, not one a month
-    try:
-        if not d.get("unknown_issue"):
-            try:
-                d["unknown_issue"] = board.file_issue(
-                    f"Spend: {d['budget']} has no total",
-                    f"{reading(row)}\n\nFiled by Mandately from the daily spend reading. The ask below waits for the "
-                    "owner.")
-            except PartlyFiled as err:          # the issue exists: keep its key, never file it again
-                d["unknown_issue"] = err.key
-                failed.append(f"spend {d['budget']}: {err}")
-            ledger.put(row)
-    except NotImplementedError:
-        return
-    except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-        failed.append(f"spend {d['budget']}: {err}")
-        return
+    if not d.get("unknown_issue"):
+        if asks.issue_for(board, d, "unknown_issue", f"Spend: {d['budget']} has no total",
+                          f"{reading(row)}\n\nFiled by Mandately from the daily spend reading. The ask below waits for "
+                          "the owner.", failed, f"spend {d['budget']}") is None:
+            return
+        ledger.put(row)
     issue, n = d["unknown_issue"], f"{days:g}"
     rule = policy.rule("prices.yml: unknown_days")
     ask = asks.Ask(ref=issue, needs="owner", who=[p for p in policy.owner if not policy.is_agent(p)], on_issue=True,
@@ -746,10 +718,10 @@ def _ask_unknown(row: Row, board, policy: PolicySet, ledger: Ledger, now: dateti
                    options=[("go", "the budget stays without a total, and this ask closes")], recommended="go",
                    if_no_answer=f"nothing changes. Each day's reading names what {d['budget']} needs, and nobody is "
                                 "asked about it again.")
-    made = _post_ask(ask, Event("board", "spend", now, issue, asks.ASKER, id=f"{row.id}#unknown"), rule, now, post,
-                     ledger, failed)
+    made = asks.tried(ask, Event("board", "spend", now, issue, asks.ASKER, id=f"{row.id}#unknown"), rule, now, post,
+                      ledger, failed)
     if made is not None:
-        d["unknown_ask"] = made
+        d["unknown_ask"] = made.id
         ledger.put(row)
 
 
@@ -770,20 +742,7 @@ def _ask_task(row: Row, task: dict, policy: PolicySet, ledger: Ledger, now: date
                    options=[("hold", "its changes wait to merge until a later word, and this ask closes"),
                             ("go", "its work goes on, and this ask closes")],
                    recommended="hold", if_no_answer=f"work on {issue} goes on. Nobody is asked again about it.")
-    _post_ask(ask, raised, rule, now, post, ledger, failed)
-
-
-def _post_ask(ask: asks.Ask, raised: Event, rule: str, now: datetime, post: Post, ledger: Ledger,
-              failed: list[str]) -> str | None:
-    """Post the ask and open it on the ledger, or keep it there unposted for the watch's next pass: its row's id."""
-    try:
-        comment, why = post(ask.ref, ask.text(), ask.who, ask)
-    except NotImplementedError:
-        return None
-    if why is None:
-        return asks.opened(ask, raised, rule, comment, now, ledger).id
-    failed.append(f"{ask.ref}: {why}")
-    return asks.turned_away(ask, raised, rule, why.split(":", 1)[0], now, ledger).id
+    asks.tried(ask, raised, rule, now, post, ledger, failed)
 
 
 # --- the pots (STK-3343) -----------------------------------------------------------------------------------------------

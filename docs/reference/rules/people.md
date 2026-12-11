@@ -23,6 +23,10 @@ Under `roles`, each right names who holds it. `release` is who may start work th
 let a held change merge, and `ship` who may ship. `session` is whose own sessions land their work without a go. The
 other rights you may name are on [People and rights](../../workspace-management/people-and-rights.md#roles).
 
+Under `ask_to`, each right names the one person its asks go to. The ask is theirs alone: it is on their Inbox and
+Needs you, and its reminders name them. Anyone who holds its right may still answer it, the owner too. Read
+[`ask_to`](../../workspace-management/people-and-rights.md#ask-to).
+
 ## The default
 
 <!-- pack: people.yml -->

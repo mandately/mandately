@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from mandately import cli
-from mandately.cli import admin, record
+from mandately.cli import admin, page, record
 from mandately.core import policy
 from mandately.core import schema as core_schema
 from mandately.core.ledger import SQLiteLedger
@@ -518,10 +518,10 @@ def test_record_reads_every_setting_it_draws_in_one_call(tmp_path):
     assert ["keys.yml", "scan"] in keys and ["lifecycle.yml", "retention", "run"] in keys
     assert len([k for k in keys if k[0] == "lifecycle.yml"]) == len(record.retention_kinds())
     assert all(w["file"] == k[0] and w["key"] == k[1:] for w, k in zip(got.values(), keys))
-    assert got[record.key_of("lifecycle.yml", ["retention", "run"])]["value"] == 2
+    assert got[page.key_of("lifecycle.yml", ["retention", "run"])]["value"] == 2
     assert record.settings(team, team.folder, pol) is got                   # kept while the files say the same
     (team.folder / "keys.yml").write_text("keys: {A_KEY: {due: 2027-01-01}}\n")
-    assert record.key_of("keys.yml", ["keys", "A_KEY"]) in record.settings(team, team.folder, policy.load(team.folder))
+    assert page.key_of("keys.yml", ["keys", "A_KEY"]) in record.settings(team, team.folder, policy.load(team.folder))
 
 
 def test_standards_draws_the_files_rows_with_the_pack_each_is_read_from(tmp_path):

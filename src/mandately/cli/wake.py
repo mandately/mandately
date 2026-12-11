@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 from mandately.adapters.base import offers
-from mandately.cli.common import Ending, _out, _root
+from mandately.cli.common import Ending, _err, _out, _root, hook
 from mandately.cli import local
 from mandately.cli.local import CliError
 
@@ -199,19 +199,10 @@ def end_run(word: str, person: str, out: Callable[[str], None], err: Callable[[s
 
 def main(stdin: str, env: Env | None = None, out=None, err=None, cwd: str | None = None) -> int:
     """The hook: end a run a word woke; else print nothing. Exit 0 unless END is `block` and the run ends."""
-    env, out, err = env or Env(), out or print, err or _stderr
-    try:
-        payload = json.loads(stdin or "{}")
-        said = woken_by(Path(cwd or payload.get("cwd") or os.getcwd()).resolve(), env)
-    except Exception as e:      # a reminder, never a gate: a failure lets the run go on
-        why = str(e).rstrip(".") or type(e).__name__
-        err(f"Mandately could not read what woke this run ({why}). The run goes on.")
-        return 0
-    return end_run(*said, out, err) if said else 0
-
-
-def _stderr(s: str) -> None:
-    print(s, file=sys.stderr)
+    env, out, err = env or Env(), out or print, err or _err
+    got = hook(stdin, cwd, lambda here: woken_by(here, env),       # a failure lets the run go on
+               lambda why: err(f"Mandately could not read what woke this run ({why}). The run goes on."))
+    return end_run(*got[1], out, err) if got and got[1] else 0
 
 
 # --- install and check ------------------------------------------------------------------------------------------------
@@ -312,14 +303,6 @@ def given(environ: Mapping[str, str], err: Callable[[str], None], which=None) ->
         why = str(e).rstrip(".") or type(e).__name__
         err(f"The wake hook is not installed in {path}: {why}. Run mand wake install as this user.")
         return False
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("wake")
-    p.add_argument("action", nargs="?", choices=["install", "check"],
-                   help="install: add the hook to this user's Claude Code settings; check: say whether it is there")
-    p.add_argument("--print", action="store_true", dest="print_only",
-                   help="with install: print the entry for a managed settings file instead of writing it")
 
 
 def _ending(args) -> None:

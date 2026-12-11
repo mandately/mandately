@@ -546,6 +546,93 @@
         "type": "`{at}` takes `when`, `then`, `rule`, `say`, `needs` and `why`"
       }
     },
+    "stand_row": {
+      "type": "object",
+      "title": "Row",
+      "description": "When all its facts hold, the row says why the change stands there.",
+      "properties": {
+        "when": {
+          "type": "array",
+          "title": "When these hold",
+          "description": "The facts that must all hold, each as the fact or as not and the fact. The last row has none, so it catches all.",
+          "items": {
+            "type": "string",
+            "title": "Fact",
+            "description": "One of the facts the rows read (read Changes in the docs), optionally after not.",
+            "minLength": 1
+          },
+          "x-says": "`{parent}`.when is a list of facts, such as [ci_red]"
+        },
+        "then": {
+          "type": "string",
+          "title": "Waits on",
+          "description": "Whom the change waits on: a person, an agent, a rule, or none.",
+          "enum": [
+            "person",
+            "agent",
+            "rule",
+            "none"
+          ],
+          "options": {
+            "enum_titles": [
+              "A person",
+              "An agent",
+              "A rule",
+              "Nobody"
+            ]
+          },
+          "x-says": {
+            "*": "`{parent}`.then is `person`, `agent`, `rule` or `none`"
+          }
+        },
+        "say": {
+          "type": "string",
+          "title": "Says",
+          "description": "Why it stands where it does, in one sentence, with `{values}` filled in.",
+          "x-says": "`{parent}`.say is a text"
+        },
+        "rule": {
+          "type": "string",
+          "title": "Rule",
+          "description": "The rule that decides it: its file and its key, such as `classes.yml review_rounds`. `{values}` are filled in, and one value alone, such as `{ci_rule}`, is given whole. Without it, the merge check's own rule.",
+          "pattern": "^(\\{\\w+\\}|\\S+ \\S+)$",
+          "x-says": "`{parent}`.rule is a file and its key, such as `classes.yml review_rounds`, or one value, such as `{ci_rule}`"
+        },
+        "clears": {
+          "type": "string",
+          "title": "Cleared by",
+          "description": "Who clears it, as one value, such as `{builder}`. The others: `{reviewers}`, `{steward_agent}`, `{go_people}`, `{release_people}` and `{go_holders}`. Without it, nobody is named.",
+          "pattern": "^\\{\\w+\\}$",
+          "x-says": "`{parent}`.clears is one value, such as `{builder}`"
+        },
+        "word": {
+          "type": "string",
+          "title": "Word",
+          "description": "The word a person may give on the change's issue, as one value: `{go_word}` or `{widen_word}`. Without it, none.",
+          "pattern": "^\\{\\w+\\}$",
+          "x-says": "`{parent}`.word is one value, such as `{go_word}`"
+        },
+        "why": {
+          "type": "string",
+          "title": "Why",
+          "description": "Why the row decides so, in a few words.",
+          "pattern": "\\S",
+          "x-says": {
+            "*": "`{parent}`.why says why, in a few words",
+            "required": "`{parent}`.why says why, in a few words"
+          }
+        }
+      },
+      "required": [
+        "then",
+        "why"
+      ],
+      "additionalProperties": false,
+      "x-says": {
+        "additionalProperties": "`{at}` takes `when`, `then`, `say`, `rule`, `clears`, `word` and `why`",
+        "type": "`{at}` takes `when`, `then`, `say`, `rule`, `clears`, `word` and `why`"
+      }
+    },
     "limits": {
       "type": "array",
       "title": "Time limits",
@@ -839,6 +926,23 @@
           "x-unset": "Twice: a red commit's failed jobs run again up to 2 times.",
           "minimum": 0,
           "x-says": "change.reruns is a whole number, 0 or more, such as 2"
+        },
+        "stands": {
+          "type": "array",
+          "title": "Why a change stands",
+          "description": "Optional: why each open change stands where it does on Pull requests. Rows over the merge check's reason and its checks say it, whom it waits on, who clears it, the word a person may give there and the rule. The first row whose facts all hold decides, and the last row catches all. Without it, the default pack's rows.",
+          "x-unset": "The default pack's rows say why each change stands.",
+          "items": {
+            "$ref": "#/definitions/stand_row"
+          },
+          "options": {
+            "collapsed": true
+          },
+          "minItems": 1,
+          "x-says": {
+            "type": "`change.stands` is a list of rows, the last with `when: []`",
+            "minItems": "`change.stands` is a list of rows, the last with `when: []`"
+          }
         }
       },
       "required": [
@@ -2040,6 +2144,9 @@
           "title": "Title pattern",
           "description": "A regular expression that finds an ask issue by its title.",
           "x-unset": "No title marks an ask issue: board fields alone do.",
+          "not": {
+            "const": ""
+          },
           "x-says": "`asks.title` is a regular expression, written as text"
         },
         "reach": {
@@ -2413,6 +2520,7 @@
       "type": "string",
       "title": "Signature",
       "description": "The last line of what Mandately posts. On the board, so a person can tell it from a colleague's comment made from the same account. Leave it empty to sign nothing. What an agent posts through the ask tool is never signed.",
+      "pattern": "^\\s*[^\\n]*\\s*$",
       "x-says": "`signature` is the one line of text that ends what Mandately posts on the board, or '' for none",
       "x-empty": ""
     },
@@ -3055,6 +3163,13 @@
           "x-unset": "The default pack's 30 minutes.",
           "minimum": 0
         },
+        "quiet_days": {
+          "type": "integer",
+          "title": "Quiet days",
+          "description": "The days nothing of a class must be found before its request closes, such as 7. They count from the day its work closed. A request closed sooner opens again, and a class that comes back opens its request again.",
+          "x-unset": "The default pack's 7 days.",
+          "minimum": 0
+        },
         "normal": {
           "type": "object",
           "title": "Normal time",
@@ -3150,6 +3265,41 @@
                   "minLength": 1
                 }
               },
+              "allOf": [
+                {
+                  "not": {
+                    "properties": {
+                      "files": {
+                        "const": "rule"
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  },
+                  "x-says": "{path}.files: `rule` is the `answers` row's alone: `request` or `drain`"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "open"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "times"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "days"
+                        ]
+                      }
+                    ]
+                  },
+                  "x-says": "{path}: `open` counts what stands open, so it takes no `times` or `days`"
+                }
+              ],
               "additionalProperties": false,
               "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
             },
@@ -3198,6 +3348,41 @@
                   "minLength": 1
                 }
               },
+              "allOf": [
+                {
+                  "not": {
+                    "properties": {
+                      "files": {
+                        "const": "rule"
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  },
+                  "x-says": "{path}.files: `rule` is the `answers` row's alone: `request` or `drain`"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "open"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "times"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "days"
+                        ]
+                      }
+                    ]
+                  },
+                  "x-says": "{path}: `open` counts what stands open, so it takes no `times` or `days`"
+                }
+              ],
               "additionalProperties": false,
               "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
             },
@@ -3246,6 +3431,44 @@
                   "minLength": 1
                 }
               },
+              "allOf": [
+                {
+                  "not": {
+                    "properties": {
+                      "files": {
+                        "enum": [
+                          "request",
+                          "drain"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  },
+                  "x-says": "{path}.files: `answers` files `rule`, a one-line rule change"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "open"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "times"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "days"
+                        ]
+                      }
+                    ]
+                  },
+                  "x-says": "{path}: `open` counts what stands open, so it takes no `times` or `days`"
+                }
+              ],
               "additionalProperties": false,
               "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
             },
@@ -3294,6 +3517,41 @@
                   "minLength": 1
                 }
               },
+              "allOf": [
+                {
+                  "not": {
+                    "properties": {
+                      "files": {
+                        "const": "rule"
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  },
+                  "x-says": "{path}.files: `rule` is the `answers` row's alone: `request` or `drain`"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "open"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "times"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "days"
+                        ]
+                      }
+                    ]
+                  },
+                  "x-says": "{path}: `open` counts what stands open, so it takes no `times` or `days`"
+                }
+              ],
               "additionalProperties": false,
               "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
             },
@@ -3342,6 +3600,41 @@
                   "minLength": 1
                 }
               },
+              "allOf": [
+                {
+                  "not": {
+                    "properties": {
+                      "files": {
+                        "const": "rule"
+                      }
+                    },
+                    "required": [
+                      "files"
+                    ]
+                  },
+                  "x-says": "{path}.files: `rule` is the `answers` row's alone: `request` or `drain`"
+                },
+                {
+                  "not": {
+                    "required": [
+                      "open"
+                    ],
+                    "anyOf": [
+                      {
+                        "required": [
+                          "times"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "days"
+                        ]
+                      }
+                    ]
+                  },
+                  "x-says": "{path}: `open` counts what stands open, so it takes no `times` or `days`"
+                }
+              ],
               "additionalProperties": false,
               "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
             }
@@ -3387,7 +3680,7 @@
         "update_h"
       ],
       "additionalProperties": false,
-      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, and the values each request names: `playbook`, `class`, `serves` and `consent`"
+      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `quiet_days`, a whole number of days of 0 or more, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, and the values each request names: `playbook`, `class`, `serves` and `consent`"
     },
     "reactions": {
       "type": "array",
@@ -3718,7 +4011,7 @@
     "hosts": {
       "type": "object",
       "title": "Host-session work",
-      "description": "Optional: how a person's host-session work is marked, and the note that takes it. Such work starts with no release word. With ask, the owner is asked for a session when released work waits on it.",
+      "description": "Optional: how a person's host-session work is marked, and the note that takes it. Such work starts with no release word. With ask, the owner is asked for a session when released work waits on it. Where people.yml ask_to names filer, the ask goes where an ask for go goes: the work's person when they hold go, else the next match, then the owner.",
       "properties": {
         "metadata": {
           "type": "array",
@@ -3781,18 +4074,24 @@
           "type": "string",
           "title": "First line",
           "description": "Optional: a pattern an issue's first line opens with when it is host-session work, such as (?i)^host session.",
+          "not": {
+            "const": ""
+          },
           "x-says": "`hosts.first_line` is a regular expression, written as text"
         },
         "note": {
           "type": "string",
           "title": "Note that takes it",
           "description": "The comment a session posts when it takes work. Optional: a pattern, such as (?i)^taken by a host session.",
+          "not": {
+            "const": ""
+          },
           "x-says": "`hosts.note` is a regular expression, written as text"
         },
         "ask": {
           "type": "string",
           "title": "Ask the owner",
-          "description": "Optional: blocking asks the owner at once, once, for a session when released work waits on it.",
+          "description": "Optional: blocking asks the owner at once, once, for a session when released work waits on it. Where people.yml ask_to names filer, it asks where an ask for go goes instead.",
           "enum": [
             "blocking"
           ],
@@ -4210,6 +4509,7 @@
       "title": "Test command",
       "description": "Optional: the one command your CI runs the tests with, on one line, such as python -m pytest tests -q. A plan's briefs are read against it.",
       "minLength": 1,
+      "pattern": "^\\s*[^\\n]*\\s*$",
       "x-says": "`test_command` is the one command your CI runs the tests with, on one line, such as `python -m pytest tests -q`"
     }
   },

@@ -17,8 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from mandately.core import schema
-from mandately.core.policy import PolicyError
+from mandately.core.policy import PolicyError, checked
 from mandately.core.yamlio import yaml_load
 
 FILE = "zones.yml"
@@ -43,10 +42,7 @@ def load(directory: str | Path) -> list[Zone]:
         doc = yaml_load(p.read_text()) or {}
     except yaml.YAMLError as e:
         raise PolicyError(f"{FILE}: not valid YAML ({e})") from e
-    try:
-        doc = schema.read(FILE, doc)        # each key's shape: admin/schemas/zones.yml.json
-    except schema.Invalid as e:
-        raise PolicyError(str(e)) from None
+    doc = checked(FILE, doc)                # each key's shape: admin/schemas/zones.yml.json
     # the schema reads a list there as the page's rows; a zone with nothing after it is a zone without `match`
     if isinstance(doc["zones"], list):
         raise PolicyError(f"{FILE}: `zones` maps each zone's name to what it may hold")

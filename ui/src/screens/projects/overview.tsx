@@ -7,7 +7,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Confirm } from "@/kit/confirm";
-import { Button, Field, Input, NativeSelect } from "@/kit/controls";
+import { arrowTo, Button, Field, Input, NativeSelect } from "@/kit/controls";
 import { ShowAll } from "@/kit/first-rows";
 import { OpenRow } from "@/kit/groups";
 import { AppLink } from "@/kit/link";
@@ -21,7 +21,7 @@ import { docOf, useRulesFile } from "@/lib/rules";
 import { andList, clockOf, dayOf, orList, pluralOf, when } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
 import { HealthLabel, PhaseDots, Progress, ProgressKey, Ring, StateDot, weeksSaid } from "./charts";
-import { EditButton, keys, kindOf, money, NEXT_PASS, RECORDS, shapeOf, stateOf, useProjectChange, waitSaid, WaitingSays, words,
+import { changeTitle, EditButton, keys, kindOf, money, NEXT_PASS, RECORDS, shapeOf, stateOf, useProjectChange, waitSaid, WaitingSays, words,
   type Data, type Item, type Move, type Phase, type Project, type Shape, type Stage } from "./model";
 
 export function Overview({ p, d }: { p: Project; d: Data }) {
@@ -329,9 +329,7 @@ function Activity({ p }: { p: Project }) {
     says: m.rule === "projects.started" ? `Started at ${words(m.to)}, as the watch read its block.`
       : m.verdict === "proceed" ? `${m.by} moved it to ${stageTitle(m.to)}.` : `${m.by}'s move was refused: ${m.reason}` }));
   const changed = p.changes.map((c) => ({ at: c.at, rule: c.rule, hooks: { "data-changed": c.rule },
-    says: <>{c.rule === "outcomes.agreed" ? (c.by ? `${c.by} agreed the list` : "The list was agreed")
-      : c.rule === "projects.dropped" ? "A change from this page was not written"
-      : c.by ? `${c.by} changed the list on this page` : "The list changed on the board"}{c.request ? <> on <IssueRef issue={c.request} /></> : null}.</> }));
+    says: <>{changeTitle(c)}{c.request ? <> on <IssueRef issue={c.request} /></> : null}.</> }));
   const rows = [...moved, ...changed].sort((a, b) => b.at.localeCompare(a.at));
   if (!rows.length) return null;
   return (
@@ -444,14 +442,8 @@ function StagesPart({ p, d }: { p: Project; d: Data }) {
       : on.length ? `turns on ${on.length} ${on.length === 1 ? "phase" : "phases"}` : "turns on nothing";
     return { s, now: s === p.stage, name: stageTitle(s), sub, on: s === picked, title: STAGE_ABOUT[s] || undefined };
   });
-  const key = (e: React.KeyboardEvent, i: number) => {    // arrow keys move along the path, as a tablist's do
-    const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    const j = (i + by + steps.length) % steps.length;
-    refs.current[j]?.focus();
-    setPicked(steps[j].s);
-  };
+  const key = (e: React.KeyboardEvent, i: number) =>      // arrow keys move along the path, as a tablist's do
+    arrowTo(e, i, steps.length, (j) => { refs.current[j]?.focus(); setPicked(steps[j].s); });
   return (
     <div className="grid min-w-0 gap-gap" data-stages="">
       <div role="tablist" aria-label="The project's stages" aria-orientation="vertical" className="path grid min-w-0 gap-px">

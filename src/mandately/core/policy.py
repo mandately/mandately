@@ -123,7 +123,8 @@ heals.yml       optional: what Mandately fixes by itself when the watch finds so
                 `max` times, run by core.reactions (`_heals`); the team's rows beside the default pack's, one of the
                 same name in its place, `off: true` taking it out. A row's `escalate` says who a finding it did not
                 heal goes to: the roles it names are woken (`_escalations`), the rights read it in the daily digest
-                at `digest_at` (core.notify); its `by_hand`, what such a role may do on it by hand (the `heal` tool)
+                at `digest_at` (core.notify); its `by_hand`, what such a role may do on it by hand (the `heal` tool),
+                and its `clears_by`, which of them clear its kind, the only ones that tool takes
 playbooks.yml   optional: how an item gets from its goal to done (core.playbooks): each playbook's phases, what each
                 produces, its appetite in agent runs and the words that end it; who says each word by class; the
                 optional phases each stage turns on; the board marks a kind of work and a playbook are read from (the
@@ -180,7 +181,7 @@ import yaml
 
 from mandately.core import consent as _consent
 from mandately.core import old_rules, schema
-from mandately.core.commands import COMMANDS, KEY
+from mandately.core.commands import COMMANDS
 from mandately.core.events import RUN_KINDS, STEP_KINDS
 from mandately.core.ledger import KINDS
 from mandately.core.yamlio import yaml_load
@@ -231,6 +232,19 @@ VERDICT_FACTS = (
     "filing_gaps", "refusal", "issue_comment", "exit_waits", "answer", "answer_found", "answer_ok", "answer_who",
     "answer_held", "answer_refusal", "answer_rule", "answer_word", "phase_name", "book", "whose")
 VERDICT_KEYS = ("rule", "say", "needs")
+# lifecycle.yml `change.stands` (core.open_changes `_why`): why an open change stands where it does, as rows over
+# STAND_FACTS whose `then` is whom it waits on (STAND_WAITS), and whose `say`, `rule`, `clears` and `word` fill in
+# names of it (`{sha}`), a name alone giving its value whole (`{builder}`, the agents or people who clear it)
+STAND_WAITS = ("person", "agent", "rule", "none")
+STAND_FACTS = (
+    "passed", "ci_red", "ci_main", "ci_unstarted", "ci_with", "ci_refused", "ci_own", "ci_running", "steward_passed",
+    "go", "steward_changes", "owner_paths", "review", "changes", "rounds", "consent", "consent_keys", "hold", "steward",
+    "parked", "cancelled", "land_after", "box", "unjudged", "sha", "issue", "class", "ci_rule", "ci_names",
+    "ci_names_or", "lands_with", "with_said", "forge_said", "review_passed", "stewards", "changes_by", "owners",
+    "go_from", "reviewers_or", "round", "round_n", "rounds_of", "rounds_set", "consent_lines", "held_by",
+    "steward_name", "day", "builder", "reviewers", "steward_agent", "go_people", "release_people", "go_holders",
+    "go_word", "widen_word")
+STAND_KEYS = ("say", "rule", "clears", "word")
 
 # What reads as a credential's name in a change's added lines when sensitive.yml sets no `keys.pattern`: a word in
 # capitals ending in TOKEN, KEY, SECRET or PASSWORD, or with one of them inside (the control plane's CRED_NAME).
@@ -415,13 +429,19 @@ def document(name: str, text: str) -> dict:
     """A rules file's text read as `load` reads it: YAML with a mapping at the top, upgraded to the newest format and
     held to its schema. The one read for a caller that needs one file and not the whole policy (the page's counts, the
     Agents screen's aliases, `mand up --users`). Raises PolicyError naming the file and the path."""
+    return checked(name, _parsed(name, text))
+
+
+def _parsed(name: str, text: str) -> dict:
+    """A rules file's text as YAML with a mapping at the top, upgraded to the newest format: `document` before its
+    schema holds it (prices.yml reads its empty rows first, `_prices`)."""
     try:
         doc = yaml_load(text) or {}
     except yaml.YAMLError as e:
         raise PolicyError(f"{name}: not valid YAML ({e})") from e
     if not isinstance(doc, dict):
         raise PolicyError(f"{name}: must be a mapping at the top")
-    return checked(name, upgraded(name, doc))
+    return upgraded(name, doc)
 
 
 def checked(name: str, doc: Any, at: str = "") -> Any:
@@ -564,6 +584,8 @@ class PolicySet:
     #                                 change of the issue from merging (core.gate, core.integrator)
     verdicts: dict[str, tuple[dict, ...]] = field(default_factory=lambda: _verdicts(None))   # lifecycle.yml
     #                                 `verdicts`: each table's rows of what Mandately decides on an event (core.engine)
+    change_stands: tuple[dict, ...] = field(default_factory=lambda: _stands(None))   # lifecycle.yml `change.stands`:
+    #                                 the rows of why an open change stands where it does (core.open_changes)
     run_events: dict[str, object] = field(default_factory=dict)   # run.* -> a state, or {outcome: state}
     step_states: dict[str, dict] = field(default_factory=dict)    # the states a person's step moves through
     step_events: dict[str, object] = field(default_factory=dict)  # step.* -> a state, or {result: state}
@@ -738,11 +760,6 @@ class PolicySet:
         return tuple(r for r in self.reactions if r.key.startswith("run.wakes."))
 
     @property
-    def host_ask(self) -> str | None:
-        """lifecycle.yml `hosts.ask`: `blocking`, when host work released work waits on asks the owner; else None."""
-        return "blocking" if any(r.key == "hosts.ask" for r in self.reactions) else None
-
-    @property
     def tz(self) -> tzinfo | None:
         """The team's time zone, for a time of day a person says (core.control `pause until`); None: the machine's."""
         return ZoneInfo(self.timezone) if self.timezone else None
@@ -784,17 +801,15 @@ class PolicySet:
         """Is a board issue (its metadata and title) one the team asks a person on (`asks:`)? Any one metadata value
         it lists, `*` for any value, or a title its pattern finds."""
         from mandately.core import selection
-        if selection.marked(data.get("metadata"), self.ask_metadata):
-            return True
-        return self.ask_title is not None and bool(self.ask_title.search(str(data.get("title") or "")))
+        return selection.marked(data.get("metadata"), self.ask_metadata) or \
+            self.ask_title is not None and bool(self.ask_title.search(str(data.get("title") or "")))
 
     def is_host(self, data: dict) -> bool:
         """Is a board issue (its metadata and first line) a person's host-session work (`hosts:`)? A metadata key holding
         one of the values listed for it, compared in any case, or a first line its pattern finds."""
         from mandately.core import selection
-        if selection.marked(data.get("metadata"), self.host_metadata):
-            return True
-        return self.host_line is not None and bool(self.host_line.search(str(data.get("first_line") or "")))
+        return selection.marked(data.get("metadata"), self.host_metadata) or \
+            self.host_line is not None and bool(self.host_line.search(str(data.get("first_line") or "")))
 
     def is_take(self, text: str) -> bool:
         """Is a comment a host session's take note (`hosts.note`)?"""
@@ -828,9 +843,7 @@ class PolicySet:
     def has_role(self, actor: str, role: str | None) -> bool:
         """Does `actor` hold the right `role`, as `right` reads it? The owner holds every right but `session`."""
         actor = self.person(actor)
-        if role == ALONE:
-            return True
-        return actor in self.holders(role)
+        return role == ALONE or actor in self.holders(role)
 
     def holders(self, role: str | None) -> list[str]:
         """Who holds the right `role`, the owner first: `owner` the owner alone; one people.yml does not name and that
@@ -1138,13 +1151,8 @@ def load(directory: str | Path) -> PolicySet:
     #                                                                  default pack's class of the same name's (STK-3333)
     for key, c in cmap.items():
         where = f"classes.yml: classes.{key}"
-        if c is None:
-            raise PolicyError(f"{where} must be a mapping")
-        for right in ("start", "merge"):
+        for right in ("start", "merge"):    # `start: review` is refused by the schema: `review` is for `merge` only
             v = c[right]
-            if v == REVIEW and right == "start":
-                raise PolicyError(f"{where}.start: `review` is for `merge` only. Work starts `alone` or on a "
-                                  "person's word, such as `release`")
             if v == REVIEW and REVIEW in roles:
                 raise PolicyError(f"people.yml: roles.review: `review` is the Reviewer's pass in classes.yml, not a "
                                   "person's right. Give the role another name")
@@ -1233,6 +1241,7 @@ def load(directory: str | Path) -> PolicySet:
     unstarted = change.get("unstarted_after_min")
     red_retry = change.get("red_retry")
     reruns = change.get("reruns")
+    change_stands = _stands(change.get("stands"))
     _ways("lifecycle.yml: change", {str(k): (v or {}) for k, v in cstates.items()}, set(map(str, cevents.values())),
           "event")
     for where, sdict in (("request", states), ("change", cstates)):
@@ -1240,9 +1249,9 @@ def load(directory: str | Path) -> PolicySet:
             _waits(f"lifecycle.yml: {where}.states.{name}", spec or {}, roles, states if where == "request" else None)
     built = docs["lifecycle.yml"].get("build") or _default_block("lifecycle.yml", "build")
     bstates, bstatus = _build(built, roles)
-    if isinstance(built, dict) and built.get("changes") is not None:
+    if built.get("changes") is not None:
         changes_to["build"] = _changes(built, "build", bstates, bstatus)
-    if isinstance(built, dict) and built.get("merged") is not None:
+    if built.get("merged") is not None:
         merged_to["build"], merged_from["build"] = _merged(built, "build", bstates)
 
     run = docs["lifecycle.yml"].get("run") or _default_block("lifecycle.yml", "run")
@@ -1285,9 +1294,6 @@ def load(directory: str | Path) -> PolicySet:
     ask_title = _pattern(asks, "title", "lifecycle.yml", "asks.title")
     signature = docs["lifecycle.yml"]["signature"] if "signature" in docs["lifecycle.yml"] else \
         _default_block("lifecycle.yml", "signature") or None
-    if signature is not None and "\n" in signature.strip():
-        raise PolicyError("lifecycle.yml: `signature` is the one line of text that ends what Mandately posts on the "
-                          "board, or '' for none")
     hosts = docs["lifecycle.yml"].get("hosts") or {}
     host_dismiss, host_go, host_how = _host_ask(hosts)
     if hosts.get("ask") == "blocking":
@@ -1304,7 +1310,7 @@ def load(directory: str | Path) -> PolicySet:
     session_for = timedelta(minutes=cracks_block.get("session_min") or     # a block written before the key: the pack's
                             _default_block("lifecycle.yml", "cracks").get("session_min") or 480)
     repeats = docs["lifecycle.yml"].get("repeats") or _default_block("lifecycle.yml", "repeats")
-    for key in ("min_open_min", "normal"):      # a block written before the key: the default pack's
+    for key in ("min_open_min", "normal", "quiet_days"):    # a block written before the key: the default pack's
         if key not in repeats:
             repeats = schema.over(repeats, **{key: _default_block("lifecycle.yml", "repeats")[key]})
     if wrong := _unknown_kinds(repeats.get("skip") or ()):
@@ -1313,10 +1319,7 @@ def load(directory: str | Path) -> PolicySet:
     holder_rows = _table(docs["lifecycle.yml"], "holders", _holder_fact, HOLDER_HELP)
     adoption = _table(docs["lifecycle.yml"], "adoption", _adopt_fact, ADOPT_HELP)
     write_rows = _table(docs["lifecycle.yml"], "writes", WRITE_FACTS.__contains__, WRITE_HELP)
-    test_command = docs["lifecycle.yml"].get("test_command")
-    if test_command is not None and "\n" in test_command.strip():
-        raise PolicyError("lifecycle.yml: `test_command` is the one command your CI runs the tests with, on one line, "
-                          "such as `python -m pytest tests -q`")
+    test_command = docs["lifecycle.yml"].get("test_command")      # one line: the schema holds it
 
     retention = {k: v for k, v in (docs["lifecycle.yml"].get("retention") or {}).items() if v is not None}
 
@@ -1377,7 +1380,7 @@ def load(directory: str | Path) -> PolicySet:
     if heals_raw is not None:
         raw["heals.yml"] = heals_raw
     cats = {kind: categorised(sdict, {"request": board_status, "build": bstatus}.get(kind),
-                              kind in ("request", "build", "change", "run", "step"))    # the kinds that close work
+                              kind in CLOSES)
             for kind, sdict in blocks.items()}
     states, bstates, cstates, rstates, sstates, istates, shstates, spstates, mstates = (
         cats[k] for k in ("request", "build", "change", "run", "step", "incident", "ship", "spend", "main"))
@@ -1393,6 +1396,7 @@ def load(directory: str | Path) -> PolicySet:
                      step_states=sstates, step_refuse=step_refuse,
                      step_events=sevents, merged_to=merged_to, merged_from=merged_from, landing_holds=landing_holds,
                      landing_leaves=landing_leaves, landing_refused=landing_refused, verdicts=verdicts,
+                     change_stands=change_stands,
                      landing_quiet=landing_quiet, landing_keeps_open=landing_keeps_open, plan_refuses=plan_refuses,
                      waits_holds=waits_holds, waits_box=waits_box,
                      waits_merge=waits_merge, unstarted_after=timedelta(minutes=unstarted) if unstarted is not None else None,
@@ -1535,7 +1539,7 @@ def _ask_to(people: dict, owner: list[str], roles: dict, agents: list[str], alia
 
 def _waiting(people: dict, owner: list[str], roles: dict, agents: list[str], aliases: dict[str, str]) -> dict:
     """people.yml `waiting`: the issue each person's Inbox is written to as text (cli/waiting), each a person people.yml
-    names, by an issue's key in any case (its schema holds the shape)."""
+    names, by an issue's key in any case (its schema holds the shape, the key's form included)."""
     named = {*owner, *(p for names in roles.values() for p in names)}
     out = {}
     for who, key in (people.get("waiting") or {}).items():
@@ -1543,8 +1547,6 @@ def _waiting(people: dict, owner: list[str], roles: dict, agents: list[str], ali
         if person not in named or person in agents:
             raise PolicyError(f"people.yml: waiting.{who}: {who} is no person people.yml names as the owner or under "
                               "a right")
-        if not isinstance(key, str) or not re.fullmatch(KEY, key.strip().upper()):
-            raise PolicyError(f"people.yml: waiting.{who} is an issue's key, such as WX-9")
         out[person] = key.strip().upper()
     return out
 
@@ -1694,9 +1696,8 @@ def _playbooks(d: Path, text: str | None, classes: list[str], rights: set[str]) 
     from mandately.core import playbooks, roles     # both read this module
     own = text is not None
     text = text if own else _default_text(playbooks.FILE)
-    if text is None:
-        return None
-    return playbooks.parse(text, classes, rights, lambda: [r.name for r in roles.load(d)], own=own)
+    return None if text is None else \
+        playbooks.parse(text, classes, rights, lambda: [r.name for r in roles.load(d)], own=own)
 
 
 def _shift(text: str | None, owner: list[str], roles: dict, agents: list[str],
@@ -1706,7 +1707,7 @@ def _shift(text: str | None, owner: list[str], roles: dict, agents: list[str],
     if text is None:
         return None
     from mandately.core import shift
-    people = {*owner, *(p for names in roles.values() if isinstance(names, list) for p in names)} - set(agents)
+    people = {*owner, *(p for names in roles.values() for p in names)} - set(agents)
     return shift.parse(text, lambda name: aliases.get(name, name) in people)
 
 
@@ -1729,9 +1730,9 @@ def _ship(text: str | None, rights: set[str]) -> dict | None:
     its row has them, or {workflow, when}], never_deploys: {match, unless} or None, asks_again: `change` or
     `departure`, candidate: [{when, requests, verify, timeout, wait_min}, with `wake` and `stall_min` where its row has
     them], train: {kinds} or None, alone_wait_h: hours or None}, or None when the team has none. Each key's shape is
-    its schema's (`admin/schemas/ship.yml.json`); what a schema cannot say is checked here: a plane's right, a regular
-    expression, a smoke check's url or workflow, a candidate that checks nothing or stalls with nobody to wake, a
-    preflight run's name and command. A mistake names the file and the key. Each row's `when`
+    its schema's (`admin/schemas/ship.yml.json`), the keys a row takes beside another included; what a schema cannot say
+    is checked here: a plane's right, a regular expression, a smoke check's url where it has no workflow, a preflight
+    run's name and command. A mistake names the file and the key. Each row's `when`
     is the facts core.shipper reads it by (`_ship_when`).
 
     `asks_again: departure`: a `ship` ask whose range moved is never asked again on its own; the team's daily departure
@@ -1740,13 +1741,7 @@ def _ship(text: str | None, rights: set[str]) -> dict | None:
     (core.health `alone_unshipped`); the departure names it either way (core.shipper `alone`)."""
     if text is None:
         return None
-    try:
-        doc = yaml_load(text) or {}
-    except yaml.YAMLError as e:
-        raise PolicyError(f"ship.yml: not valid YAML ({e})") from e
-    if not isinstance(doc, dict):
-        raise PolicyError("ship.yml: must be a mapping at the top")
-    doc = checked("ship.yml", upgraded("ship.yml", doc))   # its `format` read, as each file's: a newer one is refused
+    doc = document("ship.yml", text)        # its `format` read, as each file's: a newer one is refused
     never = doc.get("never_deploys") or {}
     nd = {k: tuple(never.get(k) or ()) for k in ("match", "unless")}
     for k, given in nd.items():
@@ -1755,11 +1750,8 @@ def _ship(text: str | None, rights: set[str]) -> dict | None:
                 re.compile(x)
             except re.error as e:
                 raise PolicyError(f"ship.yml: never_deploys.{k}: `{x}` is not a regular expression ({e})") from e
-    planes = doc.get("planes") or {}
-    if not isinstance(planes, dict):        # the schema's table reads a list as its rows; the engine reads a mapping
-        raise PolicyError("ship.yml: `planes` maps a plane's name to its `paths` and `needs`")
     out: dict[str, dict] = {}
-    for name, spec in planes.items():
+    for name, spec in (doc.get("planes") or {}).items():
         where = f"ship.yml: planes.{name}"
         needs = spec.get("needs") or ALONE
         if needs not in rights or needs == REVIEW:
@@ -1773,16 +1765,12 @@ def _ship(text: str | None, rights: set[str]) -> dict | None:
     smoke = []
     for where, c in _ship_rows(doc.get("smoke"), "smoke"):
         if c.get("workflow") is not None:
-            if any(c.get(k) is not None for k in ("url", "status", "json", "tries", "timeout")):
-                raise PolicyError(f"{where}: a `workflow` check takes no `url`, `status`, `json`, `tries` or `timeout`")
             smoke.append({"workflow": c["workflow"].strip(), "when": _ship_when(c)})
             continue
         if c.get("url") is None:            # a check without a `workflow` needs its `url`
             raise PolicyError(f"{where}.url is an http or https address")
         more = {k: c[k] for k in ("tries", "timeout") if c.get(k) is not None}
         if c.get("json") is not None:
-            if not isinstance(c["json"], dict):     # the schema's table reads a list as its rows
-                raise PolicyError(f"{where}.json maps a key of the answer's JSON to the value it must hold")
             more["json"] = {str(k): str(v) for k, v in c["json"].items()}
         smoke.append({"url": c["url"], "status": c.get("status") or 200, **more, "when": _ship_when(c)})
     pre, dep = doc.get("preflight") or {}, doc.get("deploy") or {}
@@ -1803,9 +1791,7 @@ def _ship_train(row) -> dict | None:
     workflow by, such as `{deploy.yml: web}` (one it does not name: the workflow file). A label, never a decision: where
     the issue is filed, and when it is taken again, asked on or closed, are selection.yml's train tables. None without
     it. The schema holds its shape."""
-    if row is None:
-        return None
-    return {"kinds": {str(k).strip(): v.strip() for k, v in (row.get("kinds") or {}).items()}}
+    return None if row is None else {"kinds": {str(k).strip(): v.strip() for k, v in (row.get("kinds") or {}).items()}}
 
 
 def _ship_rows(rows, where: str) -> list[tuple[str, dict]]:
@@ -1839,10 +1825,8 @@ def _ship_nothing(row) -> dict | None:
     alerts-only ship, its tools/shipper.py:2857-2872 and :2296-2310, STK-1554). A deploy the Shipper starts with
     `input` at the value `is` rolls nothing: the rows whose `when` names `nothing` are read for it, and those naming
     `rolled` are not. `repo` and `deploy` keep it to one repository and to one deploy workflow. None without it."""
-    if row is None:
-        return None
-    return {"input": row["input"].strip(), "is": row["is"].strip(), "repo": row.get("repo"),
-            "deploy": row.get("deploy")}
+    return None if row is None else {"input": row["input"].strip(), "is": row["is"].strip(), "repo": row.get("repo"),
+                                     "deploy": row.get("deploy")}
 
 
 def _ship_candidates(rows) -> list[dict]:
@@ -1855,14 +1839,9 @@ def _ship_candidates(rows) -> list[dict]:
     its start and its `timeout` (the control plane's boxminter.py:3150-3166 and policy/lifecycle.yml:575). Each is in a
     row's dict only where the row gives it."""
     out = []
-    for where, r in _ship_rows(rows, "candidate"):
-        requests = r.get("requests") is not False
-        if not requests and not r.get("verify"):
-            raise PolicyError(f"{where} checks nothing: give it a `verify`, or leave `requests` true")
+    for _, r in _ship_rows(rows, "candidate"):     # one that checks nothing, or stalls with nobody to wake: the schema
         wake, stall = r.get("wake"), r.get("stall_min")
-        if stall is not None and wake is None:
-            raise PolicyError(f"{where}.stall_min needs a `wake`: the role told when the check has no verdict")
-        out.append({"when": _ship_when(r), "requests": requests,
+        out.append({"when": _ship_when(r), "requests": r.get("requests") is not False,
                     "verify": r["verify"].strip() if r.get("verify") else None, "timeout": r.get("timeout"),
                     "wait_min": r["wait_min"], **({"wake": wake.strip()} if wake else {}),
                     **({"stall_min": stall} if stall is not None else {})})
@@ -2052,22 +2031,19 @@ class RepeatSource:
 
 def _repeat_sources(repeats: dict, pack: dict) -> dict[str, RepeatSource]:
     """lifecycle.yml `repeats.sources`: the default pack's rows, a team's row of the same name in its place, each with
-    the block's `times` and `days` where it names none; `answers` files a rule change alone, and `learnings` names its
-    issue. A block written before `sources` takes the pack's rows."""
+    the block's `times` and `days` where it names none; `answers` files a rule change alone and an `open` row takes no
+    `times` or `days`, as the schema holds each row, and `learnings` names its issue. A block written before `sources`
+    takes the pack's rows."""
     out: dict[str, RepeatSource] = {}
-    for rows in ((pack.get("sources") or {}), (repeats.get("sources") or {})):
+    own = checked("lifecycle.yml", repeats.get("sources") or {}, "repeats.sources")    # rows no file held too
+    for rows in ((pack.get("sources") or {}), own):
         for name in rows:
-            row, at = rows[name], f"lifecycle.yml: repeats.sources.{name}"
+            row = rows[name]
             files = str(row.get("files") or ("rule" if name == "answers" else "request"))
-            if (files == "rule") != (name == "answers"):
-                raise PolicyError(f"{at}.files: " + ("`answers` files `rule`, a one-line rule change" if name ==
-                                                     "answers" else f"`{files}` is the `answers` row's alone: "
-                                                                    "`request` or `drain`"))
-            if name == "learnings" and not row.get("issue"):
-                raise PolicyError(f"{at}.issue: name the issue whose comments are your learnings, such as WX-79")
+            if name == "learnings" and not row.get("issue"):    # a schema `required` puts it on Settings > Files' form
+                raise PolicyError(f"lifecycle.yml: repeats.sources.{name}.issue: name the issue whose comments are "
+                                  "your learnings, such as WX-79")
             opened = row.get("open") is not None
-            if opened and (row.get("times") is not None or row.get("days") is not None):
-                raise PolicyError(f"{at}: `open` counts what stands open, so it takes no `times` or `days`")
             out[name] = RepeatSource(name, int(row["open"] if opened else row.get("times", repeats["times"])),
                                      None if opened else int(row.get("days", repeats["days"])), files,
                                      str(row.get("issue") or "").strip().upper(), opened)
@@ -2197,12 +2173,11 @@ def _host_ask(hosts: dict) -> tuple[bool, dict[str, str], str | None]:
 
 
 def _pattern(doc: dict, key: str, where: str, name: str | None = None) -> re.Pattern | None:
-    """An optional regular expression at `key` (named `name` in a mistake), compiled; None when it is not there."""
+    """An optional regular expression at `key` (named `name` in a mistake), compiled; None when it is not there. The
+    schema holds it to text that is not empty."""
     raw, name = doc.get(key), name or key
     if raw is None:
         return None
-    if not isinstance(raw, str) or not raw:
-        raise PolicyError(f"{where}: `{name}` is a regular expression, written as text")
     try:
         return re.compile(raw)
     except re.error as e:
@@ -2242,9 +2217,7 @@ def _default_hold() -> tuple[str, ...]:
 def lifts_hold(policy: PolicySet | None) -> tuple[str, ...]:
     """The commands whose word lifts a `hold` (lifecycle.yml `hold.lifted_by`): the rules', else the default pack's,
     for a caller that loads no rules (core.rerun)."""
-    if policy is not None and policy.hold_lifted_by is not None:
-        return policy.hold_lifted_by
-    return _default_hold()
+    return policy.hold_lifted_by if policy is not None and policy.hold_lifted_by is not None else _default_hold()
 
 
 def _rights(raw, roles: dict) -> None:
@@ -2262,24 +2235,19 @@ def _standing(doc: dict, classes: dict) -> list[Standing]:
     """classes.yml `standing`: rows that give a class by key, or by who filed an issue, where and under what title.
     A row by creator names the creator and a title: a project and a title alone would let anyone who files an issue
     under that title give it the row's class. Its `own_agent: true` says the work it finds has an agent of its own, as
-    a row by key's work has (core.dispatch `own_agent`); the schema holds it to a boolean."""
+    a row by key's work has (core.dispatch `own_agent`). The schema holds a row's shape: an issue's key, and that a row
+    by issue takes only `class` and `name` beside it."""
     out = []
     for i, row in enumerate(doc.get("standing") or []):
         where = f"classes.yml: standing[{i}]"
-        if row is None:
-            raise PolicyError(f"{where} is a mapping, such as {{issue: STK-353, class: E}}")
         klass = str(row.get("class", ""))
         if klass not in classes:
             raise PolicyError(f"{where}.class: `{klass}` is not one of the classes")
         if "issue" in row:
-            if set(row) - {"issue", "class", "name"}:
-                raise PolicyError(f"{where}: a row by `issue` takes only `class` and `name` beside it")
-            if not re.fullmatch(KEY, str(row["issue"])):
-                raise PolicyError(f"{where}.issue: `{row['issue']}` is not an issue key, such as STK-353")
             out.append(Standing(klass, issue=str(row["issue"])))
             continue
         for need in ("creator", "title"):
-            if not isinstance(row.get(need), str) or not row[need].strip():
+            if not (row.get(need) or "").strip():
                 raise PolicyError(f"{where}.{need}: a row without `issue` names who files the work and its title")
         out.append(Standing(klass, creator=row["creator"], title=_pattern(row, "title", where),
                             project=row.get("project") or "", own_agent=row.get("own_agent") is True))
@@ -2290,7 +2258,7 @@ def _word_classes(doc: dict, work_classes: tuple[str, ...]) -> dict[str, str]:
     """lifecycle.yml `words`: each team word that sets a class of work (`{command, class}`), and the class, one of
     classes.yml `work_classes`. `_words` checks the rest of the mapping."""
     out = {}
-    for word, cmd in (doc.get("words") or {}).items() if isinstance(doc.get("words"), dict) else ():
+    for word, cmd in (doc.get("words") or {}).items():
         klass = cmd.get("class") if isinstance(cmd, dict) else None
         if klass is None:
             continue
@@ -2371,10 +2339,8 @@ def _steward(doc: dict, agents: list[str], aliases: dict[str, str]) -> Steward |
             raise PolicyError(f"sensitive.yml: `steward.merges` entry \"{m}\" holds your rules in {RULES}. A change "
                               "to the rules always waits for the owner's go; narrow the pattern")
     canary = raw.get("canary") or {}
-    issue = canary.get("issue") or ""
-    if issue and not re.fullmatch(KEY, issue):
-        raise PolicyError("sensitive.yml: `steward.canary.issue` is an issue's key, such as WX-2")
-    return Steward(entry, tuple(merges), issue, canary.get("every_days") or 7, canary.get("timeout_min") or 120)
+    return Steward(entry, tuple(merges), canary.get("issue") or "", canary.get("every_days") or 7,
+                   canary.get("timeout_min") or 120)
 
 
 def holds(entry: str, path: str, repo: str | None) -> bool:
@@ -2400,7 +2366,7 @@ def _unit_block(block: dict, key: str, kinds: tuple, outcomes: tuple, needed: tu
             if state not in states:
                 where = f"{key}.events.{ev}" + (f".{outcome}" if outcome is not None else "")
                 raise PolicyError(f"lifecycle.yml: {where} moves to `{state}`, not a state")
-    closed_to = {str(v["close_to"]) for v in states.values() if isinstance(v, dict) and v.get("close_to")}
+    closed_to = {str(v["close_to"]) for v in states.values() if v.get("close_to")}
     _ways(f"lifecycle.yml: {key}", {str(k): (v or {}) for k, v in states.items()},
           {str(s) for to in events.values() for s in (to.values() if isinstance(to, dict) else [to])} | closed_to,
           "event")                             # a run's `close_to` moves one into its state too (core.timeouts)
@@ -2510,9 +2476,12 @@ class Reaction:
     of_heal: str = ""               # a role's wake on `finding.escalated` (`_escalations`): the heals.yml row whose
     #                                 findings it reads
     by_hand: tuple[str, ...] = ()   # a heals.yml row's `by_hand`: what a role it goes to may do on its finding by hand
+    #                                 (core.heals `by_hand`, the `heal` tool); empty: its own `then`
+    clears_by: tuple[str, ...] | None = None    # a heals.yml row's `clears_by`: the `wait` and the acts by hand that
+    #                                 clear its kind, the only ones the `heal` tool takes (core.heals `_clears`); None,
+    #                                 a row without one: any; empty: none, as no act clears its kind (STK-5364)
     normal: bool = False            # a heals.yml row that waits its kind's normal time (core.repeats `waits`), at
     #                                 least its `after_min`: `after_min: normal`, and the row of `finding is other`
-    #                                 (core.heals `by_hand`, the `heal` tool); empty: its own `then`
 
     def __post_init__(self) -> None:
         if not self.rows and self.on:   # a row made of its keys (the engine's `changes`, `hosts.ask`): what they say
@@ -2689,12 +2658,12 @@ def _listed(spec: dict, key: str, at: str, known, what: str) -> tuple:
     return tuple(raw)
 
 
-def _run_wakes(block: object, of_kind: dict[str, dict], means: set[str]) -> tuple[Reaction, ...]:
+def _run_wakes(block: dict, of_kind: dict[str, dict], means: set[str]) -> tuple[Reaction, ...]:
     """`run.wakes`, each a `run_ended` row of format 5 (`when / then / why`, `_reaction`) that wakes a role: the run's
     end states (`state in [...]`), its work's (`work in [...]`), the holds it waits behind (`not ...`; before format 5
     every row took `paused`, `usage_stopped`, `control_cancelled`, `on_hold` and `run_going`, old_rules RUN_HOLDS_5),
     and its wait after the end. The schema holds the rows' shape."""
-    raw = block.get("wakes") if isinstance(block, dict) else None
+    raw = block.get("wakes")
     out = []
     for name, spec in (raw or {}).items():
         r = _reaction(f"run.wakes.{name}", at := f"lifecycle.yml: run.wakes.{name}", spec, of_kind, means,
@@ -2709,7 +2678,7 @@ def _run_wakes(block: object, of_kind: dict[str, dict], means: set[str]) -> tupl
 # and the names its `text` may give
 HEAL_FACT = "finding.open"
 HEAL_ACTIONS = ("clear wait", "after own", "set date", "close ask", "cancel step", "look again", "rerun check",
-                "give work", "put back", "escalate")
+                "give work", "put back", "drop above", "escalate")
 ESCALATED_FACT = "finding.escalated"    # the fact a role a finding goes to is woken on (`_escalations`)
 HEAL_TEXT = ("issue", "kind", "subject", "since", "attempt", "max")   # and the facts of the kinds read (TEXT_FACTS)
 HEAL_OTHER = "other"            # `finding is other`: every finding no other row reads, but those of a kind a person hears
@@ -2913,7 +2882,12 @@ def _heal(name: str, spec: dict, at: str, kinds: tuple[str, ...], commands: dict
     known = (*HEAL_TEXT, *(f for f in given[0] if all(f in g for g in given)))
     if wrong := next((f for f in names if f not in known), None):
         raise PolicyError(f"{at}.text: {{{wrong}}} is not one of " + ", ".join(f"{{{f}}}" for f in known))
-    normal = spec.get("after_min") == HEAL_NORMAL
+    normal, hand = spec.get("after_min") == HEAL_NORMAL, tuple(dict.fromkeys(str(a) for a in spec.get("by_hand") or ()))
+    clears = None if spec.get("clears_by") is None else tuple(dict.fromkeys(str(a) for a in spec["clears_by"]))
+    if wrong := next((a for a in clears or () if a != "wait" and a not in (hand or (then,)) and not (
+            a.startswith("run ") and a[4:] in (commands or {}))), None):
+        raise PolicyError(f"{at}.clears_by: `{wrong}` is no act a role may do by hand on it: name it in `by_hand` too, "
+                          "or name a command of `commands` as run <command>")
     return Reaction(f"heals.{name}", HEAL_FACT, tuple(dict.fromkeys(reads)),
                     after_min=0.0 if normal else float(spec.get("after_min") or 0), normal=normal,
                     max=int(spec.get("max") or 1), unless=tuple(n for n, want in map(selection.term, when) if not want),
@@ -2922,7 +2896,7 @@ def _heal(name: str, spec: dict, at: str, kinds: tuple[str, ...], commands: dict
                     heal="wake" if wake else "run" if command else then, command=command, text=said,
                     verify_min=float(spec.get("verify_min") or 0),
                     escalate=tuple(str(e) for e in spec.get("escalate") or ()),
-                    by_hand=tuple(dict.fromkeys(str(a) for a in spec.get("by_hand") or ())))
+                    by_hand=hand, clears_by=clears)
 
 
 def _escalations(heals: tuple[Reaction, ...], rights: set[str]) -> tuple[Reaction, ...]:
@@ -2947,8 +2921,6 @@ def _digest_at(text: str | None) -> time:
         default_document("heals.yml").get("digest_at")
     if v is None:
         return DIGEST_AT
-    if not isinstance(v, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
-        raise PolicyError("heals.yml: digest_at is a time of day, such as \"09:00\", in your rules' time zone")
     return time(int(v[:2]), int(v[3:]))
 
 
@@ -3007,21 +2979,21 @@ class Starts:
 STARTS = Starts(5.0, 1, 5.0)    # `run.starts` when no pack names it: core.starts' numbers before the key
 
 
-def _starts(block: object) -> Starts:
+def _starts(block: dict) -> Starts:
     """`run.starts`, the default pack's when the team's `run:` has none. The schema holds its shape: each of its three
     keys given."""
-    raw = block.get("starts") if isinstance(block, dict) and "starts" in block else \
+    raw = block["starts"] if "starts" in block else \
         _default_block("lifecycle.yml", "run").get("starts")
     if raw is None:
         return STARTS                   # no pack names it: a pack from before the key, and its default pack too
     return Starts(float(raw["within_min"]), raw["retries"], float(raw["every_min"]))
 
 
-def _step_refuse(block: object) -> tuple[tuple[re.Pattern, str], ...]:
+def _step_refuse(block: dict) -> tuple[tuple[re.Pattern, str], ...]:
     """`step.refuse`, the default pack's when the team's `step:` has none: each row's `pattern`, a regular expression
     a command is searched for, compiled, with its `why`. The schema holds each row's shape; here, that the pattern
     compiles."""
-    rows = block.get("refuse") if isinstance(block, dict) and "refuse" in block else \
+    rows = block["refuse"] if "refuse" in block else \
         _default_block("lifecycle.yml", "step").get("refuse")
     out = []
     for i, r in enumerate(rows or ()):
@@ -3122,7 +3094,7 @@ def _passed_into(block: dict) -> set[str]:
     """The states a review's pass moves work of a request's or a build's `block` into (STK-3590): each review state but
     the first, and its `passed` state. No board status need mean them: the issue keeps the status it was handed in
     with, as `merged` keeps it."""
-    named = [str(k) for k, v in (block.get("states") or {}).items() if isinstance(v, dict) and v.get("review") is not None]
+    named = [str(k) for k, v in (block.get("states") or {}).items() if v.get("review") is not None]
     return set(named[1:]) | ({str(block["passed"])} if block.get("passed") else set())
 
 
@@ -3133,6 +3105,9 @@ CATEGORIES = ("backlog", "unstarted", "started", "completed", "cancelled")
 BOARD_CATEGORIES = {"backlog": "backlog", "todo": "unstarted", "in_progress": "started", "in_review": "started",
                     "blocked": "started", "done": "completed", "cancelled": "cancelled"}
 CANCEL = re.compile(r"cancel", re.I)
+
+
+CLOSES = ("request", "build", "change", "run", "step")      # the kinds that close work: their states take a close_to
 
 
 def categorised(states: dict, status: dict | None = None, closes: bool = True) -> dict[str, dict]:
@@ -3222,7 +3197,7 @@ def _changes(block: dict, kind: str, states: dict, status: dict) -> str:
     park, the day and the `after` hold it as the control plane held its fix run (cp/steps/dispatch.py:811-816,
     STK-1161; STK-3702)."""
     to, where = block["changes"], f"lifecycle.yml: {kind}.changes"
-    if not isinstance(to, str) or to not in states:
+    if to not in states:
         raise PolicyError(f"{where} `{to}` is not a state")
     if (states.get(to) or {}).get("terminal"):
         raise PolicyError(f"{where} `{to}` is a terminal state: a review that asks for changes sends work back to the "
@@ -3336,13 +3311,26 @@ def _verdicts(block: object) -> dict[str, tuple[dict, ...]]:
     out = {t: _rows(f"verdicts.{t}", block[t] if block.get(t) is not None else default[t], VERDICT_FACTS,
                     keep=VERDICT_KEYS) for t in VERDICT_TABLES}
     for t, rows in out.items():
-        for i, row in enumerate(rows):
-            bad = next((n for k in ("then", *VERDICT_KEYS) for n in re.findall(r"\{([^{}]*)\}", row.get(k) or "")
-                        if n not in VERDICT_FACTS), None)
-            if bad is not None:
-                raise PolicyError(f"lifecycle.yml: `verdicts.{t}[{i}]`: `{{{bad}}}` names no value. A value is one of "
-                                  f"{', '.join(VERDICT_FACTS)}")
+        _named(f"verdicts.{t}", rows, ("then", *VERDICT_KEYS), VERDICT_FACTS)
     return out
+
+
+def _stands(rows: object) -> tuple[dict, ...]:
+    """lifecycle.yml `change.stands`: rows over STAND_FACTS whose `say`, `rule`, `clears` and `word` fill in only names
+    of it. A change block without it takes the default pack's."""
+    out = _rows("change.stands", _default_block("lifecycle.yml", "change")["stands"] if rows is None else rows,
+                STAND_FACTS, keep=STAND_KEYS)
+    _named("change.stands", out, STAND_KEYS, STAND_FACTS)
+    return out
+
+
+def _named(where: str, rows: tuple[dict, ...], keys: tuple[str, ...], names: tuple[str, ...]) -> None:
+    """Each `{value}` the `keys` of `rows` fill in is one of `names`, else PolicyError naming the row."""
+    for i, row in enumerate(rows):
+        bad = next((n for k in keys for n in re.findall(r"\{([^{}]*)\}", row.get(k) or "") if n not in names), None)
+        if bad is not None:
+            raise PolicyError(f"lifecycle.yml: `{where}[{i}]`: `{{{bad}}}` names no value. A value is one of "
+                              f"{', '.join(names)}")
 
 
 def _ways(where: str, states: dict[str, dict], reached: set[str], by: str) -> None:
@@ -3484,25 +3472,10 @@ def _caps(doc: dict) -> dict[str, dict]:
             raise PolicyError(f"{where}: give a `month` cap, a `task` cap or both")
         warn, pace = spec.get("warn", WARN_SHARE), spec.get("pace", True)
         models, runs = spec.get("models", []), spec.get("runs", True)
-        if not runs and "models" in spec:
-            raise PolicyError(f"{where}: `models` names the runs it counts, and `runs: false` counts none. Keep one")
-        if not runs and "task" in spec:
-            raise PolicyError(f"{where}: a `task` cap counts the agents' runs on one task, and `runs: false` counts "
-                              "none. Drop `task`, or `runs`")
         asks, stops = spec.get("asks", "warn"), spec.get("stops_work", False)
-        counts = spec.get("counts", "usage")
-        if counts == "approved" and ({"models", "runs"} & set(spec)):
-            raise PolicyError(f"{where}: a pot counts only the paid steps approved from it, never a run or a bill. "
-                              f"Drop `{'models' if 'models' in spec else 'runs'}`, or `counts`")
-        kinds = spec.get("kinds", [])
-        if kinds and counts != "approved":
-            raise PolicyError(f"{where}.kinds names the paid steps that draw on a pot, and it counts usage. Add "
-                              "`counts: approved`, or drop `kinds`")
-        box_checks = []
+        counts, kinds = spec.get("counts", "usage"), spec.get("kinds", [])
+        box_checks = []     # what `runs: false`, a pot, `kinds` and `box_checks` take beside them: the schema
         for i, r in enumerate(spec.get("box_checks") or [], 1):
-            if counts != "approved":
-                raise PolicyError(f"{where}.box_checks names the box checks that draw on a pot, and it counts usage. "
-                                  "Add `counts: approved`, or drop `box_checks`")
             try:
                 box_checks.append((re.compile(r["match"]), float(r["per_run"])))
             except re.error as e:
@@ -3572,13 +3545,7 @@ def _prices(text: str | None) -> tuple[str, dict, dict, dict, dict]:
     seat -> subscription, the spend reading's keys), checked."""
     if not text:
         return "", {}, {}, {}, _spend_rules({})
-    try:
-        doc = yaml_load(text) or {}
-    except yaml.YAMLError as e:
-        raise PolicyError(f"prices.yml: not valid YAML ({e})") from e
-    if not isinstance(doc, dict):
-        raise PolicyError("prices.yml: must be a mapping at the top")
-    doc = upgraded("prices.yml", doc)
+    doc = _parsed("prices.yml", text)
     for key in PRICE_TABLES:
         rows = doc.get(key)
         if rows is not None and not isinstance(rows, dict):

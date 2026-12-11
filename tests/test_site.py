@@ -48,7 +48,7 @@ by_name = pytest.mark.parametrize("p", PAGES, ids=[p.name for p in PAGES])
 
 # Today's page (index.html, the website design v19) retired at the switch (STK-5157): the parity table and its frames
 # read it from git at the last commit on main that held it (`git log -1 main -- site/index.html` before the switch),
-# never from the tree, as tests/test_docs.py reads the docs at PARITY_BASE.
+# never from the tree, as tests/test_docs.py read the docs before their move until STK-5449 retired that table.
 TODAY_BASE = "26550b3d4479c1839ee1829502bbcb5728225f7e"
 TODAY = BUILD.SitePage("today", "/", "Write down what your agents may decide", True)
 # A fetch that fails because origin does not hold the commit, or a tree that is no git repository (the publish lane
@@ -59,7 +59,7 @@ _NOT_AT_ORIGIN = re.compile(r"not our ref|couldn't find remote ref|unadvertised 
 
 def _git_at_today(args: list[str]) -> subprocess.CompletedProcess:
     """A git read at TODAY_BASE. Where this clone lacks the commit (CI's checkout is shallow), one fetch of it at a
-    time, under the lock tests/test_docs.py's `_git_at_base` takes, then the read again."""
+    time, under a lock in the git dir (the pages lane's xdist workers would each start one), then the read again."""
     import fcntl
     done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, timeout=120)
     if done.returncode == 0:
@@ -364,12 +364,48 @@ def test_the_page_loads_nothing_from_elsewhere(p):
 
 @by_name
 def test_the_page_claims_nothing_that_is_not_true_yet(p):
-    """Until 0.1.0 is published (publish.sh, PyPI), the install line and the source links point at nothing real, and
-    until the runner exists (STK-2617) nothing posts an ask: no page says either."""
+    """Until the runner exists (STK-2617) nothing posts an ask: no page says it."""
     html = _html(p)
-    for phrase in ("pipx install", "github.com/mandately/mandately", "Asks reach you", "reaches you, in your own board",
-                   "asks you when", "goes ahead without it", "turn the rules on"):
+    for phrase in ("Asks reach you", "reaches you, in your own board", "asks you when", "goes ahead without it",
+                   "turn the rules on"):
         assert phrase not in html, phrase
+
+
+# What the pages said while the source waited for 0.1.0, published since (STK-2618): a page that says it again, or shows
+# a link to the source off, fails (STK-5342).
+SOURCE_TO_COME = ("published with the first version", "published with the first release", "when the source is published",
+               "until the source is published", "The link opens when")
+
+
+@by_name
+def test_no_page_says_the_source_is_still_to_be_published(p):
+    """0.1.0 is on PyPI and its source in the public repository: no page says either is still to come, and no page
+    holds an action shown off with no address, where the link to the source used to wait."""
+    html = _html(p)
+    text = " ".join(_text(html).split())
+    for phrase in SOURCE_TO_COME:
+        assert phrase not in text, phrase
+    assert "aria-disabled" not in html and not re.search(r'class="btn[^"]*\boff\b', html)
+
+
+def test_home_offers_the_install_line_and_where_the_source_and_the_package_are():
+    """Home's hero and its closing band each give the command the install guide gives, to copy, beside Read the install
+    guide, with the source on GitHub and the package on PyPI; the frame links Source on every page, and Licence in the
+    footer, as the docs' frame does (STK-5342)."""
+    line = (f'<div class="install"><code>pipx install mandately</code><span class="where"><a href="{BUILD.REPO}">Source '
+            f'on GitHub</a><a href="https://pypi.org/project/mandately/">Package on PyPI</a></span></div>')
+    main = _main(HOME)
+    assert main.count(line) == 2
+    for band in ('class="hero-band home-hero"', 'class="band pine"'):      # the line under the band's actions
+        part = main.split(band, 1)[1]
+        assert re.match(r'(?:(?!<section)[\s\S])*?Read the install guide</a>(?:<a [^>]*>[^<]*</a>)?</div>\s*'
+                        + re.escape(line), part), band
+    assert any("\npipx install mandately\n" in md.read_text() for md in (ROOT / "docs/getting-started").glob("*.md"))
+    assert ("Source", BUILD.REPO) in BUILD.HEADER
+    assert dict(BUILD.FOOTER)["Product"][3:5] == [("Source", BUILD.REPO), ("Licence", f"{BUILD.REPO}/blob/main/LICENSE")]
+    for p in PAGES:                      # test_every_page_is_on_the_frame: each page carries these, stacked
+        assert f'<a class="l" href="{BUILD.REPO}">Source</a>' in BUILD.site_header(p.name), p.name
+        assert f'<a href="{BUILD.REPO}/blob/main/LICENSE">Licence</a>' in BUILD.site_footer(p.name), p.name
 
 
 # Security and data (STK-4817): each answer's row, what the reader checks it in, and the words of its claims.md row.
@@ -481,16 +517,19 @@ def test_security_claims_no_certification():
     assert not re.search(r"SOC ?2|ISO|NIST|AI Act|\bcertified\b|\bcomplian(t|ce)\b|\bmeets\b", _text(html), re.I)
 
 
-def test_security_reports_a_problem_with_the_one_action_off_until_the_source_is_published():
-    """SECURITY.md's way in is the repository's Security tab, which exists once the source is published with 0.1.0
-    (test_the_page_claims_nothing_that_is_not_true_yet): until then the one action is shown off, with no address,
-    and says so."""
+def test_security_reports_a_problem_with_the_one_action_to_security_md():
+    """SECURITY.md's way in is the repository's Security tab, live since 0.1.0 is published (STK-2618): the one action
+    links SECURITY.md in the public repository and the line links the tab, the first file each row names links it too,
+    and nothing says the source is still to come (STK-5342)."""
     report = _section(SECURITY, "report")
-    assert "<a " not in report and "href" not in report
-    assert re.findall(r'<span class="btn primary off"[^>]*>(.*?)</span>', report) == ["Read SECURITY.md"]
-    assert 'aria-disabled="true"' in report
-    assert "The link opens when the source is published with the first version, 0.1.0." in report
-    assert "Security tab" in report and "Security tab" in (ROOT / "SECURITY.md").read_text()
+    assert re.findall(r'<a class="btn([^"]*)" href="([^"]+)">(.*?)</a>', report) \
+        == [(" primary", f"{BUILD.REPO}/blob/main/SECURITY.md", "Read SECURITY.md")]
+    assert f'<a href="{BUILD.REPO}/security">Security tab</a>' in report
+    assert "Security tab" in (ROOT / "SECURITY.md").read_text()
+    rows = _section(SECURITY, "where-to-check")
+    assert rows.count(f'<a href="{BUILD.REPO}/blob/main/SECURITY.md"><code>SECURITY.md</code></a>') == 2
+    assert f'<a href="{BUILD.REPO}/tree/main/src/mandately/adapters"><code>src/mandately/adapters/</code></a>' in rows
+    assert f'<a href="{BUILD.REPO}">Mandately\'s source on GitHub</a>' in rows
 
 
 def test_todays_answer_about_where_code_goes_is_this_pages():
@@ -504,7 +543,7 @@ def test_todays_answer_about_where_code_goes_is_this_pages():
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_security_reads_at_both_widths(browser, serve, scheme, width):
     """Every answer and its place to check on screen, the four places in a row at 1280 px and one under another at
-    400 px, the table one answer under another there too, and the one action shown off, never a link."""
+    400 px, the table one answer under another there too, and the one action a link to SECURITY.md."""
     page, ctx, *_ = visit(browser, serve(SITE) + SECURITY.address, scheme, width)
     for key in CHECKS:
         assert page.locator(f"#{key} .from code").first.is_visible(), key
@@ -513,9 +552,8 @@ def test_security_reads_at_both_widths(browser, serve, scheme, width):
     tops = [page.locator(".moves li").nth(i).bounding_box()["y"] for i in range(4)]
     assert (len(set(tops)) == 1) == (width > 760)
     assert page.locator(".checks thead").is_visible() == (width > 760)
-    off = page.locator("#report .btn.off")
-    assert off.is_visible() and off.get_attribute("href") is None
-    assert page.evaluate("getComputedStyle(document.querySelector('#report .btn.off')).cursor") == "default"
+    action = page.locator("#report .btn.primary")
+    assert action.is_visible() and action.get_attribute("href") == f"{BUILD.REPO}/blob/main/SECURITY.md"
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     ctx.close()
 
@@ -587,7 +625,7 @@ def test_the_changelog_once_released_is_indexed_linked_and_claims_only_its_list(
     assert re.findall(r'<a class="btn[^"]*" href="([^"]+)"', main) \
         == ["https://mandately.dev/workspace-management/upgrades"]
     assert "<script" not in html and main.count("<h1") == 1
-    for phrase in ("pipx install", "github.com/mandately/mandately", "Asks reach you", "turn the rules on"):
+    for phrase in ("Asks reach you", "turn the rules on"):
         assert phrase not in html, phrase
     text = _text(html)
     for detail in BUILD.BUSINESS:
@@ -903,14 +941,17 @@ def test_open_core_calls_the_core_source_available_and_only_the_adapters_open_so
 def test_open_core_prices_carry_no_figure_and_the_one_action_is_the_letter():
     """Prices are per company per month and not set yet (04_decisions "price and unit"): no figure, no currency, and
     no trial named (claims.md: Claims we may not make). The page's one action is a letter to the founder, kept out of
-    Cloudflare's email rewrite."""
+    Cloudflare's email rewrite; its other links are the files of the public repository its source line names
+    (STK-5342)."""
     main = _main(OPEN_CORE)
     text = " ".join(_text(main).split())
     assert "Per company per month. The figures are not set yet, so this page names none." in text
     assert "trial" not in text.lower()
     assert not re.search(r"[$€£¥]|\b(?:EUR|USD|GBP|euros?|dollars?)\b|/\s*(?:month|mo)\b", text, re.I)
     assert set(re.findall(r"\d+(?:[.,]\d+)*", text)) <= {"0", "1.1", "2.0", "3", "0.1.0"}
-    assert re.findall(r'<a\b[^>]*>', main) == ['<a class="btn primary" href="mailto:hello@mandately.ai">']
+    assert re.findall(r'<a\b[^>]*\bclass="btn[^>]*>', main) == ['<a class="btn primary" href="mailto:hello@mandately.ai">']
+    assert re.findall(r'<a href="([^"]+)">', main) == [f"{BUILD.REPO}/blob/main/{f}" for f in (
+        "LICENSING.md", "LICENSE", "src/mandately/adapters/LICENSE", "src/mandately/packs/LICENSE")]
     assert ('<!--email_off--><a class="btn primary" href="mailto:hello@mandately.ai">Write to hello@mandately.ai</a>'
             '<!--/email_off-->') in main
 
@@ -1095,8 +1136,8 @@ def test_every_link_goes_somewhere_that_exists(p):
             path = href.split("#")[0].lstrip("/")
             assert href == "/" or (SITE / path).is_file() or (SITE / f"{path}.html").is_file(), href
         else:
-            assert re.match(r"https://(mandately\.dev(/|$)|github\.com/mandately/mandately)|mailto:hello@mandately\.ai$",
-                            href), href
+            assert re.match(r"https://(mandately\.dev(/|$)|github\.com/mandately/mandately(/|$)|pypi\.org/project/"
+                            r"mandately/$)|mailto:hello@mandately\.ai$", href), href
 
 
 def test_every_pages_words_pass_the_copy_lint():
@@ -1153,10 +1194,17 @@ def _faq(html: str) -> list[tuple[str, str]]:
             for q, a in re.findall(r"<summary>(.*?)</summary><p>(.*?)</p>", html, re.S)]
 
 
+def _as_home_says(answer: str) -> str:
+    """Today's answer in Home's words: a numbered Mandately is a version, and the source, published with 0.1.0
+    (STK-2618), is linked (STK-5342)."""
+    return answer.replace("The source is published with the first release.", "Read the source on GitHub.") \
+        .replace("first release", "first version")
+
+
 def test_home_keeps_todays_questions_and_their_answers():
-    """Today's six questions, in order, with today's answers; the one difference is the glossary's word for a numbered
-    Mandately (a version: `release` is a person's word)."""
-    today = [(q, a.replace("first release", "first version")) for q, a in _faq(_html(TODAY))]
+    """Today's six questions, in order, with today's answers; the differences are the glossary's word for a numbered
+    Mandately (a version: `release` is a person's word) and the source, linked since it is published."""
+    today = [(q, _as_home_says(a)) for q, a in _faq(_html(TODAY))]
     assert len(today) == 6 and _faq(_main(HOME)) == today
     assert "mailto:hello@mandately.ai" in _main(HOME)    # Talk to the founder stays beside them until Contact is on
 
@@ -1238,6 +1286,9 @@ FOUNDER_LINE = "Talk to the founder Questions about Mandately or your setup? Wri
 OPEN_CORE_WORDS = ("Business Source License 1.1", "Apache-2.0", "3 years", "open source")
 STACKABLE_CLAIMS = ("7 of 1,773", "5.8 weeks", "3.2 h", "628 issues", "1.02", "23 September to 3 November 2026")
 FIRST_VERSION = "a numbered Mandately is a version (copy/glossary.md: version; release is a person's word)"
+PUBLISHED = "0.1.0 is published (STK-2618): the line links the source where today's said it comes with the first release"
+INSTALL_LINE = ("the install line beside Read the install guide: the command the install guide gives, the source on "
+                "GitHub and the package on PyPI, once 0.1.0 is published (STK-5342)")
 WATCH_WEEK_ADDED = {         # Home's watch week is the command line's (claims.md: `mand start` sets a team up; STK-4815)
     "One command on your server.": "mand start is the one command; today's 3 commands were mand init, watch and report",
     "1 · Set it up mand start": "step 1 is mand start, which installs what is missing (src/mandately/cli/start.py)",
@@ -1253,7 +1304,8 @@ PARITY = [
            gone={"How it works Docs Install": "today's nav is the frame's header, on every page (STK-4814)",
                  "Read the install guide": "the action keeps its words and gains a second beside it, See how it "
                                            "works, to the How it works page (the WebHome board; STK-4815)"},
-           added={"Read the install guide See how it works": "the two actions, read as one line"}),
+           added={"Read the install guide See how it works": "the two actions, read as one line",
+                  "pipx install mandately Source on GitHub Package on PyPI": INSTALL_LINE}),
     Parity("Many agents, one way of working", "home", "Many agents, one way of working"),
     Parity("3 steps, and the rest is on the record", "home", "Start with a watch week",
            gone={"3 steps, and the rest is on the record": "today's three steps and its watch week are one section of "
@@ -1334,10 +1386,10 @@ PARITY = [
            gone={"It reads your Multica board as your team uses it. Your rules use its words": "GitHub named beside "
                  "the board, and the words are the board's (claims.md: it reads Multica boards and GitHub; STK-4815)",
                  "The core is source available under the Business Source License 1.1, each release Apache-2.0 after 3 "
-                 "years. The adapters are open source. The source is published with the first release.": FIRST_VERSION},
+                 "years. The adapters are open source. The source is published with the first release.": PUBLISHED},
            added={"It reads your Multica board and GitHub as your team uses them.": "the same card with GitHub",
                   "The core is source available under the Business Source License 1.1, each release Apache-2.0 after 3 "
-                  "years. The adapters are open source. The source is published with the first version.": FIRST_VERSION},
+                  "years. The adapters are open source. Read the source on GitHub.": PUBLISHED},
            claims=OPEN_CORE_WORDS),
     Parity("Open core. Runs on your machine.", "open-core", "licence",
            by=OPEN_CORE_WORDS, why="the Open core card's licence words as the page's table by part (STK-4818)",
@@ -1346,11 +1398,10 @@ PARITY = [
            gone={"Multica today. The adapters are open source, so from the first release you can add yours.": FIRST_VERSION,
                  "Open core. The core is source available under the Business Source License 1.1, each release "
                  "Apache-2.0 after 3 years. The adapters are open source. The source is published with the first "
-                 "release.": FIRST_VERSION},
+                 "release.": PUBLISHED},
            added={"Multica today. The adapters are open source, so from the first version you can add yours.": FIRST_VERSION,
                   "Open core. The core is source available under the Business Source License 1.1, each release "
-                  "Apache-2.0 after 3 years. The adapters are open source. The source is published with the first "
-                  "version.": FIRST_VERSION},
+                  "Apache-2.0 after 3 years. The adapters are open source. Read the source on GitHub.": PUBLISHED},
            claims=OPEN_CORE_WORDS + ("hello@mandately.ai",)),
     Parity("Questions", "security", "where-to-check",
            by=("Mandately runs on your machine and sends your code nowhere. Your agents keep using your model "
@@ -1366,7 +1417,8 @@ PARITY = [
            why="the page's title and its one action, Write to hello@mandately.ai, inside email_off (STK-4820); the "
                "line's question gains the licence: Questions about Mandately, the licence or your setup",
            claims=("hello@mandately.ai",)),
-    Parity("Your rules, your machine, one record.", "home", "Your rules, your machine, one record."),
+    Parity("Your rules, your machine, one record.", "home", "Your rules, your machine, one record.",
+           added={"pipx install mandately Source on GitHub Package on PyPI": INSTALL_LINE}),
     Parity(FOOTER, "*", FOOTER, by=BUILD.BUSINESS + ("hello@mandately.ai", "Docs"),
            why="the business details BW 3:15d asks, the mail and the docs link on every page's footer (STK-4814)"),
     Parity(FOOTER, "legal", "imprint", by=BUILD.BUSINESS, why="the imprint names the company (STK-4821)"),
@@ -1473,7 +1525,7 @@ def test_parity_todays_questions_and_cards_keep_their_order_on_home():
     def items(html: str, pattern: str) -> list[str]:
         return [" ".join(_text(m).split()) for m in re.findall(pattern, html, re.S)]
     assert len(_faq(_html(TODAY))) == 6 and _faq(_main(HOME)) == [
-        (q, a.replace("first release", "first version")) for q, a in _faq(_html(TODAY))]
+        (q, _as_home_says(a)) for q, a in _faq(_html(TODAY))]
     for section, pattern, count in (("Many agents, one way of working", r"<b>(.*?)</b>", 3),
                                     ("Measured against your own history", r"<b>(.*?)</b>", 8),
                                     ("Start from good practice", r"<tr><td><b>(.*?)</b></td>", 5),

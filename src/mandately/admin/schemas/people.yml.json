@@ -62,7 +62,7 @@
     "ask_to": {
       "type": "array",
       "title": "Who each right's asks go to",
-      "description": "Optional: the one person a right's asks go to, or * for every right you do not name. Name filer for the person who filed the work's top issue, or released it when an agent filed it, and answered for the person who answered the last such ask on the work, when they hold the right. A list is tried in order. Without it, the owner. Everyone who holds the right may still answer.",
+      "description": "Optional: the one person a right's asks go to, or * for every right you do not name. Name filer for the person who filed the work's top issue, or released it when an agent filed it, and answered for the person who answered the last such ask on the work, when they hold the right. With filer, a host session's ask, a release on the Inbox and a step that names nobody go to the work's person too. A list is tried in order. Without it, the owner. Everyone who holds the right may still answer.",
       "x-map": "right",
       "items": {
         "type": "object",
@@ -76,7 +76,7 @@
           },
           "value": {
             "title": "Person",
-            "description": "The owner or someone under a right, never an agent, as the owner and rights name them. Or filer: the person who filed the work's top issue, or released it when an agent filed it. Or answered: the person who answered the last ask that needed this right on the work. Or a list of these, tried in order.",
+            "description": "The owner or someone under a right, never an agent, as the owner and rights name them. Or filer: the person who filed the work's top issue, or released it when an agent filed it, or before that the one filer of all the issues it names. Or answered: the person who answered the last ask that needed this right on the work. Or a list of these, tried in order.",
             "oneOf": [
               {
                 "type": "string",
@@ -432,7 +432,11 @@
           "value": {
             "type": "string",
             "title": "Issue",
-            "description": "The issue's key, such as WX-9."
+            "description": "The issue's key, such as WX-9.",
+            "pattern": "^\\s*[A-Za-z][A-Za-z0-9_]*-\\d+\\s*$",
+            "x-says": {
+              "pattern": "{path} is an issue's key, such as WX-9"
+            }
           }
         },
         "required": [

@@ -2,9 +2,11 @@
 """Each train from main to users as the Shipper keeps it (STK-5028, from cli/ships.py, which draws them on Work >
 Ships): a train's state, the rule that stopped it, the changes it carried and each place's steps, each with its result
 (`train`, `place`, `changes`); the departed trains a pinned departure fixed with no `ship` yet, their state from their
-release candidates and the words that end a failed one's wait (`departed`); and what waits on main for a person's
-`ship` (`waiting`), both as the screen draws them and the menu counts them (`ahead`). Read from the ledger as it
-stands, core.shipper unchanged; every row names the rule that decides it, with its file (`rule`, UI31).
+release candidates and the words that end a failed one's wait (`departed`); and what waits on main for a person's `ship`
+(`waiting`), both as the screen draws them and the menu counts them (`ahead`); and each train that failed while its ask
+stands, as its card with the ask's own replies (`failed`, `card`, STK-5394: Overview, Ships and the Inbox draw it). Read
+from the ledger as it stands, core.shipper unchanged; every row names the rule that decides it, with its file (`rule`,
+UI31).
 """
 from __future__ import annotations
 
@@ -13,7 +15,9 @@ from datetime import datetime
 
 from mandately.core import asks, minter, schedule, selection, shipper
 from mandately.core.ledger import Ledger, Row
+from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
+from mandately.core.stands import rule
 
 SHIPPER = "core/shipper.py"
 # The rules that stop a train short of failing (core.shipper `_tell_tickets`' `superseded`, `held`, `shipped_elsewhere`):
@@ -29,10 +33,6 @@ STEPS = (("Preflight", ("preflight:", "plane:", "candidate:"),
                                    "shipper.none", "shipper.undeployed", "shipper.gone"), ("ship.yml", "deploy")),
          ("Live check", ("smoke:", "check:", "run:"),
           ("shipper.smoke", "shipper.check", "shipper.steps", "shipper.checking", "shipper.shipped"), ("ship.yml", "smoke")))
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
 
 
 def trains_of(ledger: Ledger) -> list[Row]:
@@ -167,7 +167,8 @@ def _departed(event: str, rec: dict | None, open_: list[Row], policy: PolicySet,
     first open ask was posted, `when` saying which), its pins (`pin`, each short), its changes at them, its requests,
     its board issues, each place with its release candidate (`_candidate`), its open asks with the issue each is
     answered on, and its state: `failed` once a release candidate failed or got no box, else `checking` while one runs,
-    else `passed`; once failed, the words that end its wait (`_waits`).
+    else `passed`; once failed, the words that end its wait (`_waits`), and those words in place of `ship all` while its
+    ask asks for a `repin` (core.shipper `_stuck`).
     A train it asked about alone already (its `ASKING` record's `asked`) is left out, with its issue, and its pin and
     changes where no other place is in its repository: its own ask, then its train row, shows it at its own commit, which
     a `repin` of the departure does not move (core.shipper `_repin`). 2026-12-04: after a `repin` for the waiting app
@@ -186,12 +187,14 @@ def _departed(event: str, rec: dict | None, open_: list[Row], policy: PolicySet,
               for unit, repo, _, _ in shipper._places_at(pins, forge, ledger) if unit not in alone]
     shown = {repo: sha for repo, sha in pins.items() if any(p["repo"] == repo for p in places)} if alone else pins
     changes = sorted(c.id.removeprefix("git:") for repo, pin in shown.items()
-                     for c in shipper.unshipped(repo, ledger, forge) if shipper._at_pin(c, repo, pin, ledger))
+                     for c in shipper.unshipped(repo, ledger, forge, pin))
     if not changes:
         return None
     every = [p["place"] for p in places]
     asked = [{"issue": asks.own_issue(a) or a.refs[0].removeprefix("board:"), "units": a.data.get("units") or every,
-              "at": a.opened.isoformat(), "text": shipper.EVERY} for a in open_]
+              "at": a.opened.isoformat(), "text": shipper.EVERY} for a in open_ if a.data.get("recommended") != "repin"]
+    repin = next((asks.own_issue(a) or a.refs[0].removeprefix("board:") for a in open_
+                  if a.data.get("recommended") == "repin"), None)     # its `ship` cannot deploy its pin (`_stuck`)
     states = {p["candidate"]["state"] for p in places if p["candidate"]}
     state = "failed" if states & {"failed", "no box"} else "checking" if "checking" in states else "passed"
     at = rec["at"] if rec else _departed_at(event, [issue, *issues.values()], ledger)
@@ -200,7 +203,8 @@ def _departed(event: str, rec: dict | None, open_: list[Row], policy: PolicySet,
             "changes": changes, "requests": list((rec or {}).get("named") or first.data.get("named") or []),
             "issue": issue, "issues": {u: k for u, k in issues.items() if u not in alone}, "places": places,
             "asks": asked,
-            **(_waits(shipper._train_issue(rec, ledger) if rec else issue, control) if state == "failed" else {}),
+            **(_waits(shipper._train_issue(rec, ledger) if rec else issue, control) if state == "failed" else
+               _waits(repin, control) if repin else {}),
             "rules": {"pin": rule(SHIPPER, "shipper.pin"), "ask": rule(SHIPPER, "shipper.told"),
                       "candidate": rule("ship.yml", "candidate"), "issue": rule("selection.yml", "train_file"),
                       "departure": rule("schedule.yml", "jobs.departure.at"), "ship": rule("people.yml", "roles.ship")}}
@@ -304,3 +308,31 @@ def _flow(entry) -> str | None:
     if isinstance(entry, dict):
         return entry.get("workflow")
     return None
+
+
+LABELS = {"rollback": "Roll back", "rollforward": "Roll forward"}      # a reply's button, where it is not the word
+
+
+def failed(ledger: Ledger) -> list[dict]:
+    """Each train that failed while its ask stands (core.shipper `failed`), newest first: the card with the ask's own
+    replies, the one it recommends first (STK-5394, from cli/overview.py: Overview's, Ships' and the Inbox's card)."""
+    return [card(row, ask) for row, ask in shipper.failed(ledger)]
+
+
+def card(row: Row, ask: Row) -> dict:
+    """A train that failed, as its card: with its ask's own replies, the one it recommends first."""
+    spots = {place: s for place, s in (row.data.get("repos") or {}).items() if s.get("state") == shipper.FAILED}
+    word, shape = row.data["word"], ask.data.get("shape") or {}
+    return {"id": row.id, "issue": word["issue"], "at": row.updated.isoformat(), "repos": sorted(spots),
+            "requests": list(row.data["metadata"]["train_members"]),
+            "head": f"The ship of {and_list(sorted(spots))} failed at {row.updated:%H:%M} on "
+                    f"{row.updated.day} {row.updated:%B}.",
+            "why": " ".join(s["why"] for s in spots.values() if s.get("why")), "said_by": word.get("by"),
+            "none": shape.get("if_no_answer") or "",
+            "words": [{"word": r, "label": LABELS.get(r, _capital(r)), "issue": word["issue"], "text": r,
+                       "does": f"{_capital(does)}.", "primary": r == shape.get("recommended")}
+                      for r, does in shape.get("options") or []]}
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]

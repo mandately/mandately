@@ -39,15 +39,14 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import os
 from datetime import datetime
 from typing import Mapping
 
-from mandately.adapters.base import GONE, RUNNING, STARTING, STOPPED, STOPPING, Machine, NotAllowed, refuse, tags
+from mandately.adapters.base import GONE, RUNNING, STARTING, STOPPED, STOPPING, Machine, refuse, tags
 from mandately.adapters import needs
 from mandately.adapters.http import Client, HttpError, NotConnected, Transport
-from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell
+from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell, first_free, json_error, not_allowed
 
 ADAPTER = "HetznerCloud"
 SETTINGS = ("writes", "type", "location", "image", "firewall", "network", "address")   # never a token
@@ -55,7 +54,7 @@ API = "https://api.hetzner.cloud/v1"
 TOKEN = "HCLOUD_TOKEN"
 NEEDS = (needs.Variable(TOKEN), BOX_KEY)        # adapters/needs.py
 TYPE, LOCATION, IMAGE = "cx33", "hel1", "ubuntu-24.04"
-NO_CAPACITY = "resource_unavailable"
+NO_CAPACITY = ("resource_unavailable",)
 REFUSED = ("forbidden", "unauthorized", "token_readonly", "resource_limit_exceeded")
 MAX_PAGES = 50
 
@@ -74,15 +73,6 @@ def _id(v: object, what: str) -> int | None:
     if isinstance(v, bool) or not str(v).isdigit():
         raise NotConnected(f"hetzner: `cloud.{what}` is the number Hetzner gives it, such as 12345")
     return int(v)
-
-
-def _error(e: HttpError) -> tuple[str, str]:
-    """Hetzner's error code and message from a failed answer."""
-    try:
-        err = json.loads(e.body or b"{}").get("error") or {}
-    except (ValueError, AttributeError):
-        err = {}
-    return str(err.get("code") or ""), str(err.get("message") or "")
 
 
 def fingerprint(key: str) -> str:
@@ -133,21 +123,12 @@ class HetznerMachines:
             body["firewalls"] = [{"firewall": self.firewall}]
         if self.network is not None:
             body["networks"] = [self.network]
-        tried = []
-        for typ in self.types:
-            for loc in self.locations:
-                try:
-                    made = self.http.send("POST", "/servers", {**body, "server_type": typ, "location": loc})
-                except HttpError as e:
-                    code, said = _error(e)
-                    if code == NO_CAPACITY:
-                        tried.append(f"{typ} in {loc}")
-                        continue
-                    if code in REFUSED or e.status in (401, 403):
-                        raise NotAllowed("hetzner", f"servers ({code or e.status}: {said})") from e
-                    raise
-                return str(made["server"]["id"])
-        raise RuntimeError(f"hetzner: no server free: {', '.join(tried)}")
+
+        def post(typ: str, loc: str) -> str:
+            return str(self.http.send("POST", "/servers", {**body, "server_type": typ, "location": loc})["server"]["id"])
+        return first_free("hetzner", "servers", post, [(f"{typ} in {loc}", (typ, loc)) for typ in self.types
+                                                       for loc in self.locations], json_error, NO_CAPACITY, REFUSED,
+                          "no server free")
 
     def machine(self, id: str) -> Machine | None:
         try:
@@ -195,9 +176,7 @@ class HetznerMachines:
         except HttpError as e:
             if e.status == 404:
                 return
-            code, said = _error(e)
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("hetzner", f"servers ({code or e.status}: {said})") from e
+            not_allowed(e, *json_error(e), "hetzner", "servers", REFUSED)
             raise
 
     # --- the parts -----------------------------------------------------------------------------------------------
@@ -217,9 +196,7 @@ class HetznerMachines:
         try:
             self.http.send("POST", f"/servers/{int(id)}/actions/{action}", {}, idempotent=True)
         except HttpError as e:
-            code, said = _error(e)
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("hetzner", f"servers ({code or e.status}: {said})") from e
+            not_allowed(e, *json_error(e), "hetzner", "servers", REFUSED)
             raise
 
     def _machine(self, s: dict) -> Machine:

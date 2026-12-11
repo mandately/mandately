@@ -360,3 +360,25 @@ def test_an_export_made_before_the_marks_still_verifies_and_loads_with_none(expo
     body.write_bytes(data)
     (exported / export.MANIFEST).write_bytes(export._json({**manifest, "body_sha256": export._sha(data)}))
     assert export.verify(exported, None) == [f"{export.BODY} is not readable as an export: it changed after export"]
+
+
+def test_the_repeats_reader_files_each_class_once_read_again_from_no_request(rules, tmp_path, monkeypatch):
+    """STK-5238: `mand replay --table repeats` lists the requests the rows would file, by class: `machine_held` on work
+    in review and on built work, each found on two passes, files two; the request the stack filed is not read."""
+    from mandately.core import health, repeats
+    from test_repeats import seen
+    pol = policy.load(rules)
+    live = SQLiteLedger(tmp_path / "live.db")
+    review, built = (health.held_by("request", s, []) for s in ("in_review", "built"))
+    for h, units in ((0, ("board:STK-1", "board:STK-2")), (2, ()), (4, ("board:STK-3", "board:STK-4")), (6, ())):
+        seen(pol, live, monkeypatch, T + timedelta(hours=h), *units, kind="machine_held",
+             causes={u: review if u in ("board:STK-1", "board:STK-3") else built for u in units})
+    live.put(Row(id="repeat:machine_held/1", kind=repeats.KIND, state=repeats.OPEN, opened=T, updated=T,
+                 data={"kind": "machine_held", "round": 1, "issue": "STK-90", "told": T.isoformat(),
+                       "told_at": T.isoformat()}))
+    export.write(live, tmp_path / "export", "wexby-labs", now=T + timedelta(hours=7))
+    led, _ = replay.load(tmp_path / "export", tmp_path / "copy.db")
+    got = list(replay.TABLES["repeats"](pol, replay.Snapshot(led)))
+    assert sorted(d["record"] for d in got) == sorted([f"repeat:{review}", f"repeat:{built}"])
+    assert {d["holds"]["title"] for d in got} == {f"A finding keeps coming back: machine_held ({c}), 2 times in 14 days"
+                                                   for c in (review, built)}

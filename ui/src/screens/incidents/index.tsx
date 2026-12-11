@@ -10,15 +10,15 @@
 // so the change fail rate counts it. An incident that fired again says how often, at the severity it last fired at, and
 // one that reopened after its close says when (STK-4502). Everything comes from /api/incidents (cli/incidents.py), read
 // from the ledger as of the time it says; mand admin with no stack says it is not read.
-import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
+import { Groups, OpenRow, Summary, weekGroups, type Figure } from "@/kit/groups";
 import { AppLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Badge, Card, Hint, IssueRef, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
 import { PathView } from "@/kit/path";
 import { Who } from "@/kit/people";
+import { ColumnHeads, Fact } from "@/kit/waits";
 import { Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
-import { byWeek } from "@/lib/weeks";
 import { andList, clockOf, pluralOf, whenShort } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
 
@@ -51,8 +51,6 @@ const openFor = (min: number) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${M
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // A card's small heading, in capitals, as the Work pages draw it
 const LABEL = "m-0 font-text text-label font-semibold uppercase text-muted";
-// The list's column heads, laid out as a row lays out its parts: the lead after the chevron, then each part's width
-const UNDER_CHEVRON = "ps-[calc(var(--spacing-control)-var(--spacing-inline)+var(--spacing-gap))]";
 
 export default function Incidents(_: ScreenProps) {
   return (
@@ -243,20 +241,13 @@ function Dots({ i }: { i: Closed }) {
 // The incidents closed in the last `days` days, by the week each opened, the newest week first, each a group that folds
 // and says how many had a fix; each incident one line that opens in place; under them the rules the list reads.
 function ClosedList({ list, days, rules }: { list: Closed[]; days: number; rules: Data["rules"] }) {
-  const groups: Group[] = byWeek(list, (i) => i.opened || i.closed).map(({ week, rows }) => ({
-    key: week.key, name: week.name, count: rows.length, says: `${rows.filter((i) => i.fix).length} with a fix`,
-    hooks: { "data-week-group": week.key }, children: rows.map((i) => <ClosedRow key={i.id} i={i} />) }));
+  const groups = weekGroups(list, (i) => i.opened || i.closed, (rows) => `${rows.filter((i) => i.fix).length} with a fix`,
+    (i) => <ClosedRow key={i.id} i={i} />);
   return (
     <section className="in-closed grid min-w-0 gap-stack" aria-label={`Closed in the last ${days} days`} data-closed={String(list.length)}>
-      <Groups scope="incidents" groups={groups} label={`Closed in the last ${days} days, by week`} head={(
-        <>
-          <span className={cn("min-w-0 grow basis-0", UNDER_CHEVRON)}>Closed incident</span>
-          <span className="flex shrink-0 items-center gap-x-card">
-            <span className="w-number">Source</span><span className="w-number">Path</span>
-            <span className="w-number text-right">Open for</span><span className="w-tile-small">Ended</span>
-          </span>
-        </>
-      )} />
+      <Groups scope="incidents" groups={groups} label={`Closed in the last ${days} days, by week`} head={<ColumnHeads lead="Closed incident"
+        columns={[{ head: "Source", className: "w-number" }, { head: "Path", className: "w-number" },
+          { head: "Open for", className: "w-number text-right" }, { head: "Ended", className: "w-tile-small" }]} />} />
       <Row className="text-small text-muted" data-closed-rules="">
         <span>Closed in the last {days} days.</span>
         <RuleRefs rules={[rules.closed, rules.states, list.some((i) => i.fix) ? rules.fixes : null]} />
@@ -299,10 +290,10 @@ function ClosedRow({ i }: { i: Closed }) {
           ))}
         </ol>
         <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-card gap-y-inline">
-          <dt className="text-muted">Opened</dt><dd className="m-0">{i.opened ? whenShort(i.opened) : ""}</dd>
+          <Fact term="Opened">{i.opened ? whenShort(i.opened) : ""}</Fact>
           <dt className="text-muted">Closed</dt><dd className="m-0" data-closed-at="">{whenShort(i.closed)}, {i.fix ? `fixed by ${i.fix.key}` : endedOf(i).toLowerCase()}</dd>
-          <dt className="text-muted">Held by</dt><dd className="m-0">{held}</dd>
-          <dt className="text-muted">Rules</dt><dd className="m-0"><RuleRefs rules={[i.state_rule, i.source_rule, i.now.rule]} /></dd>
+          <Fact term="Held by">{held}</Fact>
+          <Fact term="Rules"><RuleRefs rules={[i.state_rule, i.source_rule, i.now.rule]} /></Fact>
         </dl>
         <Row className="gap-x-card">
           {i.issue ? <span data-closed-issue="">Its issue: <IssueRef issue={i.issue} /></span> : null}

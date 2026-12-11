@@ -64,7 +64,7 @@ from datetime import timezone
 from pathlib import Path
 
 from mandately.cli import local, page
-from mandately.cli import overview as overview_cli
+from mandately.core import report_reads
 from mandately.core import incidents as core_incidents
 from mandately.core import metrics, selection, steward
 from mandately.core import policy as core_policy
@@ -404,6 +404,8 @@ FILES_ONLY = {
                                                  "tell.late_days", "tell.quiet", "roles")},
     (LIFECYCLE, "asks.quiet"): "the old form of which asks reach a person, which `asks.reach` replaces",
     (LIFECYCLE, "change.reruns"): "how many times a red commit's failed jobs run again, which no screen draws yet",
+    (LIFECYCLE, "change.stands"): "why an open change stands where it does, rows that each say one sentence with its "
+                                   "values, which no screen draws as a setting yet",
     (SHIFT, "triggers.[]"): "a new trigger, its rows written whole; each trigger's rows and what starts first are "
                             "changed here",
 }
@@ -453,7 +455,7 @@ def settings(pg, policy: PolicySet, kind: str) -> dict:
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
 def kept_changes(pg, policy: PolicySet):
     """Flows > Pull requests as the page keeps it (core.reads), with the rules' version alone."""
-    return "flows-pull-requests", lambda snap, now: changes(policy, snap, overview_cli.baseline(pg.state), now)
+    return "flows-pull-requests", lambda snap, now: changes(policy, snap, report_reads.baseline(pg.state), now)
 
 
 def kept_incidents(pg, policy: PolicySet):

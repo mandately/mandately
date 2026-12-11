@@ -11,14 +11,15 @@ import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { FirstRows } from "@/kit/first-rows";
 import { WeekBars } from "@/kit/figures";
-import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
+import { Groups, OpenRow, Summary, weekGroups, type Figure } from "@/kit/groups";
+import { OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Badge, Banner, Card, Chip, Hint, IssueRef, Row, RuleRef, RuleRefs, Said, type Rule, type Tone } from "@/kit/parts";
+import { ColumnHeads } from "@/kit/waits";
 import { Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
 import { useRights } from "@/lib/rights";
 import { useSession } from "@/lib/session";
-import { byWeek } from "@/lib/weeks";
 import { andList, clockOf, clockOrDay, dayOf, isToday, orList, pluralOf, whenShort } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
@@ -51,8 +52,6 @@ const FEW = 6;
 const LABEL = "m-0 font-text text-label font-semibold uppercase text-muted";
 // Words beside a button, centred on its line (a Word that asks grows under its button; these stay on the button's line)
 const BESIDE = "flex min-h-control min-w-0 flex-wrap items-center gap-x-card gap-y-inline";
-// The list's column heads, laid out as a row lays out its parts: the lead after the chevron, then each part's width
-const UNDER_CHEVRON = "ps-[calc(var(--spacing-control)-var(--spacing-inline)+var(--spacing-gap))]";
 const SHOWN = 8;                // the next departure's requests named on its card; the rest are counted
 const LISTED = 12;              // an opened train's requests named in its sentence; the rest are counted
 
@@ -154,6 +153,15 @@ function ShipWords({ words, issue, train }: { words: ShipWord[]; issue: string; 
   );
 }
 
+// What rode a failed train, and its words: nothing changes until someone chooses one.
+const Choose = ({ f, rode }: { f: Failed; rode: string }) => (
+  <>
+    <p className="m-0" data-rode="">{pluralOf(f.changes.length, "change", "changes")} {rode}. Choose one on <IssueRef issue={f.issue} />; nothing changes until you do.</p>
+    <Changes xs={f.changes} />
+    <ShipWords words={f.words} issue={f.issue} train={f.id} />
+  </>
+);
+
 function FailedCard({ f }: { f: Failed }) {
   const bad = f.places.filter((p) => p.state === "failed");
   return (
@@ -161,9 +169,7 @@ function FailedCard({ f }: { f: Failed }) {
       <Row className="sp-h"><Badge tone="bad">Ship failed</Badge><span className="strong font-semibold">{trainName(f.n, f.repos.join(", "))}</span><Hint as="span">{at(f.at)}</Hint></Row>
       {bad.map((p) => <Steps key={p.place} p={p} />)}
       {f.why ? <Hint data-why="">{f.why}</Hint> : null}
-      <p className="m-0" data-rode="">{pluralOf(f.changes.length, "change", "changes")} rode. Choose one on <IssueRef issue={f.issue} />; nothing changes until you do.</p>
-      <Changes xs={f.changes} />
-      <ShipWords words={f.words} issue={f.issue} train={f.id} />
+      <Choose f={f} rode="rode" />
       <Hint>{f.none ? `With no answer: ${f.none}` : ""}</Hint>
       <RuleRefs rules={[bad[0]?.rule, { file: "people.yml", key: "roles.ship" }]} />
     </Card>
@@ -177,9 +183,7 @@ function PreflightBanner({ f }: { f: Failed }) {
     <Banner quiet className="sp-pre" data-preflight-failed={f.id} aria-label="A preflight that failed" title={`Preflight failed: ${run.join(", ") || "its check"}.`}>
       <Hint small={false}>{trainName(f.n)} stopped before its deploy. Nothing was deployed.</Hint>
       {f.why ? <Hint small={false} data-why="">{f.why}</Hint> : null}
-      <p className="m-0" data-rode="">{pluralOf(f.changes.length, "change", "changes")} waited on it. Choose one on <IssueRef issue={f.issue} />; nothing changes until you do.</p>
-      <Changes xs={f.changes} />
-      <ShipWords words={f.words} issue={f.issue} train={f.id} />
+      <Choose f={f} rode="waited on it" />
       <RuleRefs rules={f.places.map((p) => p.steps[0]?.rule)} />
     </Banner>
   );
@@ -415,23 +419,14 @@ function Trains({ d }: { d: Data }) {
       </section>
     );
   }
-  const groups: Group[] = byWeek(d.trains, (t) => t.at).map(({ week, rows }) => {
-    const ended = ["shipped", "failed", "stopped", "riding"].map((s) => [s, rows.filter((t) => t.state === s).length] as const)
-      .filter(([, k]) => k).map(([s, k]) => `${k} ${s}`);
-    return { key: week.key, name: week.name, count: rows.length, says: ended.join(", "), hooks: { "data-week-group": week.key },
-      children: rows.map((t) => <TrainRow key={t.id} t={t} d={d} />) };
-  });
+  const groups = weekGroups(d.trains, (t) => t.at, (rows) => ["shipped", "failed", "stopped", "riding"]
+    .map((s) => [s, rows.filter((t) => t.state === s).length] as const).filter(([, k]) => k).map(([s, k]) => `${k} ${s}`).join(", "),
+  (t) => <TrainRow key={t.id} t={t} d={d} />);
   return (
     <section className="sp-sec grid gap-stack" aria-label="Trains">
-      <Groups scope="ships" groups={groups} label="Trains by week" head={(
-        <>
-          <span className={cn("min-w-0 grow basis-0", UNDER_CHEVRON)}>Train</span>
-          <span className="flex shrink-0 items-center gap-x-card">
-            <span className="w-number">Where</span><span className="w-tile-small">Preflight, deploy, live</span>
-            <span className="w-number text-right">Requests</span><span className="w-number text-right">Left</span>
-          </span>
-        </>
-      )} />
+      <Groups scope="ships" groups={groups} label="Trains by week" head={<ColumnHeads lead="Train" columns={[{ head: "Where", className: "w-number" },
+        { head: "Preflight, deploy, live", className: "w-tile-small" }, { head: "Requests", className: "w-number text-right" },
+        { head: "Left", className: "w-number text-right" }]} />} />
       {d.older ? <Hint data-older="">{pluralOf(d.older, "older train", "older trains")} on the record. <RuleRef rule={d.rules.train} /></Hint> : null}
     </section>
   );
@@ -479,7 +474,7 @@ function TrainDetail({ t, d, on, own }: { t: Train; d: Data; on: string[]; own: 
           <div className="sp-steps grid min-w-0 gap-card wide:grid-cols-3" role="list" aria-label={`${p.place}: its steps`}>
             {p.steps.map((s) => <StepDetail key={s.step} s={s} place={p} />)}
           </div>
-          {p.run ? <a href={p.run} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-control items-center justify-self-start" data-run="">Open the deploy run</a> : null}
+          {p.run ? <OutLink href={p.run} className="inline-flex min-h-control items-center justify-self-start" data-run="">Open the deploy run</OutLink> : null}
         </div>
       ))}
       <p className="m-0" data-train-word="">

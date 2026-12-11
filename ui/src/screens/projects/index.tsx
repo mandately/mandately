@@ -13,6 +13,7 @@
 import * as React from "react";
 import { Checkbox, Field, NativeSelect } from "@/kit/controls";
 import { WeekBars } from "@/kit/figures";
+import { OutLink } from "@/kit/link";
 import { ItemPage, type ItemTab } from "@/kit/page";
 import { Badge, Card, Hint, IssueRef, Label, NotBuilt, NotBuiltSays, NotRead, Row, RuleRef, RuleRefs, Table, InlineConfirm } from "@/kit/parts";
 import { isObj, type Obj } from "@/lib/obj";
@@ -22,7 +23,7 @@ import { andList, clockOf, pluralOf, when } from "@/lib/words";
 import { stageTitle } from "@/lib/flows";
 import type { ScreenProps } from "@/shell/screens";
 import { ProjectList, OnBoard } from "./list";
-import { EditButton, keys, NO_LIST_YET, PLAYBOOKS_DOCS, shapeOf, useProjectChange, WaitingSays, NEXT_PASS,
+import { changeTitle, EditButton, keys, NO_LIST_YET, PLAYBOOKS_DOCS, shapeOf, useProjectChange, WaitingSays, NEXT_PASS,
   type Data, type Matrix, type Project } from "./model";
 import { Overview } from "./overview";
 
@@ -75,7 +76,7 @@ function Detail({ p, d, tab }: { p: Project; d: Data; tab: string }) {
       {p.listed.length ? null : (
         <div className="grid gap-gap" data-no-list="">
           <p className="say m-0">{NO_LIST_YET}</p>
-          <a href={PLAYBOOKS_DOCS} target="_blank" rel="noopener noreferrer">Read how to give a project its outcome list</a>
+          <OutLink href={PLAYBOOKS_DOCS}>Read how to give a project its outcome list</OutLink>
         </div>
       )}
     </div>
@@ -190,9 +191,6 @@ function MatrixGrid({ m }: { m: Matrix }) {
 
 function Changes({ p }: { p: Project }) {
   const rows = p.changes.slice().reverse();
-  const title = (c: Project["changes"][number]) => c.rule === "outcomes.agreed" ? (c.by ? `${c.by} agreed the list` : "The list was agreed")
-    : c.rule === "projects.dropped" ? "A change from this page was not written"
-    : c.by ? `${c.by} changed the list on this page` : "The list changed on the board";
   return (
     <div className="grid min-w-0 gap-gap" data-changes="">
       <Label>Changes to the list · last 90 days</Label>
@@ -201,7 +199,7 @@ function Changes({ p }: { p: Project }) {
           {rows.map((c, i) => (
             <div key={i} className="s-row grid min-w-0 gap-gap border-0 border-b border-solid border-border p-card last:border-b-0 roomy:grid-cols-[minmax(0,1fr)_auto]" data-change={c.rule}>
               <div className="s-row-l grid min-w-0 gap-inline">
-                <p className="s-row-t m-0 font-semibold">{title(c)}</p>
+                <p className="s-row-t m-0 font-semibold">{changeTitle(c)}</p>
                 <p className="s-row-d m-0 text-small text-muted">{c.reason || ""}</p>
               </div>
               <div className="s-row-c said-c flex flex-wrap items-center gap-gap"><IssueRef issue={c.request} /><Hint as="span">{when(c.at)}</Hint></div>

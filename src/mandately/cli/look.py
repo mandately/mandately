@@ -209,17 +209,6 @@ def cmd_look(args) -> int:
     return 0
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("look")
-    p.add_argument("issue", help="the issue the look is on, such as WX-7")
-    p.add_argument("--ask", help="the look's id, when the issue has had several (the latest, an open one first)")
-    p.add_argument("--frames", metavar="DIR", help="write each frame and its frame before to this folder")
-    p.add_argument("--compare", action="store_true",
-                   help="compare each frame with its frame before, as a look that says nothing should change does")
-    p.add_argument("--json", action="store_true", help="print the kit as the stack's page reads it")
-    rules_opts(p)
-
-
 COMMANDS = {"look": cmd_look}
 
 SCREEN = page.Screen("look", paths={"look:page:<key>": "/looks/<key>"}, views=("look:page",),

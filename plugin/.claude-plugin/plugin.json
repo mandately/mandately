@@ -1,0 +1,14 @@
+{
+  "name": "mandately",
+  "version": "0.1.1",
+  "description": "Work inside your team's mandate: the brief for the issue you work on, Mandately's tools, and a skill that says when to ask a person.",
+  "author": {
+    "name": "Mandately",
+    "email": "hello@mandately.ai",
+    "url": "https://mandately.ai"
+  },
+  "homepage": "https://mandately.dev",
+  "repository": "https://github.com/mandately/mandately",
+  "keywords": ["mandate", "rules", "ledger", "asks", "board", "agents"],
+  "hooks": "./hooks/claude-code.json"
+}

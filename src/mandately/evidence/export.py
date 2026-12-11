@@ -39,6 +39,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from mandately.core import migrations
 from mandately.core.ledger import Ledger, Transition
 from mandately.evidence import chain
 
@@ -83,19 +84,16 @@ def _rows_sha(rows: list[dict]) -> str:
     return _sha("\n".join(r.get("hash", "") for r in rows).encode())
 
 
+def _plain(record) -> dict:
+    """A row or a transition as the export holds it: each field, a time as ISO text."""
+    return {k: _iso(v) for k, v in dataclasses.asdict(record).items()}
+
+
 def body(ledger: Ledger) -> dict:
     """The ledger as the export holds it: rows by id, the chain in seq order, and the marks MARKS names, by name."""
-    rows = []
-    for r in sorted(ledger.rows(), key=lambda r: r.id):
-        d = {k: _iso(v) for k, v in dataclasses.asdict(r).items()}
-        d["hash"] = row_hash(d)
-        rows.append(d)
-    entries = []
-    for seq, t in ledger.chain():
-        if isinstance(t, chain.Erased):
-            entries.append({"seq": seq, "erased": True, "hash": t.hash})
-        else:
-            entries.append({"seq": seq, **{k: _iso(v) for k, v in dataclasses.asdict(t).items()}})
+    rows = [{**d, "hash": row_hash(d)} for d in (_plain(r) for r in sorted(ledger.rows(), key=lambda r: r.id))]
+    entries = [{"seq": seq, "erased": True, "hash": t.hash} if isinstance(t, chain.Erased) else
+               {"seq": seq, **_plain(t)} for seq, t in ledger.chain()]
     marks = {name: value for prefix in MARKS for name, value in ledger.marks(prefix).items()}
     return {"format": FORMAT, "rows": rows, "chain": entries, "marks": dict(sorted(marks.items()))}
 
@@ -122,7 +120,6 @@ def _ssh_keygen() -> str:
 def write(ledger: Ledger, folder: Path, signer: str, key: Path | None = None, now: datetime | None = None) -> dict:
     """Write the export into `folder` (new, or empty) and sign its manifest with `key`; returns the manifest. Without
     a key the export is unsigned: only tests write one. Refuses a ledger whose chain does not hold."""
-    from mandately.core import migrations
     problems = chain.verify(ledger.chain(), refill=migrations.fill)
     if problems:
         raise ExportError(f"The ledger's chain does not hold ({problems[0]}), so an export of it would not verify. "
@@ -156,7 +153,6 @@ def write(ledger: Ledger, folder: Path, signer: str, key: Path | None = None, no
 def _transition(e: dict) -> Transition:
     """An entry of the chain as a transition. One with no `data`, from an export made before schema 4, reads its values
     from its event id as the step to schema 4 fills them (core.migrations `fill`)."""
-    from mandately.core import migrations
     names = {f.name for f in dataclasses.fields(Transition)}
     if set(e) - {"data"} != names - {"data"} | {"seq"} or not isinstance(e.get("data", {}), dict):
         raise ValueError
@@ -216,14 +212,10 @@ def verify(folder: Path, allowed_signers: Path | None) -> list[str]:
     links = []
     for i, e in enumerate(entries):
         try:
-            seq = int(e["seq"])
-            if e.get("erased") is True and set(e) == {"seq", "erased", "hash"}:
-                links.append((seq, chain.Erased(str(e["hash"]))))
-            else:
-                links.append((seq, _transition(e)))
+            links.append((int(e["seq"]), chain.Erased(str(e["hash"])) if e.get("erased") is True and
+                          set(e) == {"seq", "erased", "hash"} else _transition(e)))
         except (ValueError, KeyError, TypeError, AttributeError):
             return [f"entry {i + 1} of the chain in {BODY} is not in the exported form: it changed after export"]
-    from mandately.core import migrations
     problems = chain.verify(links, refill=migrations.fill)
     if problems:
         return [f"{BODY}: {problems[0]}"]
@@ -291,11 +283,8 @@ def agt(folder: Path) -> dict:
 
 def _agt(entries: list[dict], exported_at: str | None) -> dict:
     """The chain `entries`, as ledger.json holds it, in the toolkit's format."""
-    removed_at = {}                     # an erased seq -> when the record that removed it was made
-    for e in entries:
-        if not e.get("erased"):
-            for s in chain.erased_seqs(_transition(e)):
-                removed_at[s] = e["at"]
+    # an erased seq -> when the record that removed it was made
+    removed_at = {s: e["at"] for e in entries if not e.get("erased") for s in chain.erased_seqs(_transition(e))}
     out, prev = [], ""
     for e in entries:
         if e.get("erased"):
@@ -319,13 +308,11 @@ def agt_verify(doc: dict) -> list[str]:
     §9.3), or an empty list when it holds. What the toolkit's own check finds, for a machine without it."""
     try:
         entries = list(doc["entries"])
-        prev = ""
         for i, e in enumerate(entries):
             if e["entry_hash"] != agt_hash(e):
                 return [f"entry {i} changed after it was hashed"]
-            if e["previous_hash"] != prev:
+            if e["previous_hash"] != (entries[i - 1]["entry_hash"] if i else ""):
                 return [f"the chain breaks at entry {i}"]
-            prev = e["entry_hash"]
     except (KeyError, TypeError, ValueError):
         return ["the document is not in the toolkit's format"]
     if doc.get("entry_count") != len(entries):

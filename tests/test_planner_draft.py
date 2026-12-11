@@ -11,6 +11,7 @@ from datetime import timedelta
 import pytest
 
 from conftest import no_filing
+from mandately.adapters.multica import MulticaBoard
 from mandately.core import commands, dispatch, engine, intake, issues, plans, words
 from mandately.core.ledger import SQLiteLedger
 from fake_http import T0
@@ -197,3 +198,103 @@ def test_the_page_takes_a_draft_once_and_refuses_one_that_gives_nothing(pol, reg
     assert [c.split(", by ")[0] for c in posted(b)] == ["Said on the page for WX-7: `draft`"]    # its echo alone
     with pytest.raises(words.Refused, match="WX-7 went to Planner to draft already, and a request goes once"):
         words.check(pol, "ann@wexby.example", "WX-7", "draft", led, None)
+
+
+# --- the filing's project, playbook and class, set from the Planner's draft (STK-5446) -----------------------------
+class Projects(Board):
+    """The board, which also moves an issue to another project, as Multica's issue update does."""
+
+    def _write(self, method, parts, data, by):
+        if method == "PUT" and parts[:2] == ["api", "issues"] and len(parts) == 3 and "project_id" in data:
+            self.issues[self.key_of(parts[2])]["project_id"] = data["project_id"]
+        return super()._write(method, parts, data, by)
+
+
+def bare(b: Board, metadata: dict | None = None, project: str | None = None) -> str:
+    """WX-31, a request Ann files with only the metadata `metadata` and in the project `project` (none by default)."""
+    key = b.file("Footer", "Tidy the footer.\n", metadata or {}, ("member", "u-ann"), status="todo")
+    b.issues[key]["project_id"] = project
+    return key
+
+
+def fields(b: Board, key: str) -> tuple[str | None, dict]:
+    return b.issues[key]["project_id"], b.issues[key]["metadata"]
+
+
+def writes(b: Board) -> list[tuple[str, dict]]:
+    """Each write of an issue's metadata or project that reached the board."""
+    return [(p, d) for m, p, _, d in b.sent if m == "PUT" and ("/metadata/" in p or "project_id" in d)]
+
+
+def test_a_draft_on_a_request_without_its_project_playbook_and_class_sets_all_three(pol, reg):
+    b, led = Projects(), SQLiteLedger()
+    pass_(pol, reg, b, led, first=True)             # the filing check runs from here: what is filed next is read whole
+    key = bare(b)
+    pass_(pol, reg, b, led)
+    lacks = intake.filing(led.get(f"board:{key}"), pol, led).missing
+    assert {"project", "playbook", "class"} <= set(lacks)
+    b.run(key, "t-plan", "a-planner")
+
+    assert refused(call(pol, reg, b, {"issue": key, "draft": DRAFT})) == (
+        f"Refused, nothing posted: {key} is in no board project, and Mandately puts it in the one your draft names. "
+        "Name the project whose work it is in `project`, one your board lists: `Internal product`.")
+    assert refused(call(pol, reg, b, {"issue": key, "draft": {**DRAFT, "project": "Shop"}})) == (
+        "Refused, nothing posted: `Shop` is no project on your board. It lists: `Internal product`.")
+    assert writes(b) == [] and not [c for c in posted(b) if c.startswith("Draft for")]
+
+    r = call(pol, reg, b, {"issue": key, "draft": {**DRAFT, "project": "internal product"}})
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filled"] == ["project", "playbook", "class"]
+    assert "Mandately set its project, playbook and class on the board from it, which its filing lacked." in text(r)
+    assert fields(b, key) == ("p-1", {"playbook": "change", "impact": "C"})
+    assert [c for c in posted(b) if c.startswith("Draft for")][0].splitlines()[1] == "Project: Internal product"
+
+    pass_(pol, reg, b, led)                         # the watch reads them on the board, as a person's would be
+    row = led.get(f"board:{key}")
+    assert not {"project", "playbook", "class"} & set(intake.filing(row, pol, led).missing)
+    assert plans.draft(row)["project"] == "Internal product"
+
+
+def test_a_part_set_already_is_kept_and_only_the_missing_one_is_set(pol, reg):
+    b = Projects()
+    key = bare(b, {"impact": "B"}, project="p-1")
+    b.run(key, "t-plan", "a-planner")
+    r = call(pol, reg, b, {"issue": key, "draft": DRAFT})       # class C drafted, and no project named: none needed
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filled"] == ["playbook"]
+    assert fields(b, key) == ("p-1", {"impact": "B", "playbook": "change"})
+    assert [p for p, _ in writes(b)] == [f"/api/issues/{key}/metadata/playbook"]
+
+    b = Projects()
+    key = bare(b, {"impact": "C", "playbook": "epic"}, project="p-1")
+    b.run(key, "t-plan", "a-planner")
+    r = call(pol, reg, b, {"issue": key, "draft": DRAFT})
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filled"] == [] and writes(b) == []
+    assert "Mandately set" not in text(r)
+
+
+def test_a_draft_after_a_persons_draft_sets_nothing(pol, reg):
+    b = Projects()
+    key = bare(b)
+    b.say(key, "draft")                             # Ann asks for a draft: it stays a proposal for her
+    b.run(key, "t-plan", "a-planner")
+    r = call(pol, reg, b, {"issue": key, "draft": DRAFT})       # no project needed, as nothing is set from it
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filled"] == [] and writes(b) == []
+    assert fields(b, key) == (None, {})
+
+
+def test_a_board_without_set_project_gets_the_playbook_and_class_and_is_told_the_project_is_not_set(pol, reg, monkeypatch):
+    """A board written for 0.1.x declares `issues` and not `set_project` (adapters/base.py `SetProject`): the draft
+    still sets the playbook and the class, and names the project it could not set, so the run sets it by hand."""
+    monkeypatch.setattr(MulticaBoard, "capabilities", MulticaBoard.capabilities - {"set_project"})
+    b = Projects()
+    key = bare(b)
+    b.run(key, "t-plan", "a-planner")
+    r = call(pol, reg, b, {"issue": key, "draft": {**DRAFT, "project": "Internal product"}})
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filled"] == ["playbook", "class"]
+    assert ("Mandately set its playbook and class on the board from it, which its filing lacked. Its project is not "
+            "set: your board does not let Mandately put an issue in a project.") in text(r)
+    assert fields(b, key) == (None, {"playbook": "change", "impact": "C"})

@@ -115,6 +115,7 @@ from datetime import date, datetime, timezone
 from mandately.core import asks, commands, engine, intake, plans, reads, selection
 from mandately.core.events import Event
 from mandately.core.ledger import Ledger, Row, Transition, made_from
+from mandately.core.lines import and_list
 from mandately.core.playbooks import (CHECK_ASKS, CHECKS, PLAN_CHECKS, WAIT_MARKS, BlockError, block, book_of,
                                       stage_name)
 from mandately.core.policy import PolicySet
@@ -591,13 +592,17 @@ def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = froz
     has gone by); None when it is live. An owner is a person of people.yml, an agent or role of the register, an open
     issue, or main's state; a day is when it should pass, never its owner. A wait that names no owner is dead whatever
     its day; an owned one once its day has gone by. `waiting`: the rows an open ask already waits on a person for
-    (`asked`), which a check does not ask about again."""
-    if row.id in waiting:
-        return None                             # a person is asked about it already
+    (`asked`), which a check does not ask about again. A request lifecycle.yml `repeats` holds open for its class's
+    quiet days (core.repeats `held_quiet`) waits on Mandately, whatever its wait says: its day is the end of those
+    days, which core.repeats moves on each time the class comes back and closes it on, so it never goes by (STK-5425:
+    a "2026-12-17" written on STK-5303, STK-5378 and STK-5393 read as naming no owner, and asked the owner)."""
+    from mandately.core import repeats      # it reads core.health, which reads this module: read at the call
+    if row.id in waiting or _key(row).upper() in repeats.held_quiet(ledger):
+        return None                             # a person is asked about it already, or Mandately closes it
     rows = [ledger.get(f"board:{k}") for k in w.issues]
     if not (w.people or w.agents or w.main or any(r is None or r.closed is None for r in rows)):
         if w.issues:
-            return f"it waits on {_and(w.issues)}, which closed", NO_OWNER
+            return f"it waits on {and_list(w.issues)}, which closed", NO_OWNER
         if w.days:
             return f"it names no owner, only the day it should pass, {_day(max(w.days))}", NO_OWNER
         return "it names no owner and no day it should pass", NO_PASS
@@ -640,22 +645,22 @@ def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Led
         unbuilt = [_key(b) for b in builds if b.closed is None]
         if not unbuilt:
             return None                         # its builds are built: the order of the ships is the rollout's
-        builds = f"build{'s' * (len(unbuilt) != 1)} {_and(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} not built"
+        builds = f"build{'s' * (len(unbuilt) != 1)} {and_list(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} not built"
         them = "it" if len(unbuilt) == 1 else "them"
         return Finding(BUILDS, request, key,
-                       f"{key} is a ship that waits on {_and(ships)}, another ship, and its {builds}.",
-                       f"{key} waits on {_and(ships)} while its {builds}.",
-                       (f"build {_and(unbuilt)} now and keep {them} switched off", "this ask closes"),
+                       f"{key} is a ship that waits on {and_list(ships)}, another ship, and its {builds}.",
+                       f"{key} waits on {and_list(ships)} while its {builds}.",
+                       (f"build {and_list(unbuilt)} now and keep {them} switched off", "this ask closes"),
                        (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
                         ("hold", f"{key} stays where it is until someone says otherwise")),
-                       f"build {_and(unbuilt)} now and keep {them} switched off",
+                       f"build {and_list(unbuilt)} now and keep {them} switched off",
                        f"{key} waits as it is. Nobody is asked again about this wait.", wait=ROLLOUT)
     if not _builds(row, policy):
         return None
     if ships:
         return Finding(BUILDS, request, key,
-                       f"{key} builds, and it waits on {_and(ships)}, which is a ship.",
-                       f"{key} waits on the ship {_and(ships)}. Should it build now instead?",
+                       f"{key} builds, and it waits on {and_list(ships)}, which is a ship.",
+                       f"{key} waits on the ship {and_list(ships)}. Should it build now instead?",
                        ("build it now and keep it switched off until the ship", "this ask closes"),
                        (("release", f"{key} waits for the ship, and nobody is asked again about this wait"),
                         ("hold", f"{key} stays where it is until someone says otherwise")),
@@ -664,12 +669,12 @@ def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Led
     unset = [k for k in w.issues if _measured(ledger.get(f"board:{k}"), policy, ledger) is False]
     if unset:
         return Finding(BUILDS, request, key,
-                       f"{key} waits on {_and(unset)}, a measurement whose bar is not set: it is not released.",
+                       f"{key} waits on {and_list(unset)}, a measurement whose bar is not set: it is not released.",
                        f"{key} waits on a measurement with no bar set before its run.",
-                       (f"set the bar on {_and(unset)} and release it", "this ask closes"),
+                       (f"set the bar on {and_list(unset)} and release it", "this ask closes"),
                        (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
                         ("hold", f"{key} stays where it is until someone says otherwise")),
-                       f"set the bar on {_and(unset)} and release it",
+                       f"set the bar on {and_list(unset)} and release it",
                        f"{key} waits as it is. Nobody is asked again about this wait.", wait=MEASUREMENT)
     words = DAY.sub("", w.on).strip(" ,.;:-")
     if words and not w.issues and not w.people and not w.agents and not w.main:
@@ -1196,11 +1201,6 @@ def post(poster, policy: PolicySet, ledger: Ledger, now: datetime) -> tuple[int,
 
 def _numbered(items: list[str]) -> str:
     return "; ".join(f"{n}. {i}" for n, i in enumerate(items, 1))
-
-
-def _and(words) -> str:
-    words = list(words)
-    return ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words)
 
 
 def _day(day: str) -> str:

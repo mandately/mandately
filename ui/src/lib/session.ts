@@ -22,7 +22,7 @@ export type Session = {
   links?: Record<string, string>;
   laptop?: { stack: string; down?: string; do?: string; rule?: string } | null;
   paths?: Record<string, string>;
-  /** who may give each right, and the rule that says so (cli/signin.py `holders`) */
+  /** who may give each right, and the rule that says so (core/names.py `holders`) */
   rights?: Record<string, { who: string[]; rule: string }>;
   words?: Record<string, { right: string; rule: string }>;
 };

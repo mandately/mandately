@@ -67,6 +67,7 @@ from pathlib import Path
 from mandately.cli import local, page
 from mandately.cli import ready as ready_cli
 from mandately.cli.local import CliError
+from mandately.core import integration_reads, stack_reads
 from mandately.core import schedule as core_schedule
 from mandately.core import setup_check, token_choice
 
@@ -76,11 +77,8 @@ SECRET_HOME = "~/.config/mandately/env"
 SIGNIN_SOURCE = "MANDATELY_GITHUB_SOURCE"      # cli/up.py SOURCE: gh when the stack's GITHUB_TOKEN is the gh sign-in's
 OWN_SECRET = "MANDATELY_OWN_GITHUB_TOKEN"     # the stack's copy of the tokens file's GITHUB_TOKEN, until it is used
 FINISH = "mand up"                          # what moves the stack to the token, run on the server
-# The permissions a token of Mandately's own needs on each repository, as GitHub names them for a fine-grained token:
-# (key, name, the access it needs).
-PERMISSIONS = (("contents", "Contents", "Read"), ("pull_requests", "Pull requests", "Read and write"),
-               ("statuses", "Commit statuses", "Read and write"), ("actions", "Actions", "Read"),
-               ("administration", "Administration", "Read"))
+# The permissions a token of Mandately's own needs on each repository are the git connection's own declaration for a
+# token (adapters/needs.py `rows`, github.NEEDS), for the parts your rules turn on: no list of their own (STK-5447).
 
 # --- the gallery: each category and its connections, as the canvas's AppIntegrations draws them ----------------------
 # A card: (key, name, the section of connections.yml and the kind it names, or None, what it reads and does). The
@@ -242,8 +240,8 @@ def facts(ledger, now: datetime) -> dict:
     if ledger is None:
         return out
     from mandately.core import incidents, notify, passes, spend
-    seen = [c for c in (ledger.cursor("watch:board"), ledger.cursor("watch:git")) if c is not None]
-    out["watched"] = max(seen).isoformat() if seen else None
+    seen = stack_reads.watch_passed(ledger)
+    out["watched"] = seen.isoformat() if seen else None
     for _, cards in CATEGORIES:
         for key, _, named, _ in cards:
             if named and named[0] == "alerts":
@@ -258,7 +256,7 @@ def facts(ledger, now: datetime) -> dict:
     out["unconnected"] = {u["where"]: {"since": u["since"], "why": u.get("why") or ""} for u in passes.unconnected(ledger)}
     for m in notify.failed(ledger):             # oldest first: the newest of each chat stays
         out["unpushed"][m["chat"]] = {"since": m.get("at"), "last": m.get("last"), "why": m.get("error") or ""}
-    out["notices"] = notices(ledger)
+    out["notices"] = integration_reads.notices(ledger)
     for name, raw in ledger.marks(spend.READ).items():
         try:
             d = json.loads(raw)
@@ -271,33 +269,6 @@ def facts(ledger, now: datetime) -> dict:
     except ValueError:
         beat = None
     out["beat"] = beat if isinstance(beat, dict) and beat.get("beat") else None
-    return out
-
-
-NOTICE = ("kind", "text", "ref", "state", "rule", "why", "at", "last", "tries", "error", "until", "said")
-
-
-def notices(ledger) -> dict[str, list[dict]]:
-    """Each chat's notices as core.notify keeps them, one mark per notice and chat (`notify:<chat>:<key>`), while its
-    fact holds: pushed, held by a rule, waiting for quiet hours (`quiet`, `until` their end) or not taken (`failed`,
-    tried again on each pass, as core.health `unpushed_notices` names it), with the rule that decided it and its why.
-    Not taken first, oldest first, as `mand health` lists them; then the rest, newest first. Never whom an ask is for."""
-    from mandately.core import notify
-    out: dict[str, list[dict]] = {}
-    for name, raw in ledger.marks(notify.MARK).items():
-        try:
-            mark = json.loads(raw)
-        except ValueError:
-            continue
-        if not isinstance(mark, dict) or ":" not in name.removeprefix(notify.MARK):
-            continue
-        chat, key = name.removeprefix(notify.MARK).split(":", 1)
-        out.setdefault(chat, []).append({"key": key, **{k: mark.get(k) for k in NOTICE}})
-    for items in out.values():
-        items.sort(key=lambda m: (str(m["at"]), m["key"]))
-        failed = [m for m in items if m["state"] == "failed"]
-        items[:] = failed + sorted((m for m in items if m["state"] != "failed"), key=lambda m: str(m["at"]),
-                                   reverse=True)
     return out
 
 
@@ -365,11 +336,8 @@ def poster(conns: dict, first: dict | None, source: str) -> dict:
     when it is required from Mandately's App alone, `any` from any account that may write to the repository, `none`
     where main merges without it, None before a check read it)."""
     from mandately.adapters.github import CHECK_CONTEXT
-    state, reason = (first.get("state"), first.get("reason")) if first is not None else (None, None)
-    required = "none" if reason == "unprotected" else "any" if reason == "unpinned" else \
-        "app" if state == "ok" else None
     return {"context": str((conns.get("git") or {}).get("check_context") or CHECK_CONTEXT),
-            "posts": "app" if source == APP else "token", "required": required}
+            "posts": "app" if source == APP else "token", "required": integration_reads.required(first)}
 
 
 CHATS = ("slack", "googlechat")       # the team chat's cards: each reads its notices and the notice rules
@@ -496,9 +464,10 @@ def _alerts_read(name: str, read: str | None, watched: str | None) -> tuple[str,
     Connected while the source was read in the watch's last pass, To fix once it falls behind ("The watch has not read
     Sentry since ..."), Not checked yet before the watch's first pass. A failed read's own words are kept nowhere, so
     the error says when the source was last read."""
-    if watched is None:
+    state = integration_reads.alerts_read(read, watched)
+    if state == "unchecked":
         return UNCHECKED, None
-    if read is not None and datetime.fromisoformat(read) >= datetime.fromisoformat(watched):
+    if state == "connected":
         return CONNECTED, None
     why = f"the watch has not read {name} since {_day(datetime.fromisoformat(read))}" if read else \
         f"the watch has not read {name} yet"
@@ -684,7 +653,7 @@ _EDITS: dict = {}
 
 def edits(admin, folder: Path) -> dict:
     """What the panels change, read for the whole screen once while connections.yml says the same: each card's settings
-    (`panels`), what `/api/where` (cli/admin.py `Admin.where`) answers for each key they draw, by `key_of`, and for
+    (`panels`), what `/api/where` (cli/admin.py `Admin.where`) answers for each key they draw, by cli/page.py `key_of`, and for
     each card the rules leave out the setting that connects it (`connect`); the credential names a secret's name is
     picked from (sensitive.yml `keys.names`, with the names each card reads, `SECRETS`); and the kinds of each section,
     the picks a kind's field offers."""
@@ -692,7 +661,7 @@ def edits(admin, folder: Path) -> dict:
     if _EDITS.get("text") != (id(admin), text, page.text_of(folder, "sensitive.yml")):
         doc = page.yaml_of(text) or {}
         cards_ = panels(doc)
-        settings = {key_of(k): admin.where(CONNECTIONS, list(k)) for k in drawn(doc)}
+        settings = {page.key_of(CONNECTIONS, k): admin.where(CONNECTIONS, list(k)) for k in drawn(doc)}
         connect = {key: connect_where(admin, p["connect"]) for key, p in cards_.items() if "connect" in p}
         kinds: dict[str, list[str]] = {}
         for _, _, named, _ in CARDS.values():
@@ -706,11 +675,6 @@ def edits(admin, folder: Path) -> dict:
                       out={"cards": cards_, "settings": settings, "connect": connect, "kinds": kinds,
                            "secrets": secrets})
     return _EDITS["out"]
-
-
-def key_of(key) -> str:
-    """A setting's place in `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
-    return json.dumps([CONNECTIONS, *key], separators=(",", ":"))
 
 
 def lacking(folder: Path, paths: list[str] | None = None) -> str | None:
@@ -813,25 +777,14 @@ def own_token(conns: dict, environ, env_file: Path | None = None, transport=None
     except NotConnected as e:
         out["text"] = f"{str(e).rstrip('.')}."
         return out
-    rows = {k: {"key": k, "name": n, "needs": w, "state": "ok", "text": ""} for k, n, w in PERMISSIONS}
+    from mandately.adapters import needs
+    rows = {r["key"]: {**r, "state": "ok", "text": ""} for r in needs.rows("github", git, "token")}
 
     def fail(k: str, state: str, text: str) -> None:
         if rows[k]["state"] == "ok" or (rows[k]["state"] == "unread" and state == "missing"):
             rows[k].update(state=state, text=text)
 
-    def read(k: str, repo: str, path: str) -> bool:
-        try:
-            forge.http.get(path)
-            return True
-        except HttpError as e:
-            if e.status in (401, 403, 404):
-                fail(k, "missing", f"the token may not read it in {repo} (HTTP {e.status})")
-            else:
-                fail(k, "unread", f"GitHub did not answer for {repo} (HTTP {e.status})")
-        except TransportError as e:
-            fail(k, "unread", f"GitHub did not answer for {repo} ({e})")
-        return False
-
+    branches = {}
     for repo in forge.repos:
         try:
             access = forge.access(repo)
@@ -845,22 +798,16 @@ def own_token(conns: dict, environ, env_file: Path | None = None, transport=None
             for k in rows:
                 fail(k, "unread", f"GitHub did not answer for {repo} ({e})")
             continue
-        branch = access["branch"]
-        read("contents", repo, f"/repos/{repo}/commits?per_page=1")
-        read("pull_requests", repo, f"/repos/{repo}/pulls?per_page=1&state=all")
-        if access["statuses"] is False:
+        branches[repo] = access["branch"]
+        if access["statuses"] is False and "statuses" in rows:
             fail("statuses", "missing", f"the token may not post a commit status in {repo}")
-        else:
-            read("statuses", repo, f"/repos/{repo}/commits/{branch}/statuses?per_page=1")
-        read("actions", repo, f"/repos/{repo}/actions/runs?per_page=1")
-        try:
-            if forge.required_checks(repo, branch) is None:
-                fail("administration", "missing", f"the token may not read the branch protection of {repo}")
-        except (HttpError, TransportError) as e:
-            fail("administration", "unread", f"GitHub did not answer for {repo} ({e})")
+    for k, (state, why) in needs.tried(forge.http.get, "github", git, branches, "token").items():
+        if state != "ok":
+            fail(k, state, f"the token may not read it in {why}" if state == "missing" else
+                 f"GitHub did not answer for {why}" if why else "no read shows it")
     for k, r in rows.items():
         if r["state"] == "ok":
-            r["text"] = "read works; write is proven by the first merge check" if r["needs"] != "Read" else "read works"
+            r["text"] = "read works; write is proven by the first merge check" if r["level"] != "read" else "read works"
     try:
         me = forge.http.get("/user")
         out["login"] = me.get("login") if isinstance(me, dict) else None
@@ -869,7 +816,7 @@ def own_token(conns: dict, environ, env_file: Path | None = None, transport=None
     out["rows"] = list(rows.values())
     bad = [r for r in out["rows"] if r["state"] != "ok"]
     out["text"] = ("The token has every permission Mandately reads with." if not bad else
-                   f"{len(bad)} of {len(PERMISSIONS)} permissions {'is' if len(bad) == 1 else 'are'} short or unread.")
+                   f"{len(bad)} of {len(rows)} permissions {'is' if len(bad) == 1 else 'are'} short or unread.")
     return out
 
 
@@ -907,7 +854,7 @@ def data(folder: Path, ledger, *, environ=None, links: dict | None = None, contr
            "source": github_source(environ), "secret_home": SECRET_HOME,
            "own": {"waiting": bool(waiting(environ)), "chosen": token_choice.chosen(ledger) if ledger is not None else None,
                    "finish": FINISH},
-           "permissions": [{"key": k, "name": n, "needs": w} for k, n, w in PERMISSIONS],
+           "permissions": _permissions(conns),
            "links": {k: have[k] for k in ("board", "hatchet", "grafana") if have.get(k)}}
     out["cats"] = cards(conns, s, environ=environ, links={"hatchet": hatchet, "hatchet_url": have.get("hatchet")},
                         control_issue=control_issue, kept=f, keys=_keys(folder))
@@ -915,6 +862,13 @@ def data(folder: Path, ledger, *, environ=None, links: dict | None = None, contr
     out["first"] = next((i["key"] for i in every if i["status"] == FIX), "github")
     out["next_check"] = next_check(jobs, now)
     return person(out, can_run, may_switch, may_protect)
+
+
+def _permissions(conns: dict) -> list[dict]:
+    """The permissions a token of Mandately's own needs for the parts your rules turn on, as the token test reads them:
+    {key, name, needs}, `needs` as GitHub's token settings name the level."""
+    from mandately.adapters import needs
+    return [{k: r[k] for k in ("key", "name", "needs")} for r in needs.rows("github", conns.get("git") or {}, "token")]
 
 
 def person(out: dict, can_run: bool, may_switch: str, may_protect: str) -> dict:
@@ -987,11 +941,11 @@ OWNER_SWITCHES = "Only an owner in people.yml moves Mandately to a token of its 
 OWNER_PROTECTS = "Only an owner in people.yml makes main require the merge check."
 
 
-def kept(pg, policy):
-    """Settings > Integrations as the page keeps it (core.reads), with the control issue: everyone's, never a person's
-    rights (`person`)."""
-    links = pg.team.links if pg.team is not None else {}
-    return "integrations", lambda snap, now: data(pg.folder, snap, links=links, control_issue=pg.control(snap), now=now)
+# Settings > Integrations as the page keeps it (core.reads), with the control issue: everyone's, never a person's
+# rights (`person`).
+KEPT = page.Kept(route="/api/integrations", key="integrations", control=True,
+                 compute=lambda pg, policy, snap, now: data(pg.folder, snap, control_issue=pg.control(snap), now=now,
+                                                            links=pg.team.links if pg.team is not None else {}))
 
 
 def api_integrations(call) -> dict:
@@ -1003,7 +957,7 @@ def api_integrations(call) -> dict:
                            "Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
     policy = pg.team.rules()
     owner = call.who(policy) in policy.owner
-    mine = kept(pg, policy)
+    mine = KEPT.of(pg, policy)
     with pg.opened() as led:
         ci = pg.control(led)
         out, at = call.screen(led, mine, page.read_with(policy, ci),
@@ -1142,5 +1096,5 @@ SCREEN = page.Screen("integrations", counted=counted, paths={"area:integrations"
                      post={"/api/ready": api_ready, "/api/integrations/test": api_test,
                            "/api/integrations/token": api_token, "/api/integrations/own": api_own,
                            "/api/integrations/protect": api_protect},
-                     kept=(page.Kept(kept, "/api/integrations", control=True),),
+                     kept=(KEPT,),
                      fields=FIELDS, files_only=FILES_ONLY, checks={CONNECTIONS: lacking})

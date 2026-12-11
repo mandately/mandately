@@ -50,10 +50,10 @@ import urllib.parse
 from datetime import datetime
 from typing import Callable, Mapping
 
-from mandately.adapters.base import GONE, RUNNING, STARTING, STOPPED, STOPPING, Machine, NotAllowed, refuse, tags
+from mandately.adapters.base import GONE, RUNNING, STARTING, STOPPED, STOPPING, Machine, refuse, tags
 from mandately.adapters import needs
 from mandately.adapters.http import Client, HttpError, NotConnected, Transport
-from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell
+from mandately.adapters.machines import BOX_KEY, MachineCloud, Shell, first_free, json_error, not_allowed
 
 ADAPTER = "AzureCloud"
 SETTINGS = ("writes", "subscription", "resource_group", "location", "subnet", "size", "image", "address", "disk_gb")
@@ -74,15 +74,6 @@ def _word(v: object, what: str) -> str:
     if not isinstance(v, str) or not v.strip():
         raise NotConnected(f"azure: `cloud.{what}` is missing; name it in connections.yml")
     return v.strip()
-
-
-def _error(e: HttpError) -> tuple[str, str]:
-    """Azure's error code and message from a failed answer."""
-    try:
-        err = json.loads(e.body or b"{}").get("error") or {}
-    except (ValueError, AttributeError):
-        err = {}
-    return str(err.get("code") or ""), str(err.get("message") or "")
 
 
 def _created(vm: dict) -> datetime:
@@ -152,21 +143,13 @@ class AzureMachines:
             "networkProfile": {"networkApiVersion": "2022-11-01", "networkInterfaceConfigurations": [
                 {"name": f"{name}-nic", "properties": {"primary": True, "deleteOption": "Delete",
                                                        "ipConfigurations": [{"name": "ip", "properties": ip}]}}]}}}
-        tried = []
-        for size in self.sizes:
+
+        def put(size: str) -> str:
             body["properties"]["hardwareProfile"] = {"vmSize": size}
-            try:
-                self.http.send("PUT", self._vm(name), body, {"api-version": COMPUTE}, idempotent=True)
-            except HttpError as e:
-                code, said = _error(e)
-                if code in NO_CAPACITY:
-                    tried.append(size)
-                    continue
-                if code in REFUSED or e.status in (401, 403):
-                    raise NotAllowed("azure", f"virtual machines ({code or e.status}: {said})") from e
-                raise
+            self.http.send("PUT", self._vm(name), body, {"api-version": COMPUTE}, idempotent=True)
             return name
-        raise RuntimeError(f"azure: no machine free in {self.location}: {', '.join(tried)}")
+        return first_free("azure", "virtual machines", put, [(size, (size,)) for size in self.sizes], json_error,
+                          NO_CAPACITY, REFUSED, f"no machine free in {self.location}")
 
     def machine(self, id: str) -> Machine | None:
         if not NAME.fullmatch(id):
@@ -212,9 +195,7 @@ class AzureMachines:
         except HttpError as e:
             if e.status == 404:
                 return
-            code, said = _error(e)
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("azure", f"virtual machines ({code or e.status}: {said})") from e
+            not_allowed(e, *json_error(e), "azure", "virtual machines", REFUSED)
             raise
 
     # --- the parts -----------------------------------------------------------------------------------------------
@@ -226,9 +207,7 @@ class AzureMachines:
             self.http.request(self.http.url(f"{self._vm(id)}/{action}", {"api-version": COMPUTE}), "POST",
                               retry_failures=True)
         except HttpError as e:
-            code, said = _error(e)
-            if code in REFUSED or e.status in (401, 403):
-                raise NotAllowed("azure", f"virtual machines ({code or e.status}: {said})") from e
+            not_allowed(e, *json_error(e), "azure", "virtual machines", REFUSED)
             raise
 
     def _group(self, path: str) -> str:

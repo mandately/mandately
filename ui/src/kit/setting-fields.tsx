@@ -216,6 +216,23 @@ function RowField({ c, v, on, id, off }: InputProps) {
   );
 }
 
+/** One line of a list setting: its fields, each a cell (`LineCell`), then × to take the line off. */
+function Line({ n, off, gone, onGone, children }: { n: number; off?: boolean; gone: string; onGone: () => void; children: React.ReactNode }) {
+  return (
+    <div className="setting-rows-r flex min-w-0 items-end gap-gap" data-setting-item={String(n)}>
+      <div className="setting-row flex min-w-0 grow basis-0 flex-wrap gap-x-stack gap-y-gap">{children}</div>
+      <button type="button" className="x shrink-0 cursor-pointer border-0 bg-transparent p-control-y leading-none text-muted hovered:text-danger disabled:cursor-not-allowed disabled:text-disabled-text"
+        aria-label={`Take ${gone} off`} disabled={off} {...CHANGES} onClick={onGone}>×</button>
+    </div>
+  );
+}
+const LineCell = ({ title, ...input }: React.ComponentProps<typeof Input> & { id: string; title: string }) => (
+  <label className="setting-c grid min-w-0 gap-inline" htmlFor={input.id}>
+    <Hint as="span">{title}</Hint>
+    <Input className="mono font-code text-code" {...input} {...CHANGES} />
+  </label>
+);
+
 /** A list of path patterns, each as its repository and its path (`api:alembic/*` holds in api only, a path alone in
  *  every repository); a path is added or taken off as a whole. */
 function PathsField({ c, v, on, id, off }: InputProps) {
@@ -228,26 +245,14 @@ function PathsField({ c, v, on, id, off }: InputProps) {
       {c.repos && c.repos.length ? <datalist id={repos}>{c.repos.map((r) => <option key={r} value={r} />)}</datalist> : null}
       {list.length ? null : <Hint data-setting-none="">None yet.</Hint>}
       {list.map((r, n) => (
-        <div key={n} className="setting-rows-r flex min-w-0 items-end gap-gap" data-setting-item={String(n)}>
-          <div className="setting-row flex min-w-0 grow basis-0 flex-wrap gap-x-stack gap-y-gap">
-            {(["repo", "path"] as const).map((k, i) => {
-              const fid = n || i ? `${id}-${n}-${i}` : id;
-              const title = k === "repo" ? "Repository" : "Path";
-              return (
-                <label key={k} className="setting-c grid min-w-0 gap-inline" htmlFor={fid}>
-                  <Hint as="span">{title}</Hint>
-                  <Input id={fid} className="mono font-code text-code" list={k === "repo" ? repos : undefined}
-                    placeholder={k === "repo" ? "Every repository" : undefined} aria-label={`${title}, path ${n + 1}`} disabled={off}
-                    value={r[k] ?? ""} {...CHANGES}
-                    onChange={(e) => { const next = list.map((x) => ({ ...x })); next[n][k] = (e.target.value === "" && k === "repo" ? null : e.target.value) as string; send(next); }} />
-                </label>
-              );
-            })}
-          </div>
-          <button type="button" className="x shrink-0 cursor-pointer border-0 bg-transparent p-control-y leading-none text-muted hovered:text-danger disabled:cursor-not-allowed disabled:text-disabled-text"
-            aria-label={`Take ${r.path || `path ${n + 1}`} off`} disabled={off} {...CHANGES}
-            onClick={() => send(list.filter((_, j) => j !== n))}>×</button>
-        </div>
+        <Line key={n} n={n} off={off} gone={r.path || `path ${n + 1}`} onGone={() => send(list.filter((_, j) => j !== n))}>
+          {(["repo", "path"] as const).map((k, i) => {
+            const title = k === "repo" ? "Repository" : "Path";
+            return <LineCell key={k} id={n || i ? `${id}-${n}-${i}` : id} title={title} list={k === "repo" ? repos : undefined}
+              placeholder={k === "repo" ? "Every repository" : undefined} aria-label={`${title}, path ${n + 1}`} disabled={off} value={r[k] ?? ""}
+              onChange={(e) => { const next = list.map((x) => ({ ...x })); next[n][k] = (e.target.value === "" && k === "repo" ? null : e.target.value) as string; send(next); }} />;
+          })}
+        </Line>
       ))}
       <Row>
         <Button disabled={off} data-setting-add="" {...CHANGES} onClick={() => send([...list, { repo: null, path: "" }])}>Add a path</Button>
@@ -277,24 +282,13 @@ function PairsField({ c, v, on, id, off }: InputProps) {
       <div className="setting-rows grid min-w-0 gap-stack">
         {lines.length ? null : <Hint data-setting-none="">None yet.</Hint>}
         {lines.map((r, n) => (
-          <div key={r.n} className="setting-rows-r flex min-w-0 items-end gap-gap" data-setting-item={String(n)}>
-            <div className="setting-row flex min-w-0 grow basis-0 flex-wrap gap-x-stack gap-y-gap">
-              {[name, value].map((col, i) => {
-                const fid = n || i ? `${id}-${n}-${i}` : id;
-                return (
-                  <label key={col} className="setting-c grid min-w-0 gap-inline" htmlFor={fid}>
-                    <Hint as="span">{col}</Hint>
-                    <Input id={fid} className="mono font-code text-code" aria-label={`${col}, line ${n + 1}`} disabled={off}
-                      autoFocus={i === 0 && focus === r.n} value={i ? r.x : r.k} {...CHANGES}
-                      onChange={(e) => send(lines.map((y) => (y.n === r.n ? { ...y, [i ? "x" : "k"]: e.target.value } : y)))} />
-                  </label>
-                );
-              })}
-            </div>
-            <button type="button" className="x shrink-0 cursor-pointer border-0 bg-transparent p-control-y leading-none text-muted hovered:text-danger disabled:cursor-not-allowed disabled:text-disabled-text"
-              aria-label={`Take ${r.k || `line ${n + 1}`} off`} disabled={off} {...CHANGES}
-              onClick={() => send(lines.filter((y) => y.n !== r.n))}>×</button>
-          </div>
+          <Line key={r.n} n={n} off={off} gone={r.k || `line ${n + 1}`} onGone={() => send(lines.filter((y) => y.n !== r.n))}>
+            {[name, value].map((col, i) => (
+              <LineCell key={col} id={n || i ? `${id}-${n}-${i}` : id} title={col} aria-label={`${col}, line ${n + 1}`} disabled={off}
+                autoFocus={i === 0 && focus === r.n} value={i ? r.x : r.k}
+                onChange={(e) => send(lines.map((y) => (y.n === r.n ? { ...y, [i ? "x" : "k"]: e.target.value } : y)))} />
+            ))}
+          </Line>
         ))}
       </div>
       {twice ? <Status tone="bad" data-setting-twice="">{`Two lines name ${twice}: a name is said once. Change one, or take one off.`}</Status> : null}

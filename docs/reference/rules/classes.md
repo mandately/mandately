@@ -296,7 +296,8 @@ Optional, under a class. The kinds of line the `## Consent` block of an issue in
 says what it may touch before it starts. The consent lines are one part of what a filing names, which Mandately's
 intake checks on each event of a request or item ([What a filing names](../../work-and-ships/who-starts-first.md#what-a-filing-names)). When a kind is
 missing, or the block is, it records that once for each version of the filing, and with writes on it posts one comment
-on the issue that names every missing part and mentions nobody. With [`consent_fix`](#consent-fix) set, that text
+on the issue that names every missing part and mentions nobody. That comment waits for a pass of the watch that
+reads no change to the issue, so a part still being written is never named. With [`consent_fix`](#consent-fix) set, that text
 wakes the agent of the role it names on a request instead, to add them. An item released with its parent works inside
 its parent's consent and is not checked for its own. Once the work has started, its consent lines are not checked:
 Mandately read its block when it started, and an edit to its description no longer changes it.

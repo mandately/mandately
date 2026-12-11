@@ -279,11 +279,11 @@ def test_health_reports_the_shift_that_stands_raised_by_the_rules_or_a_person_an
         f"A shift stands on WX-1: {ANN} said `shift` at 09:09 UTC on 16 November 2026. Defects and risks start first, "
         "`expedite` keeps its place. Say `shift end` there to go back to the usual order."]
     src.now = [alert(), alert("disk{host=db1}", name="Disk full")]
-    pass_(pol, reg, b, led, src)                            # a second incident untriaged: its request (core.repeats)
-    pass_(pol, reg, b, led, src)                            # is one more write, one more minute on the board's clock
+    pass_(pol, reg, b, led, src)                            # a second incident untriaged: minutes old, so no request
+    pass_(pol, reg, b, led, src)                            # of core.repeats yet (STK-5238), and no write for it
     (line,) = standing_shift(pol, b, led)
     assert line == (f"A shift stands on WX-1: {ANN} said `shift` at 09:09 UTC on 16 November 2026; `sev1` raised it "
-                    "at 09:13 UTC on 16 November 2026. Defects and risks start first, `expedite` keeps its place. Say "
+                    "at 09:12 UTC on 16 November 2026. Defects and risks start first, `expedite` keeps its place. Say "
                     "`shift end` there to go back to the usual order.")
 
     b.say(CONTROL, "shift end")

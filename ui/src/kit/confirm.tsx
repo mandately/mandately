@@ -9,6 +9,7 @@
 import * as React from "react";
 import { Popover } from "@base-ui/react/popover";
 import { cn } from "@/lib/cn";
+import { useInPlace } from "@/lib/query";
 import { Button } from "./controls";
 import { space } from "@/lib/theme";
 import { Said, Status, type Hooks } from "./parts";
@@ -69,4 +70,12 @@ export function Confirm({ label, tone = "quiet", question, children, yes, no = "
       {refused ? <Status tone="bad">{typeof refused === "string" ? <Said text={refused} /> : refused}</Status> : null}
     </span>
   );
+}
+
+/** A change asked behind Confirm (lib/query.ts `useInPlace`), with the question's open state: the stack's answer closes
+ *  it, and so does a refusal, said under the button, unless the question `stays` open over it. `ask` is Confirm's. */
+export function useAsk<T>(call: () => Promise<T>, done?: (r: T) => void, reads?: readonly string[], stays?: boolean) {
+  const [open, setOpen] = React.useState(false);
+  const m = useInPlace(call, (r) => { setOpen(false); done?.(r); }, reads, stays ? undefined : () => setOpen(false));
+  return { m, ask: { open, onOpenChange: (o: boolean) => { setOpen(o); if (o) m.reset(); }, busy: m.isPending, onYes: () => m.mutate() } };
 }

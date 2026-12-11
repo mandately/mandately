@@ -52,12 +52,10 @@ only once its merge check passes, so its CI mark before then says it was not rea
 from __future__ import annotations
 
 from datetime import datetime
-from http import HTTPStatus
 
 from mandately.cli import page
 from mandately.cli.common import agent_roles, renamed_in
 from mandately.core import open_changes
-from mandately.core import words as core_words
 from mandately.core.ledger import Ledger
 from mandately.core.policy import PolicySet
 
@@ -67,15 +65,8 @@ def data(policy: PolicySet, ledger: Ledger, now: datetime, register: list | None
     return open_changes.read(policy, ledger, now, agent_roles(policy, register, ledger.rows(kind="request")))
 
 
-def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str) -> dict:
-    """Pull requests as stored (`data`), with each word the person gave here that waits for the next pass (`said_at`),
-    so it shows given, never as a button to give again (core.words `waiting`)."""
-    given = {(s.ref, s.text): s.at.isoformat() for _, s in core_words.waiting(ledger) if policy.person(s.actor) == person}
-    if not given:
-        return found
-    mark = lambda c: {**c, "word": {**c["word"], "said_at": given[c["word"]["issue"], c["word"]["text"]]}}  # noqa: E731
-    return {**found, "changes": [mark(c) if c["word"] and (c["word"]["issue"], c["word"]["text"]) in given else c
-                                 for c in found["changes"]]}
+# Pull requests as stored (`data`), with each word the person gave here that waits for the next pass (`said_at`).
+said_on = page.said_at("changes.[].word")
 
 
 def renamed(found: dict, names: dict[str, str]) -> dict:
@@ -90,9 +81,10 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Work > Pull requests as the page keeps it (core.reads), with the rules' version alone."""
-    return "pull-requests", lambda snap, now: data(policy, snap, now, pg.register())
+# Work > Pull requests as the page keeps it (core.reads), with the rules' version alone.
+KEPT = page.Kept(route="/api/pull-requests", key="pull-requests", said=said_on, renamed=renamed, known=True,
+                 refused=page.on_stack("Pull requests"),
+                 compute=lambda pg, policy, snap, now: data(policy, snap, now, pg.register()))
 
 
 def api_pull_requests(call) -> dict:
@@ -100,17 +92,7 @@ def api_pull_requests(call) -> dict:
     clears it (`data`), with the signed-in person's own words that wait for the next pass read on top (`said_on`), and
     the address of a pull request on the rules' git connection (`pr_link`, cli/page.py `forge_link`), so a row opens its
     pull request."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Pull requests reads your ledger, on your stack's page, where you sign in with Multica. "
-                           "Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    person = call.who(policy)
-    mine = kept(pg, policy)
-    with pg.opened() as led:
-        out, at = call.screen(led, mine, policy.version, said=lambda v, led_, _: said_on(v, policy, led_, person))
-        out = renamed(out, pg.known(policy, led))
-    return {**out, "as_of": at, "reading": pg.keeper.reading(mine[0]), "pr_link": page.forge_link(pg.folder)}
+    return {**page.serve(KEPT, call), "pr_link": page.forge_link(call.page.folder)}
 
 
 def counted(call, ledger) -> dict:
@@ -124,5 +106,5 @@ def counted(call, ledger) -> dict:
 
 SCREEN = page.Screen("pulls", counted=counted, paths={"area:pull-requests": "/work/pull-requests"},
                      views=("area:pull-requests",), get={"/api/pull-requests": api_pull_requests},
-                     kept=(page.Kept(kept, "/api/pull-requests"),),
+                     kept=(KEPT,),
                      words={w: "area:pull-requests" for w in ("go", "widen")})

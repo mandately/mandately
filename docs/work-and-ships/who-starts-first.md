@@ -103,7 +103,8 @@ that `order.admission` gives. The role's own capacity still applies, so an item 
 
 An admitted request holds its slot while an agent has some of its work or could start on it. It gives the slot up when
 all its open work waits on something no agent does. That is an open ask to a person, a hold, a date to come or other
-open work. An ask that one of the [three checks on every plan change](../reference/rules/playbooks.md#three-checks-on-every-plan-change)
+open work. A request [`repeats`](../reference/rules/lifecycle.md#repeats) holds open until its class is quiet waits on
+Mandately, even when it is planned onto itself: its work closed, and Mandately closes it. An ask that one of the [three checks on every plan change](../reference/rules/playbooks.md#three-checks-on-every-plan-change)
 raises is not a wait: the work goes on while it waits for an answer. So a request with such an ask is still admitted,
 and keeps its slot. The one exception is the ask on a planned item that names no outcome item. No agent gets that item
 until a person answers, so its ask is a wait like any other.
@@ -169,7 +170,9 @@ releases its D and E work.
 The first answer after the proposal counts, when it came in time and its comment was not edited since. A request the
 rows never make a candidate, such as one not filed ready or one a person holds, waits for a person's `release`. Each
 person who may give it sees it under "Waiting for a release" in the agents' `inbox` tool, until a proposal or a release
-ask takes it up. With `released_with_parent` in `classes.yml`, a sub-issue starts with its request.
+ask takes it up. Where people.yml [`ask_to`](../workspace-management/people-and-rights.md#ask-to) names `filer`, only the
+person a `release` ask about it goes to sees it there, often the work's person. Everyone who holds `release` may still
+say it. With `released_with_parent` in `classes.yml`, a sub-issue starts with its request.
 
 | key | what it sets | without it |
 |---|---|---|
@@ -289,8 +292,16 @@ its agent, its `after_min` has passed since, and no hold of the state stands), `
 gave the work). A hold the limit's own `unless` names counts too: an item with a run going on it is not asked about, and
 its ask comes once the run ends. So does a wait above the work: an item is not asked about while its request waits on
 another issue (its `after`), is parked or on hold, has a day to come or waits on a person, since none of its items is
-given out then. The ask comes once that wait ends. A request that waits on the item itself, whose `waits_on` mark names it,
-does not hold it. Mandately's own `selection.yml` holds them. To change them, write the table into yours:
+given out then. The same holds while the item's own `after` names its request and that request's change is not
+landed, or not live for `after_kind: code`, as dispatch reads it. The ask comes once that wait ends. A request that
+waits on the item itself, whose `waits_on` mark names it, does not hold it. Mandately's own `selection.yml` holds them.
+
+The woken agent answers by recording what the work waits on, in its `note`'s `waits_on`: the work's `waits_on` mark,
+as the doctor's `wait` writes it. It names what ends the wait: an issue by its key (its merge or its ask), or a day
+still to come. While that stands, the state's limits wait and nobody is asked. Once it ends, the limit wakes the agent
+again, and a wake that still moves nothing asks a person. A wait that opens with people of `people.yml`, before its
+first colon (`ann: the copy`), holds nothing: the ask goes to them, at the time it would have gone to the owner. So the
+owner is asked only when the wait names them, or when the agent recorded no wait. To change them, write the table into yours:
 
 ```yaml title=".mandately/selection.yml"
 stalled:
@@ -304,11 +315,13 @@ To turn it off, keep only the last row. `mand health` still names work whose las
 
 Every work issue names what its kind of work needs, when it is filed and each time it is edited: its board project, its
 playbook, its class, the outcome item it serves, its consent lines, and a box check of its own where its scope covers
-files another issue's box check covers. Mandately checks this on every event of the issue and names everything it
-lacks in one comment on it. The work waits until each part is there: a person's `release` of it is refused naming each
-part, no release by delegation proposes it, no agent is given it, and nobody is asked to plan it. A `release` refused
-only for parts outside its consent lines is kept, and takes effect once they are there. Whoever filed it is
-told: an agent is woken on it, and a person `people.yml` names gets one ask. With
+files another issue's box check covers and that check's commands read. Mandately checks this on every event of the issue and names everything it
+lacks in one comment on it. The comment waits for the first pass of the watch that reads no change to the issue. A
+board may write a new issue in several steps, such as its metadata one key at a time, so a part set seconds after
+the filing is read first and never named. The work waits until each part is there: a person's `release` of it is
+refused naming each part, no release by delegation proposes it, no agent is given it, and nobody is asked to plan it.
+A `release` refused only for parts outside its consent lines is kept, and takes effect once they are there. Whoever
+filed it is told: an agent is woken on it, and a person `people.yml` names gets one ask. With
 [`consent_fix`](../reference/rules/classes.md#consent-fix), a request not released yet wakes that role's agent instead, to add the parts
 from its brief. An ask, a step, a closed issue, an incident's issue, an issue Mandately files for one ask and the
 [control issue](../reference/words-and-levers.md#the-control-issue) are never checked, and neither is work once it is released and started:
@@ -334,8 +347,8 @@ filed under a request not released yet, is released on its own.
 | `playbook` | its playbooks.yml `marks.playbook` metadata names one of your playbooks; the `default` an issue with none runs does not count |
 | `class` | its class is read from the issue: its `impact` metadata, a label, or its first line |
 | `outcome` | an item: its request's plan names the outcome item it serves. A request: its project has no outcome list, or its `serves` metadata ([`marks`](../reference/rules/playbooks.md#marks)) gives an item's number in the list, or a standing issue's key |
-| `consent` | its `## Consent` lines hold each kind its class needs ([`consent`](../reference/rules/classes.md#consent)), its parents' too under `consent_with_parent`, and its own `scope:` stays inside its parents' (a sub-issue only narrows it). Once the work has started, this part is not checked: an edit to its description no longer changes its consent |
-| `check` | its own work touches no file another issue's box check covers, or its own check holds that one. Its own work is the files its open pull requests touch, once it has one. Before that, it is the `scope:` lines of its brief, outside its `## Consent` block, then its consent's, and its parent's only when it has none: an item that changes one file is asked only the checks of that file, even when its block is its request's. A path in [`cloud.unboxed`](../integrations/cloud-for-test-boxes.md#its-settings) asks no check. Its own check holds one when each part of that check is one of its own parts by name, as naming the issue in `verify_with` makes it, or by an equal `verify`, and its own `shots` hold the other's pages. A command that only contains the other's, in a chain or in subshells, does not hold it: name the issue instead. It is not asked once a change of the issue merged. Nor once its own box check passed under what it asks now: the overlap is then the other issue's to cover. The 10,800 seconds a check's parts may run is counted across all the checks asked, not per check, each part once at its `verify_timeout`. Parts with the same command count once, at the larger `verify_timeout`, as the box runs them. The checks are taken in the order their box rows were opened, and each one asked adds its parts to the issue's own. A check whose parts would take them past 10,800 seconds is not asked; one whose parts are all there already adds nothing. A comment that names other parts says why it was not asked. Only the box check of a change in a repository a box readies counts ([`cloud.repos`](../integrations/cloud-for-test-boxes.md#its-settings)). A part a [`cloud.parts`](../integrations/cloud-for-test-boxes.md#its-settings) row runs on those paths by itself is one of its own already. A check with a part a [pot](../reference/rules/prices.md#pots) pays for is never asked: its own issue's change runs it, and the pot pays once |
+| `consent` | its `## Consent` lines hold each kind its class needs ([`consent`](../reference/rules/classes.md#consent)), its parents' too under `consent_with_parent`, and its own `scope:` stays inside its parents' (a sub-issue only narrows it). Where your rules name a [deputy](../workspace-management/people-and-rights.md#deputy), no `scope:` line of its own covers a path only a person answers for ([`never_deputy`](../reviews/the-owners-paths.md#never-deputy), or people.yml, classes.yml, sensitive.yml, zones.yml, routing.yml or keys.yml) and reaches past it, unless a `scope:` line of its brief, outside `## Consent`, names that path. An ask about such work never goes to the deputy, so the comment names the line and what to narrow it to. A line inside such a path, such as `ui/src/a.tsx` under `ui/*`, names it on purpose and passes. Once the work has started, this part is not checked: an edit to its description no longer changes its consent |
+| `check` | its own work touches no file another issue's box check covers, or its own check holds that one. Its own work is the files its open pull requests touch, once it has one. Before that, it is the `scope:` lines of its brief, outside its `## Consent` block: an item that changes one file is asked only the checks of that file. A line with a wildcard, such as `tests/*`, counts for a file only where its description names that file in backticks, such as `tests/a.py`, outside `## Consent`; a line that names the file counts as it is. A file counts only in a folder the other check's commands name, such as `app` in `cd app && npm test` or `app/` in `npm --prefix app/ test`. A word that starts with `/` names no folder: `docker run -w /app` reads no `app/`. Where its commands name none of the folders its change touched, such as a bare `npm test`, every file counts. A request with none reads its consent's lines in the same way, and its parent's only when it has none. An item's block is its request's, so an item with none in its brief is asked no check. Where its block reaches another issue's check, it lacks this part for those lines instead, and the comment asks for one `scope: <repo>:<path>` line in its brief for each file it will change, outside `## Consent`. A path in [`cloud.unboxed`](../integrations/cloud-for-test-boxes.md#its-settings) asks no check. Its own check holds one when each part of that check is one of its own parts by name, as naming the issue in `verify_with` makes it, or by an equal `verify`, and its own `shots` hold the other's pages. A command that only contains the other's, in a chain or in subshells, does not hold it: name the issue instead. It is not asked once a change of the issue merged. Nor once its own box check passed under what it asks now: the overlap is then the other issue's to cover. The 10,800 seconds a check's parts may run is counted across all the checks asked, not per check, each part once at its `verify_timeout`. Parts with the same command count once, at the larger `verify_timeout`, as the box runs them. The issue's own parts count from the start: its `verify`, the checks its `verify_with` names, and each part a [`cloud.parts`](../integrations/cloud-for-test-boxes.md#its-settings) row runs on its own files, so a later pass never asks for a check an earlier one said would not fit. The other checks are taken in the order their box rows were opened, and each one asked adds its parts to those. A check whose parts would take them past 10,800 seconds is not asked; one whose parts are all there already adds nothing. A comment that names other parts says why it was not asked. Only the box check of a change in a repository a box readies counts ([`cloud.repos`](../integrations/cloud-for-test-boxes.md#its-settings)). A part a [`cloud.parts`](../integrations/cloud-for-test-boxes.md#its-settings) row runs on those paths by itself is one of its own already. A check with a part a [pot](../reference/rules/prices.md#pots) pays for is never asked: its own issue's change runs it, and the pot pays once |
 
 Mandately's own `selection.yml` holds these rows and a template for each of its playbooks:
 

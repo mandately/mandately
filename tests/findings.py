@@ -43,7 +43,9 @@ def every_finding():
                         "stale_waits": [{"closed": [key]}, {"acted": "ann@wexby.example", "at": t}, {"later": [key]}],
                         "dated_waits": [{"dates": ["2026-12-13"]}],
                         "freed_waits": [{"since": t, "why": "A14: every place in progress is held"}, {"since": t}],
-                        "after_ancestor": [{"names": [key]}],
+                        "stuck": [{"since": t, "blocks": ["its wait names WEXBY-1, itself or work above it, open "
+                                                         "while it is, so Mandately reads that wait as nothing: take "
+                                                         "it out"]}],
                         "unreleased_work": [{"holder": "agent"}, {"holder": "squad"}, {"holder": "nobody"}],
                         "twins": [{"twin": row}], "standing_closed": [{"state": "cancelled"}],
                         "blocked_unasked": [{"since": t}],
@@ -53,6 +55,7 @@ def every_finding():
                         "asked_again": [{"word": "decide", "reply": "yes", "by": "Ann Smith", "at": t},
                                         {"word": "ship", "also": row}],
                         "ask_issues": [{"ask": "over", "on": row}, {"ask": "open", "on": row}],
+                        "stale_asks": [{"on": key, "ended": e, "at": t} for e in ("closed", "change", "carried", "train")],
                         "stale_steps": [{"for": row, "closed": t}],
                         "failed_steps": [{"request": "WEXBY-1", "exit": 1, "matched": None, "at": t},
                                          {"request": None, "exit": 0, "matched": False, "at": t}],

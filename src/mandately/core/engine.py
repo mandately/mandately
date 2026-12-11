@@ -11,6 +11,10 @@ lines among them, core.intake `filing`, STK-3605) is refused, for each issue it 
 merge check's consent ask writes the lines that ask names into the work's consent (`_take_widen`). At the merge, a
 held path named exactly in the consent the owner released stands for the owner's go on it (`owners_consent`, classes.yml
 `consent_stands_for_owner_go`).
+
+A `hold` stands on the work until a word that lifts it (`held`, lifecycle.yml `hold.lifted_by`). One given as the
+reply to an ask for a `go` or a `ship` holds what that ask asked, and that ask's own word lifts it too (ANSWERS,
+core.asks `bind`, STK-5335).
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ from functools import cache
 
 from mandately.core import agents, commands, consent, plans, playbooks, skills, steps
 from mandately.core.events import NAMES_ISSUE, Actor, Event
-from mandately.core.ledger import Ledger, Row, Transition, copy_for, given_in
+from mandately.core.ledger import Ledger, Row, Transition, copy_for, forwarded, given_in
 from mandately.core import reads, review, seats, selection, steward
 from mandately.core.policy import ALONE, REVIEW, SESSION, ImpactClass, PolicySet, lifts_hold
 from mandately.evidence import chain, redact
@@ -37,6 +41,9 @@ DRAFT = "command.draft"     # a person's `draft` before a request's release (cor
 DRAFT_RUN = "plans.drafting"    # an agent's move to the start state after a `draft`, before the release: starts nothing
 
 CLASS_WORD = "command.class"    # `class <name>`, or a team word with a class said for released work: it lifts no hold
+ANSWERS = "hold.answers"    # beside a `hold` given as the reply to an ask for a `go` or a `ship` (core.asks `bind`):
+#                             that hold holds what its ask asked, and the ask's own word lifts it (`standing`)
+ASKED = "lifted_by"         # its data's key: the ask's word, which lifts that hold; `hold` names the hold's event id
 
 
 @dataclass(frozen=True)
@@ -154,8 +161,12 @@ def held(row_ids: list[str], ledger: Ledger, policy: PolicySet | None = None,
     that lift it are lifecycle.yml `hold.lifted_by` (`lifts_hold`; the default pack's, `release` and `appetite`, without
     `policy`), and Mandately's own lift of its appetite hold (core.appetite `LIFTED`). Any other word, a `go`, a `ship`,
     a `draft` or a class word (`CLASS_WORD`), lifts none, as the control plane's hold was cleared only by `release` or
-    `appetite` (policy/lifecycle.yml:431, cp/intake.py:1203 `unhold`). `also`: the commands that lift it for this
-    reader alone (the merge check's `go`, core.gate). Else None."""
+    `appetite` (policy/lifecycle.yml:431, cp/intake.py:1203 `unhold`). One `hold` is narrower: given as the reply to an
+    ask for a `go` or a `ship` (ANSWERS, core.asks `bind`), it holds what that ask asked, that merge or that deploy, and
+    a person's later word the ask asked for lifts it too (STK-5335: a deputy's `hold` on STK-5261's merge ask kept it
+    out of `ship all` a day after the owner's `go` merged it; the control plane's flagged the ask's child alone,
+    cp/intake.py:1853-1856, :1935-1946 `decline_go`). `also`: the commands that lift it for this reader alone
+    (the merge check's `go`, core.gate). Else None."""
     t = standing(row_ids, ledger, policy, also)
     return t.actor if t is not None else None
 
@@ -163,13 +174,37 @@ def held(row_ids: list[str], ledger: Ledger, policy: PolicySet | None = None,
 def standing(row_ids: list[str], ledger: Ledger, policy: PolicySet | None = None, also: tuple[str, ...] = (),
              before: datetime | None = None) -> Transition | None:
     """The `hold` that stands on these rows (`held`): its transition, so a reader sees who said it and why (its data's
-    HELD_BY); with `before`, the one that stood just before that time. Else None."""
+    HELD_BY); with `before`, the one that stood just before that time. A hold its ask's own word lifted since
+    (`answers`) is passed by, so a hold said on the work before it still stands. Else None."""
+    words = [t for rid in row_ids for t in history(rid, ledger) if before is None or t.at < before]
+    lifted = answers(words, policy)
     last = None
-    for rid in row_ids:
-        for t in history(rid, ledger):
-            if hold_word(t, policy, also) and (before is None or t.at < before) and (last is None or t.at >= last.at):
-                last = t
+    for t in words:
+        if hold_word(t, policy, also) and (last is None or t.at >= last.at) and not lifted.get(t.event):
+            last = t
     return last if last is not None and last.rule == HOLD else None
+
+
+def answers(words: list[Transition], policy: PolicySet | None = None) -> dict[str, Transition | None]:
+    """Each `hold` among `words` (the history of the rows read) given as the reply to an ask for a `go` or a `ship`
+    (ANSWERS, core.asks `bind`), by its event id, and the word that lifted it since: a person's word that ask asked,
+    said after it on these rows, that stood; None while none has. Every reader of a hold passes by a lifted one
+    (`standing`, core.selection `worded`, core.reactions `_lifted`)."""
+    asked = {t.data["hold"]: t.data[ASKED] for t in words if t.rule == ANSWERS and t.data and t.data.get(ASKED)}
+    return {t.event: min((w for w in words if w.rule == f"command.{asked[t.event]}" and w.verdict == "proceed"
+                          and w.at > t.at and w.actor_type == "person"
+                          and (policy is None or not policy.is_agent(w.actor))), key=lambda w: w.at, default=None)
+            for t in words if t.rule == HOLD and t.event in asked}
+
+
+SAID_ON = re.compile(r" \(said on (?P<ref>[^()]+)\)$")     # `_forward`'s end of a copy's reason
+
+
+def said_on(t: Transition) -> str:
+    """The issue a word was said on, for a person to read: a copy for another issue (`_forward`) names it at the end of
+    its reason, Mandately's own text; else the row it is on. Display only: nothing decides by it."""
+    m = SAID_ON.search(t.reason or "") if forwarded(t) else None
+    return m["ref"] if m else t.row_id.split(":", 1)[-1]
 
 
 def hold_word(t: Transition, policy: PolicySet | None = None, also: tuple[str, ...] = ()) -> bool:
@@ -427,7 +462,6 @@ def steward_may(event: Event, paths: list[str], impact: str | None, policy: Poli
 # --- the verdicts as rows (STK-3636): lifecycle.yml `verdicts`, read by core.selection `decide` -----------------------
 VERDICT_TABLES = {"issue.status": "start", "pr.merged": "merge", "push.main": "merge", "issue.comment": "comment",
                   "pr.comment": "comment"}     # the table an event's verdict is read from; any other is recorded
-VALUE = re.compile(r"^\{(\w+)\}$")             # a row's `then`, `rule`, `say` or `needs` that is one value, as it is
 
 
 def decide(event: Event, policy: PolicySet, ledger: Ledger) -> Verdict:
@@ -441,10 +475,9 @@ def _read_verdicts(table: str, got: selection.Facts, policy: PolicySet) -> Verdi
     """The verdict of the first row of `table` that holds: its `then`, or the verdict a value holds whole (`{land}`),
     its `rule`, `say` and `needs` filled with the values they name."""
     then, row, _ = selection.decide(policy.verdicts[table], got)
-    if (m := VALUE.match(then)) is not None:
-        return got[m[1]]
-    fill = lambda t: None if t is None else got[v[1]] if (v := VALUE.match(t)) else t.format_map(got)  # noqa: E731
-    return Verdict(then, fill(row.get("rule", "")), fill(row.get("say", "")), fill(row.get("needs")))
+    if selection.VALUE.match(then) is not None:
+        return selection.fill(then, got)
+    return Verdict(then, *(selection.fill(row.get(k, d), got) for k, d in (("rule", ""), ("say", ""), ("needs", None))))
 
 
 def _verdict_facts(event: Event, policy: PolicySet, ledger: Ledger) -> selection.Facts:
@@ -635,7 +668,8 @@ def _next_state(event: Event, policy: PolicySet, row: Row | None) -> tuple[str, 
         outcome = event.data.get("outcome")
         word = str(outcome) if event.kind == "run.finished" and outcome else event.kind.split(".", 1)[1]
         return "run", policy.run_state(event.kind, outcome) or word
-    if event.kind == steps.UNMATCHED:            # a reply that lacks what the step expects: it stays where it is
+    if event.kind in (steps.UNMATCHED, steps.PERSON):   # a reply that lacks what the step expects, or its person set
+        #                                                  anew: it stays where it is
         return "step", row.state if row else policy.step_state("step.opened") or "opened"
     if event.kind.startswith("step."):          # a person's step: lifecycle.yml's `step:`, else the connection's word
         result = event.data.get("result")
@@ -1161,6 +1195,7 @@ def _learn(event: Event, data: dict) -> None:
         data["head_at"] = max(event.at, datetime.fromisoformat(before)).isoformat() if before else event.at.isoformat()
     if event.kind in ("pr.merged", "push.main") and event.data.get("sha"):
         data["merged_sha"] = event.data["sha"]
+        data.setdefault("merged_at", event.at.isoformat())     # kept past a revert, which reopens the row (core.shipper)
     if event.kind in ("pr.merged", "push.main") and isinstance(event.data.get("paths"), list):
         data["paths"] = sorted({str(x) for x in event.data["paths"]})   # the planes it is on (core.shipper `planes`)
     if _issue(event):                           # the request it is for: never a key only its description names
@@ -1174,6 +1209,30 @@ def _learn(event: Event, data: dict) -> None:
         for k, to in (("by", "reverted_by"), ("by_sha", "reverted_by_sha"), ("reverted_sha", "reverted_sha")):
             if event.data.get(k):
                 data[to] = event.data[k]
+
+
+MERGE_TIMES = "merge-times-kept"    # a mark: the changes a revert reopened before `merged_at` was kept hold it
+
+
+def keep_merge_times(policy: PolicySet, ledger: Ledger, now: datetime) -> list[str]:
+    """Give each change a revert reopened before the engine kept `merged_at` (STK-5251) its merge's own time, the
+    transition that merged it, once a ledger (STK-5268): the revert moved its row, so the Shipper read it as merged at
+    the revert (core.shipper `_merged_at`), after any pin. Returns the rows given it; none once MERGE_TIMES is marked."""
+    if ledger.marks(MERGE_TIMES).get(MERGE_TIMES):
+        return []
+    merged = {policy.change_state("pr.merged"), policy.change_state("push.main")} - {None}
+    out = []
+    for row in ledger.rows(kind="land"):
+        if not row.data.get("reverted_by") or not row.data.get("merged_sha") or row.data.get("merged_at"):
+            continue
+        at = min((t.at for t in history(row.id, ledger) if t.to_state in merged and t.from_state not in merged),
+                 default=None)
+        if at is not None:
+            row.data["merged_at"] = at.isoformat()
+            ledger.put(row)
+            out.append(row.id)
+    ledger.set_mark(MERGE_TIMES, now.isoformat())
+    return out
 
 
 APPETITE_MARK = "appetite:"     # a ledger mark per `appetite <n>` that stood, by its event id: n (core.appetite)
@@ -1507,7 +1566,7 @@ def lacking(ref: str, gaps: list[str], policy: PolicySet, ledger: Ledger) -> str
         return (f"the `## Consent` block on {ref} lacks {lines}, which class {klass} needs before it starts "
                 "(classes.yml `consent_enforce`)")
     found = intake.Filing(f.needs if f else "", f.why if f else "", tuple(gaps), f.lacks if f else (),
-                          f.checks if f else (), widens=f.widens if f else ())
+                          f.checks if f else (), widens=f.widens if f else (), wide=f.wide if f else ())
     return f"{ref} is filed without {intake.lacking(found, klass)}, which it names before it starts (selection.yml " \
            "`filing`)"
 
@@ -1698,15 +1757,33 @@ def word_said(request: str | None, comment: str | None, policy: PolicySet,
     return None
 
 
-def _woken_by_word(row: Row, policy: PolicySet, ledger: Ledger) -> None:
+def _woken_by_word(row: Row, policy: PolicySet, ledger: Ledger, actor: Actor, register: list | None) -> None:
     """Mark a run woken only by a person's word (`word_said`): its trigger is that comment and it was given that
-    comment alone. Such a run has nothing to do, so run counts leave it out (core.metrics `counted_runs`)."""
+    comment alone. Such a run has nothing to do, so run counts leave it out (core.metrics `counted_runs`). Not a run
+    the word cues to work (`_cued`), which counts as work."""
     trigger, delivered = row.data.get("trigger_comment"), row.data.get("delivered")
     if row.data.get("trigger") != "comment" or not trigger or list(delivered or []) != [trigger]:
         return
     said = word_said(row.data.get("request"), trigger, policy, ledger)
-    if said:
+    if said and not _cued(row, said[0], trigger, actor, policy, ledger, register):
         row.data["woken_by"], row.data["word"] = "word", said[0]
+
+
+def _cued(row: Row, word: str, trigger: str, actor: Actor, policy: PolicySet, ledger: Ledger,
+          register: list | None) -> bool:
+    """Is the run `row` one its `word` cues to work, by the wake hook's own test (core.dispatch `cue`, cli/wake.py),
+    as the request stood when the comment `trigger` said it: a `release` its planning role's agent plans. The run's
+    agent is `actor`, the run event's; `register` the team's roles (the default pack's when not given). STK-5358: the
+    Conductor's run on a `release` on STK-5294 filed its six items, and `word_runs` read it as a run the hook failed to
+    end. The control plane had no such finding: its appetite count left out every run a person's bare command woke
+    (tools/release_guard.py:218-235 `woken_by_a_persons_command`), with no case for a cue, which is new here."""
+    from mandately.core import control, dispatch, roles     # both read this module
+    key = str(row.data.get("request") or "")
+    when = next((t.at for t in history(f"board:{key}", ledger) if t.event == trigger), row.opened)
+    agent = actor if actor.type == "agent" else \
+        Actor(str(row.data.get("agent") or ""), policy.person(str(row.data.get("agent") or "")), "agent")
+    register = roles.pack() if register is None else register
+    return dispatch.cue(word, key, agent, policy, ledger, register, control.at_issue(ledger), when) is not None
 
 
 def _terminal(kind: str, state: str, event: Event, policy: PolicySet) -> bool:
@@ -1719,11 +1796,12 @@ def _terminal(kind: str, state: str, event: Event, policy: PolicySet) -> bool:
     return policy.terminal(state)
 
 
-def apply(event: Event, policy: PolicySet, ledger: Ledger) -> Transition | None:
+def apply(event: Event, policy: PolicySet, ledger: Ledger, register: list | None = None) -> Transition | None:
     """Record one event: redact it, upsert its row, decide, append the transition, then one `evidence.redacted`
     transition per credential removed (its kind and field in `data`, never the value: core.passes counts them), then
     one for each change of a board unit's kind of work or playbook (`kinds.retyped`, `playbooks.changed`), then a
-    word's copy on each row it was said for. Re-applying the same event changes nothing and returns None."""
+    word's copy on each row it was said for. Re-applying the same event changes nothing and returns None. `register`:
+    the team's roles, by which a run a word cues to work is not marked as woken by it (`_woken_by_word`)."""
     event, found = redact.event(event)          # first: nothing unredacted reaches a row or a transition
     rid = _row_id(event)
     row = ledger.get(rid)
@@ -1757,6 +1835,9 @@ def apply(event: Event, policy: PolicySet, ledger: Ledger) -> Transition | None:
         if kind == "land":
             _learn(event, row.data)
     else:
+        if row.kind == "land" and row.data.get("merged_sha") and row.closed is not None \
+                and "merged_at" not in row.data:    # one merged before `merged_at` was kept: its merge, before a revert
+            row.data["merged_at"] = row.closed.isoformat()     # reopens and moves it (core.shipper `_merged_at`)
         latest = event.at >= row.updated        # an older event read late is recorded, never moves the row back
         if latest:
             reopened = row.closed is not None and not _terminal(kind, state, event, policy) and state != row.state
@@ -1808,7 +1889,7 @@ def apply(event: Event, policy: PolicySet, ledger: Ledger) -> Transition | None:
         for k in ("trigger", "trigger_comment", "delivered"):    # a row opened before the board said what woke it
             if k in event.data and row.data.get(k) is None:
                 row.data[k] = event.data[k]
-        _woken_by_word(row, policy, ledger)
+        _woken_by_word(row, policy, ledger, event.actor, register)
     if kind == "run" and event.kind == "run.finished":
         row.data.update({k: event.data[k] for k in RUN_FINISH if k in event.data})
         row.cost = policy.cost_of(list(event.data.get("usage") or []))
@@ -1820,6 +1901,8 @@ def apply(event: Event, policy: PolicySet, ledger: Ledger) -> Transition | None:
             moved = _take_review(event, t, row, policy, ledger)
         elif t.rule.startswith(f"{steward.RULE}."):
             steward.take(event, t, row)
+    if kind == "step" and event.kind == steps.PERSON and event.data.get("person") and latest:
+        row.data["person"] = event.data["person"]   # handed on: its person's Inbox shows it now (STK-5344)
     if kind == "step" and event.kind == "step.closed" and "result" in event.data and row.closed is None:
         row.data["result"] = event.data["result"]   # what closed it: core.closing's done on the board after a `failed`
         #                                             reads back as `ok`, and turned STK-4916's into ok (2026-12-04)

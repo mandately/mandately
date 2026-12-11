@@ -15,6 +15,7 @@ Its record of choices is the directions page: https://claude.ai/artifact/Ff6T3g8
 | `icon/favicon.svg` | the mark alone, switching colours with the browser's light or dark theme |
 | `icon/favicon-tile.svg`, `favicon-32.png`, `favicon-16.png` | the tab fallback: a tighter tile so the m reads at 16px |
 | `outline_wordmark.py` | rebuilds the wordmark and lockups from the variable font (fonttools, uharfbuzz) |
+| `kit/index.html`, `kit/kit.css` | the design canvas of the app kit's new parts, each in its states, drawn before they are built: a section with its own address and read, section links, an item page filled from its row, shaped skeletons, a fold that loads on open, a paged list, the word part, the drawer as a panel. A static page: open it from the repository (it reads `src/mandately/admin/tokens.css` and `site/fonts/`), `?theme=light` or `?theme=dark` to choose a theme. Not the app: the built parts live in `ui/src/kit/` |
 
 In short: warm stone (`surface`) and soft ink, one accent (`pine`) used at most once per view as a primary; Source
 Serif 4 at 500 for the wordmark and headings, Hanken Grotesk for reading and numbers, IBM Plex Mono only for code; flat

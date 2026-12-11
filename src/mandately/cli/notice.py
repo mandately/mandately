@@ -24,27 +24,11 @@ from datetime import datetime, timezone
 
 from mandately.cli.common import _err, _ledger, _out, _root, _state
 from mandately.cli.local import CliError
-
-
-def options(verb, rules_opts) -> None:
-    from mandately.core import said
-    p = verb("notice")
-    p.add_argument("summary", help="one line: what a person must know")
-    p.add_argument("detail", nargs="?", default="", help="a few lines more, cut at 1,500 characters")
-    p.add_argument("--kind", choices=said.KINDS, default="job.said",
-                   help="job.said (default), or job.empty: it ran and had nothing to do though it should have")
-    p.add_argument("--job", help="the job that says it (default: the scheduled job that runs this, if one does)")
-    p.add_argument("--found", choices=said.REPORTED, metavar="KIND",
-                   help="what a check found now of this kind of finding, in place of its last list: "
-                        + ", ".join(said.REPORTED))
-    p.add_argument("--subject", action="append", default=[], metavar="NAME",
-                   help="with --found: one thing it found, such as a box's name; give it once for each")
-    rules_opts(p)
+from mandately.core import said
 
 
 def cmd_notice(args) -> int:
     from mandately.cli import local
-    from mandately.core import said
     try:
         root = _root(args)
         if not local.has_ledger(_state(args, root)):

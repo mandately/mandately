@@ -64,8 +64,11 @@ function InAppButton({ to, tone, className, children, ...rest }: LinkButtonProps
   return <a {...rest} {...link} className={cn(buttonLook(tone), className)}><InLink.Provider value>{children}</InLink.Provider></a>;
 }
 
+/** A link out of the app, opened in a new tab. */
+export const OutLink = (props: React.ComponentProps<"a">) => <a target="_blank" rel="noopener noreferrer" {...props} />;
+
 function OutButton({ href, tone, className, children, ...rest }: LinkButtonProps & { href: string }) {
-  return <a {...rest} href={href} target="_blank" rel="noopener noreferrer" className={cn(buttonLook(tone), className)}><InLink.Provider value>{children}</InLink.Provider></a>;
+  return <OutLink {...rest} href={href} className={cn(buttonLook(tone), className)}><InLink.Provider value>{children}</InLink.Provider></OutLink>;
 }
 
 /** A rules file's address in Settings > Files (`/settings/files/<path>`), for a FileLink or a LinkButton. */
@@ -107,7 +110,7 @@ export function DocsLink({ file, className }: { file: string; className?: string
   if (!url || inLink || inside) return null;
   const says = `Read about ${file.replace(/^\.mandately\//, "")}`;
   return (
-    <a ref={ref} href={url} target="_blank" rel="noopener noreferrer" aria-label={says} title={says} data-docs-link={file}
+    <OutLink ref={ref} href={url} aria-label={says} title={says} data-docs-link={file}
       className={cn("docs-link text-muted no-underline hovered:text-accent", className)}>
       {/* inline, never a flex box: Chromium's innerText breaks the line after a flex item, and a RuleRef's text stays
           its file and key; at the top of its line, inside a label's 16.8 px line, so a row is no taller for it */}
@@ -116,6 +119,6 @@ export function DocsLink({ file, className }: { file: string; className?: string
         <path d="M6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3v.3" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         <circle cx="8" cy="11.4" r=".5" className="fill-current" strokeWidth="0" />
       </svg>
-    </a>
+    </OutLink>
   );
 }

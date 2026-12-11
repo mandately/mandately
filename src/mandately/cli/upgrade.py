@@ -51,18 +51,6 @@ from mandately.cli.local import CliError
 from mandately.core.yamlio import yaml_load
 
 
-def options(verb, _rules_opts) -> None:
-    p = verb("upgrade")
-    p.add_argument("--apply", action="store_true",
-                   help="migrate the ledger and rewrite the rules files in .mandately/ (default: show only)")
-    p.add_argument("--state", metavar="DIR", help="where the ledger and the baseline live (default: "
-                                                  "~/.local/share/mandately/<repo>)")
-    p.add_argument("--postgres", action="store_true",
-                   help="with --apply: change the Postgres ledger even when its address came from your tokens file "
-                        "(~/.config/mandately/env), not from this shell")
-    p.set_defaults(unmerged=False)      # it reads the rules in .mandately/ always: they change by pull request
-
-
 def _names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 

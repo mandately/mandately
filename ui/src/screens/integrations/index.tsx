@@ -12,7 +12,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Advanced, Fold } from "@/kit/advanced";
-import { Confirm } from "@/kit/confirm";
+import { Confirm, useAsk } from "@/kit/confirm";
 import { MakeControl } from "@/kit/control";
 import { Button, Input } from "@/kit/controls";
 import { DetailDrawer, useDrawer } from "@/kit/drawer";
@@ -26,6 +26,7 @@ import { Setting, SettingNew, type Control, type Op, type Where } from "@/kit/se
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { Obj } from "@/lib/obj";
+import { useInPlace } from "@/lib/query";
 import { useRights, useShownSession } from "@/lib/rights";
 import { settingSaid } from "@/lib/setting-words";
 import { pieceState, readAt, type Piece } from "@/lib/setup";
@@ -42,7 +43,8 @@ type Item = {
 type NoticeRule = { id: string; when: string[]; match?: string | null; then: string; why: string; quiet: boolean; every_h?: number | null; rule: Rule };
 type Notice = { key: string; kind: string; text?: string | null; state: string; rule?: string | null; why?: string | null;
   at?: string | null; last?: string | null; tries?: number | null; error?: string | null; until?: string | null };
-/** Who may post the merge check (cli/integrations.py `poster`): its name, who posts it, and whom main requires it from. */
+/** Who may post the merge check (cli/integrations.py `poster`): its name, who posts it, and whom main requires it from
+ *  (core/integration_reads.py `required`). */
 type Poster = { context: string; posts: "app" | "token"; required: "app" | "any" | "none" | null };
 type Shape = { one?: string[]; set?: boolean; writes?: string[]; each?: string[][]; title?: string; map?: string[]; entries?: string[][];
   add?: string; rows?: string[]; next?: string[]; list?: boolean };
@@ -266,11 +268,9 @@ function GitHub({ i }: { i: Item }) {
   const again = useAgain();
   const named = d.edits?.settings[igKey(["git", "repos"])];
   const repos = named && Array.isArray(named.value) ? (named.value as string[]).join(", ") : "";
-  const test = useMutation({ mutationFn: () => api<Token>("/api/integrations/token", {}), meta: { inPlace: true },
-    onSuccess: (r) => set((u) => ({ ...u, token: r })), onError: (e: Error) => set((u) => ({ ...u, token: { error: e.message, rows: [] } })) });
-  const [asking, setAsking] = React.useState(false);
-  const own = useMutation({ mutationFn: () => api<IG>("/api/integrations/own", {}), meta: { inPlace: true },
-    onSuccess: (r) => { setAsking(false); again(r); }, onError: () => setAsking(false) });     // a refusal: said, closed
+  const test = useInPlace(() => api<Token>("/api/integrations/token", {}), (r) => set((u) => ({ ...u, token: r })), [],
+    (e) => set((u) => ({ ...u, token: { error: e.message, rows: [] } })));
+  const { m: own, ask } = useAsk(() => api<IG>("/api/integrations/own", {}), again);     // a refusal: said, closed
   const t = ui.token;
   const clean = !!(t && !t.error && t.waiting && t.rows.length && t.rows.every((r) => r.state === "ok"));
   const waits = !!(d.own.chosen && d.own.chosen.state === "chosen" && d.own.waiting);
@@ -294,8 +294,7 @@ function GitHub({ i }: { i: Item }) {
             : waits ? null : (
               <span className="not-built inline-flex flex-wrap items-center gap-gap" data-use-own={why ? "off" : "on"}>
                 <Confirm label="Use its own token" tone="primary" question={OWN_CHANGES} yes="Use its own token" title="Use its own token"
-                  disabled={!!why} aria-describedby={why ? "own-why" : undefined} busy={own.isPending} open={asking}
-                  onOpenChange={(o) => { setAsking(o); if (o) own.reset(); }} onYes={() => own.mutate()}
+                  disabled={!!why} aria-describedby={why ? "own-why" : undefined} {...ask}
                   askHooks={{ "data-use-own-confirm": "" }} yesHooks={{ "data-use-own-yes": "" }} />
                 {why ? <Hint as="span" id="own-why">{why}</Hint> : null}
               </span>
@@ -334,19 +333,16 @@ function PosterLine({ p }: { p: Poster }) {
 function Protect({ poster }: { poster?: Poster }) {
   const { d } = useIg();
   const again = useAgain();
-  const [asking, setAsking] = React.useState(false);
   const run = useMutation({ mutationFn: () => api<IG>("/api/ready", {}), onSuccess: again });
-  const protect = useMutation({ mutationFn: () => api<IG>("/api/integrations/protect", {}), meta: { inPlace: true },
-    onSuccess: (r) => { setAsking(false); again(r); run.mutate(); }, onError: () => setAsking(false) });   // said, closed
+  const { m: protect, ask } = useAsk(() => api<IG>("/api/integrations/protect", {}), (r) => { again(r); run.mutate(); });   // said, closed
   const why = d.protect.may ? "" : d.protect.why || "";
   return (
     <>
       <Row>
         <span className="not-built inline-flex flex-wrap items-center gap-gap" data-protect={why ? "off" : "on"}>
           <Confirm label="Require it on main" tone="primary" question={protectChanges(poster)} title="Require it on main"
-            yes={protect.isPending ? "Requiring it…" : "Require it on main"} busy={protect.isPending} disabled={!!why}
-            aria-describedby={why ? "protect-why" : undefined} open={asking} onOpenChange={(o) => { setAsking(o); if (o) protect.reset(); }}
-            onYes={() => protect.mutate()} askHooks={{ "data-protect-confirm": "" }} yesHooks={{ "data-protect-yes": "" }} />
+            yes={protect.isPending ? "Requiring it…" : "Require it on main"} disabled={!!why}
+            aria-describedby={why ? "protect-why" : undefined} {...ask} askHooks={{ "data-protect-confirm": "" }} yesHooks={{ "data-protect-yes": "" }} />
           {why ? <Hint as="span" id="protect-why">{why}</Hint> : null}
         </span>
       </Row>

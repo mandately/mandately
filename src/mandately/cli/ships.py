@@ -53,22 +53,18 @@ where the departure named 1 (STK-3765).
 """
 from __future__ import annotations
 
+import functools
 from datetime import datetime, timedelta
-from http import HTTPStatus
 
-from mandately.cli import overview, page
+from mandately.cli import page
 from mandately.cli.common import renamed_in
 from mandately.core import metrics, ship_reads
-from mandately.core import words as core_words
 from mandately.core.ledger import Ledger
 from mandately.core.policy import PolicySet
 
 WEEKS = 5                       # deploys per week: this many, this week last
 LISTED = 20                     # trains the list shows, newest first; the rest are counted
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
-
-
+rule = page.rule
 def data(policy: PolicySet, ledger: Ledger, folder, conns: dict, now: datetime, control: str | None = None,
          forge=None) -> dict:
     """Everything Work > Ships shows (above), from the snapshot `ledger`; `folder` is the rules as merged on main, for
@@ -82,7 +78,7 @@ def data(policy: PolicySet, ledger: Ledger, folder, conns: dict, now: datetime, 
         runs(t, ledger)
     shown = {t["id"]: t for t in listed}
     failed, preflight = [], []
-    for card in overview.failed(ledger):
+    for card in ship_reads.failed(ledger):
         t = shown[card["id"]]
         (preflight if not t["deployed"] else failed).append({**card, "n": t["n"], "places": t["places"],
                                                               "changes": t["changes"]})
@@ -119,51 +115,14 @@ def deploys(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
     return {"weeks": weeks, "rule": rule("core/metrics.py", "dora")}
 
 
-def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str) -> dict:
-    """Ships as stored (`data`), with each word the person gave on a failed train's card or a departed train's ask that
-    waits for the next pass (`said_at`), so it shows given, never as a button to give again (core.words `waiting`)."""
-    given = {(s.ref, s.text): s.at.isoformat() for _, s in core_words.waiting(ledger) if policy.person(s.actor) == person}
-    if not given:
-        return found
-    mark = lambda cards: [{**c, "words": [{**w, "said_at": given[w["issue"], w["text"]]}         # noqa: E731
-                                          if (w["issue"], w["text"]) in given else w for w in c["words"]]}
-                          for c in cards]
-    asked = [{**d, "asks": [{**a, "said_at": given[a["issue"], a["text"]]} if (a["issue"], a["text"]) in given else a
-                            for a in d["asks"]]} for d in found.get("departed") or []]
-    asked = [mark([d])[0] if d.get("words") else d for d in asked]
-    return {**found, "failed": mark(found["failed"]), "preflight": mark(found["preflight"]), "departed": asked}
-
-
-def renamed(found: dict, names: dict[str, str]) -> dict:
-    """Ships as stored, with each person by name where `names` (people.yml's id or an email -> the name the board
-    gives, cli/common.py `renamed_in`) has one: who said a train's `ship`, `rollback` or `rollforward`."""
-    return renamed_in(found, names, keys=("by", "said_by"))
+# Ships as stored (`data`), with each word the person gave on a failed train's card or a departed train's ask that
+# waits for the next pass (`said_at`), and each person by name where the board gives one (cli/common.py `renamed_in`):
+# who said a train's `ship`, `rollback` or `rollforward`.
+said_on = page.said_at("failed.[].words.[]", "preflight.[].words.[]", "departed.[].asks.[]", "departed.[].words.[]")
+renamed = functools.partial(renamed_in, keys=("by", "said_by"))
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Work > Ships as the page keeps it (core.reads), with the control issue and the watch's git connection."""
-    return "ships", lambda snap, now: data(policy, snap, pg.folder, pg.connections(), now, pg.control(snap),
-                                           pg.forge())
-
-
-def api_ships(call) -> dict:
-    """GET /api/ships: Work > Ships, each train with its changes, checks and words (`data`), with the signed-in person's
-    own words that wait for the next pass read on top (`said_on`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Ships reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    person = call.who(policy)
-    mine = kept(pg, policy)
-    with pg.opened() as led:
-        out, at = call.screen(led, mine, page.read_with(policy, pg.control(led)),
-                              said=lambda v, led_, _: said_on(v, policy, led_, person))
-        out = renamed(out, pg.known(policy, led))
-    return {**out, "as_of": at, "reading": pg.keeper.reading(mine[0])}
-
-
 def counted(call, ledger) -> dict:
     """The number beside Ships in the menu (/api/counts, cli/page.py `Screen.counted`): the failed trains and failed
     preflights (overview `failed`, one card each), the departed trains and what waits on main, one, through `ahead`
@@ -171,10 +130,15 @@ def counted(call, ledger) -> dict:
     pg = call.page
     gone, nxt = ship_reads.ahead(page.count_on(call, ledger), ledger, pg.folder, pg.connections(), pg.keeper.clock(),
                       pg.control(ledger), pg.forge())
-    return {"area:ships": (len(overview.failed(ledger)) + len(gone) + (1 if nxt else 0)) or None}
+    return {"area:ships": (len(ship_reads.failed(ledger)) + len(gone) + (1 if nxt else 0)) or None}
 
 
-SCREEN = page.Screen("ships", counted=counted, paths={"area:ships": "/work/ships"},
-                     views=("area:ships",), get={"/api/ships": api_ships},
-                     kept=(page.Kept(kept, "/api/ships", control=True),),
+# /api/ships: Work > Ships, each train with its changes, checks and words (`data`), with the control issue and the
+# watch's git connection, the person's own words that wait for the next pass read on top (`said_on`).
+SCREEN = page.Screen("ships", counted=counted, paths={"area:ships": "/work/ships"}, views=("area:ships",),
+                     kept=(page.Kept(route="/api/ships", key="ships", control=True, said=said_on, renamed=renamed,
+                                     known=True, refused=page.on_stack("Ships"),
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder,
+                                                                                pg.connections(), now,
+                                                                                pg.control(snap), pg.forge())),),
                      words={w: "area:ships" for w in ("ship", "hold", "rollback", "rollforward", "repin")})

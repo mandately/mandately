@@ -4,11 +4,12 @@
 
 `data(...)` reads the row `finding:<key>` and its transitions, through the row's own id:
 
-- finding: its kind, subject, state, when its spell began, its attempts and its spell (cli/overview.py `finding`, as the
-  system-health line lists it); what a heal reads of its subject (`facts`); the heal of its spell (core.heals: the row
-  that healed it, its tries, when it is verified, `failing_since` and `streak` once a heal did not hold, `escalated`
+- finding: its kind, subject, state, when its spell began, its attempts and its spell (core.overview_reads `finding`, as
+  the system-health line lists it); what a heal reads of its subject (`facts`); the heal of its spell (core.heals: the
+  row that healed it, its tries, when it is verified, `failing_since` and `streak` once a heal did not hold, `escalated`
   and to whom), when it was last seen, and the issue it is about, where its subject is one.
-- clears: the one action Overview gives its kind (cli/overview.py `ACTIONS`), and its rule, `health.<kind>`.
+- clears: the one action Overview gives its kind (core.overview_reads `ACTIONS`, `finding_action`), and its rule,
+  `health.<kind>`.
 - history: every move of the row, newest first, across its spells: when, from what state to what, by whom, under which
   rule (core.health SEEN and CLEARED, core.heals HEALING, VERIFYING, UNHEALED, ESCALATED, PASSED_ON, SORTED and the
   rest under `findings.`), and what was said.
@@ -24,7 +25,7 @@ from __future__ import annotations
 from http import HTTPStatus
 
 from mandately.cli import page
-from mandately.core import health
+from mandately.core import health, overview_reads
 from mandately.core.ledger import Ledger
 
 SPELL = ("heal", "tries", "verify_at", "healed_at", "failing_since", "streak", "escalated", "owner")
@@ -32,24 +33,18 @@ SPELL = ("heal", "tries", "verify_at", "healed_at", "failing_since", "streak", "
 
 def data(ledger: Ledger, key: str, now) -> dict | None:
     """The finding `finding:<key>` and its history (module doc); None when the ledger holds no such row."""
-    from mandately.cli import overview
     row = ledger.get(f"{health.FINDING}{key}")
     if row is None or row.kind != "finding":
         return None
     kind = str(row.data.get("kind") or "")
     subject = str(row.data.get("subject") or "")
-    how, where, label = overview.ACTIONS.get(kind, ("out", "grafana", "Grafana"))
-    issue = subject.removeprefix("board:").split("/", 1)[0] if subject.startswith("board:") else None
-    if how == "issue":
-        how, where, label = ("issue", issue, f"Open {issue}") if issue else ("out", "board", "Board")
-    elif how == "job":
-        how, where = "view", "area:loops"
-    return {"finding": {**overview.finding(row), "facts": row.data.get(health.FACTS) or {}, "issue": issue,
+    how, where, label, issue = overview_reads.finding_action(kind, subject)
+    return {"finding": {**overview_reads.finding(row), "facts": row.data.get(health.FACTS) or {}, "issue": issue,
                         "last_seen": health.last_seen(row, ledger).isoformat(),
                         "closed": row.closed.isoformat() if row.closed else None,
                         **{k: row.data[k] for k in SPELL if row.data.get(k) not in (None, "", [], {})}},
-            "clears": {"how": how, "where": where, "label": label, "rule": overview.rule(overview.HEALTH,
-                                                                                          f"health.{kind}")},
+            "clears": {"how": how, "where": where, "label": label, "rule": overview_reads.rule(overview_reads.HEALTH,
+                                                                                                f"health.{kind}")},
             "history": [{"at": t.at.isoformat(), "from": t.from_state, "to": t.to_state, "by": t.actor,
                          "rule": t.rule.split("@", 1)[0], "said": t.reason or ""}
                         for t in reversed(list(ledger.transitions(row.id)))],

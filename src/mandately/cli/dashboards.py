@@ -25,12 +25,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from mandately.cli.common import (DELIVERY, _Pace, _day, _err, _fetch_warning, _fmt, _ledger, _out, _root, _rules,
-                                  _span, _state, _unit, _week, _when, _window, window_opts)
+                                  _span, _state, _unit, _week, _when, _window)
 from mandately.cli.local import CliError
 from mandately.core import reads as core_reads
 from mandately.core import roles as core_roles
 from mandately.core import schedule as core_schedule
-from mandately.core.lines import HEALTH_CLEAR, _ago, _at, _n, _units, health_line
+from mandately.core.lines import HEALTH_CLEAR, OUTCOMES, _ago, _at, _n, _units, health_line, say
 
 
 # The words a person reads each key of `core.metrics.table` by. MEASURES and the report's delivery labels are used as
@@ -73,28 +73,6 @@ STAMP = "dashboards.json"
 # The age, in hours, past which the writer counts as stopped: the dashboards service's healthcheck (compose.yml) and the
 # health dashboard's top line both use it.
 STALE_AFTER_H = 1
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("headline")
-    window_opts(p)
-    rules_opts(p)
-
-    p = verb("health")
-    p.add_argument("--hours", type=int, default=24,
-                   help="how far back failed runs, refusals and asks are read (default: 24)")
-    p.add_argument("--json", action="store_true", help="the findings as JSON")
-    p.add_argument("--push", action="store_true",
-                   help="push what needs a person now to your team chat instead, a stopped watch included: the pass "
-                        "outside the watch, which the schedule's `notices` job runs")
-    rules_opts(p)
-
-    p = verb("dashboards")
-    p.add_argument("--days", type=int, default=35, help="the days and weeks to write again, back from now (default: 35)")
-    p.add_argument("--since", metavar="DATE", help="write every day and week from DATE instead, to fill earlier weeks")
-    p.add_argument("--hours", type=int, default=24, help="the health lines' window, as for mand health (default: 24)")
-    p.add_argument("--once", action="store_true", help="one write, then stop")
-    rules_opts(p)
 
 
 def _ledger_or_stop(args, root: Path):
@@ -485,10 +463,6 @@ def report_lines(data: dict, width: int) -> list[str]:
 
 
 # --- the outcome layer's lines -----------------------------------------------------------------------------------
-def _pct(v: float | None) -> str:
-    return "not measured" if v is None else f"{round(v * 100)}%"
-
-
 def _money(v: float, currency: str) -> str:
     return f"{v:,.2f} {currency}".strip()
 
@@ -511,115 +485,83 @@ def _window_words(line: dict) -> str:
 
 def _unpriced(v: dict) -> list[str]:
     n = v["unpriced_runs"]
-    return [f"  {_n(n, 'run has', 'runs have')} no price, so the cost is a lower bound."] if n else []
+    return [say(OUTCOMES["unpriced"], {"runs": _n(n, "run has", "runs have")})] if n else []
+
+
+def _left_out(row: str, n: int) -> list[str]:
+    """The findings recorded before they kept what a line reads, when there are any."""
+    return [say(OUTCOMES[row], {"n": _n(n, "finding was", "findings were"), "they": "it is" if n == 1 else "they are"})
+            ] if n else []
 
 
 def _outcome_line(line: dict, week: bool) -> list[str]:
-    """One line of core.outcomes as a person reads it: the line, what lies behind it, then its window and source."""
+    """One line of core.outcomes as a person reads it: the line, what lies behind it, then its window and source, each
+    a row of core/lines.py `OUTCOMES`."""
     from mandately.core.playbooks import KINDS
-    label, v = line["label"], line["value"]
-    window = f"{_window_words(line)}, from {line['source']}."
-    if line["key"] == "outcome_items":
-        window = (f"As of {_at(datetime.fromisoformat(line['as_of']))}, the list's changes "
-                  f"{_window_words(line)}, from {line['source']}.")
+    key, v, o = line["key"], line["value"], OUTCOMES
+    said = {"label": line["label"], "v": v, "span": _window_words(line), "source": line["source"]}
+    window = say(o["window:outcome_items" if key == "outcome_items" else "window"], said | {"as_of": line.get("as_of")})
     if v is None:
-        return [f"{label}. {_not_measured(line['not_measured'])}", f"  {window}"]
-    out: list[str] = []
-    key = line["key"]
+        return [say(o["unmeasured"], said | {"why": _not_measured(line["not_measured"])}), window]
     if key == "outcome_items":
-        c = v["counts"]
-        unserved = f", {c['not served']} not served" if c["not served"] else ""
-        out.append(f"{label}: {c['true']} true, {c['in work']} in work, {c['waiting']} waiting, {c['dropped']} "
-                   f"dropped{unserved}.")
-        out += [f"  Waiting: \"{w['item']}\", {w['issue']} on {w['on']}." for w in v["waits"]]
-        if v["changes"]:
-            out.append(f"  Changes to the list: {len(v['changes'])}.")
-        for ch in v["changes"]:
-            when = _day(datetime.fromisoformat(ch["at"]))
-            whose = f"{ch['by']}'s word" if ch["by"] else "no person's word on the record"
-            what = "agreed" if ch["rule"] == "outcomes.agreed" else "changed on the board"
-            out.append(f"    {ch['request']}, {when}: {what}, {whose}.")
+        n = v["counts"]["not served"]
+        out = [say(o[key], said | {"unserved": say(o["outcome_items:unserved"], {"n": n}) if n else ""})]
+        out += [say(o["outcome_items:wait"], w) for w in v["waits"]]
+        out += [say(o["outcome_items:changes"], {"n": len(v["changes"])})] if v["changes"] else []
+        out += [say(o["outcome_items:change"], ch | {
+            "what": o["outcome_items:agreed" if ch["rule"] == "outcomes.agreed" else "outcome_items:changed"],
+            "whose": say(o["outcome_items:by" if ch["by"] else "outcome_items:nobody"], ch)}) for ch in v["changes"]]
     elif key == "serves":
         cur, cost = v["currency"], v["cost"]
-        out.append(f"{label}: {_pct(v['share'])} of run cost.")
-        parts = [f"outcome items {_money(cost['outcome'], cur)}", f"standing rows {_money(cost['standing'], cur)}",
-                 f"neither {_money(cost['neither'], cur)}"]
-        if cost["no issue"]:
-            parts.append(f"runs with no issue {_money(cost['no issue'], cur)}")
-        out.append(f"  {_n(v['runs'], 'run', 'runs')}: " + ", ".join(parts) + ".")
+        out = [say(o[key], said), say(o["serves:runs"], {
+            "runs": _n(v["runs"], "run", "runs"), **{k: _money(cost[k], cur) for k in ("outcome", "standing", "neither")},
+            "unissued": say(o["serves:unissued"], {"cost": _money(cost["no issue"], cur)}) if cost["no issue"] else ""})]
         out += _unpriced(v)
     elif key == "mix":
-        sh = v["share"]
         intent = line.get("intent") or {}
-        said = ", ".join(f"{k} {round(intent[k])}%" for k in KINDS if k in intent)
-        out.append(f"{label}: feature {_pct(sh['feature'])}, defect {_pct(sh['defect'])}, risk {_pct(sh['risk'])}, "
-                   f"debt {_pct(sh['debt'])}, not typed {_pct(sh['not typed'])}. "
-                   f"Intent: {said or 'not set'}.")
-        out += _unpriced(v)
+        out = [say(o[key], said | {"intent": ", ".join(f"{k} {round(intent[k])}%" for k in KINDS if k in intent)
+                                   or o["mix:unset"]}), *_unpriced(v)]
     elif key == "person_minutes":
-        sh = v["share"]
-        out.append(f"{label}: feature {_pct(sh['feature'])}, defect {_pct(sh['defect'])}, risk {_pct(sh['risk'])}, "
-                   f"debt {_pct(sh['debt'])}, not typed {_pct(sh['not typed'])}.")
         acts = _n(v["acts"], "answer, step or review", "answers, steps and reviews")
-        out.append(f"  {v['total']:g} min in all, over {acts}.")
+        out = [say(o[key], said), say(o["person_minutes:total"], said | {"acts": acts})]
     elif key == "retyped":
-        out.append(f"Re-typed {'this week' if week else 'this period'}: {v['count']}.")
+        out = [say(o["retyped:week" if week else "retyped"], said)]
         for i in v["issues"][:5]:
-            out.append(f"  {i['issue']}, {_n(len(i['changes']), 'change', 'changes')}:")
-            out += [f"    {_at(datetime.fromisoformat(c['at']))}: {c['reason']}" for c in i["changes"]]
+            out.append(say(o["retyped:issue"], {"issue": i["issue"], "changes": _n(len(i["changes"]), "change", "changes")}))
+            out += [say(o["retyped:change"], c) for c in i["changes"]]
     elif key == "past_pass":
-        out.append(f"{label}: {v['count']}." + (f" ({_units(v['issues'])})" if v["issues"] else ""))
-        out.append(f"  Waits with no owner or no expected pass: {v['others']}." +
-                   (f" ({_units(v['other_issues'])})" if v["other_issues"] else ""))
-        if v["without_lapse"]:
-            n = v["without_lapse"]
-            out.append(f"  {_n(n, 'finding was', 'findings were')} recorded before findings kept how their wait "
-                       f"lapsed, so {'it is' if n == 1 else 'they are'} left out.")
+        out = [say(o[key], said | {"issues": _units(v["issues"])}),
+               say(o["past_pass:others"], said | {"issues": _units(v["other_issues"])}),
+               *_left_out("past_pass:unlapsed", v["without_lapse"])]
     elif key == "cancels":
-        out.append(f"{label}: {v['count']}." + (f" ({_units(v['issues'])})" if v["issues"] else "") +
-                   f" With no reason: not measured. {line['note']}")
+        out = [say(o[key], said | {"issues": _units(v["issues"]), "note": line["note"]})]
     elif key == "held_builds":
-        by = v["by_wait"]
-        out.append(f"{label}: {v['count']}.")
-        if v["count"]:
-            out.append(f"  On a rollout {by['rollout']}, on an outside party {by['outside party']}, "
-                       f"{v['hours']:g} h in all.")
-        on = {"rollout": "a rollout", "outside party": "an outside party"}
-        out += [f"  {b['issue']}, on {' and '.join(on[w] for w in b['waits'])}, "
-                f"{b['hours']:g} h{'' if b['closed'] else ', still waiting'}." for b in v["builds"][:5]]
-        if v["without_wait"]:
-            n = v["without_wait"]
-            out.append(f"  {_n(n, 'finding was', 'findings were')} recorded before findings kept their wait, so "
-                       f"{'it is' if n == 1 else 'they are'} left out.")
+        out = [say(o[key], said), *([say(o["held_builds:by"], said)] if v["count"] else [])]
+        out += [say(o["held_builds:build"], b | {"on": " and ".join(o[f"held_builds:{w}"] for w in b["waits"]),
+                                                 "still": "" if b["closed"] else o["held_builds:waiting"]}) for b in v["builds"][:5]]
+        out += _left_out("held_builds:unwaited", v["without_wait"])
     elif key == "asks":
-        given = _pct(v["share"]) if v["share"] is not None else "not measured"
-        out.append(f"{label}: {v['asks']}, answered in {v['minutes_median']:g} min (median). Given unchanged: {given}.")
-        out += [f"  {p}: {e['asks']}, answered in {e['minutes_median']:g} min (median)."
-                for p, e in v["people"].items()]
-        for word, e in v["exits"].items():
-            out.append(f"  For `{word}`: given unchanged {_pct(e['share'])} ({e['unchanged']} of {e['with_default']})."
-                       if e["share"] is not None else
-                       f"  For `{word}`: given unchanged: not measured. {e['not_measured']}")
+        out = [say(o[key], said)] + [say(o["asks:person"], e | {"person": p}) for p, e in v["people"].items()]
+        out += [say(o["asks:exit" if e["share"] is not None else "asks:exit unmeasured"], e | {"word": word})
+                for word, e in v["exits"].items()]
     elif key == "appetite":
-        past = [r["request"] for r in v["requests"] if r["past"]]
-        out.append(f"{label}: {v['count']}." + (f" ({_units(past)})" if past else ""))
-        for r in v["requests"][:5]:
-            runs = ", ".join(f"{p} {n} of {r['appetite'][p]}" for p, n in r["runs"].items())
-            out.append(f"  {r['request']}, {r['playbook']}: agent runs {runs}.")
-        now = [f"{i['issue']} in {i['phase']}" if i["phase"] else f"{i['issue']} closed" if i["closed"]
-               else f"{i['issue']} with every phase done" for i in v["issues"]]
-        out.append(f"  Where their issues are now: {_units(now)}.")
+        out = [say(o[key], said | {"past": _units([r["request"] for r in v["requests"] if r["past"]])})]
+        out += [say(o["appetite:request"], r | {"runs": ", ".join(f"{p} {n} of {r['appetite'][p]}"
+                                                                  for p, n in r["runs"].items())})
+                for r in v["requests"][:5]]
+        out.append(say(o["appetite:now"], {"now": _units([say(o["appetite:phase" if i["phase"] else "appetite:closed"
+                                                                if i["closed"] else "appetite:done"], i)
+                                                           for i in v["issues"]])}))
     elif key == "rework":
         by = ", ".join(f"{b} {n}" for b, n in v["by_playbook"].items())
-        out.append(f"{label}: {by or 'none'}." + (f" ({_units(v['issues'])})" if v["issues"] else ""))
+        out = [say(o[key], said | {"by": by or o["rework:none"], "issues": _units(v["issues"])})]
     elif key == "shifts":
-        out.append(f"{label}: {v['count']}, {v['hours']:g} h in all.")
-        for sh in v["shifts"]:
-            moved = ", ".join(f"{k} {n}" for k, n in sh["by_kind"].items())
-            out.append(f"  `{sh['trigger']}` raised at {_at(datetime.fromisoformat(sh['raised']))}, {sh['hours']:g} h"
-                       f"{'' if sh['ended'] else ', still standing'}. Kept moving: "
-                       f"{_n(sh['kept_moving'], 'issue', 'issues')}{f' ({moved})' if moved else ''}.")
-    return out + [f"  {window}"]
+        out = [say(o[key], said)] + [say(o["shifts:shift"], sh | {
+            "still": "" if sh["ended"] else o["shifts:standing"], "kept": _n(sh["kept_moving"], "issue", "issues"),
+            "moved": ", ".join(f"{k} {n}" for k, n in sh["by_kind"].items())}) for sh in v["shifts"]]
+    else:
+        out = []
+    return out + [window]
 
 
 def outcome_lines(data: dict | None) -> list[str]:

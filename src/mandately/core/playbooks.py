@@ -155,6 +155,7 @@ import yaml
 
 from mandately.core import schema
 from mandately.core.consent import NEXT_HEADING, unescape
+from mandately.core.lines import and_list, or_list
 from mandately.core.policy import ALONE, REVIEW, PolicyError, upgraded
 from mandately.core.yamlio import yaml_load
 
@@ -220,7 +221,7 @@ PHASE_TABLES = {"exit_check": ("end", "wait"), "again": ("again", "stay")}      
 # lifecycle.yml's `asks.reach` reads `needs_<right>` (core.asks): a held check holds the ship
 ENDED = "ended_"
 FACT = re.compile(r"^(?:not )?(?:" + "|".join(PHASE_FACTS) + r"|ended_[a-z][a-z_]*)$")     # a row's fact
-Roles = Union[Iterable[str], Callable[[], Iterable[str]], None]     # the register's role names, or what reads them
+Roles = Union[Iterable[str], Callable[[], Iterable[str]]]     # the register's role names, or what reads them
 
 
 @dataclass(frozen=True)
@@ -307,7 +308,7 @@ class Playbooks:
         st = self.stage(name)
         if st is None:
             return f"`{stage_name(name)}` is not one of your stages, which are " \
-                   f"{_and(stage_name(s.name) for s in self.projects)}"
+                   f"{and_list(stage_name(s.name) for s in self.projects)}"
         if not st.exit and self.next_stage(name) is not None:
             return f"`{stage_name(name)}` has no `exit`, so nothing moves it on"
         return ""
@@ -355,7 +356,7 @@ def old_stages(raw: object, where: str = FILE) -> dict:
                           "It is called `projects` now: run `mand upgrade --apply` to write it so")
     for stage in raw:
         if stage not in STAGES:
-            raise PolicyError(f"{where}: stages.{stage}: `{stage}` is not a stage. The stages are {_and(STAGES)}")
+            raise PolicyError(f"{where}: stages.{stage}: `{stage}` is not a stage. The stages are {and_list(STAGES)}")
     return {"stages": [{"name": s, **PATH[s], "turns_on": raw.get(s) or []} for s in STAGES]}
 
 
@@ -389,13 +390,12 @@ def work_kind(value: object) -> str:
     return v if v in KINDS else NOT_TYPED
 
 
-def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles = None,
+def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles,
           own: bool = True, where: str = FILE) -> Playbooks:
     """`playbooks.yml` from its text, checked. `classes` are classes.yml's keys, `rights` people.yml's rights, `roles`
-    the register's role names, or what gives them (asked only when an exit names neither a right nor `alone`; without
-    it, the default pack's register). `own` is false for the default pack's file standing in for a team's: a class it
-    names that the team's classes.yml lacks is then left out, as no mistake of the team's. Raises PolicyError naming
-    the file and the key."""
+    the register's role names, or what gives them (asked only when an exit names neither a right nor `alone`). `own`
+    is false for the default pack's file standing in for a team's: a class it names that the team's classes.yml lacks
+    is then left out, as no mistake of the team's. Raises PolicyError naming the file and the key."""
     try:
         doc = yaml_load(text) or {}
     except yaml.YAMLError as e:
@@ -411,7 +411,7 @@ def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles
     marks, waits, match, zoom_mark = _marks(doc.get("marks"), where)
     _all_or_none(doc, where)
     checks = _plan_checks(doc.get("checks"), where)
-    books = _mapping(doc["playbooks"], "`playbooks` maps each playbook's name to its `when` and `phases`", where)
+    books = keyed_table(doc["playbooks"], "`playbooks` maps each playbook's name to its `when` and `phases`", where)
     who = _Who(list(classes), {ALONE, *rights}, roles, own)
     playbooks = {str(n): _playbook(str(n), spec, f"{where}: playbooks.{n}", who) for n, spec in books.items()}
     projects = _projects(doc.get("projects"), playbooks, where, who)
@@ -423,7 +423,7 @@ def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles
                      lines=_lines(doc.get("zoom"), playbooks, where), default=default, checks=checks)
 
 
-def _mapping(raw: object, says: str, where: str) -> dict:
+def keyed_table(raw: object, says: str, where: str) -> dict:
     """A table the file keeps as a mapping, one row per key. The schema reads a list there as the page's rows; the
     engine reads the file's mapping, each row filled (a row left empty that is a mapping reaches here as `{}`)."""
     if raw is not None and (not isinstance(raw, dict) or any(v is None for v in raw.values())):
@@ -437,7 +437,7 @@ def _all_or_none(doc: dict, where: str) -> None:
     missing = [k for k in KINDS if doc.get("kinds") is not None and k not in doc["kinds"]]
     if missing:
         raise PolicyError(f"{where}: kinds: `{missing[0]}` is missing. A pack names all 4 kinds of work or none: "
-                          f"{_and(KINDS)}")
+                          f"{and_list(KINDS)}")
 
 
 def _plan_checks(raw: list | None, where: str) -> tuple[dict, ...]:
@@ -449,7 +449,7 @@ def _plan_checks(raw: list | None, where: str) -> tuple[dict, ...]:
         missing = [k for k in CHECKS if raw is not None and k not in raw]
         if missing:
             raise PolicyError(f"{where}: checks: `{missing[0]}` is missing. Every plan change runs all 3 checks, and a "
-                              f"pack names all 3 or none: {_and(CHECKS)}")
+                              f"pack names all 3 or none: {and_list(CHECKS)}")
         return PLAN_CHECKS
     rows = tuple({"when": list(r.get("when") or []), "then": r["then"], "why": r["why"]} for r in raw
                  if isinstance(r, dict))
@@ -488,7 +488,7 @@ def _exit_words(spec: object, at: str) -> None:
 
 def _intent(raw: object, where: str) -> dict[str, float]:
     """`mix.intent`: {kind: percent}, the owner's intent for the mix of work by run cost; {} without one."""
-    out = {str(k): float(v) for k, v in _mapping((raw or {}).get("intent"), "mix.intent maps a kind of work to a share "
+    out = {str(k): float(v) for k, v in keyed_table((raw or {}).get("intent"), "mix.intent maps a kind of work to a share "
                                                  "in percent, such as {feature: 60}", where).items()}
     if sum(out.values()) > 100:
         raise PolicyError(f"{where}: mix.intent adds up to {sum(out.values()):g}%. The shares add up to 100 at most")
@@ -553,7 +553,7 @@ def _ended(phases: list[Phase], book: str, where: str) -> None:
                     if name.startswith(ENDED) and name[len(ENDED):] not in earlier:
                         raise PolicyError(
                             f"{where}.phases[{i}].{table}[{j}]: `{name}` names no phase before `{p.name}` in the "
-                            f"playbook `{book}`" + (f"; name one of {_and(earlier)}" if earlier else
+                            f"playbook `{book}`" + (f"; name one of {and_list(earlier)}" if earlier else
                                                     ", which is its first"))
 
 
@@ -566,7 +566,7 @@ def _exit(spec: dict, at: str, what: str) -> list[str]:
     """A phase's or a stage's exit words, with its `who` there exactly when it has words."""
     words = _words(spec.get("exit"))
     if words and spec.get("who") is None:
-        raise PolicyError(f"{at}.who: no one says {_or(words)}. Name who does, by class, such as {{\"*\": owner}}")
+        raise PolicyError(f"{at}.who: no one says {or_list(words)}. Name who does, by class, such as {{\"*\": owner}}")
     if not words and spec.get("who") is not None:
         raise PolicyError(f"{at}.who names who says the {what}'s exit words, and it has no `exit`")
     return words
@@ -602,7 +602,7 @@ class _Who:
     def role(self, name: str) -> str | None:
         if self.register is None:
             r = self.roles
-            names = r() if callable(r) else r if r is not None else _register_names()
+            names = r() if callable(r) else r
             self.register = {n.lower(): n for n in names}
         return self.register.get(name.lower())
 
@@ -644,21 +644,6 @@ class _Who:
             raise PolicyError(f"{at}: class {rest[0]} has no one to say it. Name it, or give `*` for every other "
                               "class")
         return {c: by.get(c, by.get(ANY, "")) for c in self.classes}
-
-
-def _and(words) -> str:
-    words = list(words)
-    return ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words)
-
-
-def _or(words) -> str:
-    words = list(words)
-    return ", ".join(words[:-1]) + f" or {words[-1]}" if len(words) > 1 else "".join(words)
-
-
-def _register_names() -> list[str]:
-    from mandately.core import roles
-    return [r.name for r in roles.pack()]
 
 
 def _projects(raw: object, playbooks: dict[str, Playbook], where: str, who: _Who) -> tuple[Stage, ...]:

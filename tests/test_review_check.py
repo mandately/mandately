@@ -17,8 +17,8 @@ from mandately.adapters.base import WritesOff
 from mandately.core import engine, gate, policy, review, roles, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
-from fake_http import T0, board as multica_board, multica_routes
-from test_mcp import call, posts, server, text as said
+from fake_http import T0, board as multica_board, entry, multica_routes
+from test_mcp import call, posts, server, text as said, timeline
 from test_merge_check import A, B, C, REF, connect
 
 PACKS = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs"
@@ -353,6 +353,39 @@ def test_the_review_tool_passes_work_with_nothing_to_land_in_the_shape_the_engin
     assert out["isError"] and "`lands: none` passes work with nothing to land" in said(out)
     out = call(s, "review", {"issue": "WX-7", "verdict": "pass"})
     assert out["isError"] and "a review names the commit it reviewed" in said(out)
+
+
+def test_the_review_tool_as_served_takes_lands_and_needs_only_the_verdict(pol):
+    """STK-5027's escape on 2026-12-10 said its run's review tool had no `lands` and still needed `sha`. It did not
+    reproduce: the tool has listed `lands` since 796af7883 (STK-5124). This holds the schema `mandately mcp` lists
+    (cli/mcp.py serves tools.TOOLS through mcp.Server), so a pass with nothing to land stays inside it."""
+    s, _ = server(pol)
+    listed = s.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    [schema] = [t["inputSchema"] for t in listed if t["name"] == "review"]
+    assert schema["required"] == ["verdict"]
+    assert schema["properties"]["lands"]["enum"] == ["none"] and "sha" in schema["properties"]
+
+
+@pytest.mark.parametrize("args", [
+    {"sha": A, "verdict": "pass"},
+    {"sha": A, "verdict": "changes", "findings": ["Add a test."]},
+    {"verdict": "pass", "lands": "none"},
+], ids=["pass", "changes", "lands-none"])
+def test_stk_5240_a_closed_issue_takes_no_review_and_nothing_is_posted(claude_reviews, args):
+    """STK-5240 was closed when the Conductor passed it at 10:03Z on 2026-12-10: the review was taken, and the Lander,
+    which lands nothing on closed work (core.lander), never landed it. The control plane recorded `approve` and
+    `request-changes` only on an open row (its policy/requests.yml:112-127, refused at cp/request.py:369-371)."""
+    done = entry("g4", 20, "member", "u-ann", "status_changed", details={"from": "in_progress", "to": "done"})
+    s, fake = server(claude_reviews, tl=[*timeline(), done])
+    out = call(s, "review", {"issue": "WX-7", **args})
+    assert out["isError"] and said(out) == ("Refused, nothing posted: WX-7 is closed (`done`), and the Lander lands "
+                                            "nothing on closed work, so a review of it counts for nothing. If more of "
+                                            "it is to be done, file it as a new request with plan's `request`, or ask "
+                                            "a person to reopen it.")
+    assert posts(fake, "/api/issues/WX-7/comments") == []
+    s, fake = server(claude_reviews)                            # open, the same call reviews as before
+    assert not call(s, "review", {"issue": "WX-7", **args}).get("isError")
+    assert len(posts(fake, "/api/issues/WX-7/comments")) == 1
 
 
 def test_the_review_tool_refuses_changes_without_findings_and_anyone_but_the_reviewer(claude_reviews, pol):

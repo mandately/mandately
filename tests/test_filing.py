@@ -21,7 +21,7 @@ import pytest
 import yaml
 
 from conftest import OWN, pack_folder
-from mandately.core import control, dispatch, engine, intake, minter, policy, reactions, spend, watch
+from mandately.core import control, deputies, dispatch, engine, intake, minter, policy, reactions, spend, watch
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_intake import AGENT, ANN, BO, C_BLOCK, T0, Board, ev, mins, route, rules, run, rules_of
@@ -114,6 +114,7 @@ def test_every_missing_part_is_named_in_one_comment_once_per_version(pol):
                         metadata={"playbook": None, "impact": None, "serves": None})])
     led = start(pol, board)
     run(pol, led, board, 10)
+    run(pol, led, board, 15)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["project", "playbook", "class", "consent"]  # no project: no list to serve
     (ref, text, mention), asked = board.posted                  # the comment, then the ask to Bo, who filed it
     assert ref == "WX-1" and mention == [] and asked[2] == [BO]
@@ -134,6 +135,7 @@ def test_every_missing_part_is_named_in_one_comment_once_per_version(pol):
     board.held.append(work("WX-1", 40, "b2", kind="issue.edited", action="description_updated",
                            metadata={"serves": None}))
     run(pol, led, board, 50)
+    run(pol, led, board, 55)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["outcome"] and len(board.posted) == 4      # a comment and an ask for the new version
     assert [a.state for a in sorted(led.rows(kind="ask"), key=lambda a: a.opened)] == ["moved", "open"]
     assert board.posted[2][1].splitlines()[1] == (
@@ -145,8 +147,8 @@ def test_the_epic_template_is_not_changes_and_applies_to_an_epic(tmp_path):
     pol_ = rules(tmp_path)
     rows, needs = pol_.filing
     assert needs["epic"]["request"] != needs["change"]["request"] and "check" not in needs["epic"]["request"]
-    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none"),
-                   work("WX-2", 2, "a2", block="scope: renderer:pictures/*\nkeys: none",
+    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW]),
+                   work("WX-2", 2, "a2", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"playbook": "epic"})])
     led = start(pol_, board)
     seed(led)
@@ -156,6 +158,9 @@ def test_the_epic_template_is_not_changes_and_applies_to_an_epic(tmp_path):
 
 
 # --- the box check its scope calls for ---------------------------------------------------------------------------------
+DRAW = "pictures/draw.py"       # WX-90's file a brief names, which its wildcard `scope:` line then reaches
+
+
 def seed(led) -> None:
     """STK-3195's case on the ledger: an issue that asks `verify`, its change's box row, and the files it touched."""
     led.put(Row(id="board:WX-90", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
@@ -169,21 +174,22 @@ def seed(led) -> None:
 def test_a_scope_another_issues_box_check_covers_needs_that_check_stk_3374(pol):
     """By part name (STK-4124): an issue carries WX-90's check when its `verify_with` names WX-90, or its own `verify`
     is WX-90's command whole (one part each); a command that only holds WX-90's, as a chain or in subshells, does not."""
-    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none"),
-                   work("WX-2", 2, "a2", block="scope: renderer:pictures/*\nkeys: none",
+    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW]),
+                   work("WX-2", 2, "a2", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"verify": "bash tests/box/more.sh", "verify_with": "wx-90"}),
-                   work("WX-3", 3, "a3", block="scope: renderer:src/*\nkeys: none"),
-                   work("WX-4", 4, "a4", block="scope: renderer:pictures/*\nkeys: none",
+                   work("WX-3", 3, "a3", block="scope: renderer:src/*\nkeys: none", brief_paths=[DRAW]),
+                   work("WX-4", 4, "a4", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"verify": "bash tests/box/other.sh"}),
-                   work("WX-5", 5, "a5", block="scope: renderer:pictures/*\nkeys: none",
+                   work("WX-5", 5, "a5", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"verify": "( bash tests/box/pictures.sh ); ( bash tests/box/more.sh )"}),
-                   work("WX-6", 6, "a6", block="scope: renderer:pictures/*\nkeys: none",
+                   work("WX-6", 6, "a6", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"verify": "bash tests/box/pictures.sh"}),
-                   work("WX-7", 7, "a7", block="scope: renderer:pictures/*\nkeys: none",
+                   work("WX-7", 7, "a7", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW],
                         metadata={"verify_with": "WX-90"})])
     led = start(pol, board)
     seed(led)
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["check"] and parts(led, "WX-2") == [] and parts(led, "WX-3") == []
     assert parts(led, "WX-4") == ["check"]                      # a check of its own that is not the one covering
     assert parts(led, "WX-5") == ["check"]                      # WX-90's command inside its own is no part by name
@@ -202,8 +208,8 @@ def test_a_box_check_of_a_change_no_box_readies_is_asked_of_no_issue_stk_4628(po
     an acme/renderer change, a box that never readied, so a scope over its paths asks nothing (STK-4536's mandately box
     asked STK-4628 and ten more); WX-91's, of an acme/api change, is still asked where a scope covers its paths."""
     pol = dataclasses.replace(pol, boxed=("acme/api",))
-    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none"),
-                   work("WX-2", 2, "a2", block="scope: api:src/*\nkeys: none")])
+    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW]),
+                   work("WX-2", 2, "a2", block="scope: api:src/*\nkeys: none", brief_paths=["src/x.py"])])
     led = start(pol, board)
     seed(led)
     led.put(Row(id="board:WX-91", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
@@ -213,6 +219,7 @@ def test_a_box_check_of_a_change_no_box_readies_is_asked_of_no_issue_stk_4628(po
     led.put(Row(id="box:acme/api#6/1", kind="box", state="deleted", opened=T0, updated=T0,
                 refs=["git:acme/api#6", "board:WX-91"], data={"issue": "WX-91"}))
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == [] and parts(led, "WX-2") == ["check"]
     text = next(t for r, t, _ in board.posted if r == "WX-2")
     assert "which the box check of WX-91 covers" in text and "WX-90" not in text
@@ -234,7 +241,9 @@ def test_a_subshell_verify_that_names_the_covering_issue_passes_filing_stk_4124(
     assert want.command == f"( {sub} ) && ( bash tests/box/pictures.sh )"
 
 
-def test_an_item_reads_its_requests_scope_and_names_the_check(pol):
+def test_an_item_with_no_brief_scope_lines_is_told_to_add_them_where_its_requests_scope_meets_a_check(pol):
+    """Its block is its request's (core.tools `_plan`), so it asks no check of its own paths: it lacks `check` for its
+    brief's `scope:` lines (STK-5228)."""
     board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none",
                         metadata={"verify": "bash tests/box/pictures.sh"}),
                    ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
@@ -248,6 +257,7 @@ def test_an_item_reads_its_requests_scope_and_names_the_check(pol):
         ("item", "parent")
     check = led.get("board:WX-2").data[intake.CHECKED]
     assert check["set"] == "item" and check["parts"] == ["check"]     # no consent asked of it: its request's binds
+    assert check["unscoped"] and intake.filing(led.get("board:WX-2"), pol, led).checks == ()
 
 
 def box_run(led, issue: str, n: int, sha: str, verify: str, passed: bool = True, seconds: int = 600) -> None:
@@ -276,6 +286,7 @@ def test_a_merged_issue_is_not_asked_for_the_overlap_stk_4096(pol):
     led.put(Row(id="git:acme/renderer#8", kind="land", state="open", opened=T0, updated=T0,
                 data={"repo": "acme/renderer", "paths": ["pictures/draw.py"], "issue": "WX-2"}))
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == [] and parts(led, "WX-2") == ["check"]
     assert {r for r, _, _ in board.posted} == {"WX-2"}
 
@@ -318,6 +329,7 @@ def test_stk_5021_an_open_change_is_asked_only_the_checks_whose_change_shares_a_
         led.put(Row(id=f"git:acme/renderer#{n}", kind="land", state="open", opened=T0, updated=T0,
                     data={"repo": "acme/renderer", "paths": [path], "issue": issue}))
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == [] and parts(led, "WX-2") == ["check"]
 
 
@@ -325,7 +337,7 @@ def test_stk_5021_a_change_of_paths_no_box_check_reads_asks_none_and_is_asked_no
     """connections.yml `cloud.unboxed`: a change that touches only paths no box check reads (docs) asks no box check of
     its own and is asked no other issue's, though WX-90's change touched `docs/notes.md` too."""
     block = "scope: renderer:docs/*\nkeys: none"
-    board = Board([work("WX-1", 1, "a1", block=block),
+    board = Board([work("WX-1", 1, "a1", block=block, brief_paths=["docs/notes.md"]),
                    work("WX-2", 2, "a2", block=block, metadata={"verify": "bash tests/box/docs.sh"})])
     change = {"ref": "acme/renderer#12", "repo": "acme/renderer", "sha": "f" * 40, "issue": "WX-2",
               "paths": ["docs/notes.md"]}
@@ -343,9 +355,11 @@ def test_stk_5021_a_change_of_paths_no_box_check_reads_asks_none_and_is_asked_no
 def test_an_issue_whose_box_check_passed_under_its_verify_is_not_asked_stk_4096(pol):
     """A pass at a head under the `verify` it asks now; not one under an older `verify`, nor a FAIL."""
     block = "scope: renderer:pictures/*\nkeys: none"
-    board = Board([work("WX-1", 1, "a1", block=block, metadata={"verify": "bash tests/box/own.sh"}),
-                   work("WX-2", 2, "a2", block=block, metadata={"verify": "bash tests/box/own.sh --all"}),
-                   work("WX-3", 3, "a3", block=block, metadata={"verify": "bash tests/box/own.sh"})])
+    board = Board([work("WX-1", 1, "a1", block=block, brief_paths=[DRAW], metadata={"verify": "bash tests/box/own.sh"}),
+                   work("WX-2", 2, "a2", block=block, brief_paths=[DRAW],
+                        metadata={"verify": "bash tests/box/own.sh --all"}),
+                   work("WX-3", 3, "a3", block=block, brief_paths=[DRAW],
+                        metadata={"verify": "bash tests/box/own.sh"})])
     led = start(pol, board)
     seed(led)
     box_run(led, "WX-1", 11, "a" * 40, "bash tests/box/own.sh")
@@ -362,13 +376,15 @@ def test_a_check_whose_parts_could_not_run_together_is_not_asked_and_the_comment
     block = "scope: renderer:pictures/*\nkeys: none"
     long = {"verify": "bash tests/box/own.sh", "verify_timeout": "3600", "verify_with": "WX-91, WX-92",
             "playbook": None}
-    board = Board([work("WX-1", 1, "a1", block=block, metadata=long), work("WX-2", 2, "a2", block=block)])
+    board = Board([work("WX-1", 1, "a1", block=block, metadata=long, brief_paths=[DRAW]),
+                   work("WX-2", 2, "a2", block=block, brief_paths=[DRAW])])
     led = start(pol, board)
     seed(led)
     for k in ("WX-91", "WX-92"):
         led.put(Row(id=f"board:{k}", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
                     data={"metadata": {"verify": f"bash tests/box/{k}.sh", "verify_timeout": "3600"}}))
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["playbook"]                   # 3 x 3,600 s of its own and WX-90's 1,500 s
     assert parts(led, "WX-2") == ["check"]                      # WX-90's 1,500 s alone
     text = next(t for r, t, _ in board.posted if r == "WX-1")
@@ -385,6 +401,8 @@ def test_an_agent_that_filed_it_is_woken_with_the_parts(pol):
     board = FBoard([work("WX-1", 1, "a1", by=AGENT, metadata={"playbook": None})])
     led = start(pol, board)
     run(pol, led, board, 10)
+    assert board.woken == [] and board.posted == []             # it waits for a pass with no event of it
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     ((ref, agent, text),) = board.woken
     assert (ref, agent) == ("WX-1", AGENT.id) and board.posted == []
     assert "- Its playbook: set its `playbook` metadata" in text and \
@@ -397,6 +415,8 @@ def test_a_person_who_filed_it_is_asked_once_and_the_ask_closes_once_it_lacks_no
     board = FBoard([work("WX-1", 1, "a1", metadata={"playbook": None})])
     led = start(pol, board)
     run(pol, led, board, 10)
+    assert board.posted == [] and list(led.rows(kind="ask")) == []      # it waits for a pass with no event of it
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert [p[0] for p in board.posted] == ["WX-1", "WX-1"]    # the comment, then the ask mentioning Bo
     (ask,) = led.rows(kind="ask")
     assert ask.data["rule"] == intake.FILING_ASK and ask.data["to"] == BO and ask.closed is None
@@ -418,6 +438,7 @@ def test_stk_4116_an_ask_the_issue_no_longer_needs_closes_on_the_next_pass_whate
     board = FBoard([work("WX-1", 1, "a1", metadata={"playbook": None})])
     led = start(pol, board)
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     (ask,) = led.rows(kind="ask")
     assert ask.closed is None
     board.held.append(work("WX-1", 30, "b1", kind="issue.edited", action="read"))
@@ -441,6 +462,8 @@ def test_the_consent_fix_role_is_woken_on_a_request_not_released_yet(tmp_path):
     from mandately.core import watch
     watch.run_once(pol_, led, board, start=T0 - timedelta(minutes=5), now=mins(0), roles=reg)
     watch.run_once(pol_, led, board, now=mins(10), roles=reg)
+    assert board.woken == []                                    # it waits for a pass with no event of it
+    watch.run_once(pol_, led, board, now=mins(11), roles=reg)   # a pass with no event of it: its notice is told (STK-5343)
     ((ref, agent, text),) = board.woken
     assert (ref, agent) == ("WX-1", "agent-cond") and "- Its playbook:" in text
     assert list(led.rows(kind="ask")) == []                     # the role adds them: Bo is not asked
@@ -480,6 +503,7 @@ def test_old_work_meets_the_consent_check_of_before_its_version_comment_and_refu
     reactions_first = reactions.table_first("filing", led)
     led2 = SQLiteLedger()
     run(pol, led2, board, 10, first=True)                       # both filed before this ledger's first run
+    run(pol, led2, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert reactions.table_first("filing", led2) == mins(10) == reactions_first
     check = led2.get("board:WX-1").data[intake.CHECKED]
     assert (check["set"], check["version"], check["missing"]) == ("before", old, ["keys"])
@@ -534,6 +558,7 @@ def test_a_block_in_a_comment_is_named_as_read_not_as_missing_stk_3747(pol):
                    ev("issue.comment", 2, "WX-1", "a2", Actor(BO, "Bo"), text="## Consent\nscope: api:src/x.py")])
     led = start(pol, board)
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert led.get("board:WX-1").consent.get("description") is None
     assert led.get("board:WX-1").data[intake.CHECKED]["missing"] == ["keys"]
     (text,) = [t for r, t, _ in board.posted if r == "WX-1" and t.startswith("WX-1 is filed")]
@@ -570,6 +595,7 @@ def test_a_team_without_the_before_rule_row_checks_every_open_issue(tmp_path):
     board = Board([work("WX-1", 1, "a1", metadata={"playbook": None})])
     led = SQLiteLedger()
     run(pol_, led, board, 10, first=True)
+    run(pol_, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == ["playbook"] and [p[2] for p in board.posted] == [[], [BO]]
 
 
@@ -822,11 +848,12 @@ def test_a_check_a_cloud_parts_row_runs_on_the_scopes_paths_is_never_asked_by_ha
     pol = dataclasses.replace(pol, box_rows=((("renderer:pictures/*",), ("WX-90",)),))
     assert pol.box_parts("acme/renderer", ["pictures/draw.py"]) == ("WX-90",)
     assert pol.box_parts("acme/renderer", ["docs/notes.md"]) == () and pol.box_parts("acme/api", ["pictures/a"]) == ()
-    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none"),
-                   work("WX-2", 2, "a2", block="scope: renderer:docs/*\nkeys: none")])
+    board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=[DRAW]),
+                   work("WX-2", 2, "a2", block="scope: renderer:docs/*\nkeys: none", brief_paths=["docs/notes.md"])])
     led = start(pol, board)
     seed(led)
     run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert parts(led, "WX-1") == [] and parts(led, "WX-2") == ["check"]
     assert {r for r, _, _ in board.posted} == {"WX-2"}
 
@@ -867,7 +894,7 @@ def test_a_check_a_pot_prices_is_never_asked_of_another_issue_stk_4854(pol, tmp_
     (d / "prices.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
     paid = policy.load(d)
     for p, asked in ((paid, False), (pol, True)):
-        board = Board([work("WX-1", 1, "a1", block=block)])
+        board = Board([work("WX-1", 1, "a1", block=block, brief_paths=[DRAW, "pictures/paint.py"])])
         led = start(p, board)
         seed(led)
         led.put(Row(id="board:WX-90", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
@@ -888,3 +915,63 @@ def test_a_check_a_pot_prices_is_never_asked_of_another_issue_stk_4854(pol, tmp_
         else:
             assert parts(led, "WX-1") == [] and f.checks == () and f.unasked == ()
             assert not [t for r, t, _ in board.posted if r == "WX-1"]
+
+
+# --- a scope wider than the work (STK-5242) --------------------------------------------------------------------------
+STK_4968 = "scope: mandately:src/*\nscope: mandately:tests/*\nscope: mandately:ui/*\nscope: mandately:docs/*\n" \
+           "scope: mandately:pyproject.toml\nkeys: none"
+STK_5026 = "scope: mandately:src/*\nscope: mandately:tests/*\nscope: mandately:scripts/*\nscope: mandately:AGENTS.md\n" \
+           "scope: mandately:docs/*\nscope: mandately:ceilings.yml\nkeys: none"
+STK_5232 = "scope: mandately:tests/*\nscope: mandately:scripts/*\nscope: mandately:src/*\nkeys: none"
+ADMIN = "mandately:src/mandately/admin/app/*"
+
+
+def deputy_rules(tmp_path):
+    """The operating team's pack with a deputy for Bo, who may release, and two `never_deputy` rows."""
+    rules(tmp_path)
+    d = tmp_path / f".mandately-{OWN}"
+    people = d / "people.yml"
+    people.write_text(people.read_text() + "deputy:\n  " + BO + ": {board: deputy-bo, zone: z, seat: s}\n")
+    s = d / "sensitive.yml"
+    s.write_text(s.read_text() + f'never_deputy:\n  - "mandately:ui/*"\n  - "{ADMIN}"\n')
+    return policy.load(d)
+
+
+def test_stk_5242_a_scope_line_that_covers_a_path_no_deputy_answers_for_is_named_unless_the_brief_names_one(tmp_path):
+    """An ask about work whose consent covers a `never_deputy` path or a power file never goes to a deputy
+    (core.deputies `route`), so a scope wider than the work keeps every ask with the person: from 5 to 8 December 2026,
+    STK-4968, STK-5026 and STK-5232 were filed with `mandately:src/*` (STK-5232's as the request STK-5242 lists it) for
+    work that never touched the admin app. The filing check names each such line with the paths it covers, and a
+    person's `release` of it is refused until it is narrowed; a brief whose own `scope:` line names such a path, a
+    line inside one (`mandately:ui/*` itself, or a file under it), a narrow line, or a team with no deputy names
+    nothing."""
+    pol = deputy_rules(tmp_path)
+    board = Board([work("WX-1", 1, "a1", block=STK_4968), work("WX-2", 2, "a2", block=STK_5026),
+                   work("WX-3", 3, "a3", block=STK_5232),
+                   work("WX-4", 4, "a4", block=STK_5026, brief_scope=f"scope: {ADMIN.replace('*', 'page.tsx')}"),
+                   work("WX-5", 5, "a5", block="scope: mandately:src/mandately/core/*\nscope: mandately:ui/src/kit/a.tsx"
+                                                "\nscope: mandately:ui/*\nkeys: none"),
+                   work("WX-6", 6, "a6", block="scope: mandately:.mandately/*\nkeys: none"),
+                   ev("issue.comment", 7, "WX-2", "c2", Actor(BO, "Bo"), text="release")])
+    led = start(pol, board)
+    run(pol, led, board, 10)
+    run(pol, led, board, 11)   # a pass with no event of it: its notice is told (STK-5343)
+    got = {k: intake.filing(led.get(f"board:{k}"), pol, led) for k in ("WX-1", "WX-2", "WX-3", "WX-4", "WX-5", "WX-6")}
+    assert got["WX-1"].wide == got["WX-2"].wide == got["WX-3"].wide == (("mandately:src/*", (ADMIN,)),)
+    assert got["WX-6"].wide == (("mandately:.mandately/*", tuple(f".mandately/{f}" for f in deputies.POWER)),)
+    assert all("consent" in got[k].missing for k in ("WX-1", "WX-3"))
+    assert got["WX-4"].wide == () and got["WX-5"].wide == () and parts(led, "WX-4") == parts(led, "WX-5") == []
+    (said,) = [t for t in led.transitions("board:WX-2") if t.rule == "command.release"]
+    assert said.verdict == "refuse" and "a `scope:` no wider than its work, where `mandately:src/*` covers a path " \
+        "only a person answers for, which its brief names none of" in said.reason
+    (text,) = [p[1] for p in board.posted if p[0] == "WX-3" and "no wider" in p[1]]
+    assert "- Its `scope:` no wider than its work: `mandately:src/*` covers `mandately:src/mandately/admin/app/*`, " \
+        "a path only a person answers for (sensitive.yml `never_deputy`, or the rules' power files). Its brief names " \
+        "no path there, so every ask on it goes to the person, never to their deputy. Narrow the line to the folders " \
+        "the work changes." in text
+    assert intake.wide_text("mandately:src/*", (ADMIN,), "scope: mandately:src/mandately/core/a.py").count(
+        "Narrow the line to `mandately:src/mandately/core/a.py`, as its brief names.") == 1
+    plain = rules(tmp_path / "plain")                       # no deputy: nothing to keep an ask from
+    led = start(plain, board)
+    run(plain, led, board, 10)
+    assert intake.filing(led.get("board:WX-1"), plain, led).wide == ()

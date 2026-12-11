@@ -29,7 +29,7 @@ from conftest import every_filing
 from mandately.core import asks, consent, delegation, engine, intake, policy, selection
 from mandately.core.events import Actor
 from mandately.core.ledger import SQLiteLedger
-from test_plan_dispatch import Board, planner_call, pol, reg, rules, text  # noqa: F401 (fixtures)
+from test_plan_dispatch import ANN, Board, planner_call, pol, reg, rules, text  # noqa: F401 (fixtures)
 
 CONDUCTOR = Actor("agent-cond", "Conductor", "agent")     # files the work, as on 2026-11-13
 PLANNER = Actor("agent-plan", "Planner", "agent")         # the role classes.yml `consent_fix` names here
@@ -186,7 +186,8 @@ def test_a_filing_without_its_block_wakes_the_planner_once_and_waits_for_it_with
     pol_, b, led = rules_d(tmp_path), DBoard(), SQLiteLedger()
     filed(b, "WX-1", 0, None)
     first = td.run(pol_, led, b, 10, first=True)
-    assert first.intake.incomplete == 1 and first.delegation.proposed == []
+    assert first.intake.incomplete == 1 and first.delegation.proposed == [] and b.woken == []
+    td.run(pol_, led, b, 11)   # a pass with no event of it: its notice is told (STK-5343)
     ((ref, who, said),) = b.woken
     assert (ref, who) == ("WX-1", PLANNER.id) and said == (
         "WX-1 is filed without what the `change` playbook's template names for it (A request names its project, "
@@ -212,6 +213,7 @@ def test_without_consent_fix_the_filing_is_a_comment_and_still_waits(tmp_path):
     pol_, b, led = rules_d(tmp_path, fix=False), DBoard(), SQLiteLedger()
     filed(b, "WX-1", 0, "scope: wexby/api:src/x.py")
     td.run(pol_, led, b, 10, first=True)
+    td.run(pol_, led, b, 11)   # a pass with no event of it: its notice is told (STK-5343)
     assert b.woken == [] and b.posted == [("WX-1", (
         "WX-1 is filed without what the `change` playbook's template names for it (A request names its project, "
         "playbook, class, the outcome item it serves and its consent):\n- Its consent lines: class D work lists "
@@ -309,6 +311,7 @@ def test_a_persons_release_of_an_incomplete_block_is_refused_naming_each_line(tm
     pol_, b, led = rules_d(tmp_path, fix=False), DBoard(), SQLiteLedger()
     filed(b, "WX-1", 0, None, by=BO)
     td.run(pol_, led, b, 10, first=True)
+    td.run(pol_, led, b, 11)   # a pass with no event of it: its notice is told (STK-5343)
     b.posted.clear()
     b.add("issue.comment", 15, "WX-1", BO, text="release")
     td.run(pol_, led, b, 20)
@@ -388,3 +391,26 @@ def test_stk_4739_a_filing_names_its_playbook_and_the_outcome_item_it_serves_so_
     assert not ok["isError"], text(ok)
     assert b.issues[ok["structuredContent"]["filed"]]["metadata"] == {
         "ledger_kind": "request", "size": "S", "playbook": "change", "serves": "2", "impact": "D"}
+
+
+def test_stk_5242_a_filing_whose_scope_covers_a_path_no_deputy_answers_for_and_its_brief_names_none_is_refused(pol, reg):
+    """The plan tool's `request` reads a scope as the filing check does (core.intake `wide`): where people.yml names a
+    deputy, a `scope:` line that covers a sensitive.yml `never_deputy` path or a power file of the rules, while the
+    brief names no such path, is refused with the line to narrow. A brief that names one in its own `scope:` line files.
+    STK-4968, STK-5026 and STK-5232 were filed with `mandately:src/*` for work that never touched the admin app."""
+    from mandately.core import deputies
+    with_deputy = dataclasses.replace(pol, deputies=(deputies.Deputy(ANN, "deputy-ann", "z", "s"),),
+                                      never_deputy=["wexby/api:src/admin/app/*"])
+    b = Board()
+    b.run("WX-7", "t-plan", "a-planner")
+    wide = {**FOLLOW_UP, "scope": ["wexby/api:src/*", "wexby/api:tests/*"]}
+    r = planner_call(with_deputy, reg, b, {"issue": "WX-7", "request": wide})
+    assert r["isError"] and text(r) == (
+        "Refused, nothing filed: `wexby/api:src/*` covers `wexby/api:src/admin/app/*`, a path only a person answers "
+        "for (sensitive.yml `never_deputy`, or the rules' power files). Its brief names no path there, so every ask on "
+        "it goes to the person, never to their deputy. Narrow the line to the folders the work changes. Where the "
+        "work does change such a path, name it in a `scope: <repo>:<path>` line of its brief, outside `## Consent`.")
+    assert len(b.issues) == 1                                       # nothing filed
+    named = {**wide, "brief": FOLLOW_UP["brief"] + "\n\nscope: wexby/api:src/admin/app/page.tsx"}
+    assert not planner_call(with_deputy, reg, b, {"issue": "WX-7", "request": named})["isError"]
+    assert not planner_call(pol, reg, b, {"issue": "WX-7", "request": wide})["isError"]     # no deputy: as before

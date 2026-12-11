@@ -386,6 +386,17 @@ function People() {
     <Switch on={holds(id, r)} label={`${name} holds ${r}`} data-right-of={`${id} ${r}`} data-starts-change="" disabled={offHere}
       onChange={(on) => toggle(id, r, on)} />
   );
+  // the rights a row holds beyond the table's columns, a row of their own under it
+  const others = (id: string, name: string, xs: string[], offHere: boolean, agent?: boolean) => (
+    <tr className="more">
+      <td colSpan={rights.length + 4} data-other-rights={id}>
+        <div className={cn("chips flex", agent && "min-w-0", "flex-wrap items-center gap-gap")}>
+          <Hint as="span">Other rights</Hint>
+          {xs.map((x) => <span key={x} className="co-sw inline-flex items-center gap-inline">{sw(id, name, x, offHere)}<span className="mono font-code text-code">{x}</span></span>)}
+        </div>
+      </td>
+    </tr>
+  );
   const fromKeys = ["owner", "roles", "aliases", "agents", "rights"].map((x) => p.from[x]).filter((o) => o && (!o.layers.length || o.layers.some((l) => l.counts)));
   const drop = () => { setP(NO_PP); setAdding(null); };
   React.useEffect(() => {                         // a change held from before: its lines and words asked again
@@ -420,16 +431,7 @@ function People() {
                   )}
                 </td>
               </tr>
-              {mine.length ? (
-                <tr className="more">
-                  <td colSpan={rights.length + 4} data-other-rights={r.id}>
-                    <div className="chips flex flex-wrap items-center gap-gap">
-                      <Hint as="span">Other rights</Hint>
-                      {mine.map((x) => <span key={x} className="co-sw inline-flex items-center gap-inline">{sw(r.id, name, x, offHere)}<span className="mono font-code text-code">{x}</span></span>)}
-                    </div>
-                  </td>
-                </tr>
-              ) : null}
+              {mine.length ? others(r.id, name, mine, offHere) : null}
             </React.Fragment>
           );
         })}
@@ -442,16 +444,7 @@ function People() {
                 {rights.map((x) => <td key={x} className="c text-center">{listed ? sw(a.id, name, x, offHere) : null}</td>)}
                 <td data-signs-in={a.id}><Hint as="span">Never signs in</Hint></td><td /><td />
               </tr>
-              {listed && extra.length ? (
-                <tr className="more">
-                  <td colSpan={rights.length + 4} data-other-rights={a.id}>
-                    <div className="chips flex min-w-0 flex-wrap items-center gap-gap">
-                      <Hint as="span">Other rights</Hint>
-                      {extra.map((x) => <span key={x} className="co-sw inline-flex items-center gap-inline">{sw(a.id, name, x, offHere)}<span className="mono font-code text-code">{x}</span></span>)}
-                    </div>
-                  </td>
-                </tr>
-              ) : null}
+              {listed && extra.length ? others(a.id, name, extra, offHere, true) : null}
             </React.Fragment>
           );
         })}

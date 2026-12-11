@@ -3,17 +3,25 @@
 what, the options with a recommendation, what happens with no answer, and the exact reply.
 
 An ask reaches one person (`to`): the one people.yml `ask_to` names for its right (or `*`), when they may give the
-word, else the owner, else the first who may; everyone who holds the right may still answer. `ask_to` may name `filer`
-for a right: the person who filed the root issue of the ask's lineage, or who released it when an agent filed it
-(`filer`); or `answered`: the person who answered the latest ask needing the same right on the same work (`answerer`);
-each only when they hold the right and, where people.yml lists the role `asks`, that too (the control plane's
-tools/people.py `route` and `requester`). A right may name a list of these and people, tried in order. On a board that files
+word, else the owner, else the first who may; everyone who holds the right may still answer. Its row keeps both: `to`,
+whose the ask is, which every reader that decides a person reads (`whom`: the Inbox, Needs you and its mark, a
+reminder, a post again), and `who`, those it may go to, which says who may answer (`may_reply`, `_may`, core.words
+`check`, core.deputies `judge`, and a `hold` that ends a late wait, core.timeouts `hold`). `ask_to` may name `filer`
+for a right: the person who filed the root issue of the ask's lineage, or who released it when an agent filed it, or
+before any person's release the one person who filed all of the work it cites (`filer`); or `answered`: the person who
+answered the latest ask needing the same right on the same work (`answerer`); each only when they hold the right and,
+where people.yml lists the role `asks`, that too (the control plane's tools/people.py `route` and `requester`). A right
+may name a list of these and people, tried in order. Where it names `filer`, what else is about the work goes to the
+same person (`for_work`, STK-5344): a host session's ask (core.reactions), the Inbox's host and Release rows
+(core.needs_you, core.intake `waiting_release`) and a step filed with no person (core.tools). On a board that files
 issues, with rules that mark an ask issue by metadata (`files`), it is posted on its own sub-issue of the work,
 `<KEY> ask: <what>` (`title`), assigned to that person, marked as lifecycle.yml `asks.metadata` says and filed with its
 `asks.extra` (`filed_with`) in the status `asks.status` names, its description naming them as the board does and saying
 where to reply, with ONE comment in the shape and no mention (`on_child`, core.watch `_post`; the control plane's README
-"Inbox = asks only", STK-190): a word said there counts for the work (core.engine `_for`), and so does a `## Consent`
-block a person who may release posts there (core.engine `_take_consent`). The watch posts the ask with
+"Inbox = asks only", STK-190); when the board refuses that assignment for the login's rights (`refused`: an HTTP 403
+for a deputy on STK-5294, STK-5303), it is filed unassigned, says so, and its comment mentions the person or wakes the
+deputy (`unassigned`, on the row too). A word said there counts for the work (core.engine `_for`), and so does a
+`## Consent` block a person who may release posts there (core.engine `_take_consent`). The watch posts the ask with
 each issue key and change in its sentences a link where the board and the forge offer one (`linked`; `repeat` and the
 row's `head` read the text before it); the board's own connection ends the post with lifecycle.yml `signature`, which
 `from_tool` and `raised` read past. On work the person holds already, the ask is a
@@ -87,7 +95,8 @@ else who holds its kind's right (`ANSWERS`, `may_reply`), the owner always among
 is, when they hold that right (`whose`), one of them as above (`to`). On a board that files ask issues the tool posts it
 on the ask's own sub-issue, with the line `For <KEY>.` (`FOR_LINE`) naming the work, so `track` opens the row on the
 work with the sub-issue among its refs; a reply there closes it (a `## Consent` block in it binds the work, core.engine
-`_take_consent`), and the watch wakes the agent on its work (`woken`),
+`_take_consent`), and the watch wakes the agent on its work (`woken`); a sub-issue the board would not assign is
+filed unassigned and named so on the row (`unassigned`, read from the sub-issue's own row),
 since a comment on the sub-issue starts no run of the agent that holds the work, as it does for an answer given on the
 stack's page, which the board never sees; the wake names the person as the board does. Its words are its own, so
 `waiting` leaves it out. An ask the rows keep on the page (lifecycle.yml `asks.reach`, read with the board's replay
@@ -99,7 +108,10 @@ agent's run, with the line `To <Role>.` (`TO_LINE`). It is agent work: asked of 
 Inbox shows it and no work waits on it (core.selection `row_wait`); a person's reply answers nothing. It closes, as
 answered, on that agent's next comment on its issue (`agent`), any other agent's run starting there, the asker's or
 another worker's (`re-dispatched`), or a new plan naming its work (`re-planned`, `replanned`): cp/intake.py:1767-1801
-and :2238-2251.
+and :2238-2251. A comment one of Mandately's tools posted under the agent's login (`TOOLS_MARKS`: an ask, a plan, a
+matrix, a draft) is the tool's, never the agent's answer: a plan closes it as `re-planned` (STK-5303). An answering
+comment that takes one of the ask's replies is that ask's word alone: no other reader of the pass takes it as a command
+(`relayed`, STK-5274).
 
 What a reply does beside answering is the control plane's one rule for a comment on an ask's issue (cp/intake.py:
 1550-1752), in lifecycle.yml `asks` rows. An ask whose own issue a person closes or cancels on the board is answered as
@@ -121,8 +133,8 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from mandately.adapters.base import PartlyFiled, WritesOff, offers
-from mandately.core import commands, deputies, engine, selection, steps
+from mandately.adapters.base import NotAllowed, PartlyFiled, WritesOff, offers
+from mandately.core import commands, deputies, engine, plans, selection, steps
 from mandately.core.engine import Verdict
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition, base_of, carried, given_in
@@ -196,6 +208,7 @@ class Posted:
     quiet: bool = False                 # posted nowhere: the rows keep it on the page (`reach`)
     why: str | None = None              # what kept it there: the deciding row (`note`)
     deputy: str | None = None           # the board account of the person's deputy it went to (core.deputies `routed`)
+    unassigned: bool = False            # its sub-issue is nobody's: the board refused the assignment (`refused`)
 
 
 ASKS_RIGHT = "asks"     # the people.yml role a `filer` must hold too, where the team lists it (the control plane's `asks`)
@@ -233,12 +246,13 @@ def person_for(policy: PolicySet, needs: str | None, who: list[str], ref: str | 
     return to(policy, needs, who, filer(ref, policy, ledger), answerer(ref, needs, policy, ledger))
 
 
-def filer(ref: str | None, policy: PolicySet, ledger: Ledger | None) -> str | None:
+def filer(ref: str | None, policy: PolicySet, ledger: Ledger | None, cites: bool = True) -> str | None:
     """The person who filed the root issue of `ref`'s lineage: the `creator` of its topmost row the ledger holds
     (core.engine `lineage`, as `whose` walks it), as people.yml names them. When an agent filed it, the person whose
     `release` released it: the root's first release or start, as core.engine `started_at` reads it, when that is a
-    person's `release` (a deputy's counts as its person's, core.deputies records it so); None when it was released by
-    delegation or started otherwise, so the owner is asked as before. None when the ledger does not say. Ported from
+    person's `release` (a deputy's counts as its person's, core.deputies records it so); with none, the one person who
+    filed all of the work it cites (`_cited`, unless `cites` is False); else None (released by delegation or started otherwise, or citing no
+    one person's work), so the owner is asked as before. None when the ledger does not say. Ported from
     the control plane's tools/people.py `requester` (:146), which walked the board's `parent_issue_id` to the root
     instead; it had no answer for an agent-filed root (STK-5012, K14: STK-4157, filed by the Conductor from a person's
     `release`, had its look asked of the owner)."""
@@ -253,7 +267,28 @@ def filer(ref: str | None, policy: PolicySet, ledger: Ledger | None) -> str | No
     at = engine.started_at(top.id, policy, ledger)
     by = next((t for t in engine.history(top.id, ledger) if t.at == at and t.rule == "command.release"
                and t.verdict == "proceed" and engine._person(t, policy)), None) if at is not None else None
-    return policy.person(by.actor) if by is not None else None
+    return policy.person(by.actor) if by is not None else _cited(top, policy, ledger) if cites else None
+
+
+def _cited(top: Row, policy: PolicySet, ledger: Ledger) -> str | None:
+    """The one person who filed all of the work the agent-filed root `top` cites (`cites` on its row, the keys of its
+    first line, core.twins `heard`): each cited issue's own filer (`filer`, its cites not followed again); None when
+    they are several, or any has none. New: the control plane had no answer for an agent's follow-up (STK-5344:
+    STK-5293, filed by the Conductor from STK-5214 and STK-5216, an issue a person filed and the Conductor's item under
+    it, had its asks put to the owner)."""
+    who = {filer(k, policy, ledger, cites=False) for k in top.data.get("cites") or ()}
+    return who.pop() if len(who) == 1 else None
+
+
+def for_work(policy: PolicySet, needs: str | None, ref: str | None, ledger: Ledger | None,
+             who: list[str] | None = None) -> str | None:
+    """The one person an ask for `needs` about issue `ref` goes to (`person_for`), of `who` (else the people who hold
+    its right), where people.yml `ask_to` names `filer` for that right or `*`: so an Inbox row, a host session's ask
+    and a step with no person go to the work's person as its asks do (STK-5344). None where it names no `filer`, so the
+    caller keeps its own rule (the owner's ask, a row for each holder) and such a team sees no change."""
+    right = policy.right(ANSWERS.get(needs or "", needs)) if needs else None
+    named = any(FILER in policy.ask_to.get(k, ()) for k in (right, needs, "*") if k)
+    return person_for(policy, needs, holders(policy, needs) if who is None else who, ref, ledger) if named else None
 
 
 def answerer(ref: str | None, needs: str | None, policy: PolicySet, ledger: Ledger | None) -> str | None:
@@ -314,13 +349,9 @@ def facts(policy: PolicySet, ask: Ask, ledger: Ledger | None = None, names=(), n
         """The hold the ask is for, while it is the latest hold word on its work and the rows above it (True with no
         work row to read: the raiser's word); else None."""
         if "hold" not in kept:
-            last = None
-            for rid in up if ask.holds else ():
-                for t in engine.history(rid, ledger):
-                    if engine.hold_word(t, policy) and (last is None or t.at >= last.at):
-                        last = t
+            last = engine.standing(up, ledger, policy) if ask.holds else None
             kept["hold"] = (bool(ask.holds) or None) if work is None else \
-                last if last is not None and last.rule == engine.HOLD and last.event == ask.holds else None
+                last if last is not None and last.event == ask.holds else None
         return kept["hold"]
 
     def approved() -> bool:
@@ -440,6 +471,25 @@ def files(board, policy: PolicySet) -> bool:
     return offers(board, "issues") and bool(policy.ask_metadata)
 
 
+def issue_for(board, kept: dict, key: str, title: str, text: str, failed: list[str], what: str) -> str | None:
+    """The issue of its own an ask goes on (core.spend's, core.projects' and evidence.rotation's), kept as `kept[key]`:
+    filed once, and never again once it exists, metadata the board did not take included (PartlyFiled). None when the
+    board files no issue, or refused it this pass: tried again on the next. What the board did not take goes into
+    `failed` as "<what>: <why>"."""
+    if not kept.get(key):
+        try:
+            kept[key] = board.file_issue(title, text)
+        except PartlyFiled as err:              # the issue exists: keep its key, never file it again
+            kept[key] = err.key
+            failed.append(f"{what}: {err}")
+        except NotImplementedError:
+            return None
+        except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
+            failed.append(f"{what}: {err}")
+            return None
+    return kept[key]
+
+
 def on_child(board, policy: PolicySet, ref: str, person: str, board_id: str, what: str, text: str,
              wake: bool = False) -> Posted:
     """Ask `person` (`board_id`, the board's id for them) on the ask's own sub-issue of `ref`: file it (`title`,
@@ -448,26 +498,48 @@ def on_child(board, policy: PolicySet, ref: str, person: str, board_id: str, wha
     says where to reply, as the control plane's did ("Waits on: <who>. The ask on STK-N; reply here"). Once the
     sub-issue is filed it is never filed again: a comment the board refused leaves `comment` None, and the assignment
     still reaches them. With `wake` (`board_id` is a person's deputy, an agent: `_comment`), the comment wakes it.
-    Raises what the board's `file_issue` raises before it filed one."""
+    When the board refuses the assignment for the login's rights (`refused`), it files the same sub-issue unassigned,
+    its description says so, and the comment mentions them or wakes their deputy (`unassigned`): STK-5303, the `ask`
+    tool on STK-5294 got HTTP 403 for a deputy twice on 9 December 2026 and asked nobody. Raises any other refusal of
+    the board's `file_issue` before it filed one."""
     name = next((a.name for a in board.people() if a.id == board_id and a.name), person)
-    about = linked(f"Waits on: {name}. The ask on {ref} is the comment below: reply here or on {ref}.", board.link)
+    about = f"Waits on: {name}. The ask on {ref} is the comment below: reply here or on {ref}."
+    with_ = {"metadata": filed_with(policy, person), "parent": ref,
+             **({"status": policy.ask_status} if policy.ask_status else {})}
+    unassigned = False
     try:
-        child = board.file_issue(title(ref, what), about, assignee=board_id, metadata=filed_with(policy, person),
-                                 parent=ref, **({"status": policy.ask_status} if policy.ask_status else {}))
+        try:
+            child = board.file_issue(title(ref, what), linked(about, board.link), assignee=board_id, **with_)
+        except Exception as err:
+            if not refused(err):
+                raise
+            unassigned = True                   # filed anyway: the comment below names them
+            child = board.file_issue(title(ref, what), linked(f"{about} {UNASSIGNED}", board.link), **with_)
     except PartlyFiled as err:                  # the issue exists: its key must not be lost
         child = err.key
-    return Posted(_comment(board, child, board_id, text, wake), child, person)
+    return Posted(_comment(board, child, board_id, text, wake, unassigned), child, person, unassigned=unassigned)
 
 
-def _comment(board, issue: str, board_id: str, text: str, wake: bool) -> str | None:
+UNASSIGNED = "The board did not let Mandately assign it to them, so the comment below mentions them."
+
+
+def refused(err: Exception) -> bool:
+    """Did the board refuse a write for the rights of the login that made it: NotAllowed, or an HTTP 403 that is no
+    rate limit (an adapter's error with `status` and `limited`, adapters/http.py `HttpError`)? Read here, so no adapter
+    changes for it."""
+    return isinstance(err, NotAllowed) or getattr(err, "status", None) == 403 and not getattr(err, "limited", False)
+
+
+def _comment(board, issue: str, board_id: str, text: str, wake: bool, unassigned: bool = False) -> str | None:
     """The ask's one comment on its own issue. For a person's deputy (`wake`) that is an agent on the board, it is the
     board's `wake`, mentioning the deputy alone, as a board starts no agent's run on an issue filed in the ask status:
     core.starts expects the run (`heard`), and retries the wake once none started. Else a plain comment, mentioning
-    nobody. None when the board refused it: the issue is filed or reopened and given to them, so the ask reaches them,
-    and it is never filed twice."""
+    nobody, or only them on an issue that is nobody's (`unassigned`). None when the board refused it: the issue is filed
+    or reopened and given to them, so the ask reaches them, and it is never filed twice."""
     try:
         agent = wake and offers(board, "runs") and any(a.id == board_id and a.type == "agent" for a in board.people())
-        return board.wake(issue, board_id, text) if agent else board.comment(issue, text)
+        return board.wake(issue, board_id, text) if agent else \
+            board.comment(issue, text, mention=[board_id]) if unassigned else board.comment(issue, text)
     except (WritesOff, NotImplementedError):
         raise
     except Exception:  # noqa: BLE001 - filed and assigned: it reaches them
@@ -481,8 +553,16 @@ def again(board, policy: PolicySet, child: str, person: str, board_id: str, text
     mentioning nobody. The control plane's `open_child` for a child its ask names (cp/asks.py:221-222 and :242-243)
     and its gate's `ask_target`, one ask child per pull request reopened (gate/gatekeeper.py:455-463). A comment the
     board refused leaves `comment` None, as `on_child` does, and `wake` wakes a deputy as there. Raises what the
-    board's `reopen` raises: nothing is posted, and the next pass tries again."""
-    board.reopen(child, board_id, status=policy.ask_status or None)
+    board's `reopen` raises: nothing is posted, and the next pass tries again. When the board refuses to give it to
+    them for the login's rights (`refused`), it opens it as it is (`move_issue`) and the comment mentions them or wakes
+    their deputy, as `on_child` does."""
+    try:
+        board.reopen(child, board_id, status=policy.ask_status or None)
+    except Exception as err:
+        if not refused(err):
+            raise
+        board.move_issue(child, policy.ask_status or next(s["key"] for s in board.statuses() if s["category"] == "todo"))
+        return Posted(_comment(board, child, board_id, text, wake, True), child, person, unassigned=True)
     return Posted(_comment(board, child, board_id, text, wake), child, person)
 
 
@@ -655,6 +735,8 @@ def _delivered(row: Row, comment) -> None:
     row.data.update({"comment": comment.comment, "to": comment.to, "child": comment.child})
     if comment.deputy:
         row.data["deputy"] = comment.deputy     # the ledger lists the asks a deputy held (core.deputies `went_to`)
+    if comment.unassigned:
+        row.data["unassigned"] = True           # its sub-issue is nobody's: the comment named them
     if comment.quiet:
         row.data["quiet"] = True
         row.data["reach"] = comment.why or OLD_NOTE
@@ -669,7 +751,8 @@ def _asked(row: Row, what: str) -> str:
                 f"posted on the board ({row.data.get('reach') or OLD_NOTE}).")
     if row.data.get("to"):
         where = f" on {row.data['child']}" if row.data.get("child") else ""
-        return f"Asked {row.data['to']} for {what}{where}."
+        nobody = ", filed unassigned as the board refused the assignment" if row.data.get("unassigned") else ""
+        return f"Asked {row.data['to']} for {what}{where}{nobody}."
     return f"Asked {', '.join(row.data.get('who') or []) or 'nobody'} for {what}."
 
 
@@ -716,6 +799,16 @@ def post(ask: Ask, event: Event, rule: str, at: datetime, poster, ledger: Ledger
     if why is None:
         return opened(ask, event, rule, comment, at, ledger, data), None
     return turned_away(ask, event, rule, why.split(":", 1)[0], at, ledger, data), why
+
+
+def tried(ask: Ask, event: Event, rule: str, at: datetime, poster, ledger: Ledger, failed: list[str],
+          data: dict | None = None) -> Row | None:
+    """`post`, with why the board did not take it in `failed`, as "<ref>: <why>": its row, posted or kept unposted;
+    None when the board does not write."""
+    made, why = post(ask, event, rule, at, poster, ledger, data)
+    if why is not None:
+        failed.append(f"{ask.ref}: {why}")
+    return made
 
 
 def moot(row: Row, why: str, at: datetime, event: str, ledger: Ledger) -> None:
@@ -891,6 +984,33 @@ def answered(row: Row, by: Transition, ledger: Ledger) -> None:
     ledger.record(Transition(row.id, by.at, state, ASKER.id, ASKER.type, from_state="open", event=by.event,
                              data=carried(by), verdict="record", rule=f"ask.{word}",
                              reason=f"{by.actor} said `{word}`."))
+    bind(row, base_of(by), ledger)
+
+
+BINDS = ("go", "ship")          # the asks whose `hold` reply holds what they asked alone (`bind`)
+
+
+def bind(row: Row, hold: str, ledger: Ledger) -> None:
+    """A `hold` given as the reply to the ask `row`, closed as held (`hold`: that word's base, core.ledger `base_of`),
+    holds what the ask asked, never the whole work, when it asks for a `go` (that merge) or a `ship` (that deploy): a
+    record (core.engine ANSWERS) beside each copy of the word on the rows the ask is about (its refs) names the ask and
+    its word, which lifts that hold (core.engine `standing`). The ask is read by its row, never by the comment's words. A `hold` said on
+    the work itself, or the reply to any other ask (a release ask's: `release` lifts it anyway), binds nothing and holds
+    the work until a word lifecycle.yml `hold.lifted_by` names. Ported (STK-5335): the control plane's `hold` on the
+    gate's go ask's child flagged that child alone, never its request, and declined that go (cp/intake.py:1853-1856
+    `word`, :1935-1946 `decline_go`); a ship ask's is new, as its ship ask took no `hold` (cp/intake.py:1596-1597)."""
+    asked = str(row.data.get("asks_for") or word(str(row.data.get("needs") or "")))
+    if row.state != "held" or asked not in BINDS:
+        return
+    for rid in dict.fromkeys(row.refs):
+        work = ledger.get(rid)
+        for t in list(ledger.transitions(rid)) if work is not None else ():
+            if t.rule == engine.HOLD and t.verdict != "refuse" and base_of(t) == hold:
+                ledger.record(Transition(rid, t.at, work.state, ASKER.id, ASKER.type, from_state=work.state,
+                                         event=f"{t.event}#answers", verdict="record", rule=engine.ANSWERS,
+                                         data={"hold": t.event, engine.ASKED: asked, "ask": row.id},
+                                         reason=f"The `hold` answered the ask for `{asked}`: it holds that alone, "
+                                                f"and a `{asked}` lifts it."))
 
 
 # --- an agent's ask (STK-2675) -----------------------------------------------------------------------------------------
@@ -938,6 +1058,13 @@ def whose(ref: str, kind: str, policy: PolicySet, ledger: Ledger) -> list[str]:
         theirs |= {policy.person(t.actor) for t in engine.history(rid, ledger)
                    if engine._release_word(t) and engine._person(t, policy)}
     return [p for p in held if p in theirs or p in named] if theirs & set(held) else held
+
+
+def whom(d: dict) -> list[str]:
+    """Whose the ask with row data `d` is: its `to`, the one person it was given to (`to`, people.yml `ask_to`), when
+    it has one; else each of `who`. An ask to a role is agent work, nobody's (its `to` is the agent, its `who` empty).
+    Who may answer it stays `who` (`may_reply`), so an owner may answer an ask given to someone else (STK-5443)."""
+    return [str(d["to"])] if d.get("to") and not d.get("to_role") else list(d.get("who") or [])
 
 
 def may_reply(policy: PolicySet, row: Row, person: str) -> bool:
@@ -1069,10 +1196,16 @@ def raised(text: str | None) -> dict | None:
             "same": same}
 
 
-def from_tool(text: str | None) -> bool:
-    """Did the `ask` tool post this comment? Its last line is TOOL_MARK, whoever's login posted it."""
+def from_tool(text: str | None, marks: tuple[str, ...] = (TOOL_MARK,)) -> bool:
+    """Did the `ask` tool post this comment? Its last line is TOOL_MARK, whoever's login posted it. With `marks`, did
+    the tool that ends its posts with one of them (`TOOLS_MARKS`)?"""
     lines = (text or "").strip().splitlines()
-    return bool(lines) and lines[-1].strip() == TOOL_MARK
+    return bool(lines) and lines[-1].strip() in marks
+
+
+# The last lines Mandately's tools end an agent's comment with: an ask, and a plan, a matrix or a draft (core.plans).
+# Such a comment is the tool's, never the agent's reply to an ask of its role (`_to_role`, STK-5303).
+TOOLS_MARKS = (TOOL_MARK, plans.MARK, plans.MATRIX_MARK, plans.DRAFT_MARK)
 
 
 def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger) -> Row | None:
@@ -1109,20 +1242,23 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
             person = person_for(policy, found["kind"], who, work, ledger)
             unit = ledger.get(f"board:{work}")
             d = deputies.routed(policy, ledger, person, found["kind"], unit.impact if unit is not None else None, work)
-            if work != event.ref:               # on a sub-issue assigned to them
-                _delivered(row, Posted(event.id, event.ref, person, deputy=d.board if d is not None else None))
+            if work != event.ref:               # on a sub-issue assigned to them, or to nobody (`on_child`)
+                child = ledger.get(f"board:{event.ref}")
+                _delivered(row, Posted(event.id, event.ref, person, deputy=d.board if d is not None else None,
+                                       unassigned=child is not None and not child.data.get("assignee")))
             elif d is not None:
                 row.data["deputy"] = d.board
         ledger.put(row)
         asked_whom = role or row.data.get("to") or ", ".join(who) or "nobody"
+        nobody = f" ({event.ref} is unassigned: its comment named them)" if row.data.get("unassigned") else ""
         ledger.record(Transition(row.id, event.at, "open", ASKER.id, ASKER.type, event=f"{event.id}#ask",
                                  verdict="record", rule="ask.opened",
-                                 reason=f"{event.actor.name} asked {asked_whom}: {found['what']}"))
+                                 reason=f"{event.actor.name} asked {asked_whom}{nobody}: {found['what']}"))
         return row
     if event.actor.type != "person" or policy.is_agent(event.actor.id):
         return _agent_work(event, policy, ledger)
     by = policy.person(event.actor.id)
-    answer = next((_unmentioned(ln) for ln in text.strip().splitlines() if _unmentioned(ln)), "")
+    answer = _line(event)
     if not answer or answer.lstrip().startswith("/note"):
         return None                             # a note asks and answers nothing (cp/intake.py `answer_asks`)
     every = list(ledger.rows(kind="ask"))
@@ -1153,6 +1289,7 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
                              data=given_in(event), verdict="record",
                              rule="ask.hold" if word == "hold" else "ask.answered",
                              reason=f"{by} replied `{said}`." if said else f"{by} replied: {answer[:REPLY_MAX]}"))
+    bind(row, event.id, ledger)
     return row
 
 
@@ -1245,9 +1382,7 @@ def _relayed(row: Row, event: Event) -> tuple[str, str, str] | None:
             or event.kind != "issue.comment" or any(isinstance(m, dict) and m.get("id") == asker
                                                      for m in event.data.get("mentions") or []):
         return None
-    line = next((_unmentioned(ln) for ln in str(event.data.get("text") or "").strip().splitlines()
-                 if _unmentioned(ln)), "")
-    work, said = row.refs[0].removeprefix("board:"), line[:REPLY_MAX].replace("`", "'")
+    work, said = row.refs[0].removeprefix("board:"), _line(event)[:REPLY_MAX].replace("`", "'")
     return (work, asker, f"{event.actor.name} replied `{said}` on {event.ref} to your ask about {work}: "
                          f"{row.data.get('what') or ''}".rstrip(": "))
 
@@ -1257,6 +1392,16 @@ REPLY_RULE = "ask.reply"        # a person's reply on an ask's issue that answer
 DECLINED = "ask.declined"       # a no to an ask for a `go` (lifecycle.yml `asks.no_words`): held, outcome `declined`
 CLOSED_RULE = "ask.closed"      # its own issue closed or cancelled on the board (`closed_on_board`)
 HOST_RULE = "hosts.asked"       # core.reactions' host ask (RULES["host.blocks"]; it reads this module): `_dismissed`
+
+
+def host_person(policy: PolicySet, ref: str, ledger: Ledger | None) -> str | None:
+    """Who the host session's ask about host work `ref` goes to in the owner's place: the work's person for a `go`
+    (`for_work`), asked for a `go` they may give, so their `go`, `hold` or dismissing reply answers it; core.needs_you
+    lists the work to them; where they do not hold `go`, the next `ask_to` match. None for the owner's ask, as before:
+    a team whose `ask_to` names no `filer`, or an ask for `go` that goes to the owner. New: the control plane asked the owner (STK-5344: STK-5290, the ask for
+    host work under STK-5168, went to the owner, and the person who filed that work could not answer it)."""
+    who = for_work(policy, "go", ref, ledger)
+    return None if who is None or who in policy.owner else who
 CHECKS = "checks."              # core.checks' asks, whose words its own reader acts on (core.checks `answers`)
 ANSWERED = ("answered", "held")     # an ask a reply, a word or its issue's close answered
 WHY = {                         # a heard reply, and what the agent told of it reads (`tell_text`)
@@ -1322,7 +1467,7 @@ def also(row: Row, policy: PolicySet) -> tuple[str, ...]:
 
 def _also(d: dict, policy: PolicySet) -> tuple[str, ...]:
     """`also` from the fields an ask's row keeps (`kept`): read alike for a row and for an ask not posted yet."""
-    words = (("go",) if _takes_go(d) else ()) + (("hold",) if _takes_hold(d) else ())
+    words = (("go",) if takes_go(d) else ()) + (("hold",) if takes_hold(d) else ())
     return words if str(d.get("rule") or "").startswith(CHECKS) else \
         words + policy.ask_also.get(str(d.get("needs") or ""), ())
 
@@ -1333,34 +1478,26 @@ def also_asked(ask: Ask, rule: str, policy: PolicySet) -> tuple[str, ...]:
     return _also(kept(ask, rule), policy)
 
 
-def takes_go(row: Row) -> bool:
-    """Does a `go` answer Mandately's ask `row`: it asks for a `go` or offers one, by the word its row keeps
+def takes_go(d: dict) -> bool:
+    """Does a `go` answer Mandately's ask whose row's data is `d`: it asks for a `go` or offers one, by the word its row keeps
     (`asks_for`) and its option words (`offers`), as `_go` reads them? A row opened before it kept them reads by its
     right: `owner` and `go` ask for a `go`. The control plane's rule (cp/intake.py:1586-1592 `verdict`): a release ask
     takes `release`, `hold`, `appetite` or `class`, a ship ask `ship`, and a `go` on any ask but a go ask answers
     nothing (`off_reply`), so it is a reply `_heard` keeps (STK-3557: a `go` closed an appetite hold's release ask
     while the hold stood)."""
-    return _takes_go(row.data)
-
-
-def _takes_go(d: dict) -> bool:
     if "asks_for" not in d:
         return word(str(d.get("needs") or "")) == "go"
     return d["asks_for"] == "go" or "go" in (d.get("offers") or [])
 
 
-def takes_hold(row: Row) -> bool:
-    """Does a `hold` answer Mandately's ask `row`? An ask for a `ship` (`asks_for`) takes it only when it offers it
+def takes_hold(d: dict) -> bool:
+    """Does a `hold` answer Mandately's ask whose row's data is `d`? An ask for a `ship` (`asks_for`) takes it only when it offers it
     (`offers`, as `takes_go` reads them): the control plane's ship ask took `ship` alone (cp/intake.py:1592), so a
     `hold` on the departure's ship ask, which offers `ship all` alone, is a reply that answers nothing, kept by
     `_heard`; the per-repository ship ask and the shipper's other asks offer `hold` and close on it as held. Every other
     ask, and a row kept before `offers`, takes it as before: the control plane let `hold` answer a release ask, its
     gate's go ask and a decide ask (cp/intake.py:1575, :1589, :1601-1609), and Mandately asks of those kinds that offer
     no `hold` (the agents ask, a step's) keep it until a person decides otherwise (STK-3557)."""
-    return _takes_hold(row.data)
-
-
-def _takes_hold(d: dict) -> bool:
     return d.get("asks_for") != "ship" or "offers" not in d or "hold" in (d.get("offers") or [])
 
 
@@ -1651,24 +1788,60 @@ def _agent_work(event: Event, policy: PolicySet, ledger: Ledger) -> Row | None:
     """An agent's event that answers an open ask to a role (lifecycle.yml `asks.roles`) on its issue, after the ask:
     a comment of the agent it was asked of (`agent`, the control plane's `agent_replies`), or a run starting there of
     any other agent, the asker given it again or another worker given it (`re-dispatched`: its `run_started`, D6,
-    cleared the ask on any worker's run, cp/intake.py:2238-2251). The row it closed; None."""
+    cleared the ask on any worker's run, cp/intake.py:2238-2251). A comment a Mandately tool posted answers nothing here
+    (`_to_role`): a plan's is `replanned`'s. The row it closed; None."""
     issue = str(event.data.get("request") or event.ref.split("/runs/", 1)[0]) if event.kind == "run.started" \
         else event.ref
     who = policy.person(event.actor.id)
-    for r in sorted(ledger.rows(kind="ask"), key=lambda r: r.opened):
-        if r.closed is not None or r.state != "open" or not r.data.get("to_role") or event.at <= r.opened \
-                or f"board:{issue}" not in r.refs:
-            continue
-        if event.kind == "run.started" and who != r.data.get("to"):
-            return _agent_answered(r, event.at, "re-dispatched", event.id, f"{event.actor.name}'s run started on "
-                                   f"{issue}.", ledger)
-        if event.kind == "issue.comment" and (who == r.data.get("to") or not r.data.get("to")
-                                              and event.actor.type == "agent" and who != r.data.get("asked_by")):
-            line = next((_unmentioned(ln) for ln in str(event.data.get("text") or "").strip().splitlines()
-                         if _unmentioned(ln)), "")
-            return _agent_answered(r, event.at, "agent", event.id, f"{event.actor.name} answered: {line[:REPLY_MAX]}",
-                                   ledger, who)
-    return None
+    if event.kind == "issue.comment":
+        r = _to_role(event, who, ledger)
+        return r and _agent_answered(r, event.at, "agent", event.id, f"{event.actor.name} answered: "
+                                     f"{_line(event)[:REPLY_MAX]}", ledger, who)
+    r = next((r for r in _role_asks(issue, event.at, ledger) if who != r.data.get("to")), None)
+    return r and _agent_answered(r, event.at, "re-dispatched", event.id, f"{event.actor.name}'s run started on {issue}.",
+                                 ledger)
+
+
+def _role_asks(issue: str, at: datetime, ledger: Ledger) -> list[Row]:
+    """The asks to a role open on `issue` before `at`, oldest first."""
+    return sorted((r for r in ledger.rows(kind="ask") if r.closed is None and r.state == "open"
+                   and r.data.get("to_role") and at > r.opened and f"board:{issue}" in r.refs), key=lambda r: r.opened)
+
+
+def _to_role(event: Event, who: str, ledger: Ledger) -> Row | None:
+    """The open ask to a role that the comment `event` by `who` answers (`_agent_work`): the oldest one asked of them,
+    or of no agent by name and `who` an agent other than its asker. None for a comment one of Mandately's tools posted
+    (`TOOLS_MARKS`): a plan answers the ask as `re-planned` (`replanned`), never as the agent's reply. STK-5303: on
+    8 December 2026 the Conductor's plan on STK-4677 was relayed to the Lander as its reply, "Plan for STK-4677, in
+    order:"."""
+    if from_tool(str(event.data.get("text") or ""), TOOLS_MARKS):
+        return None
+    return next((r for r in _role_asks(event.ref, event.at, ledger) if who == r.data.get("to") or not r.data.get("to")
+                 and event.actor.type == "agent" and who != r.data.get("asked_by")), None)
+
+
+def _line(event: Event) -> str:
+    """A comment's first line without the mentions it starts with: the line a reply is read from."""
+    return next((_unmentioned(ln) for ln in str(event.data.get("text") or "").strip().splitlines()
+                 if _unmentioned(ln)), "")
+
+
+def relayed(event: Event, policy: PolicySet, ledger: Ledger) -> Event:
+    """`event` as the pass's word readers take it (core.watch `run_once`: the engine, a deputy's escape, the levers,
+    a box's and an incident's words, an echo, a `ship`): an agent's comment that answers an open ask to its role
+    (`_agent_work`) with one of the replies the ask offers (`takes`) is that ask's word alone, relayed to the asker
+    (`woken`), so it reaches them without its text and none reads it again as a command, a lever or a box word. Every
+    other reader reads all its lines (an escape line, a learning, a plan, a tool call). New in this shape, the control
+    plane's rule: it parsed a person's comment alone as a word (cp/intake.py:1401-1403) and read the agent's reply as
+    the ask's answer (:1780-1787). STK-5274: the Conductor's `widen` on STK-5255, an answer to the Lander's ask
+    offering `widen` and `split`, was also refused as a command an agent may not say, a `refused` finding nothing
+    clears. A person's answer stays a word as well (`repin`, `release`,
+    `hold`), and an agent's reply that takes none of the replies (a review's pass), or a comment a Mandately tool posted
+    (a plan, which `_to_role` never takes as a reply), is read by every reader."""
+    row = _to_role(event, policy.person(event.actor.id), ledger) \
+        if event.kind == "issue.comment" and not event.data.get("edited") else None     # as `track` reads it
+    return replace(event, data={**event.data, "text": ""}) \
+        if row is not None and any(takes(_line(event), o) for o in row.data.get("replies") or []) else event
 
 
 def replanned(planned: Row | None, event: Event, ledger: Ledger) -> list[Row]:

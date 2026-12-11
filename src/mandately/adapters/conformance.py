@@ -205,6 +205,7 @@ CALLS = {
                "put_skill": ("skill", "Text", "Text", {}, {}), "add_repositories": (["https://example.org/o/r"],),
                "add_mcp_server": ("server", {}), "give_mcp_server": ("agent-1", "server-1")},
     "stream": {},
+    "set_project": {"set_project": ("X-1", "Project")},
 }
 
 

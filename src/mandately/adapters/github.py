@@ -93,7 +93,9 @@ time the same way, without previous_sha, for a ledger that never read it (STK-30
 Reverts: a change that reached the default branch with GitHub's "Reverts <owner>/<name>#<n>" description, or a
 "This reverts commit <sha>" line in its commits, gives a change.reverted for each change it undoes. Its ref is the
 reverted change (its pull request when the commit belongs to one), at the time the revert landed, by whoever landed it;
-`by` and `by_sha` are the revert's own ref and commit.
+`by` and `by_sha` are the revert's own ref and commit. A revert is read when its change merges; `past_reverts(before)`
+reads each repository's again over the LOOKBACK before a time, the same events, so the watch reads them back once and a
+revert merged before this connection read its form counts (STK-5268).
 
 Who made a change (`author_type`): `bot` for a GitHub app or bot account; `agent` when any of its commits carries an
 agent's co-author line (an agent session under a person's account; the policy's `agents` list can name more logins);
@@ -271,7 +273,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Collection, Iterator, Sequence
 
-from mandately.adapters.base import FORGE_CAPABILITIES, RUN_GOING, Forge, NotStarted, Refused, Unpermitted, refuse
+from mandately.adapters.base import (FORGE_CAPABILITIES, RUN_GOING, Conflict, Forge, NotStarted, Refused, Unpermitted,
+                                     refuse)
 from mandately.adapters import gitcred, gitwork
 from mandately.adapters import http as _http
 from mandately.adapters import needs
@@ -311,6 +314,9 @@ NO_SHA = "0" * 40                               # what GitHub names as `before` 
 LONGEST_DEPLOY = timedelta(days=1)              # a deployment created this long before the window may end inside it
 REVERTS_PR = re.compile(r"(?im)^\s*Reverts\s+([\w.-]+/[\w.-]+)#(\d+)")
 REVERTS_SHA = re.compile(r"(?i)\bThis reverts commit ([0-9a-f]{7,40})\b")
+# a revert written by hand, a line that opens `Reverts <sha>`: "Reverts f277a74a6 (#1780, STK-4462)." matched neither
+# form above, so #1780 stayed merged on the ledger and its train asked for a `ship` of it (STK-5251)
+REVERTS_LINE = re.compile(r"(?im)^\s*Reverts\s+(?:commit\s+)?([0-9a-f]{7,40})\b")
 CHECK_STATES = ("success", "pending", "failure")       # a core.gate.Check conclusion; GitHub's own status words
 CHECK_SUMMARY = 65535                                     # the most a check run's summary may hold
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -417,12 +423,13 @@ def _said(e: HttpError) -> str:
     return str(said) if said else f"HTTP {e.status}"
 
 
-def gh_token(hostname: str | None = None) -> str | None:
-    """The GitHub CLI's token for `hostname` (github.com when None), when `gh` is installed and signed in there."""
+def gh_token(hostname: str | None = None, timeout: int = 15) -> str | None:
+    """The GitHub CLI's token for `hostname` (github.com when None), when `gh` is installed and signed in there (also
+    cli/up.py `gh_token`, the stack's)."""
     try:
         p = subprocess.run(["gh", "auth", "token", *(["--hostname", hostname] if hostname else [])],
-                           capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired):
+                           capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
         return None
     token = p.stdout.strip() if p.returncode == 0 else ""
     return token or None
@@ -2397,12 +2404,9 @@ class GitHubForge(Forge):
                              {**common, **made, "merged_by": by.id, "sha": pr.get("merge_commit_sha"),
                               "head": (pr.get("head") or {}).get("sha")},
                              id=f"github:{ref}:merged"))
-            texts = [pr.get("body") or ""]
-            if re.match(r"(?i)\s*revert", pr.get("title") or "") or "revert" in texts[0].lower():
-                texts += facts["messages"] if facts.get("messages") is not None else \
-                    [(c.get("commit") or {}).get("message") or ""
-                     for c in self.http.pages(f"/repos/{repo}/pulls/{n}/commits", {"per_page": 100})]
-            out.extend(self._reverts(repo, ref, pr.get("merge_commit_sha"), merged, by, texts, pr["created_at"]))
+            texts = self._revert_texts(repo, pr, facts)
+            if texts:
+                out.extend(self._reverts(repo, ref, pr.get("merge_commit_sha"), merged, by, texts, pr["created_at"]))
         elif merged is None and inside(closed):
             closer = facts["closed_by"] if "closed_by" in facts else \
                 (self.http.get(f"/repos/{repo}/issues/{n}") or {}).get("closed_by")
@@ -2561,8 +2565,8 @@ class GitHubForge(Forge):
         `cloud.merged` (STK-3042 B29): (its files as a tar archive in a temporary file, as `tree` gives them, the base
         branch, the base's commit). Merged here, with `git merge-tree --write-tree` in a blobless clone of its own that keeps the history,
         never GitHub's test merge, which GitHub makes on a push to the pull request and does not make again when its base
-        moves (one was 5 commits behind main). Raises ValueError when the change does not merge, naming the
-        files, and when git cannot fetch or merge."""
+        moves (one was 5 commits behind main). Raises Conflict (a ValueError) when the change does not merge, naming
+        the files, and ValueError when git cannot fetch or merge."""
         branch = self._branch(repo)
         try:
             d, on, env = self._merges(repo, branch, sha)
@@ -2574,7 +2578,7 @@ class GitHubForge(Forge):
         if r.returncode == 1 and lines:
             files = [x for x in lines[1:] if x.strip()]
             shown = ", ".join(files[:10]) + (f" and {len(files) - 10} more" if len(files) > 10 else "")
-            raise ValueError(f"it does not merge onto {branch} at {on[:12]}: conflicts in {shown or 'its files'}")
+            raise Conflict(f"it does not merge onto {branch} at {on[:12]}: conflicts in {shown or 'its files'}", files)
         if r.returncode != 0 or not lines or not re.fullmatch(r"[0-9a-f]{40}", lines[0]):
             raise ValueError(f"git could not merge {repo}@{sha[:12]} onto {branch} "
                              f"({(r.stderr or r.stdout).strip()[-200:] or f'exit {r.returncode}'})")
@@ -2871,6 +2875,41 @@ class GitHubForge(Forge):
                 "commits_truncated": (c.get("total_commits") or 0) > len(commits)}
 
     # --- reverts -------------------------------------------------------------------------------------------------
+    def past_reverts(self, before: datetime, done: Collection[str] = ()) -> dict[str, list[Event]]:
+        """For each repository the connection names and `done` lacks, the change.reverted `events` gives for each pull
+        request merged into its default branch, and each commit pushed there, in the LOOKBACK before `before`, at the
+        time it landed: what the watch reads back once (STK-5268), as REVERTS_LINE came after #1938 had
+        reverted #1780 by such a line, and the watch reads a revert only when its change merges. A repository with none
+        is named with []."""
+        since, out = before - LOOKBACK, {}
+        for repo in [r for r in self.repos if r not in set(done)]:
+            branch, found, landed = self._branch(repo), [], set()
+            for pr, facts in self._pull_requests(repo, since):
+                merged = _ts(pr.get("merged_at"))
+                if (pr.get("base") or {}).get("ref") != branch or merged is None or not since <= merged < before:
+                    continue
+                landed.add(pr.get("merge_commit_sha"))
+                texts = self._revert_texts(repo, pr, facts)
+                if texts:
+                    merger = facts["merged_by"] if "merged_by" in facts else \
+                        (self.http.get(f"/repos/{repo}/pulls/{pr['number']}") or {}).get("merged_by")
+                    found += self._reverts(repo, f"{repo}#{pr['number']}", pr.get("merge_commit_sha"), merged,
+                                           _user(merger), texts, pr["created_at"])
+            found += [e for e in self._pushes(repo, branch, since, before, landed) if e.kind == "change.reverted"]
+            out[repo] = sorted(found, key=lambda e: (e.at, e.id))
+        return out
+
+    def _revert_texts(self, repo: str, pr: dict, facts: dict) -> list[str]:
+        """Where a merged pull request may say what it undoes: its description and its commits' messages, when its
+        title opens with a revert or its description names one; else [], as every form `_reverts` reads says
+        "revert"."""
+        body = pr.get("body") or ""
+        if not (re.match(r"(?i)\s*revert", pr.get("title") or "") or "revert" in body.lower()):
+            return []
+        return [body, *(facts["messages"] if facts.get("messages") is not None else
+                        [(c.get("commit") or {}).get("message") or ""
+                         for c in self.http.pages(f"/repos/{repo}/pulls/{pr['number']}/commits", {"per_page": 100})])]
+
     def _reverts(self, repo: str, by: str, by_sha: str | None, at: datetime, actor: Actor, texts: list[str],
                  opened: str) -> list[Event]:
         """A change.reverted for each change that the change `by` says it undoes."""
@@ -2881,7 +2920,7 @@ class GitHubForge(Forge):
                     pr = self.http.get(f"/repos/{repo}/pulls/{m.group(2)}") or {}
                     found.setdefault(f"{repo}#{m.group(2)}", {"reverted_sha": pr.get("merge_commit_sha"),
                                                              "opened": pr.get("created_at") or opened})
-            for m in REVERTS_SHA.finditer(text):
+            for m in (*REVERTS_SHA.finditer(text), *REVERTS_LINE.finditer(text)):
                 target = self._reverted(repo, m.group(1))
                 if target:
                     found.setdefault(target[0], target[1])
@@ -3178,7 +3217,8 @@ NEEDS = (
         "GET /repos/{repo}/git/ref/heads/{branch}", "GET /repos/{repo}/contents/{path}", "graphql repository.ref",
         "graphql repository.object", "graphql repository.defaultBranchRef")),
     needs.Permission("issues", "read", (        # closed_by, a dismissal's events, the conversation's comments
-        "GET /repos/{repo}/issues/{n}", "GET /repos/{repo}/issues/{n}/events", "GET /repos/{repo}/issues/comments")),
+        "GET /repos/{repo}/issues/{n}", "GET /repos/{repo}/issues/{n}/events", "GET /repos/{repo}/issues/comments"),
+        probe="/repos/{repo}/issues"),          # the comments read with Pull requests alone: the list needs Issues
     needs.Permission("deployments", "read", (
         "GET /repos/{repo}/deployments", "GET /repos/{repo}/deployments/{id}/statuses", "graphql repository.deployments"),
         when=_deploying("deployments")),
@@ -3228,6 +3268,31 @@ NEEDS = (
                said=f"The stack posts the merge check as Mandately's GitHub App {{{APP_ID}}}, with the key in "
                     "{paths}."),
 )
+
+
+def refused(e: BaseException) -> str | None:
+    """The call GitHub refused for a permission, as NEEDS names its calls: `graphql repository.deployments` for a
+    GraphQL query's FORBIDDEN field, `GET /repos/a/b/deployments` for a REST 403 that is no rate limit; None for any
+    other failure (STK-5447: the watch said only the raw GraphQL error)."""
+    if not isinstance(e, HttpError):
+        return None
+    if e.status == 200:                         # a GraphQL error: query() raises its first, as GitHub gave it
+        try:
+            first = (json.loads(e.body or b"[]") or [{}])[0]
+        except (ValueError, TypeError, IndexError):
+            return None
+        if not isinstance(first, dict) or first.get("type") != "FORBIDDEN":
+            return None
+        at = [x for x in (first.get("path") or []) if isinstance(x, str)]
+        if len(at) < 2 or at[0] != "repository":
+            return None
+        return f"graphql repository.{at[1]}"
+    if e.status != 403 or e.limited:
+        return None
+    method, _, rest = str(e).partition(" ")
+    path = rest.partition(": HTTP")[0]
+    at = path.find("/repos/")
+    return f"{method} {path[at:]}" if at >= 0 else None
 
 
 def acl_users(path: Path) -> dict[int, int] | None:

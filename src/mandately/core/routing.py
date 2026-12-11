@@ -49,6 +49,7 @@ from mandately.core import consent as _consent
 from mandately.core import schema
 from mandately.core.policy import PolicyError, upgraded
 from mandately.core.yamlio import yaml_load
+from mandately.core.playbooks import keyed_table
 
 FILE = "routing.yml"
 FACTS = ("role", "kind", "lane", "repository")
@@ -107,14 +108,6 @@ def _names(v) -> tuple[str, ...]:
     return tuple(x.strip().lower() for x in v or [])
 
 
-def _mapping(v, says: str, where: str) -> dict:
-    """A table the file keeps as a mapping, one row per key. The schema reads a list there as the page's rows; the
-    engine reads the file's mapping, each row filled (a row left empty that is a mapping reaches here as `{}`)."""
-    if v is not None and (not isinstance(v, dict) or any(x is None for x in v.values())):
-        raise PolicyError(f"{where}: {says}")
-    return v or {}
-
-
 def parse(text: str, register: Callable[[], list] | None = None, where: str = FILE) -> Rules:
     """`routing.yml` from its text, checked: its shape against its schema (core.schema,
     `admin/schemas/routing.yml.json`), then what a schema cannot say: a row's facts, its agent and role against the
@@ -133,7 +126,7 @@ def parse(text: str, register: Callable[[], list] | None = None, where: str = FI
 
     lane = doc.get("lane") or {}
     key = lane.get("metadata") or LANE_KEY
-    titles = _mapping(lane.get("titles"), "lane.titles maps the start of a title to the lane it puts the item on",
+    titles = keyed_table(lane.get("titles"), "lane.titles maps the start of a title to the lane it puts the item on",
                       where)
 
     takers = None
@@ -155,7 +148,7 @@ def parse(text: str, register: Callable[[], list] | None = None, where: str = FI
                 raise PolicyError(f"{at}.when: the role {role} is no role in your register")
         routes.append(Route(n, None if agent.lower() == NONE else agent, when, str(r.get("why") or "")))
 
-    seats = _mapping(doc.get("seats"), "`seats` maps a seat's name to the agents whose runs use it", where)
+    seats = keyed_table(doc.get("seats"), "`seats` maps a seat's name to the agents whose runs use it", where)
     seen: dict[str, str] = {}
     for seat, names_ in seats.items():
         for a in _names(names_):

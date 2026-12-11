@@ -15,12 +15,12 @@ Once a person releases a request that has no plan, Mandately gives it to the Pla
 plan it. A request that came with a plan, or that someone on the board has, is not given.
 
 When Mandately says a request not released yet lacks part of its filing (classes.yml `consent_fix`), it wakes the
-Planner on it. That run adds each part from the request's brief and does nothing else: it puts the request in the
-project whose work it is (`multica project list`, then `multica issue update <issue> --project <id>`), sets its playbook
-and its class as the comment names them (`multica issue metadata set <issue> --key playbook --type string --value
-change`, and `--key impact` for its class), and drafts the lines its class needs: it calls `plan` with `draft`, as
-below. An agent's `## Consent` block binds nothing, so it never writes one into the description: the lines bind once a
-person who may release confirms the draft. A person's `release` said before takes effect once nothing is missing.
+Planner on it. That run adds each part from the request's brief and does nothing else: it calls `plan` with `draft`, as
+below, naming the project whose work it is in `project` (one the board lists), its playbook and its class as the
+comment names them, and the lines its class needs. Mandately then puts the request in that project and sets its
+playbook and its class from the draft, each one the request has none of, so the run sets nothing on the issue itself.
+An agent's `## Consent` block binds nothing, so it never writes one into the description: the lines bind once a person
+who may release confirms the draft. A person's `release` said before takes effect once nothing is missing.
 
 When a person says `draft` on a request before its release, Mandately gives it to the Planner once. That run drafts the
 request and does nothing else: it calls `plan` with `draft`, proposing the playbook, the class, the kind of work and the

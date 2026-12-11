@@ -41,10 +41,6 @@ def library_server(board) -> dict | None:
     return {"id": hit[0]["id"] if hit else None}
 
 
-def options(verb, rules_opts) -> None:
-    rules_opts(verb("mcp"))
-
-
 def find_repo(start: Path) -> Path | None:
     """The repository the server works in: the one holding `start`, else one or two folders below it (where Multica's
     daemon clones it), preferring one whose main branch holds `.mandately/`."""

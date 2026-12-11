@@ -15,7 +15,7 @@ import { AppLink, useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Card, Hint, Label, NotRead, Row, type Rule, RuleCard, RuleRef, Says, Status, Table } from "@/kit/parts";
-import { Who } from "@/kit/people";
+import { WhoLine } from "@/kit/people";
 import { Setting, type Op, type SettingProps, type Where } from "@/kit/setting";
 import { Stages, type Stage, type StageCard } from "@/kit/stages";
 import { klassName, useWhoOf } from "@/lib/flows";
@@ -83,11 +83,10 @@ function Opened({ d, at, name, open }: { d: Ships; at: string[]; name: (last: st
     .filter((key) => key.length === at.length + 1 && at.every((p, i) => key[i] === p));
   return <>{keys.map((key) => <Card key={key.join(".")} className="fsh-setting" data-fsh-open={key.join(".")}><ShipSet d={d} at={key} title={name(key[key.length - 1])} /></Card>)}</>;
 }
+type Adding = { adding: Record<string, string>; setAdding: (f: (a: Record<string, string>) => Record<string, string>) => void };
 // A new row of a list (a run, a live check, a step, a candidate): the setting of the row after its last, whose change
 // sets the whole list with the new row at its end, or puts the list, or the block that holds it, where the file has none.
-function Add({ d, at, label, title, adding, setAdding }: {
-  d: Ships; at: string[]; label: string; title: string; adding: Record<string, string>; setAdding: (f: (a: Record<string, string>) => Record<string, string>) => void;
-}) {
+function Add({ d, at, label, title, adding, setAdding }: { d: Ships; at: string[]; label: string; title: string } & Adding) {
   const k = keyOf(at), list = d.written.includes(at.join("."));
   if (!(k in adding)) return <Button startsChange data-fsh-add={at.join(".")} onClick={() => setAdding((a) => ({ ...a, [k]: "" }))}>{label}</Button>;
   const rows: unknown[] = [];
@@ -103,7 +102,7 @@ function Add({ d, at, label, title, adding, setAdding }: {
   );
 }
 // A new plane: its name first, then the setting on that new key, which opens as a pull request like any change.
-function NewPlane({ d, adding, setAdding }: { d: Ships; adding: Record<string, string>; setAdding: (f: (a: Record<string, string>) => Record<string, string>) => void }) {
+function NewPlane({ d, adding, setAdding }: { d: Ships } & Adding) {
   const k = keyOf(["planes"]);
   if (!(k in adding)) return <Button startsChange data-fsh-add="planes" onClick={() => setAdding((a) => ({ ...a, [k]: "" }))}>Add a plane</Button>;
   return (
@@ -117,7 +116,7 @@ function NewPlane({ d, adding, setAdding }: { d: Ships; adding: Record<string, s
   );
 }
 
-type Keep = { open: Open; setOpen: (f: (o: Open) => Open) => void; adding: Record<string, string>; setAdding: (f: (a: Record<string, string>) => Record<string, string>) => void };
+type Keep = { open: Open; setOpen: (f: (o: Open) => Open) => void } & Adding;
 
 function ShipsRead({ d }: { d: Ships }) {
   const [open, setOpen] = useKept<Open>("ships open", {});
@@ -212,9 +211,7 @@ function Planes({ d, keep }: { d: Ships; keep: Keep }) {
                     <Change at={["planes", p.name]} name={`plane ${p.name}`} open={keep.open} setOpen={keep.setOpen} /></div></td>
                   <td><div className="grid gap-inline"><span className="chips flex flex-wrap gap-inline">{p.paths.map((x) => <code key={x}>{x}</code>)}</span>
                     {p.unless.length ? <Hint>{`Less ${p.unless.join(", ")}`}</Hint> : null}<ValueFrom from={p.from.paths} /></div></td>
-                  <td data-whose=""><div className="grid gap-inline"><Row className="fp-who-l gap-inline">
-                    {w.people.map((x) => <Who key={x} name={x} mark />)}{w.agent ? <Who name={w.agent} kind="agent" mark /> : null}
-                    <Hint as="span">{w.says}</Hint></Row><ValueFrom from={p.from.needs} /></div></td>
+                  <td data-whose=""><div className="grid gap-inline"><WhoLine w={w} /><ValueFrom from={p.from.needs} /></div></td>
                   <td data-deploy=""><div className="grid gap-inline"><span>{p.deploy ? `${p.deploy}${p.environment ? `, env=${p.environment}` : ""}` : "every deploy of its repository"}</span>
                     <ValueFrom from={p.from.deploy} /></div></td>
                   <td data-live=""><span>{p.live.length ? p.live.map(live).join(", ") : "-"}</span></td>
@@ -262,10 +259,7 @@ function WhoseShip({ d }: { d: Ships }) {
           const w = c.ship === "alone" ? { says: "ships alone", people: [] as string[], agent: null } : whoOf(c.ship);
           return (
             <div key={c.key} className="fp-who grid min-w-0 gap-px" data-class={c.key}>
-              <Row className="fp-who-l gap-inline">
-                {w.people.map((x) => <Who key={x} name={x} mark />)}{w.agent ? <Who name={w.agent} kind="agent" mark /> : null}
-                <Hint as="span">{`${klassName(c)}: ${w.says}`}</Hint>
-              </Row>
+              <WhoLine w={w} says={`${klassName(c)}: ${w.says}`} />
               <ValueFrom from={c.from} />
             </div>
           );

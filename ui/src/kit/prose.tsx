@@ -4,6 +4,7 @@
 // and an agent's instructions.
 import * as React from "react";
 import { Table } from "./parts";
+import { OutLink } from "./link";
 
 const PROSE = "prose grid min-w-0 max-w-reading gap-stack [overflow-wrap:anywhere] [&>*]:m-0 [&_h2]:text-heading [&_h3]:text-subheading [&_h4]:font-text "
   + "[&_h4]:text-body [&_h4]:font-semibold [&_ul]:grid [&_ul]:gap-inline [&_ul]:pl-card [&_ol]:grid [&_ol]:gap-inline [&_ol]:pl-card "
@@ -17,7 +18,7 @@ function inline(text: string): React.ReactNode[] {
     if (part.startsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
     const link = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
     if (link) {
-      return /^https?:\/\//.test(link[2]) ? <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>
+      return /^https?:\/\//.test(link[2]) ? <OutLink key={i} href={link[2]}>{link[1]}</OutLink>
         : <span key={i} title={link[2]}>{link[1]}</span>;
     }
     return <React.Fragment key={i}>{part}</React.Fragment>;

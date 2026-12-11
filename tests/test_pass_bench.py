@@ -67,6 +67,15 @@ def test_the_same_seed_makes_the_same_ledger_and_its_chain_verifies(made, tmp_pa
     assert chain.verify(SQLiteLedger(tmp_path / "ledger.db").chain()) == []
 
 
+def holds_its_steps(got: dict) -> None:
+    """The pass's seconds hold its steps: each step and the pass are rounded to the millisecond, a step with a pause
+    taken out of it twice (`without_collections`), so the steps' sum can pass the pass by that and by no more. Held to
+    1% of a 0.27 s pass with 18 steps, it went red on main 4 times, from that rounding and from pauses outside the pass
+    counted in `gc` (STK-5232)."""
+    steps = got["steps"]
+    assert got["seconds"] >= sum(steps.values()) - 0.001 * (len(steps) + 1), got
+
+
 def test_a_run_is_the_pass_s_own_record(made):
     pb = bench()
     p = pb.child(["run", str(made)], SRC)
@@ -75,7 +84,7 @@ def test_a_run_is_the_pass_s_own_record(made):
     assert got["read"] == got["recorded"] == len(json.loads((made / "minute.json").read_text()))
     assert got["checks"] == 2                           # the two changes pushed to in the minute, judged again
     assert {"record", "dispatch", "health", "merge-check"} <= set(got["steps"])
-    assert got["seconds"] >= sum(got["steps"].values()) * 0.99
+    holds_its_steps(got)
 
 
 def test_a_step_made_slower_fails_the_check_and_is_named(made, tmp_path):
@@ -138,15 +147,22 @@ def test_a_collection_is_taken_out_of_the_step_it_landed_in():
     paused = pb.Collections()
     paused.paused("stop", {"generation": 2})            # a collection that began before it opened: not counted
     assert paused.by == {}
-    paused.paused("start", {"generation": 2})           # before the pass made its Steps
+    paused.paused("start", {"generation": 2})           # before the pass made its Steps: outside its seconds
     paused.paused("stop", {"generation": 2})
-    paused.steps = type("Steps", (), {"name": "dispatch"})()
+    assert paused.by == {}
+    paused.steps = type("Steps", (), {"name": "start"})()
     paused.paused("start", {"generation": 2})
     paused.paused("stop", {"generation": 2})
-    assert set(paused.by) == {"start", "dispatch"}
-    by = {"dispatch": 0.6, "end": 0.1}                   # one in `dispatch`, one in the pass's end, which no step shows
-    steps = pb.without_collections({"dispatch": 0.87, "record": 2.0, "tiny": 0.001}, by)
-    assert steps == {"dispatch": 0.27, "record": 2.0, "tiny": 0.001, "gc": 0.7}
+    paused.steps.name = "dispatch"
+    paused.paused("start", {"generation": 2})
+    paused.paused("stop", {"generation": 2})
+    paused.steps.name = "end"                           # the pass's end: its seconds are taken, so outside them too
+    paused.paused("start", {"generation": 2})
+    paused.paused("stop", {"generation": 2})
+    assert set(paused.by) == {"start", "dispatch"}      # STK-5232: counted, they put the steps over the pass on main
+    by = {"dispatch": 0.6, "start": 0.1}
+    steps = pb.without_collections({"dispatch": 0.87, "start": 0.15, "record": 2.0, "tiny": 0.001}, by)
+    assert steps == {"dispatch": 0.27, "start": 0.05, "record": 2.0, "tiny": 0.001, "gc": 0.7}
     assert pb.without_collections({"dispatch": 0.2}, {"dispatch": 0.5}) == {"dispatch": 0.0, "gc": 0.5}
     assert pb.without_collections({"record": 1.0}, {}) == {"record": 1.0}
 
@@ -157,4 +173,4 @@ def test_a_run_shows_its_collections_as_a_step(made):
     assert p.returncode == 0, p.stderr[-3000:]
     got = json.loads(p.stdout.strip().splitlines()[-1])
     assert got["steps"].get("gc", 0.0) >= 0.0
-    assert got["seconds"] >= sum(got["steps"].values()) * 0.99
+    holds_its_steps(got)

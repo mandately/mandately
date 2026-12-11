@@ -44,7 +44,8 @@ The doctor's hand (STK-4543): the agent of a role that may `heal` (core.roles MA
 a finding that went on, sorts it through the `heal` tool (core.tools), which calls `sort`, never the board itself:
 - `wait`: a real wait, recorded in the issue's `waits_on` mark, so the finding clears on a later pass. A wait on a day
   (one its words name, ISO or in prose, with no person and no open issue) is recorded with the day first, YYYY-MM-DD,
-  which core.waits reads as the day (`_dated`, STK-5060).
+  which core.waits reads as the day (`_dated`, STK-5060). It names what ends it, as core.health `stale_waits` reads a
+  wait: an issue by its key (its merge or its ask), a day still to come, or a person or agent of people.yml (`_wait`).
 - `upkeep`: one act its row lets a role do by hand (`by_hand`: the row's `by_hand`, else its own `then`), on the
   finding's subject as a heal does it (ACTIONS), or `wake <role>`, a role of the register told what the doctor says,
   on the finding's issue, else on the control issue (a finding about an agent, `idle_with_work`).
@@ -52,13 +53,29 @@ a finding that went on, sorts it through the `heal` tool (core.tools), which cal
   lifted by hand.
 - `person` and `defect`: what a person must do, or the escape triage's class (`one-off`, `repeated` with two real
   instances, `design`): its people read it in the next digest (`people_at` now), with the doctor's words.
+A row's `clears_by` names which of `wait` and its acts clear its kind (`_clears`, STK-5255): any other is refused,
+naming those that do; a row without one refuses none, and one whose `clears_by` is empty takes none, as nothing done by
+hand clears its kind (STK-5364); `person` and `defect` are always taken. An act that changes nothing (`Nothing`: it
+had nothing to do, or the board cannot make its write) is refused too, naming the sorts that clear it, never recorded
+as a fix by hand (STK-5364: on 2026-12-10 `look again` on STK-5027's `late` finding dropped nothing and was recorded
+as a fix). Its acts by hand are
+only those (`by_hand`), so its wake offers none the tool refuses (STK-5340). The tool sorts the finding the wake names
+(its id, which the agent gives as `finding`), else the one the role's last wake on the issue was about (`to_sort`): one
+that cleared or is not escalated now is refused saying so, never swapped for another left on the issue. The wake says what
+raised the finding (`raised`): the refusal's own words, a late work's limit, what holds a close. A role woken that
+records no sort in UNSORTED is woken once more (`unsorted`, core.reactions `_escalated`), and the digest says its wakes
+went unsorted (core.notify `_digest_line`). STK-5241's record of 2026-12-08 held 23 doctor wakes: 5 got no sort, 2 a
+sort that could not clear them, and 11 a wait whose words nothing ended. The control plane had no doctor to port from.
 Each sort is recorded on the finding row (SORTED, `escalated.sorted`); the finding stays `escalated` until a pass finds
-it no more, so a fix by hand that did not hold still reaches the digest. A `wait` or an `upkeep` is a fix by hand, and
-is also recorded as a heal on the finding's spell (HEALING, `hand` in its data, as `healed` records a rule's heal), so
-core.repeats reads it as it reads every heal: a spell it cleared is a heal working, and the same fix of one kind by hand
-again and again is the `hand_fixes` source of lifecycle.yml `repeats`, which files a request for a heals.yml row
-(STK-5011; the count of two fixes by one act that said to propose a row, ported from here, is that source's row). New:
-the control plane had no agent for its findings (its hygiene script fixed by rule or told a person).
+it no more, so a fix by hand that did not hold still reaches the digest. A sort whose words name a part after `->`, as
+an escape line does (core.repeats `escape_class`), records it as the finding's class (CLASS), and a `defect` that names
+none is refused (STK-5238). A `wait` or an `upkeep` is a fix by hand, and is also recorded as a heal on the finding's
+spell (HEALING, `hand` in its data, as `healed` records a rule's heal, with its class), so core.repeats counts it as a
+time its class came back: only a heals.yml row's heal is a heal working. A `wait` on a day, a person of people.yml or
+open work other than the finding's own is a real wait (`real_wait`, REAL), which core.repeats leaves out. Before
+STK-5238 a spell fixed by hand counted as a heal working, and the same fix of one kind by hand again and again filed a
+request for a heals.yml row (STK-5011). New: the control plane had no agent for its findings (its hygiene script fixed
+by rule or told a person).
 
 The actions, each general, each on the finding's subject as the ledger holds it (an issue, an ask, a step or a
 change), each giving what it did in a sentence a person reads. One that has nothing to do, or that this board cannot
@@ -80,12 +97,17 @@ refused raises Failed, and the next pass tries again with nothing recorded (core
   Conductor on it, naming the days.
 - close ask: an ask that closed whose own issue is still open has that issue closed (core.inboxes closes it as the ask
   closes; this is the one it missed): the finding's ask, or the ask its facts name when it is about the ask's own
-  issue (core.health `ask_issues`).
+  issue (core.health `ask_issues`). An open ask whose reason ended (core.health `stale_asks`) is ended by rule, never
+  with a person's word (`_ended`): a note saying why on its issue, then the ask closed as `moved`, a departure's `ship`
+  ask as the departure ends one with nothing left to ship (STK-5252). The control plane ended a timeout ask whose rule
+  no longer held so, with a note on its issue (cp/steps/timeouts.py:736-779 `expire_asks`).
 - cancel step: a person's step still open is moved to the board's cancelled status: the finding says its reason ended.
 - look again: the marks a read keeps (the finding's facts' `marks`, else the board read of its issue, core.watch
   READ) dropped, so the next pass reads it again.
 - rerun check: the box check of the finding's change runs again at its head, through the Minter's own recheck mark
   (core.minter AGAIN), once per head.
+- drop above: the issues of its own lineage taken out of the finding's issue's `after` (core.health `stuck`, core.waits
+  `lineage`): that work stays open while it is, so that part held nothing (core.waits `on_itself`). The rest stays.
 - put back: host-session work a session took and left (core.health `unclear`) put back as host work nobody took
   (core.needs_you PUT_BACK, a ledger record): it is on the owner's Inbox to take again (core.needs_you `hosts`) until a
   session's take note or a move to the start state takes it, and no longer unclear. Host work with no mover goes to its
@@ -149,6 +171,7 @@ from mandately.core import agents as core_agents
 from mandately.core import waits as core_waits
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.policy import HealCommand, PolicySet, Reaction, reads_only
 from mandately.core.roles import MANDATELY, Role
@@ -156,6 +179,7 @@ from mandately.core.roles import MANDATELY, Role
 HEALING, VERIFYING = f"{metrics.FINDINGS}healing", f"{metrics.FINDINGS}verifying"   # the rules of a finding's moves
 UNHEALED, ESCALATED = f"{metrics.FINDINGS}unhealed", f"{metrics.FINDINGS}escalated"
 PASSED_ON = f"{metrics.FINDINGS}passed_on"      # a role of `escalate` woken about it (`passed_on`)
+WOKE = "woke"                                   # a PASSED_ON record's data: the role it woke (`to_sort`, STK-5340)
 RUN, RAN = f"{metrics.FINDINGS}run", f"{metrics.FINDINGS}ran"     # a command's ask and run, and its end, recorded
 ASKED = "asked"                         # a finding row's data: the ask of a `run` that waits, {issue, ask, command,
 #                                         words}, the issue filed for the ask alone
@@ -165,15 +189,24 @@ QUEUED = "queued"                       # a finding row's data: the command a `r
 PLAIN = doctor.PLAIN                    # what `{subject}` leaves off a finding's subject: the issue, change or name
 SORTED = f"{metrics.FINDINGS}sorted"            # a role it went to sorted it by hand (`sort`, STK-4543)
 SORTS = ("wait", "upkeep", "person", "defect")
-HAND = ("clear wait", "after own", "set date", "close ask", "look again", "rerun check")   # and `wake <role>`
+HAND = ("clear wait", "after own", "set date", "close ask", "look again", "rerun check", "drop above")   # `wake <role>`
 HELD = ("paused", "on_hold")                    # a hold a person set (core.reactions HOLDS): never lifted by hand
 ESCAPES = ("one-off", "repeated", "design")     # the escape triage's classes (a defect's `says` opens with one)
 HAND_FIX = "hand"                               # a heal's data: what a role did by hand (`hand`), its act or its sort
+CLASS = "class"                                 # a sort's data: the class it names, `<path>[: <key>]` (core.repeats)
+REAL = "real"                                   # a fix by hand's data: what a `wait` waits on, when it is a real one
+UNSORTED = timedelta(minutes=60)                # a role woken on a finding that recorded no sort by then is woken once
+#                                                 more, and the digest says its wakes went unsorted (`unsorted`)
 BOT = Actor(MANDATELY, "Mandately", "bot")
 
 
 class Failed(Exception):
     """A write the board refused: said in the pass's result and tried again on the next pass, with nothing recorded."""
+
+
+class Nothing(str):
+    """What an act says when it changed nothing: it had nothing to do, or this board cannot make its write. A heals.yml
+    row's heal counts it as its heal (the module doc); the doctor's hand is refused it (`sort`, STK-5364)."""
 
 
 def due(row: Row, now: datetime) -> bool:
@@ -190,9 +223,8 @@ def waits(row: Row) -> str:
     is read once the run ended and the pass finds it again."""
     if (row.data.get(ASKED) or {}).get("ask"):
         return "its ask is not answered yet"
-    if row.data.get("run_on"):                  # core.health RUN_ON: kept through a run on its work
-        return "a run goes on its work"
-    return "the stack has not run its command yet" if row.data.get(QUEUED) else ""
+    return "a run goes on its work" if row.data.get("run_on") else \
+        "the stack has not run its command yet" if row.data.get(QUEUED) else ""     # RUN_ON: core.health
 
 
 def work_of(subject: Row | None, ledger: Ledger) -> Row | None:
@@ -203,9 +235,8 @@ def work_of(subject: Row | None, ledger: Ledger) -> Row | None:
     key = metrics.run_issue(subject) if subject.kind == "run" else \
         str(subject.data.get("child") or "") or (subject.refs[0].removeprefix("board:") if subject.refs else "") \
         if subject.kind == "ask" else str(subject.data.get("issue") or "") if subject.kind == "land" else None
-    if key is None:
-        return subject if subject.id.startswith("board:") else None
-    return ledger.get(f"board:{key.upper()}") if key else None
+    return (subject if subject.id.startswith("board:") else None) if key is None else \
+        ledger.get(f"board:{key.upper()}") if key else None
 
 
 def said(r: Reaction, f) -> str:
@@ -221,10 +252,9 @@ def said(r: Reaction, f) -> str:
         return plain
     lacks = list(dict.fromkeys(n for _, n, _, _ in string.Formatter().parse(r.text)
                                if n is not None and n not in names))
-    if lacks:                                   # a row kept before its kind gave the fact: core.health `keep` keeps it
-        return plain + f" The watch has not kept its {checks._and(f'`{n}`' for n in lacks)} on this finding yet, so " \
-            "this wake cannot name it; the watch keeps it while it finds this."
-    return r.text.format_map(names)
+    return plain + f" The watch has not kept its {and_list(f'`{n}`' for n in lacks)} on this finding yet, so " \
+        "this wake cannot name it; the watch keeps it while it finds this." if lacks else r.text.format_map(names)
+    # `lacks`: a row kept before its kind gave the fact, which core.health `keep` keeps
 
 
 def healed(r: Reaction, f, event: str, did: str, data: dict, now: datetime, ledger: Ledger) -> None:
@@ -233,7 +263,7 @@ def healed(r: Reaction, f, event: str, did: str, data: dict, now: datetime, ledg
     row, was = f.row, f.row.state
     row.state, row.updated = "healing", now
     ledger.record(Transition(row.id, now, "healing", BOT.id, BOT.type, from_state=was, event=event, verdict="record",
-                             rule=HEALING, reason=did, data=data))
+                             rule=HEALING, reason=str(did), data=data))
     at = now + timedelta(minutes=r.verify_min)
     row.state = "verifying"
     tries = {**(row.data.get("tries") or {}), r.name: int((row.data.get("tries") or {}).get(r.name) or 0) + 1}
@@ -302,13 +332,13 @@ def escalate(row: Row, to: Sequence[str], verify_min: float, why: str, policy: P
                              "verify_min": verify_min, "people_at": None if roles or not rights else now.isoformat()}
     ledger.put(row)
     goes = [*(f"the {g} role" for g in roles), *(f"the people who hold `{g}`" for g in rights)]
-    said = (f"{why}. It goes to " + checks._and(goes) + (", in that order" if roles and rights else "")
+    said = (f"{why}. It goes to " + and_list(goes) + (", in that order" if roles and rights else "")
             if goes else f"{why}. Its row names nobody it goes to, so it stays on `mand health`")
     if left:
-        said += f". Your register has no role {checks._and(f'`{e}`' for e in left)} an agent acts as, so " + \
+        said += f". Your register has no role {and_list(f'`{e}`' for e in left)} an agent acts as, so " + \
             ("it is" if len(left) == 1 else "they are") + " passed by"
     if absent:
-        said += f". No agent on your board acts as {checks._and(f'`{e}`' for e in absent)}, so " + \
+        said += f". No agent on your board acts as {and_list(f'`{e}`' for e in absent)}, so " + \
             ("it is" if len(absent) == 1 else "they are") + " passed by"
     ledger.record(Transition(row.id, now, "escalated", BOT.id, BOT.type, from_state=was,
                              event=event or f"{row.id}@{row.data.get('since')}#escalated", verdict="record",
@@ -330,16 +360,31 @@ def _on_board(name: str, register: list[Role] | None, policy: PolicySet, board) 
 
 def passed_on(r: Reaction, f, event: str, did: str, data: dict, now: datetime, ledger: Ledger) -> None:
     """Record the wake of role `r.wake` about escalated finding fact `f` (`did`, what it did); once every role it goes
-    to was woken, its people read it from the row's `verify_min` on (`people_at`)."""
+    to was woken, its people read it from the row's `verify_min` on (`people_at`). A wake again because the first went
+    unsorted (`unsorted`) is kept as such, and its people read it from now at the latest."""
     row = f.row
     e = dict(row.data.get("escalated") or {})
     e["woke"] = [*dict.fromkeys([*(e.get("woke") or ()), r.wake])]
+    e["woke_at"] = {r.wake: now.isoformat(), **(e.get("woke_at") or {})}    # its first wake: `unsorted` counts from it
     if e.get("rights") and set(e.get("roles") or ()) <= set(e["woke"]) and not e.get("people_at"):
         e["people_at"] = (now + timedelta(minutes=float(e.get("verify_min") or 0))).isoformat()
+    if f.data.get("unsorted"):                  # woken again with no sort: its people read it now, and that it went so
+        e["unsorted"] = [*dict.fromkeys([*(e.get("unsorted") or ()), r.wake])]
+        e["people_at"] = min(e.get("people_at") or now.isoformat(), now.isoformat()) if e.get("rights") else None
     row.data["escalated"], row.updated = e, now
     ledger.put(row)
     ledger.record(Transition(row.id, now, row.state, BOT.id, BOT.type, from_state=row.state, event=event,
-                             verdict="record", rule=PASSED_ON, reason=did, data=data))
+                             verdict="record", rule=PASSED_ON, reason=did, data={**data, WOKE: r.wake}))
+
+
+def unsorted(row: Row, role: str) -> datetime | None:
+    """When role `role`, woken on escalated finding row `row`, is woken once more because no sort was recorded on it
+    since its first wake (UNSORTED, the module doc): its first wake and UNSORTED on; None once one was, or none woke
+    it."""
+    e = row.data.get("escalated") or {}
+    woke = (e.get("woke_at") or {}).get(role)
+    return None if not woke or any(str(s.get("at") or "") >= woke for s in e.get("sorted") or ()) else \
+        datetime.fromisoformat(woke) + UNSORTED
 
 
 def people_at(row: Row) -> datetime | None:
@@ -360,29 +405,58 @@ def passed(f, x) -> str:
 
 def _stood(row: Row, ledger: Ledger, now: datetime) -> str:
     """How long finding row `row`'s spell has stood against its kind's normal time (core.repeats `stood`)."""
-    from mandately.core import health, repeats      # both read this module
-    cause = next((str(t.data.get(health.CAUSE) or "") for t in sorted(ledger.transitions(row.id), key=lambda t: t.at,
-                                                                        reverse=True) if t.rule == health.SEEN), "")
-    return repeats.stood(str(row.data.get("kind") or ""), cause, datetime.fromisoformat(str(row.data["since"])), now,
-                         ledger)
+    from mandately.core import repeats              # it reads this module
+    return repeats.stood(str(row.data.get("kind") or ""), _cause(row, ledger),
+                         datetime.fromisoformat(str(row.data["since"])), now, ledger)
+
+
+def _cause(row: Row, ledger: Ledger) -> str:
+    """The cause finding row `row`'s spell's `seen` transition kept (core.health CAUSE), or "" for none."""
+    from mandately.core import health               # it reads this module
+    return next((str(t.data.get(health.CAUSE) or "") for t in sorted(ledger.transitions(row.id), key=lambda t: t.at,
+                                                                     reverse=True) if t.rule == health.SEEN), "")
+
+
+def raised(row: Row, ledger: Ledger) -> str:
+    """What raised finding row `row`'s spell, as the wake of a role it goes to says it (STK-5255): the words of the
+    refusal whose rule is its cause (`refused`), else that cause (a late work's state and limit), and what holds its
+    work's close (the facts' `holds`, of `machine_held` and `finished_open`); "" when none is kept. STK-4436's
+    `refused` reached the doctor without the refusal's words, so it could not see Mandately had refused its own post."""
+    cause, subject = _cause(row, ledger), str(row.data.get("subject") or "")
+    refusal = next((t.reason for t in sorted(ledger.transitions(subject), key=lambda t: t.at, reverse=True)
+                    if t.verdict == "refuse" and t.rule.split("@", 1)[0] == cause and t.reason), "") \
+        if cause and subject else ""
+    holds = str((row.data.get("facts") or {}).get("holds") or "").strip()
+    said = f"`{cause}` refused it: {refusal.strip().rstrip('.')}." if refusal else f"{cause}." if cause else ""
+    return " ".join(w for w in (said, holds) if w)
 
 
 def said_on(r: Reaction, f, x=None) -> str:
     """What the wake of a role a finding goes to says (`finding.escalated`): the finding, its heals and since when, how
-    long it has stood against its normal time, what is asked of the role, and what its row lets it do by hand. `x`,
-    the pass: without it, the first sentences alone."""
+    long it has stood against its normal time, what raised it (`raised`), what is asked of the role, the finding's id
+    the `heal` tool takes in `finding` (`to_sort`), and what its row lets it do by hand that clears it (`by_hand`) and
+    what clears it. `x`, the pass: without it, the first sentences alone."""
     d = f.row.data
     tried = int(d.get("attempts") or 0)
     heals_said = f"{_heals(tried)} did not hold, the last `{d.get('heal')}`" if tried else "no rule fixes it"
-    said = (f"The watch finds {f.data['finding']} on {(f.data['subject'] or 'the system').removeprefix('board:')} "
-            f"since {_at(str(d.get('since') or ''))}, and {heals_said}.")
+    said = (f"No sort was recorded on it since your wake at {_at(f.data['unsorted'])}, so you are woken once more. "
+            if f.data.get("unsorted") else "")
+    said += (f"The watch finds {f.data['finding']} on {(f.data['subject'] or 'the system').removeprefix('board:')} "
+             f"since {_at(str(d.get('since') or ''))}, and {heals_said}.")
     if x is not None and d.get("since"):
         said += f" It has stood {_stood(f.row, x.ledger, x.now)}."
+    if x is not None and (cause := raised(f.row, x.ledger)):
+        said += f" What raised it: {cause}"
     said += " Sort it within your rights: record a real wait, do the upkeep, or say on it what needs a person."
     if x is not None:
-        acts = by_hand(next((h for h in x.policy.heals if h.name == r.of_heal), None))
-        said += (f" By hand, its row lets you {checks._and(f'`{a}`' for a in acts)}." if acts else
-                 " Its row lets you do nothing by hand: sort it `wait`, `person` or `defect`.")
+        row = next((h for h in x.policy.heals if h.name == r.of_heal), None)
+        acts = by_hand(row)
+        said += f" Name it in the `heal` tool's `finding`: `{f.row.id}`."
+        said += (f" By hand, its row lets you {and_list(f'`{a}`' for a in acts)}." if acts else
+                 " Its row lets you do nothing by hand: sort it " +
+                 ("`wait`, `person` or `defect`." if _takes("wait", row) else "`person` or `defect`."))
+        if row is not None and row.clears_by:
+            said += f" What clears it: {and_list(f'`{a}`' for a in row.clears_by)}; else `person` or `defect`."
     return said
 
 
@@ -402,42 +476,37 @@ def _issue(f) -> str:
     return row.id.removeprefix("board:") if row is not None else ""
 
 
-def _marks(policy: PolicySet) -> dict[str, str]:
-    return policy.playbooks.waits if policy.playbooks else WAIT_MARKS
-
-
 def _md(f) -> dict:
     return (f.data["issue"].data.get("metadata") if f.data.get("issue") is not None else None) or {}
 
 
 def _none(f) -> str:
-    return f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no issue, so nothing is changed."
+    return Nothing(f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no issue, so nothing is "
+                   "changed.")
+
+
+def _write(x, key: str, what: str, write):
+    """Make the board's write `write()` on issue `key`: what it returned, else why it could not, as this board cannot
+    `what`. A write the board refused raises Failed."""
+    if not offers(x.board, "issues"):
+        return f"this board cannot {what}"
+    try:
+        return write()
+    except NotImplementedError:
+        return f"this board cannot {what}"
+    except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
+        raise Failed(f"{key}: {err}") from err
 
 
 def _set(f, x, values: dict[str, str]) -> str | None:
     """Set board metadata on the finding's issue: None when it did, else why it could not."""
-    if not offers(x.board, "issues"):
-        return "this board cannot set an issue's metadata"
-    try:
-        x.board.set_metadata(_issue(f), values)
-    except NotImplementedError:
-        return "this board cannot set an issue's metadata"
-    except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-        raise Failed(f"{_issue(f)}: {err}") from err
-    return None
+    return _write(x, _issue(f), "set an issue's metadata", lambda: x.board.set_metadata(_issue(f), values))
 
 
 def _close(f, x, key: str, status: str | None = None) -> str | bool:
     """Close issue `key` on the board, at `status` or its first done status: True when it moved, False when it was
     done or cancelled already, else why it could not."""
-    if not offers(x.board, "issues"):
-        return "this board cannot close an issue"
-    try:
-        return bool(x.board.close_issue(key, status))
-    except NotImplementedError:
-        return "this board cannot close an issue"
-    except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
-        raise Failed(f"{key}: {err}") from err
+    return _write(x, key, "close an issue", lambda: bool(x.board.close_issue(key, status)))
 
 
 def clear_wait(f, x) -> str:
@@ -445,25 +514,25 @@ def clear_wait(f, x) -> str:
     if not issue:
         return _none(f)
     name = str(f.data["facts"].get("mark") or "waits_on")
-    key = _marks(x.policy).get(name, _marks(x.policy)["waits_on"])
+    key = core_waits._marks(x.policy).get(name, core_waits._marks(x.policy)["waits_on"])
     words = str(_md(f).get(key) or "").strip()
     if not words:
-        return f"{issue} has no `{key}` mark, so there is no wait to clear."
+        return Nothing(f"{issue} has no `{key}` mark, so there is no wait to clear.")
     why = _set(f, x, {key: ""})
-    return f"{issue}'s `{key}` mark stays, as {why}." if why else f"Took {issue}'s `{key}` mark off: {words}"
+    return Nothing(f"{issue}'s `{key}` mark stays, as {why}.") if why else f"Took {issue}'s `{key}` mark off: {words}"
 
 
 def after_own(f, x) -> str:
     issue = _issue(f)
     if not issue:
         return _none(f)
-    marks = _marks(x.policy)
+    marks = core_waits._marks(x.policy)
     key, after_key = marks["waits_on"], marks["after"]
     words = str(_md(f).get(key) or "")
     own = [k for k in dict.fromkeys(checks.ISSUE.findall(words)) if (r := x.ledger.get(f"board:{k}")) is not None
            and f"board:{issue}" in engine.lineage(r.id, r.data.get("parent"), x.ledger)[1:]]
     if not own:
-        return f"{issue}'s `{key}` mark names none of its own items, so nothing is moved."
+        return Nothing(f"{issue}'s `{key}` mark names none of its own items, so nothing is moved.")
     rest = words
     for k in own:
         rest = rest.replace(k, "")
@@ -473,7 +542,7 @@ def after_own(f, x) -> str:
     if not other:
         values[key] = ""
     why = _set(f, x, values)
-    return f"{issue}'s marks stay, as {why}." if why else \
+    return Nothing(f"{issue}'s marks stay, as {why}.") if why else \
         f"Made {', '.join(own)}, named in {issue}'s `{key}` mark, its `{after_key}`" + \
         (", and took the mark off." if not other else "; the mark names more, so it stays.")
 
@@ -482,12 +551,12 @@ def set_date(f, x) -> str:
     issue = _issue(f)
     if not issue:
         return _none(f)
-    marks, row, today = _marks(x.policy), f.data["issue"], x.now.date().isoformat()
+    marks, row, today = core_waits._marks(x.policy), f.data["issue"], x.now.date().isoformat()
     after_key, until_key, on_key = marks["after"], marks["until"], marks["waits_on"]
     dates, values, said = checks.dates_of(row, x.policy), {}, []
     days, words = core_waits.dated(row, x.policy, x.ledger, today), core_waits.person_words(row, x.policy)
     if not dates and not days:
-        return f"{issue}'s `{after_key}` names no date, so nothing is moved."
+        return Nothing(f"{issue}'s `{after_key}` names no date, so nothing is moved.")
     if dates:
         day = max(dates)
         now = checks.DAY.findall(str(_md(f).get(until_key) or row.data.get("start_date") or ""))[:1]
@@ -502,10 +571,10 @@ def set_date(f, x) -> str:
         said.append(f"Opened {issue}'s `{on_key}` mark with the day it names, {days[0]}: it waits for that day.")
     elif days:
         said.append(f"{issue}'s `{on_key}` mark names " + (
-            f"{checks._and(who)} beside {days[0]}. It stays as it is, as it may wait on them." if len(days) == 1 else
-            f"{len(days)} days still to come, {checks._and(days)}. It stays as it is, as Mandately picks no day."))
+            f"{and_list(who)} beside {days[0]}. It stays as it is, as it may wait on them." if len(days) == 1 else
+            f"{len(days)} days still to come, {and_list(days)}. It stays as it is, as Mandately picks no day."))
     why = _set(f, x, values) if values else None
-    return f"{issue}'s marks stay, as {why}." if why else " ".join(said)
+    return Nothing(f"{issue}'s marks stay, as {why}.") if why else " ".join(said) if values else Nothing(" ".join(said))
 
 
 def close_ask(f, x) -> str:
@@ -513,17 +582,42 @@ def close_ask(f, x) -> str:
     if (a is None or a.kind != "ask") and f.data["facts"].get("ask_row"):   # an ask's own issue (`ask_issues`)
         a = x.ledger.get(str(f.data["facts"]["ask_row"]))
     if a is None or a.kind != "ask":
-        return f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no ask, so no issue is closed."
+        return Nothing(f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no ask, so no issue is "
+                       "closed.")
     child = str(a.data.get("child") or "").upper()
+    if a.closed is None and f.data["finding"] == "stale_asks" and f.data["facts"].get("why"):    # its reason ended
+        return _ended(a, str(f.data["facts"]["why"]), f, x)
     if a.closed is None:
-        return f"The ask is still open, so {child or 'its issue'} stays open."
+        return Nothing(f"The ask is still open, so {child or 'its issue'} stays open.")
     if not child:
-        return "The ask has no issue of its own, so none is closed."
+        return Nothing("The ask has no issue of its own, so none is closed.")
     moved = _close(f, x, child)
-    if isinstance(moved, str):
-        return f"{child} stays open, as {moved}."
-    return f"Closed {child}, the issue of an ask that is `{a.state}`." if moved else \
-        f"{child} was done or cancelled on the board already."
+    return Nothing(f"{child} stays open, as {moved}.") if isinstance(moved, str) else \
+        f"Closed {child}, the issue of an ask that is `{a.state}`." if moved else \
+        Nothing(f"{child} was done or cancelled on the board already.")
+
+
+def _ended(a: Row, why: str, f, x) -> str:
+    """End the open ask `a` whose reason ended (`why`, core.health `stale_asks`) by rule, never with a person's word:
+    one note saying why on its own issue, else the issue it is about, then the ask closed as `moved` (core.asks
+    `moot`), whose issue core.inboxes closes in the same pass. A departure's `ship` ask ends as the departure ends one
+    with nothing left to ship (core.shipper `depart`): its train issues get their line (`_end_tickets`) in place of the
+    note, and an ask of the same trains that waits for its release candidates' pass ends with it (`_end_ask`), so
+    their records end too. A note the board refused is tried again on the next pass, with nothing closed."""
+    from mandately.core import shipper          # it reads core.reactions, which runs this module's rows
+    said = f"This ask needs no answer now: {why}. Mandately closed it by rule."
+    issues = dict(a.data.get("issues") or {}) if a.data.get("departure") else {}
+    if not issues:
+        on = str(a.data.get("child") or a.refs[0].removeprefix("board:")).upper()
+        _write(x, on, "comment", lambda: x.board.comment(on, said))     # a board that cannot comment closes it unsaid
+    asks.moot(a, f"{why}.", x.now, f"{a.id}#stale", x.ledger)
+    if issues:
+        line = f"{why[:1].upper()}{why[1:]}."
+        shipper._end_tickets({"issues": issues, "event": asks.raised_by(a), "kind": "departure"}, line, x.ledger)
+        for name, rec in shipper._pending_marks(x.ledger):
+            if rec.get("issues") and set(rec["issues"].values()) <= set(issues.values()):
+                shipper._end_ask(name, rec, line, x.now, x.ledger)
+    return f"Closed the ask on {a.refs[0].removeprefix('board:')} as moved: {why}."
 
 
 def cancel_step(f, x) -> str:
@@ -541,9 +635,8 @@ def cancel_step(f, x) -> str:
         return f"Your board has no cancelled status, so {key} stays open."
     moved = _close(f, x, key, status)
     why = str(f.data["facts"].get("why") or "what it was for ended")
-    if isinstance(moved, str):
-        return f"{key} stays open, as {moved}."
-    return f"Cancelled the step {key}: {why}." if moved else f"{key} was done or cancelled on the board already."
+    return f"{key} stays open, as {moved}." if isinstance(moved, str) else f"Cancelled the step {key}: {why}." \
+        if moved else f"{key} was done or cancelled on the board already."
 
 
 def look_again(f, x) -> str:
@@ -553,7 +646,7 @@ def look_again(f, x) -> str:
     for m in dropped:
         x.ledger.set_mark(m, None)
     return f"Dropped what Mandately kept of {', '.join(f'`{m}`' for m in dropped)}, so the next pass reads it again." \
-        if dropped else "Mandately keeps no read of it, so there is nothing to look up again."
+        if dropped else Nothing("Mandately keeps no read of it, so there is nothing to look up again.")
 
 
 def put_back(f, x) -> str:
@@ -563,9 +656,9 @@ def put_back(f, x) -> str:
         return _none(f)
     issue = _issue(f)
     if (row.data.get("route") or {}).get("kind") != "host":
-        return f"{issue} is no host-session work, so there is no take to put back."
+        return Nothing(f"{issue} is no host-session work, so there is no take to put back.")
     if not needs_you.taken(row.id, x.policy, x.ledger):
-        return f"Nobody took {issue}, so it is on the owner's Inbox already."
+        return Nothing(f"Nobody took {issue}, so it is on the owner's Inbox already.")
     x.ledger.record(Transition(row.id, x.now, row.state, BOT.id, BOT.type, from_state=row.state,
                                event=f"{row.id}@{needs_you.PUT_BACK}:{x.now.isoformat()}", verdict="record",
                                rule=needs_you.PUT_BACK, reason="The session that took it left it: it is host work "
@@ -573,15 +666,30 @@ def put_back(f, x) -> str:
     return f"Put {issue} back on the owner's Inbox as host work to take again: the session that took it left it."
 
 
+def drop_above(f, x) -> str:
+    issue = _issue(f)
+    if not issue:
+        return _none(f)
+    row, key = f.data["issue"], core_waits._marks(x.policy)["after"]
+    named, up = checks.ISSUE.findall(checks.after_of(row, x.policy).upper()), core_waits.lineage(row, x.ledger)
+    above = [k for k in dict.fromkeys(named) if k in up]
+    why = _set(f, x, {key: ", ".join([*dict.fromkeys(k for k in named if k not in above),
+                                      *checks.dates_of(row, x.policy)])}) if above else None
+    return Nothing(f"{issue}'s `{key}` names no work above it, so nothing is moved.") if not above else \
+        Nothing(f"{issue}'s `{key}` stays, as {why}.") if why else \
+        f"Took {and_list(above)} out of {issue}'s `{key}`: work above it stays open while it is, so it held nothing."
+
+
 def rerun_check(f, x) -> str:
     c = f.data.get("row")
     if c is None or c.kind != "land":
-        return f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no change, so no check runs again."
+        return Nothing(f"{(f.data['subject'] or f.data['finding']).removeprefix('board:')} is no change, so no check "
+                       "runs again.")
     ref, sha = c.id.removeprefix("git:"), str(c.data.get("head_sha") or "")
     if not sha:
-        return f"Mandately holds no head of {ref}, so no check runs again."
+        return Nothing(f"Mandately holds no head of {ref}, so no check runs again.")
     if json.loads(x.ledger.marks(minter.AGAIN).get(minter.AGAIN + ref) or "{}").get("sha") == sha:
-        return f"The box check of {ref} runs again at {sha[:7]} already, so it is not asked again."
+        return Nothing(f"The box check of {ref} runs again at {sha[:7]} already, so it is not asked again.")
     x.ledger.set_mark(minter.AGAIN + ref, json.dumps({"sha": sha, "fix": f"heal.{f.data['finding']}",
                                                       "at": x.now.isoformat()}))
     return f"Asked the box check of {ref} to run again at {sha[:7]}: the Minter's next pass runs it."
@@ -597,17 +705,18 @@ def give_work(f, x) -> str:
             dispatch._free(req, wait, f"heal.{f.data['finding']}: its work waits on no agent", x.now, x.ledger)
             freed.append(str(key))
     if freed:
-        words.append(f"Freed the place in progress of {checks._and(freed)}, whose work waits on no agent")
+        words.append(f"Freed the place in progress of {and_list(freed)}, whose work waits on no agent")
     if x.policy.selection:
         before = {r.id for r in x.ledger.rows(kind="request") if dispatch.holds_slot(r, x.ledger)}
         dispatch.admit(x.policy, x.ledger, x.now, x.levers)
         took = sorted(r.id.removeprefix("board:") for r in x.ledger.rows(kind="request")
                       if r.id not in before and dispatch.holds_slot(r, x.ledger))
         if took:
-            words.append(f"admitted {checks._and(took)}")
+            words.append(f"admitted {and_list(took)}")
     said = "; ".join(words) or "No place in progress was held by work that waits on no agent, and no request was " \
         "admitted"
-    return said[:1].upper() + said[1:] + ". This pass's dispatch gives out the items it can."
+    said = said[:1].upper() + said[1:] + ". This pass's dispatch gives out the items it can."
+    return said if words else Nothing(said)
 
 
 def guard(c: HealCommand, kind: str, policy: PolicySet) -> str | None:
@@ -617,9 +726,8 @@ def guard(c: HealCommand, kind: str, policy: PolicySet) -> str | None:
         return "it acts in production, which always asks"
     if c.cost:
         return f"it costs {c.cost} a run, and no cap a person set covers it"
-    if c.undo or (c.name, kind) in policy.heal_consents:
-        return None
-    return f"it cannot be undone, and no standing consent in heals.yml or people.yml names it on {kind}"
+    return None if c.undo or (c.name, kind) in policy.heal_consents else \
+        f"it cannot be undone, and no standing consent in heals.yml or people.yml names it on {kind}"
 
 
 def words_of(c: HealCommand, f) -> tuple[list[str], str]:
@@ -643,9 +751,8 @@ def _queued(c: HealCommand, words: list[str], f, x, by: str) -> str:
     ran = queue.heal(x.ledger, f.row.id, c.name, words, f.data["finding"], by, x.now)
     f.row.data[QUEUED] = {"command": c.name, "at": x.now.isoformat()}
     x.ledger.put(f.row)
-    if not ran:
-        return f"`{' '.join(words)}` waits for the stack to run it already."
-    return f"Asked Mandately's stack to run `{' '.join(words)}`: its scheduler runs it within a minute."
+    return f"Asked Mandately's stack to run `{' '.join(words)}`: its scheduler runs it within a minute." if ran else \
+        f"`{' '.join(words)}` waits for the stack to run it already."
 
 
 def run(f, x) -> str:
@@ -671,10 +778,10 @@ def run(f, x) -> str:
                 return _doctors_run(c, words, f, x, who, role, r.rows[0]["why"], r.name) \
                     or f"`{' '.join(words)}` waits for the stack to run it already."
             why = barred[0]
-    if c.grant_only:                            # never the stack's, never an ask: the team's own rules ask the person
-        return f"{c.name} runs only as the doctor under its grant, and " + \
-            (f"{barred[0]}, so nothing runs." if barred else f"no grant names it on {kind}, so nothing runs.")
-    return _ask(c, words, why, f, x)
+    # a grant_only command is never the stack's, never an ask: the team's own rules ask the person
+    return f"{c.name} runs only as the doctor under its grant, and " + (
+        f"{barred[0]}, so nothing runs." if barred else f"no grant names it on {kind}, so nothing runs.") \
+        if c.grant_only else _ask(c, words, why, f, x)
 
 
 def _ask(c: HealCommand, words: list[str], why: str, f, x) -> str:
@@ -797,7 +904,7 @@ def _answered(policy: PolicySet, row: Row, ledger: Ledger, now: datetime) -> int
 
 ACTIONS = {"clear wait": clear_wait, "after own": after_own, "set date": set_date, "close ask": close_ask,
            "cancel step": cancel_step, "look again": look_again, "rerun check": rerun_check, "give work": give_work,
-           "put back": put_back, "escalate": passed, "run": run}
+           "put back": put_back, "drop above": drop_above, "escalate": passed, "run": run}
 
 
 # --- the doctor's hand (the module doc, STK-4543) ---------------------------------------------------------------------
@@ -807,25 +914,76 @@ class Refusal(Exception):
 
 def by_hand(r: Reaction | None) -> tuple[str, ...]:
     """What a role a finding of heals.yml row `r` went to may do on it by hand: the row's `by_hand`, else its own
-    `then` when a role may do that by hand (never `cancel step` or `escalate`)."""
+    `then` when a role may do that by hand (never `cancel step` or `escalate`), each only when it clears the kind
+    (`_takes`). So the wake offers only an act the `heal` tool takes (STK-5340): a team's `ci_kick` row kept `by_hand:
+    [rerun check]` beside `clears_by: [run pr_reopen]`, and its wake offered `rerun check`, which the tool refused."""
     if r is None:
         return ()
     then = str(r.rows[0]["then"]) if r.rows else ""
-    return r.by_hand or ((then,) if then in HAND or then.startswith("wake ") else ())
+    return tuple(a for a in r.by_hand or ((then,) if then in HAND or then.startswith("wake ") else ()) if _takes(a, r))
 
 
-def escalated_on(issue: str, ledger: Ledger, kind: str | None = None, control: str | None = None) -> list[Row]:
-    """The open findings that went on (`escalated`) about issue `issue` (`work_of` their subject), of `kind` when one is
-    named; on the control issue `control`, also those about no issue, whose roles are woken there."""
+def about(issue: str, ledger: Ledger, control: str | None = None) -> list[Row]:
+    """The findings about issue `issue` (`work_of` their subject), those that cleared too; on the control issue
+    `control`, also those about no issue, whose roles are woken there."""
     out = []
-    for row in ledger.rows(kind="finding", open_only=True):
-        if row.closed is not None or row.state != "escalated" or (kind and row.data.get("kind") != kind):
-            continue
+    for row in ledger.rows(kind="finding"):
         subject = str(row.data.get("subject") or "")
         work = work_of(ledger.get(subject) if subject else None, ledger)
         if (work.id.removeprefix("board:") if work else control or "").upper() == issue.upper():
             out.append(row)
     return out
+
+
+def _up(row: Row) -> bool:
+    return row.closed is None and row.state == "escalated"
+
+
+def to_sort(issue: str, ledger: Ledger, named: str | None, role: str, control: str | None = None) -> Row:
+    """The finding a `heal` call of role `role` on issue `issue` sorts (STK-5340): the one `named` names, by its id or
+    its kind, as the wake names it (`said_on`); with none named, the one the role's last wake on the issue was about
+    (`_last_woken`), else the one that went on. Refusal when that one cleared or is not `escalated` now, saying so,
+    never another left on the issue in its place: on 2026-12-08 the doctor's `clear wait` for STK-5255's `stale_waits`,
+    which had cleared, was taken for its `refused` finding of 15:31, the one left, and refused as no act of that row.
+    Refusal too when none, or more than one, went on and none is named."""
+    named = " ".join(str(named or "").split())
+    rows = about(issue, ledger, control)
+    up = [r for r in rows if _up(r)]
+    if named:
+        mine = [r for r in rows if named in (r.id, r.data.get("kind"))]
+    elif len(up) > 1:
+        mine = up
+    else:
+        last = _last_woken(rows, ledger, role)
+        mine = [last] if last is not None else up
+    live = [r for r in mine if _up(r)]
+    if len(live) == 1:
+        return live[0]
+    ids = lambda rs: and_list(f"`{r.id}`" for r in rs)    # noqa: E731
+    if live:
+        raise Refusal(f"{issue} has {len(live)} findings that went on to a role" +
+                      (f" of kind `{named}`" if named else "") + f". Name one in `finding`: {ids(live)}.")
+    if not mine:
+        raise Refusal(f"{issue} has no finding that went on to a role" + (f" of kind `{named}`" if named else "") +
+                      (f". Name one in `finding`: {ids(up)}." if up else ". Nothing waits for you on it."))
+    gone = max(mine, key=lambda r: r.updated)
+    what = f"the `{gone.data.get('kind')}` finding on " \
+        f"{str(gone.data.get('subject') or 'the system').removeprefix('board:')}"
+    said = (f"{what} cleared at {_at(gone.closed.isoformat())}: the watch finds it no more, so nothing is left to sort "
+            "on it" if gone.closed is not None else
+            f"{what} is `{gone.state}` now, not escalated: a heal of its row acts on it first, and you are woken on it "
+            "again if that does not hold")
+    others = [r for r in up if r not in mine]
+    raise Refusal(said + (f". No other finding is sorted in its place: name one in `finding` to sort it, {ids(others)}."
+                          if others else ". End your run: nothing else on it waits for you."))
+
+
+def _last_woken(rows: list[Row], ledger: Ledger, role: str) -> Row | None:
+    """Of finding rows `rows`, the one whose wake of role `role` came last (PASSED_ON, its WOKE; a wake recorded before
+    STK-5340 named no role, and counts for any), or None when none was woken."""
+    wakes = [(t.at, n, r) for r in rows for n, t in enumerate(ledger.transitions(r.id))
+             if t.rule == PASSED_ON and str(t.data.get(WOKE) or role).lower() == role.lower()]
+    return max(wakes, key=lambda w: (w[0], w[1]))[2] if wakes else None
 
 
 def sort(row: Row, how: str, act: str, says: str, by: Actor, role: Role, policy: PolicySet, ledger: Ledger,
@@ -845,40 +1003,65 @@ def sort(row: Row, how: str, act: str, says: str, by: Actor, role: Role, policy:
     if how == "upkeep":
         ran = " ".join(str(act or "").split()).lower().startswith("run ")
         act = " ".join(str(act).split()) if ran else _act(act, r, kind)
+        if ran and not getattr(policy.heal_commands.get(act[4:].split(" ", 1)[0]), "reads", False):
+            _clears(act, r, kind)               # a command that only reads changes nothing, so it claims no clear
         held = _held(f, x)
         if held:
             raise Refusal(f"a hold a person set stands on it: {held}. A role never lifts one by hand. Sort it "
                           "`person`, naming the hold, so the people it goes to decide.")
         did = _granted_run(act[4:].strip(), f, x, by, role, says) if ran else \
             _wake(act, f, x, says) if act.startswith("wake ") else ACTIONS[act](f, x)
+        if isinstance(did, Nothing):
+            raise Refusal(f"`{act}` changes nothing on `{kind}`: {did} {_instead(act, r, 'Its')}")
     elif how == "wait":
+        _clears("wait", r, kind)
         act, did = "", _wait(f, x, says)
     elif how in ("person", "defect"):
         act, did = "", _person(how, e, says, role, kind)
         if e.get("rights"):
             e["people_at"] = now.isoformat()
     else:
-        raise Refusal(f"`{how}` is no way to sort a finding: {checks._and(f'`{s}`' for s in SORTS)}.")
+        raise Refusal(f"`{how}` is no way to sort a finding: {and_list(f'`{s}`' for s in SORTS)}.")
+    from mandately.core import repeats          # it reads this module's records: imported here
+    named = {CLASS: part} if (part := repeats.escape_class(says)) else {}
     e["sorted"] = [*(e.get("sorted") or ()), {"at": now.isoformat(), "by": by.id, "role": role.name, "sort": how,
                                               "act": act, "says": says, "did": did}]
     row.data["escalated"], row.updated = e, now
     ledger.put(row)
     ledger.record(Transition(row.id, now, row.state, by.id, by.type, from_state=row.state,
                              event=f"{row.id}@{row.data.get('since')}#sorted.{len(e['sorted'])}", verdict="record",
-                             rule=SORTED, reason=did, data={"sort": how, "act": act, "says": says, "role": role.name}))
+                             rule=SORTED, reason=did, data={"sort": how, "act": act, "says": says, "role": role.name,
+                                                            **named}))
     if how in ("wait", "upkeep"):
-        hand(row, how, act, did, by, role, ledger, now)
+        real = real_wait(says, f, x) if how == "wait" else ""
+        hand(row, how, act, did, by, role, ledger, now, {**named, **({REAL: real} if real else {})})
     return did
 
 
-def hand(row: Row, how: str, act: str, did: str, by: Actor, role: Role, ledger: Ledger, now: datetime) -> None:
+def hand(row: Row, how: str, act: str, did: str, by: Actor, role: Role, ledger: Ledger, now: datetime,
+         more: dict | None = None) -> None:
     """Record a fix by hand (`wait`, or `upkeep` with `act`) as a heal on finding row `row`'s spell, as `healed`
     records a rule's: HEALING. Its `attempts` stay the rules' heals, which the digest and a wake count. The row stays
     where it is (`escalated`): a pass that finds it no more resolves it. `hand` in its data names what was done, which
-    core.repeats counts (HAND_FIX)."""
+    core.repeats counts as a time its class came back (HAND_FIX); `more` the class the sort named (CLASS) and what a
+    real wait waits on (REAL), which core.repeats leaves out."""
     ledger.record(Transition(row.id, now, row.state, by.id, by.type, from_state=row.state,
                              event=f"{row.id}@{row.data.get('since')}#hand@{now.isoformat()}", verdict="record",
-                             rule=HEALING, reason=did, data={HAND_FIX: act or how, "sort": how, "role": role.name}))
+                             rule=HEALING, reason=did, data={HAND_FIX: act or how, "sort": how, "role": role.name,
+                                                             **(more or {})}))
+
+
+def real_wait(says: str, f, x) -> str:
+    """What a `wait` sorted by hand waits on, when it is a real wait: "a day" (one still to come it names, as `_dated`
+    reads it), "a person" (of people.yml) or "open work" (an issue it names, other than the finding's own, that is
+    not closed: a party outside the work); "" for none, a wait nothing outside the rules holds, which core.repeats
+    counts as a fix by hand (STK-5238)."""
+    own = _issue(f).upper()
+    if checks.DAY.match(_dated(says, x.policy, x.ledger, x.now.date().isoformat())):
+        return "a day"
+    return "a person" if checks._people(says, x.policy) else "open work" if any(
+        (r := x.ledger.get(f"board:{k}")) is None or r.closed is None for k in checks.ISSUE.findall(says.upper())
+        if k != own) else ""
 
 
 def _act(act: str, r: Reaction | None, kind: str) -> str:
@@ -887,14 +1070,40 @@ def _act(act: str, r: Reaction | None, kind: str) -> str:
     if said.lower() == "cancel step":
         raise Refusal("a person's step is theirs: a role never cancels one by hand. Sort it `person`, saying why its "
                       "reason ended, so the person closes it.")
+    _clears(said, r, kind)                      # its row's `clears_by` lies within what it lets a role do (core.policy)
     allowed = by_hand(r)
     got = next((a for a in allowed if a.lower() == said.lower()), None)
     if got is None:
-        lets = checks._and(f"`{a}`" for a in allowed) if allowed else "nothing by hand"
+        lets = and_list(f"`{a}`" for a in allowed) if allowed else "nothing by hand"
         raise Refusal(f"`{said or 'nothing'}` is not yours to do on `{kind}`: its row " +
                       (f"`{r.name}` lets a role do {lets}" if r is not None else "is gone from your rules") +
                       ". Sort it `wait`, `person` or `defect` instead.")
     return got
+
+
+def _clears(act: str, r: Reaction | None, kind: str) -> None:
+    """Refusal for a wait or an act that does not clear a finding of `kind`: one its row's `clears_by` does not name
+    (STK-5255), saying which do. A row with no `clears_by` refuses none; an empty one takes none. STK-5216's
+    `after_ancestor` (now `stuck`) was sorted a `wait` on 2026-12-08, which cannot clear it, and the wait held the work
+    and its parent for 5 hours."""
+    if not _takes(act, r):
+        raise Refusal(f"`{act}` does not clear `{kind}`: {_instead(act, r)}")
+
+
+def _instead(act: str, r: Reaction | None, its: str = "its") -> str:
+    """The sorts that clear a finding of row `r` but `act`, as a refusal of `act` names them (`_clears`, `sort`), its
+    first word `its`."""
+    others = [a for a in (r.clears_by or () if r is not None else ()) if a.lower() != act.lower()]
+    return "Sort it `wait`, naming what ends it, or `person` or `defect`." if r is None or r.clears_by is None else \
+        f"{its} row `{r.name}` clears it by {and_list(f'`{a}`' for a in others)}. Sort it so, or `person` or " \
+        "`defect` when none of them fits." if others else f"{its} row `{r.name}` names nothing " + \
+        ("else " if r.clears_by else "") + "done by hand that clears it. Sort it `person` or `defect`."
+
+
+def _takes(act: str, r: Reaction | None) -> bool:
+    """Does a wait or an act clear the kind of row `r`, by its `clears_by` (`_clears`): any, for a row without one."""
+    said = " ".join(act.split()[:2]).lower()
+    return r is None or r.clears_by is None or any(a.lower() == said for a in r.clears_by)
 
 
 def _held(f, x) -> str | None:
@@ -917,7 +1126,7 @@ def _granted_run(name: str, f, x, by: Actor, role: Role, says: str) -> str:
     if c is None:
         raise Refusal(f"`{name}` is no command of heals.yml `commands`, so nothing runs.")
     if kind not in c.objects:
-        raise Refusal(f"{c.name} acts on {checks._and(c.objects)}, and this finding is `{kind}`.")
+        raise Refusal(f"{c.name} acts on {and_list(c.objects)}, and this finding is `{kind}`.")
     if extra and not c.reads:
         raise Refusal(f"{c.name} runs as heals.yml writes it: only a command that reads (`reads: true`) takes words of "
                       "yours.")
@@ -978,15 +1187,30 @@ def _wake(act: str, f, x, says: str) -> str:
 
 
 def _wait(f, x, says: str) -> str:
-    """A real wait, recorded in the issue's `waits_on` mark: a wait on a day (`_dated`) opens with it."""
+    """A real wait, recorded in the issue's `waits_on` mark: a wait on a day (`_dated`) opens with it. Never one on the
+    work itself or above it (core.waits `on_itself`, STK-5240). It names what ends it, as core.health `stale_waits`
+    reads a wait (core.waits `reason`, `_ended`): an issue by its key (its merge or its ask included), a day still to
+    come, or a person or an agent of people.yml; else Refusal, as is one whose issues all closed already. 11 of the
+    doctor's waits from 2026-12-05 to 12-08 named nothing that ends them. An agent a time limit woke records its answer
+    the same way, through core.tools `note`'s `waits_on` (`f` there holds the issue's row alone, STK-5309)."""
     issue = _issue(f)
     if not issue:
         raise Refusal(f"{_none(f)} Sort it `person` instead.")
-    key = _marks(x.policy)["waits_on"]
-    words = _dated(says, x.policy, x.ledger, x.now.date().isoformat())
+    if up := core_waits.on_itself(f.data["issue"], x.policy, x.ledger, says):
+        raise Refusal(f"the wait names {and_list(up)}: {issue} itself or work above it, open while {issue} is, so "
+                      "the wait never ends and Mandately reads it as nothing. Name what it waits on outside its own "
+                      "lineage.")
+    key, today = core_waits._marks(x.policy)["waits_on"], x.now.date().isoformat()
+    words = _dated(says, x.policy, x.ledger, today)
+    if not checks.ISSUE.findall(words.upper()) and not core_waits.reason(words, x.policy, today):
+        raise Refusal("a wait names what ends it, as the watch reads one: an issue by its key, its merge or its ask "
+                      "(such as WX-7, or WX-7's merge), a day still to come, or a person of people.yml. Name one.")
+    if core_waits._ended(words, x.policy, x.ledger, today=today):
+        raise Refusal(f"every issue it names is closed, so the wait would end as it is written: "
+                      f"{and_list(checks.ISSUE.findall(words.upper()))}. Name what it waits on now.")
     why = _set(f, x, {key: words})
     if why:
-        raise Refusal(f"{issue}'s `{key}` mark stays as it was, as {why}. Sort it `person` instead.")
+        raise Refusal(f"{issue}'s `{key}` mark stays as it was, as {why}.")
     return f"Recorded what {issue} waits on, in its `{key}` mark: {words}" + (
         f" It opens with the day, {words[:10]}, so the work waits until then and goes on it." if words != says else "")
 
@@ -1014,7 +1238,12 @@ def _person(how: str, e: dict, says: str, role: Role, kind: str) -> str:
                           "or `design`, work for Mandately.")
         if first == "repeated" and len(set(checks.ISSUE.findall(says))) < 2:
             raise Refusal("a repeated class names its two real instances first, such as repeated (WX-3, WX-9).")
-    who = checks._and(["the owner" if g == "owner" else f"whoever holds `{g}`" for g in e.get("rights") or ()])
+        from mandately.core import repeats      # it reads this module's records: imported here
+        if not repeats.escape_class(says):
+            raise Refusal("a defect names its class, the part that failed, after `->`: a file and its rule key, such "
+                          "as `repeated (WX-3, WX-9) -> .mandately/lifecycle.yml: reactions.red`. Mandately counts "
+                          "each time the class comes back on one standing request for it.")
+    who = and_list(["the owner" if g == "owner" else f"whoever holds `{g}`" for g in e.get("rights") or ()])
     return (f"{role.name} sorted `{kind}` as " + ("a defect" if how == "defect" else "a person's piece") + ": "
             + says.rstrip(".") + "." + (f" It goes to {who} in the next digest." if who else
                                         " Its row names no right to read it, so it stays on `mand health`."))

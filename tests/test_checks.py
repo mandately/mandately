@@ -14,9 +14,9 @@ import yaml
 
 from conftest import FakeBoard, OWN, OWN_RULES
 from mandately.adapters import multica
-from mandately.core import checks, playbooks, plans, policy, watch
+from mandately.core import checks, playbooks, plans, policy, repeats, watch
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger
 from mandately.evidence import chain
 
 PACKS = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs"
@@ -527,6 +527,40 @@ def test_a_wait_nobody_owns_asks_once_and_one_on_a_closed_issue_too(pol):
                                                  "which closed.")
 
 
+def _held_open(led, key: str, at: float, state: str = repeats.OPEN, fixed: bool = True) -> None:
+    """A class's request (lifecycle.yml `repeats`) whose work closed done at `at` and was refused: core.repeats holds
+    it open for its class's quiet days (`held_quiet`), with `fixed` its close kept."""
+    when = (T0 + timedelta(hours=at)).isoformat()
+    led.put(Row(id=f"repeat:escape src/{key}.py/1", kind=repeats.KIND, state=state, opened=T0, updated=T0 + timedelta(
+        hours=at), data={"class": f"escape src/{key}.py", "kind": "escape", "round": 1, "issue": key, "told": when,
+                         "told_at": when, **({repeats.FIXED: when} if fixed else {})}))
+
+
+@pytest.mark.parametrize("state, fixed", [(repeats.OPEN, True), (repeats.OPEN, False), (repeats.CLOSED, True)])
+def test_stk_5425_a_request_held_open_for_its_class_s_quiet_days_waits_on_mandately(pol, state, fixed):
+    """STK-5303, STK-5378 and STK-5393, each a class's request whose work closed done, were held open for their class's
+    7 quiet days, and the Conductor wrote the day it ends as their wait ("2026-12-17"); check 2 read that as naming no
+    owner and asked the owner (STK-5317, STK-5416, STK-5421). core.repeats closes such a request, so its wait is
+    Mandately's: nothing is asked, and an ask raised before closes as moved. Not once its class row is closed, nor
+    before its work closed done."""
+    b, led = Board(), SQLiteLedger()
+    request(b, "WX-5393", metadata={"waiting_on": "2026-11-09"})
+    run(pol, led, b, 1, first=True)
+    (t,) = found(led, "live_path")
+    assert t.reason == "WX-5393 still waits (\"2026-11-09\"), and it names no owner, only the day it should pass, " \
+        "9 November 2026."
+    (ask,) = led.rows(kind="ask")
+    _held_open(led, "WX-5393", 1.5, state, fixed)
+    run(pol, led, b, 2)
+    held = state == repeats.OPEN and fixed
+    assert led.get(ask.id).state == ("moved" if held else "open")
+    request(b, "WX-5394", at=2.5, metadata={"waiting_on": "2026-11-09"})
+    if held:
+        _held_open(led, "WX-5394", 2.5, state, fixed)
+    run(pol, led, b, 3)
+    assert [x.row_id for x in found(led, "live_path")] == ["board:WX-5393", *(() if held else ["board:WX-5394"])]
+
+
 def test_the_plan_checks_rows_say_which_check_asks_where_two_find_something(pol, tmp_path):
     """A build that waits on an outside party has no live path either: the core's rows ask check 3 there, and rows
     that order live_path first ask check 2 (playbooks.yml `checks`, read by core.selection `decide`)."""
@@ -828,3 +862,21 @@ def test_both_packs_name_the_three_checks_and_their_wait_marks():
                                                 "until": "start_date", "more_lands": "more_lands",
                                                 "land_after": "land_after", "after_kind": "after_kind"}
         assert pb.checks == playbooks.PLAN_CHECKS        # the default pack's rows; a list of the names reads as them
+
+
+def test_a_plan_whose_every_item_is_cancelled_asks_whether_its_request_closes(pol):
+    """A request with no outcome list: once every item of its plan is cancelled and the request is open, the plan serves
+    nothing, and the check asks once whether the request closes (core.checks `_unserved_request`)."""
+    b, led = Board(), SQLiteLedger()
+    request(b, "WX-50")
+    item(b, "WX-51", "WX-50", 0.5)
+    item(b, "WX-52", "WX-50", 0.5)
+    plan(b, "WX-50", 1, ["1. WX-51 for Planner: a build", "2. WX-52 for Planner: a build"])
+    run(pol, led, b, 2, first=True)
+    assert found(led) == []
+    for k in ("WX-51", "WX-52"):
+        b.add("issue.status", k, 3, PLANNER, **{"from": "todo", "to": "cancelled"})
+    run(pol, led, b, 4)
+    run(pol, led, b, 5)
+    (t,) = found(led)
+    assert t.reason == "Every item of the plan for WX-50 is cancelled, and WX-50 is open."

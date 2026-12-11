@@ -12,8 +12,8 @@ every board write on, outside the watch week, ends with the keeper (`run`), give
 
 1. An ask that closed (answered, held, or moved on before an answer, its work closed or cancelled among them;
    core.asks) is settled once, at the first pass that sees it closed: its own ask issue, when it was posted on one
-   (core.asks `on_child`), is closed with the board's `close_issue`; each person it asked who holds its issue on the
-   board is unassigned, unless another ask on that issue still asks them, the issue is their step, or they assigned it to themselves (a person's own choice is never
+   (core.asks `on_child`), is closed with the board's `close_issue`; each person it asked (core.asks `whom`: the one it
+   was given to, else each it may go to) who holds its issue on the board is unassigned, unless another ask on that issue still asks them, the issue is their step, or they assigned it to themselves (a person's own choice is never
    undone: on 2026-11-12 the first pass took STK-151, the control issue, from the owner, who had held it since
    October), and each person it asked is unsubscribed from the issue once it no longer waits on them. The ask's row keeps what was done (`data.inbox`), with one `ask.inbox` transition when it
    changed the board, so it is settled once. A write the board refused leaves it unsettled, and the next pass tries
@@ -56,6 +56,7 @@ from typing import Callable, Collection, Mapping
 from mandately.adapters.base import Board, WritesOff, offers
 from mandately.core import asks, steps
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
 
 SETTING = "MANDATELY_INBOX_TOKENS"  # the files of the people's own board tokens, which `mand up` carries to the watch
@@ -134,7 +135,7 @@ class _Keeper:
         if not inbox and not issues:
             return
         rows = list(self.ledger.rows(kind="ask"))
-        asking = {(r.refs[0], p) for r in rows if r.closed is None and r.refs for p in r.data.get("who") or []}
+        asking = {(r.refs[0], p) for r in rows if r.closed is None and r.refs for p in asks.whom(r.data)}
         again = asked_again(rows)
         due = [r for r in rows if r.closed is not None and r.state in CLOSED and r.refs and "inbox" not in r.data
                and r.closed >= self.now - SETTLE]
@@ -145,7 +146,6 @@ class _Keeper:
             child = str(row.data.get("child") or "") or None
             if child in again:
                 child = None                    # asked on again (core.watch `_check_asks`): it stays open, theirs
-            to = str(row.data.get("to") or "") or None
             if child and issues:       # the ask's own sub-issue closes with it (core.asks `on_child`)
                 try:
                     self.board.close_issue(child)
@@ -154,11 +154,11 @@ class _Keeper:
                 except Exception as err:  # noqa: BLE001 - one refused write never stops the pass
                     self.res.failed.append(f"{child}: closing the ask's issue: {err}")
                     failed = True
-            for person in sorted({p for p in row.data.get("who") or [] if not self.policy.is_agent(p)}):
+            for person in sorted({p for p in asks.whom(row.data) if not self.policy.is_agent(p)}):
                 bid = self.board_id(person)
                 if bid is None:
                     continue
-                if child and issues and inbox and not failed and person == (to or person):
+                if child and issues and inbox and not failed:
                     try:                        # the person leaves the ask's own issue as it closes (cp/asks.py close_child)
                         if self.board.unassign(child, bid, own=False):
                             self.gone.setdefault(person, set()).add(child)
@@ -193,11 +193,11 @@ class _Keeper:
             self._left_behind(rows, self.board.unassign)
 
     def _left_behind(self, rows: list[Row], unassign) -> None:
-        """The asks settled before the person left the ask's own issue with it: each one's person (`to`, else each it
-        asked) is taken from that issue once, whenever it was settled, under the same guard. The ledger does not hold
-        who an ask issue Mandately filed is assigned to, so step 2 cannot find these: the ask's row names the issue and
-        the person. `data.inbox.child_unassigned` keeps who left, so each is tried once; a write the board refused is
-        tried again on the next pass."""
+        """The asks settled before the person left the ask's own issue with it: each one's person (core.asks `whom`:
+        `to`, else each it asked) is taken from that issue once, whenever it was settled, under the same guard. The
+        ledger does not hold who an ask issue Mandately filed is assigned to, so step 2 cannot find these: the ask's
+        row names the issue and the person. `data.inbox.child_unassigned` keeps who left, so each is tried once; a
+        write the board refused is tried again on the next pass."""
         again = asked_again(rows)
         for row in sorted(rows, key=lambda r: (r.closed or self.now, r.id)):
             done = row.data.get("inbox")
@@ -205,10 +205,8 @@ class _Keeper:
             if row.closed is None or not isinstance(done, dict) or not child or done.get("closed") != child \
                     or "child_unassigned" in done or child in again:
                 continue
-            to = str(row.data.get("to") or "") or None
             left, failed = [], False
-            for person in sorted({p for p in ([to] if to else row.data.get("who") or [])
-                                  if not self.policy.is_agent(p)}):
+            for person in sorted({p for p in asks.whom(row.data) if not self.policy.is_agent(p)}):
                 bid = self.board_id(person)
                 if bid is None:
                     continue
@@ -229,7 +227,7 @@ class _Keeper:
             if left:
                 self.ledger.record(Transition(row.id, self.now, row.state, asks.ASKER.id, asks.ASKER.type,
                                               from_state=row.state, event=f"{row.id}#inbox.child", verdict="record",
-                                              rule=RULE, reason=f"Unassigned {_names(left)} from {child}, the ask's "
+                                              rule=RULE, reason=f"Unassigned {and_list(left)} from {child}, the ask's "
                                                                 "own issue, closed when the ask was over."))
 
     def _settled(self, row: Row, ref: str, taken: list[str], dropped: list[str], closed: str | None = None,
@@ -246,8 +244,8 @@ class _Keeper:
         if left and taken and left == taken:
             places = [(taken, f"{closed} and {ref}")]
         said = ([f"closed {closed}"] if closed else []) \
-            + [f"unassigned {_names(who)} from {where}" for who, where in places if who] \
-            + ([f"unsubscribed {_names(dropped)}"] if dropped else [])
+            + [f"unassigned {and_list(who)} from {where}" for who, where in places if who] \
+            + ([f"unsubscribed {and_list(dropped)}"] if dropped else [])
         said = [", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]]
         said[0] = said[0][0].upper() + said[0][1:]
         self.ledger.record(Transition(row.id, self.now, row.state, asks.ASKER.id, asks.ASKER.type,
@@ -385,7 +383,7 @@ def asked(policy: PolicySet, ledger: Ledger, person: str) -> set[str]:
     issues assigned to them, or to nobody for an owner: what an owner's board Inbox holds."""
     out = set()
     for r in ledger.rows(kind="ask", open_only=True):
-        if r.closed is None and person in (r.data.get("who") or []):
+        if r.closed is None and person in asks.whom(r.data):
             out |= {ref.removeprefix("board:") for ref in r.refs}
             out |= {str(r.data["child"])} if r.data.get("child") else set()
     for r in ledger.rows(kind="request", open_only=True):
@@ -429,5 +427,3 @@ def held_by_owner(policy: PolicySet, ledger: Ledger) -> list[tuple[Row, str, str
     return sorted(out, key=lambda x: (x[0].opened, x[0].id))
 
 
-def _names(people: list[str]) -> str:
-    return people[0] if len(people) == 1 else ", ".join(people[:-1]) + " and " + people[-1]

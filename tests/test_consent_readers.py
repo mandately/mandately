@@ -452,4 +452,4 @@ def test_the_train_issues_ship_ask_takes_ship_alone(pol):
     row = Row(id="board:WX-70/asks/d1", kind="ask", state="open", opened=C_T0, updated=C_T0, refs=["board:WX-70"],
               data=asks.kept(ask, "classes.C.ship@1"))
     assert (row.data["asks_for"], row.data["offers"]) == ("ship", ["ship all"])
-    assert (asks.takes_go(row), asks.takes_hold(row), asks.also(row, pol)) == (False, False, ())
+    assert (asks.takes_go(row.data), asks.takes_hold(row.data), asks.also(row, pol)) == (False, False, ())

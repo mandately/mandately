@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mandately": {
+      "command": "mand",
+      "args": ["mcp"]
+    }
+  }
+}

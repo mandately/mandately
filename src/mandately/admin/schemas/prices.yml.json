@@ -263,6 +263,97 @@
         "required": [
           "budget"
         ],
+        "allOf": [
+          {
+            "not": {
+              "properties": {
+                "runs": {
+                  "const": false
+                }
+              },
+              "required": [
+                "runs",
+                "models"
+              ]
+            },
+            "x-says": "{path}: `models` names the runs it counts, and `runs: false` counts none. Keep one"
+          },
+          {
+            "not": {
+              "properties": {
+                "runs": {
+                  "const": false
+                }
+              },
+              "required": [
+                "runs",
+                "task"
+              ]
+            },
+            "x-says": "{path}: a `task` cap counts the agents' runs on one task, and `runs: false` counts none. Drop `task`, or `runs`"
+          },
+          {
+            "not": {
+              "properties": {
+                "counts": {
+                  "const": "approved"
+                }
+              },
+              "required": [
+                "counts",
+                "models"
+              ]
+            },
+            "x-says": "{path}: a pot counts only the paid steps approved from it, never a run or a bill. Drop `models`, or `counts`"
+          },
+          {
+            "not": {
+              "properties": {
+                "counts": {
+                  "const": "approved"
+                }
+              },
+              "required": [
+                "counts",
+                "runs"
+              ]
+            },
+            "x-says": "{path}: a pot counts only the paid steps approved from it, never a run or a bill. Drop `runs`, or `counts`"
+          },
+          {
+            "not": {
+              "properties": {
+                "kinds": {
+                  "minItems": 1
+                },
+                "counts": {
+                  "not": {
+                    "const": "approved"
+                  }
+                }
+              },
+              "required": [
+                "kinds"
+              ]
+            },
+            "x-says": "{path}.kinds names the paid steps that draw on a pot, and it counts usage. Add `counts: approved`, or drop `kinds`"
+          },
+          {
+            "not": {
+              "properties": {
+                "counts": {
+                  "not": {
+                    "const": "approved"
+                  }
+                }
+              },
+              "required": [
+                "box_checks"
+              ]
+            },
+            "x-says": "{path}.box_checks names the box checks that draw on a pot, and it counts usage. Add `counts: approved`, or drop `box_checks`"
+          }
+        ],
         "additionalProperties": false,
         "x-says": {
           "type": "{path} is a mapping, such as {month: 400, task: 25}",

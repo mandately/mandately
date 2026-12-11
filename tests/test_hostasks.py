@@ -80,7 +80,7 @@ def test_host_work_nothing_waits_on_yet_asks_nothing(tmp_path, events):
 def test_without_the_rule_nothing_is_asked(tmp_path):
     pol, board, led = pol_with(tmp_path, ask=None), Board(lineage()), SQLiteLedger()
     a_pass(pol, led, board, 3, first=True)
-    assert asks_on(board, "WX-2") == [] and pol.host_ask is None
+    assert asks_on(board, "WX-2") == [] and not any(r.key == "hosts.ask" for r in pol.reactions)
 
 
 def test_a_mistake_in_the_rule_names_its_key(tmp_path):

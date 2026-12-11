@@ -95,7 +95,7 @@ def test_a_file_without_the_block_takes_the_default_packs(tmp_path):
     text = life.read_text()
     start = text.index("hold:\n")
     life.write_text(text[:start] + text[text.index("\n\n", start) + 2:])
-    assert "lifted_by" not in life.read_text()
+    assert "\nhold:\n" not in life.read_text()        # a row elsewhere may cite `hold.lifted_by` as its rule
     assert policy.load(d).hold_lifted_by == ("release", "appetite")
 
 

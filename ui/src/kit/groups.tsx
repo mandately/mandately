@@ -13,6 +13,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { holdWhileSeeking, useSeeking } from "@/lib/reveal";
+import { byWeek } from "@/lib/weeks";
 import { Chevron } from "./controls";
 import type { Hooks } from "./parts";
 
@@ -203,3 +204,8 @@ export function Summary({ figures, value, onFilter, className, ...rest }: Hooks 
     </p>
   );
 }
+
+/** A list's rows by the week each is `at`, the newest week first, each week a group that says `says` of its rows. */
+export const weekGroups = <T,>(list: readonly T[], at: (row: T) => string, says: (rows: T[]) => string, row: (r: T) => React.ReactNode): Group[] =>
+  byWeek(list, at).map(({ week, rows }) => ({ key: week.key, name: week.name, count: rows.length, says: says(rows),
+    hooks: { "data-week-group": week.key }, children: rows.map(row) }));

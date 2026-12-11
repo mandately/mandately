@@ -89,7 +89,7 @@ class Multica:
         if (method, path) == ("POST", "/api/workspaces"):
             ws = {"id": f"0b8e0000-0000-4000-8000-00000000000{len(self.spaces) + 1}", "slug": data["slug"],
                   "name": data["name"], "issue_prefix": data["slug"][:3].upper(), "members": {who: "owner"},
-                  "repos": []}
+                  "repos": [], "settings": {}}
             self.spaces.append(ws)
             return ok(ws, 201)
         m = re.fullmatch(r"/api/workspaces/([^/]+)(/members)?", path)
@@ -125,6 +125,19 @@ class Multica:
             token = f"mul_{who.split('@')[0]}0secret"
             self.tokens[token] = who
             return ok({"id": "pat-1", "name": data["name"], "token": token}, 201)
+        m = re.fullmatch(r"/api/system-wakeups(?:/([^/]+))?", path)
+        if m:       # server/internal/handler/issue_system_wakeup.go at v0.8.1: the workspace's default of each rule
+            ws = next(w for w in self.spaces if w["id"] == urllib.parse.parse_qs(u.query)["workspace_id"][0])
+            settings = ws.setdefault("settings", {})
+            if method == "PUT":
+                if m[1] != "child_done":
+                    return no(404, "system wakeup not found")
+                if ws["members"].get(who) not in ("owner", "admin"):
+                    return no(403, "only owners and admins can change workspace defaults")
+                settings["system_wakeup_child_done"] = data["enabled"]  # merged into the settings, every key kept
+            return ok([{"rule": "child_done", "enabled": settings.get("system_wakeup_child_done") is not False,
+                        "instruction": "", "builtin_instruction": "Sub-issues of this issue have closed.",
+                        "customized": 0}])
         if path == "/api/projects":
             if method == "POST":
                 self.projects.append({"id": f"p-{len(self.projects)}", **data})
@@ -412,6 +425,8 @@ def test_a_bare_server_reaches_nothing_is_missing_stopping_only_for_two_sign_ins
     assert ws["repos"] == [{"url": "https://github.com/example-co/shop"}]
     # its first project, named for the repository: each request names its project (STK-5210)
     assert board.projects == [{"id": "p-0", "title": "shop", "description": start.FIRST_PROJECT}]
+    # Multica's child_done wake off: an answered ask wakes no agent on its work (STK-5500)
+    assert ws["settings"] == {"system_wakeup_child_done": False}
     filed = local.read_env_file(local.env_file())
     assert filed["MULTICA_TOKEN"] == "mul_mandately0secret" and filed["MULTICA_SERVER_URL"] == URL
     assert filed["MULTICA_WORKSPACE_ID"] == ws["id"] and "GITHUB_TOKEN" not in filed
@@ -440,6 +455,7 @@ def test_a_bare_server_reaches_nothing_is_missing_stopping_only_for_two_sign_ins
                  "Claude answered for your server's agents. Saved where the daemon reads it.",
                  "Signed in as olivia-ops. Mandately uses this sign-in too.",
                  "Cloned example-co/shop into ~/shop, and registered it with the workspace.",
+                 "Turned off Multica's child_done wake on your board: an answered ask wakes no agent on its work.",
                  "Opened example-co/shop#1, Mandately: your team's rules. Its body lists every default.",
                  "The baseline is measuring from your history. Overview shows it when it is done.",
                  "Nothing is missing. Open Overview: http://localhost:8780"):
@@ -473,6 +489,8 @@ def test_a_second_run_finds_what_the_first_made_and_asks_only_what_is_left(home,
     assert "Your board: the workspace shop, signed in as the Mandately account." in again.text
     assert "Your checkout of example-co/shop is ~/shop. It is registered with the workspace." in again.text
     assert len(board.projects) == 1 and "Made the project" not in again.text       # a board with one makes none
+    assert "Multica's child_done wake is off on your board already." in again.text
+    assert board.calls.count(("PUT", "/api/system-wakeups/child_done")) == 1        # the first run's, none again
     assert len(board.spaces) == 1 and len(board.tokens) == 1 and machine.shown_runs == [["/usr/bin/claude",
                                                                                          "setup-token"]]
 
@@ -649,6 +667,56 @@ def test_a_step_multica_refuses_names_the_browser_steps(home):
         start.on_this_server(args(), io_for(machine, Person(), board, home), [OWNER], "example-co/shop")
 
 
+def wake_board(role: str, settings: dict, board: Multica | None = None) -> tuple[Multica, start.Board]:
+    """A workspace the Mandately account is a `role` of, with its `settings` as Multica keeps them."""
+    board = board or Multica()
+    board.users[ACCOUNT] = {"id": "u-1", "email": ACCOUNT, "name": "Mandately"}
+    board.tokens["mul_mandately0secret"] = ACCOUNT
+    ws = {"id": "0b8e0000-0000-4000-8000-000000000001", "slug": "shop", "name": "Shop", "repos": [],
+          "members": {OWNER: "owner", ACCOUNT: role}, "settings": dict(settings)}
+    board.spaces.append(ws)
+    return board, start.Board(URL, "http://localhost:3000", ws, "mul_mandately0secret", OWNER, [], True)
+
+
+KEPT = {"pr_auto_complete_enabled": False, "pr_merge_status": "none"}      # settings a board keeps beside it
+
+
+@pytest.mark.parametrize("role,settings,after,writes,said", [
+    ("admin", KEPT, {**KEPT, "system_wakeup_child_done": False}, 1,
+     "Turned off Multica's child_done wake on your board: an answered ask wakes no agent on its work."),
+    ("admin", {**KEPT, "system_wakeup_child_done": False}, {**KEPT, "system_wakeup_child_done": False}, 0,
+     "Multica's child_done wake is off on your board already."),
+    ("member", KEPT, KEPT, 1,
+     "Multica refused to turn off its child_done wake: only a workspace owner or admin may. Make the Mandately "
+     "account an admin of the workspace, then run mand start again."),
+], ids=["on: one write sets it false and keeps the other settings", "off: no write",
+        "a member: the refusal is said"])
+def test_the_child_done_wake_is_turned_off_once_keeping_the_workspaces_other_settings(
+        home, role, settings, after, writes, said):
+    board, b = wake_board(role, settings)
+    person = Person()
+    start.child_done_off(b, io_for(Machine(board, home), person, board, home))
+    assert board.spaces[0]["settings"] == after
+    assert board.calls.count(("PUT", "/api/system-wakeups/child_done")) == writes
+    assert ("PATCH", f"/api/workspaces/{b.workspace['id']}") not in board.calls     # never the settings object
+    assert person.said == [said]
+
+
+def test_a_board_that_cannot_answer_for_its_child_done_wake_is_said_and_the_setup_goes_on(home):
+    class Older(Multica):
+        def __call__(self, method, url, headers, body):
+            if "/api/system-wakeups" in url:
+                return 404, {}, b'{"error": "not found"}'
+            return super().__call__(method, url, headers, body)
+    board, b = wake_board("admin", KEPT, Older())
+    person = Person()
+    start.child_done_off(b, io_for(Machine(board, home), person, board, home))
+    [line] = person.said
+    assert line.startswith("Could not turn off Multica's child_done wake (GET ") and "HTTP 404" in line
+    assert line.endswith("The setup goes on. Run mand start again to turn it off.")
+    assert "mul_mandately0secret" not in line
+
+
 def test_multica_cloud_prints_the_browser_steps_and_takes_the_token_hidden(home):
     board = Multica()
     board.users[ACCOUNT] = {"id": "u-1", "email": ACCOUNT, "name": "Mandately"}
@@ -822,6 +890,88 @@ def test_the_end_names_the_first_missing_piece(home, monkeypatch, tmp_path):
     assert start.finish(tmp_path, b, io_for(Machine(board, home), person, board, home)) == 1
     assert person.said[-2:] == ["First missing: your rules. Run mand init, then merge its pull request.",
                                 "Once it is fixed, run mand start again. mand ready shows every piece."]
+
+
+FIRST = ("missing", "6 services healthy in ~/.local/share/mandately/stack, and the watch has not passed yet",
+         "Its first pass ends a few minutes after it starts. Read the watch's messages with docker compose logs "
+         "mandately in ~/.local/share/mandately/stack.", up_cli.FIRST_PASS)
+PASSED = ("ok", "6 services healthy in ~/.local/share/mandately/stack, the watch passed at 12:03, and every mand here "
+          "reads its ledger", "")
+DOWN = ("missing", "mandately is not running and healthy in ~/.local/share/mandately/stack", "Run mand up.")
+STALE = ("missing", "6 services healthy in ~/.local/share/mandately/stack, and the watch last passed 08 December 09:12",
+         "Read the watch's messages with docker compose logs mandately in ~/.local/share/mandately/stack.")
+
+
+def ending_on(stack, monkeypatch, home, *also, read_takes=0):
+    """`finish` on a stack that reads as each of `stack` in turn (cli/up.py `status`, its last read kept), each read
+    taking `read_takes` seconds, with the check's other pieces `also`: what the person saw, the exit code, the seconds it
+    slept, how often it checked and the seconds on the clock from the first check to the end."""
+    from mandately.cli.ready import Piece
+    reads, slept, checks, now = list(stack), [], [], [0.0]
+
+    def read():
+        now[0] += read_takes
+        return reads.pop(0) if len(reads) > 1 else reads[0]
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    def check(root, state, env, workspace=""):
+        checks.append(workspace)
+        return [*also, Piece("stack", "Mandately's stack", *env.stack())]
+
+    monkeypatch.setattr(ready_cli, "check", check)
+    board, person = Multica(), Person()
+    io = io_for(Machine(board, home), person, board, home, ready=ready_cli.Env(stack=read))
+    io.sleep, io.clock = sleep, lambda: 1_800_000_000.0 + now[0]
+    b = start.Board(URL, "", {"id": "w", "slug": "shop"}, "mul_x", OWNER, [], True)
+    return person, start.finish(home, b, io), sum(slept), len(checks), now[0]
+
+
+WAITING = ("Waiting for the watch's first pass, up to 15 minutes. It ends a few minutes after the stack starts.")
+STILL_FIRST = ("First missing: Mandately's stack. Its first pass ends a few minutes after it starts. Read the watch's "
+               "messages with docker compose logs mandately in ~/.local/share/mandately/stack.")
+
+
+def test_a_new_stack_whose_first_pass_ends_while_mand_start_waits_ends_with_nothing_missing(home, monkeypatch):
+    # the first check and 18 reads of the stack before its first pass ends: 3 minutes
+    person, code, slept, checks, _ = ending_on([FIRST] * 19 + [PASSED], monkeypatch, home)
+    assert code == 0 and checks == 2                        # the whole check again once it passed, and only then
+    assert person.said == [WAITING, "The watch's first pass ended after a wait of 190 seconds.", "",
+                           "Nothing is missing. Open Overview: http://localhost:8780"]
+    assert slept == 190 and slept < start.FIRST_PASS_WAIT
+
+
+def test_a_first_pass_that_never_comes_ends_at_the_limit_with_the_first_missing_line(home, monkeypatch):
+    # each read of the stack takes 5 seconds (docker compose ps and a ledger query): the limit is 15 minutes on the
+    # clock, 60 turns of 10 seconds' sleep and a read, so it sleeps 10 minutes and ends at 15
+    person, code, slept, checks, clock = ending_on([FIRST], monkeypatch, home, read_takes=5)
+    assert code == 1 and checks == 1 and start.FIRST_PASS_WAIT == 15 * 60
+    assert clock == 5 + start.FIRST_PASS_WAIT and slept == 600   # the first check's read, then the wait
+    assert person.said == [WAITING, "The watch's first pass has not ended after 15 minutes.", "", STILL_FIRST,
+                           "Once it is fixed, run mand start again. mand ready shows every piece."]
+
+
+@pytest.mark.parametrize("stack", [DOWN, STALE], ids=["down", "passed long ago"])
+def test_a_stack_that_is_down_or_whose_watch_stopped_ends_at_once(stack, home, monkeypatch):
+    person, code, slept, checks, _ = ending_on([stack, PASSED], monkeypatch, home)
+    assert code == 1 and slept == 0 and checks == 1 and WAITING not in person.said
+    assert person.said[1].startswith("First missing: Mandately's stack. ")
+
+
+def test_a_first_pass_with_another_piece_missing_ends_at_once_on_the_first(home, monkeypatch):
+    from mandately.cli.ready import Piece
+    rules = Piece("rules", "Your rules", "missing", "not on main yet", "Run mand init, then merge its pull request.")
+    person, code, slept, _, _ = ending_on([FIRST, PASSED], monkeypatch, home, rules)
+    assert code == 1 and slept == 0
+    assert person.said[1] == "First missing: your rules. Run mand init, then merge its pull request."
+
+
+def test_a_stack_that_goes_down_while_mand_start_waits_ends_on_what_it_lacks_then(home, monkeypatch):
+    person, code, slept, checks, _ = ending_on([FIRST, FIRST, DOWN], monkeypatch, home)
+    assert code == 1 and slept == 20 and checks == 2
+    assert person.said[:2] == [WAITING, ""] and person.said[2] == "First missing: Mandately's stack. Run mand up."
 
 
 def test_init_suggests_the_owner_mand_start_made_and_the_team_pack(tmp_path, monkeypatch):

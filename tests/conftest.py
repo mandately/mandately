@@ -9,6 +9,7 @@ import re
 
 import copy
 import dataclasses
+import fnmatch
 import functools
 import gc
 import http.server
@@ -36,15 +37,64 @@ collect_ignore_glob = ([] if os.environ.get("MANDATELY_TEST_POSTGRES_DSN") else 
 
 
 # CI's lanes (scripts/check.sh, STK-2965): `-m pages` the browser cases, `-m "not pages"` the rest, `--shard K/N` one
-# of N fixed parts of what is selected. A part is every N-th test file in sorted path order; the browser cases are
-# split by test instead, since nearly all of them sit in two files. Every lane together is the whole suite, once.
+# of N parts of what is selected. A part's unit is a test file; the browser cases are split by test instead, since
+# nearly all of them sit in two files. Every lane together is the whole suite, once.
+# The parts are balanced by time (STK-5449): with a record of each unit's seconds (`--durations-from`, a JSON object of
+# unit to seconds, which CI's run keeps in its cache and hands every part as one file), each unit goes, longest first,
+# to the part with the least time so far; a unit the record lacks counts the median of its kind. Every part reads the
+# same record and the same units, so each unit lands in exactly one part. Without a record every unit counts the same,
+# and the parts are every N-th unit in sorted order, as before.
 def pytest_configure(config):
+    global _WORKER
+    _WORKER = hasattr(config, "workerinput")      # an xdist worker: its reports reach its controller, which gathers them
+    if config.getoption("--private-from"):
+        _watch_private(Path(config.getoption("--private-from")))
     config.addinivalue_line("markers", "old_ids: records transitions as a ledger before schema 4 holds them, values only "
                                        "in the event id (`data_as_fill_reads`)")
 
 
 def pytest_addoption(parser):
     parser.addoption("--shard", default="1/1", help="K/N: run part K of N (CI's lanes, scripts/check.sh)")
+    parser.addoption("--durations-from", default="", help="a record of each unit's seconds, to balance the parts by")
+    parser.addoption("--durations-to", default="", help="write each unit's seconds in this run to this file")
+    parser.addoption("--private-from", default="", metavar="FILE",
+                     help="this is a published tree, and FILE the .publish-exclude of the checkout it came from: note "
+                          "each case that reads a path FILE keeps out (scripts/check.sh tests, CHECK_PUBLISHED)")
+    parser.addoption("--again-to", default="", help="write the ids of the cases the checkout runs again to this file: "
+                                                    "each that skipped, and each that read a private path")
+    parser.addoption("--collected-to", default="", help="write the ids of every case collected, before --shard, here")
+    parser.addoption("--after-published", default="", metavar="DIR",
+                     help="the published tree ran, and DIR holds its `again` and `collected`: run those cases again, "
+                          "and the cases it did not collect (their part of --shard), nothing else (scripts/check.sh)")
+
+
+def unit(item) -> str:
+    """What a part holds: a browser case by itself, any other case with its whole test file."""
+    return item.nodeid if item.get_closest_marker("pages") else item.nodeid.split("::")[0]
+
+
+def parts(units, n: int, record: dict | None = None) -> list[list[str]]:
+    """`units` in `n` parts: longest first, each to the part with the least time so far (the lowest part on a tie). A
+    unit the record lacks counts the median of the record's units of its kind (a browser case's id holds `::`), or 1;
+    without a record every unit counts 1, so the parts are every n-th unit in sorted order."""
+    import statistics
+    record = record or {}
+    median = {kind: statistics.median(v) if v else 1.0
+              for kind in (True, False) for v in [[s for u, s in record.items() if ("::" in u) == kind]]}
+    cost = {u: float(record.get(u, median["::" in u] if record else 1.0)) for u in set(units)}
+    load, out = [0.0] * n, [[] for _ in range(n)]
+    for u in sorted(cost, key=lambda u: (-cost[u], u)):
+        i = min(range(n), key=lambda j: (load[j], j))
+        load[i] += cost[u]
+        out[i].append(u)
+    return out
+
+
+def _record(path: str) -> dict:
+    """The record of each unit's seconds at `path`; none where the path is empty or the file is absent."""
+    if not path or not Path(path).is_file():
+        return {}
+    return {str(u): float(s) for u, s in json.loads(Path(path).read_text()).items()}
 
 
 @pytest.hookimpl(wrapper=True)
@@ -54,25 +104,219 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "browser" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.pages)
+    if config.getoption("--collected-to") and _first_worker(config):     # all of it, and every worker collects the same
+        Path(config.getoption("--collected-to")).write_text("".join(f"{i.nodeid}\n" for i in items))
     yield
     k, _, n = config.getoption("--shard").partition("/")
     if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
         raise pytest.UsageError(f"--shard {config.getoption('--shard')}: give K/N, K from 1 to N")
     k, n = int(k), int(n)
-    if n == 1:
-        return
+    keep = [True] * len(items)
+    after = config.getoption("--after-published")
+    if after:      # what the published tree's part ran again, whole, and what that tree did not collect, sharded below
+        again, there = (set(Path(after, f).read_text().split("\n")) if Path(after, f).is_file() else set()
+                        for f in ("again", "collected"))
+        ignored = [f"tests/{g}" for g in collect_ignore_glob]     # a file check.sh names that is ignored without it
+        keep = [i.nodeid in again or i.nodeid not in there and not any(
+            fnmatch.fnmatch(i.nodeid.split("::")[0], g) for g in ignored) for i in items]
+        rest = [i for i, kept in zip(items, keep) if kept and i.nodeid not in again]
+    else:
+        again, rest = set(), items
+    if n > 1:
+        mine = set(parts({unit(i) for i in rest}, n, _record(config.getoption("--durations-from")))[k - 1])
+        keep = [kept and (i.nodeid in again or unit(i) in mine) for i, kept in zip(items, keep)]
+    config.hook.pytest_deselected(items=[i for i, kept in zip(items, keep) if not kept])
+    items[:] = [i for i, kept in zip(items, keep) if kept]
 
-    def part(item) -> str:
-        return item.nodeid if item.get_closest_marker("pages") else item.nodeid.split("::")[0]
-    mine = set(sorted({part(i) for i in items})[k - 1::n])
-    config.hook.pytest_deselected(items=[i for i in items if part(i) not in mine])
-    items[:] = [i for i in items if part(i) in mine]
+
+def _first_worker(config) -> bool:
+    return getattr(config, "workerinput", {}).get("workerid", "gw0") == "gw0"
+
+
+# Each unit's seconds in this run (setup, call and teardown, summed over its cases) and the ids of the cases the
+# checkout runs again (`_AGAIN`: each that skipped, and each that read a private path, below), gathered where the
+# reports arrive: the controller under xdist, the one process without it.
+_SECONDS: dict[str, float] = {}
+_AGAIN: dict[str, None] = {}
+_WORKER = False
+
+
+def pytest_runtest_logreport(report):
+    if _WORKER:
+        return                                                # a worker's own: its controller gathers it
+    pages = "pages" in report.keywords
+    u = report.nodeid if pages else report.nodeid.split("::")[0]
+    _SECONDS[u] = _SECONDS.get(u, 0.0) + report.duration
+    read = any(k == READ_PRIVATE for k, _ in report.user_properties)
+    if report.skipped and not hasattr(report, "wasxfail") or read:
+        _AGAIN[report.nodeid] = None
+
+
+def _write_run(config) -> None:
+    if _WORKER:
+        return
+    if config.getoption("--durations-to"):
+        Path(config.getoption("--durations-to")).write_text(
+            json.dumps({u: round(s, 2) for u, s in sorted(_SECONDS.items())}, indent=0) + "\n")
+    if config.getoption("--again-to"):
+        Path(config.getoption("--again-to")).write_text("".join(f"{i}\n" for i in _AGAIN))
+
+
+# The published tree's run (scripts/check.sh tests with CHECK_PUBLISHED, STK-5449) runs each case once, and the
+# checkout's run after it only what that run could not settle: a case that skipped there, a case it did not collect (a
+# test file the tree lacks or skips whole at collection, a parameter only the checkout has), and a case that read a path
+# .publish-exclude keeps out, or .git, and went on without it. Such a case passes there checking less (the own rules'
+# rows and schedule did, `if OWN_RULES.is_dir()`), so whatever way it reads, it runs again in the checkout: with
+# `--private-from`, a stat of such a path that finds nothing (`exists`, `is_file`, `os.path.*`), an open of one, a
+# listing of a folder that holds one (a glob, `iterdir`) and a process started in the tree (git, a script) each mark the
+# case running, every case that uses a module's or a session's fixture whose setup read it, or, at import, its whole
+# test file. The one read it cannot see is a value cached by one case and read by another: keep a private read out of a
+# cache, or behind `private()`.
+READ_PRIVATE = "reads_private"
+_READ: set[str] = set()             # in this process: the cases, `fixture:<name>`s and test files that read one
+_NOW: list[str] = [""]              # the case running, or the test file importing
+
+
+def _watch_private(listed: Path) -> None:
+    import sys
+    specs = [s.rstrip("/") for s in (line.strip() for line in listed.read_text().splitlines())
+             if s and not s.startswith("#")] + [".git"]
+    root = str(ROOT)
+
+    def rel(path) -> str | None:
+        """`path` from the tree's root, or None where it is outside it (or no path)."""
+        if isinstance(path, int):
+            return None
+        path = os.path.abspath(os.fsdecode(os.fspath(path)))
+        return os.path.relpath(path, root) if path == root or path.startswith(root + os.sep) else None
+
+    def holds(r: str) -> bool:
+        return any(fnmatch.fnmatchcase(r, s) or fnmatch.fnmatchcase(r, s + "/*") for s in specs)
+
+    # a folder of the package is listed on every load of a pack, and a file the package keeps private (a pack's
+    # standards.yml) is read by its name (core/standards.py), which the stat sees: a listing counts outside src/ only
+    folders = [s.split("/") for s in specs if not s.startswith("src/")]
+
+    def above(r: str) -> bool:
+        parts = [] if r == "." else r.split("/")
+        return any(len(parts) < len(sp) and all(map(fnmatch.fnmatchcase, parts, sp)) for sp in folders)
+
+    def seen() -> None:
+        if _NOW[0]:
+            _READ.add(_NOW[0])
+            frame = sys._getframe(1)        # the shared fixtures being set up, once for every case that uses them
+            while frame:                    # (their hook, pytest_fixture_setup, passes this conftest by)
+                fixture = frame.f_locals.get("fixturedef") if frame.f_code.co_filename.endswith(
+                    f"_pytest{os.sep}fixtures.py") else None
+                if fixture is not None and fixture.scope != "function":
+                    _READ.add(f"fixture:{fixture.argname}")
+                frame = frame.f_back
+
+    def same(real, call):
+        for kind in (os.supports_dir_fd, os.supports_fd, os.supports_follow_symlinks):
+            if real in kind:
+                kind.add(call)          # shutil and pathlib ask these sets what a call takes
+        return call
+
+    def missed(real):
+        def stat(path, *args, **kwargs):
+            try:
+                return real(path, *args, **kwargs)
+            except OSError:
+                if _NOW[0] and (r := rel(path)) is not None and holds(r):
+                    seen()
+                raise
+        return same(real, stat)
+    os.stat, os.lstat = missed(os.stat), missed(os.lstat)
+
+    def check(event: str, args: tuple) -> None:
+        if not _NOW[0]:
+            return
+        try:
+            if event == "open":
+                r = rel(args[0])
+                hit = r is not None and holds(r)
+            elif event == "subprocess.Popen":     # started in the tree, given a path of it, or git asking its repo
+                words = [args[1]] if isinstance(args[1], (str, bytes, os.PathLike)) else list(args[1] or ())
+                words = [os.fsdecode(os.fspath(w)) for w in words if isinstance(w, (str, bytes, os.PathLike))]
+                cwd = args[2] if args[2] is not None else os.getcwd()
+                git, base, verb = bool(words) and os.path.basename(words[0]) == "git", cwd, ""
+                rest = iter(words[1:] if git else ())
+                for w in rest:                  # git's own options, `-C` its folder, before the command
+                    if w in ("-C", "-c"):
+                        value = next(rest, "")
+                        base = os.path.join(base, value) if w == "-C" else base
+                    elif not w.startswith("-"):
+                        verb = w
+                        break
+                hit = args[2] is not None and rel(cwd) is not None or any(
+                    rel(os.path.join(base, w)) is not None for w in words[1:]
+                    if os.sep in w and ":" not in w and not w.startswith("-")) or (   # a path, not a URL or an option
+                    git and rel(base) is not None and verb not in ("init", "clone"))  # those make a repo of their own
+            else:                       # not the import system's: importlib.metadata lists each folder on sys.path
+                r = rel(args[0] if args[0] is not None else ".")
+                hit = r is not None and above(r) and not _importing(sys._getframe(2))
+        except Exception:                   # a watch that raises would fail the read it watches
+            return
+        if hit:
+            seen()
+
+    # each read wrapped where it is looked up, not an audit hook: Python audits every `id()`, millions a run
+    def wrapped(event: str, real, args_of):
+        def call(*args, **kwargs):
+            if _NOW[0]:
+                try:
+                    read = args_of(*args, **kwargs)
+                except TypeError:           # a call the real one refuses, as it will
+                    read = None
+                if read is not None:
+                    check(event, read)
+            return real(*args, **kwargs)
+        return same(real, call)
+    import builtins
+    import io
+    import subprocess
+    builtins.open = io.open = wrapped("open", io.open, lambda file, *a, **k: (file,))
+    os.listdir = wrapped("os.listdir", os.listdir, lambda path=None: (path,))
+    os.scandir = wrapped("os.scandir", os.scandir, lambda path=None: (path,))
+    popen = subprocess.Popen.__init__
+    subprocess.Popen.__init__ = wrapped("subprocess.Popen", popen, lambda self, args, *a, cwd=None, **k: (
+        k.get("executable"), args, a[8] if len(a) > 8 else cwd))
+
+
+def _importing(frame) -> bool:
+    """Whether the code that asked for a listing, past pathlib, os and glob, is the import system's: at a test file's
+    import every frame above it is, so only the one that asked counts."""
+    while frame and frame.f_code.co_filename.endswith((f"{os.sep}pathlib.py", f"{os.sep}os.py", f"{os.sep}glob.py")):
+        frame = frame.f_back
+    name = frame.f_code.co_filename if frame else ""
+    return f"importlib{os.sep}metadata" in name or name.endswith(f"{os.sep}pkgutil.py")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    if not isinstance(collector, pytest.Module):
+        return (yield)
+    _NOW[0] = collector.nodeid
+    try:
+        return (yield)
+    finally:
+        _NOW[0] = ""
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = yield
+    if _READ and (item.nodeid in _READ or item.nodeid.split("::")[0] in _READ
+                  or any(f"fixture:{f}" in _READ for f in getattr(item, "fixturenames", ()))):
+        report.user_properties.append((READ_PRIVATE, True))
+    return report
 
 
 def private(path: Path) -> Path:
     """The path, or a skip when it is absent: a path .publish-exclude keeps out of the public repo (the operating team's
     own rules, the recorded week of its board, the claims list, .publish-exclude itself) is tested here and skipped
-    there (STK-2954; tests/publish_test.sh runs the published tree's tests)."""
+    there (STK-2954; the tests lane runs the published tree's tests, scripts/check.sh)."""
     if not path.exists():
         pytest.skip(f"{path.relative_to(ROOT).as_posix()} is not in this copy: it stays private")
     return path
@@ -194,6 +438,7 @@ def _canonical(file: str, path: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def pytest_sessionfinish(session):
+    _write_run(session.config)
     out = os.environ.get("MAND_READS_OUT")
     if out and GATHERED:
         Path(out).mkdir(parents=True, exist_ok=True)
@@ -433,10 +678,11 @@ def _pages_closed(request):
 # (adapters/github.py `log_tail`), which held "worker 'gw3' crashed" and no stack (pages 5/6 on mandately#532,
 # 2026-11-28, STK-4349). So a hung worker also leaves its stacks in a file for the run's controller, which puts them in
 # the crash's report: under FAILURES whole, and on its short summary line, the log's last but one, where the case waits.
-# Every case is watched, not only the browser ones (STK-4968): the publish lane's step 12 runs the published tree's
-# whole pytest inside tests/publish_test.sh, which prints its output only once it ends, so `publish (2/2)` was cancelled
-# at its 15-minute limit on main with nothing in the log after `ok 15` (cbc7d512, 2026-12-04; `publish (1/2)` alike at
-# 0b5ff2e4, 2026-11-17). The slowest case that is not a browser case takes 35 s on 3 local cores, so 240 s is a hang.
+# Every case is watched, not only the browser ones (STK-4968): the publish lane's step 12 ran the published tree's
+# whole pytest inside tests/publish_test.sh (the tests lane runs it since STK-5449), which printed its output only once
+# it ended, so `publish (2/2)` was cancelled at its 15-minute limit on main with nothing in the log after `ok 15`
+# (cbc7d512, 2026-12-04; `publish (1/2)` alike at 0b5ff2e4, 2026-11-17). The slowest case that is not a browser case
+# takes 35 s on 3 local cores, so 240 s is a hang.
 HUNG = float(os.environ.get("MANDATELY_TEST_HUNG_AFTER", "240"))
 WHERE_CHARS = 600     # the summary line's stack, cut from its outer end: the line's case and the run's count fit in 800
 
@@ -534,9 +780,11 @@ def pytest_runtest_protocol(item, nextitem):
     watch = threading.Timer(HUNG, _hung, [item.nodeid, item.config])
     watch.daemon = True
     watch.start()
+    _NOW[0] = item.nodeid                 # whose private reads these are (`_watch_private`)
     try:
         return (yield)
     finally:
+        _NOW[0] = ""
         watch.cancel()
 
 
@@ -744,7 +992,7 @@ def _no_files() -> bytes:
 # What each read of a forge capability answers on the shared fake: an empty forge's answer, else [].
 _FORGE_EMPTY = {"unmet_many": {}, "behind": None, "started": False, "main_checks": {"sha": None, "checks": {}}, "failures": {},
                 "environment": None, "after": None, "inputs": {}, "workflow_run": None, "run_jobs": None,
-                "deployment_run": None, "last_deploys": {}, "sizes": {}, "patches": {}, "merged_tree": None,
+                "deployment_run": None, "last_deploys": {}, "past_reverts": {}, "sizes": {}, "patches": {}, "merged_tree": None,
                 "tree": _no_files()}
 
 

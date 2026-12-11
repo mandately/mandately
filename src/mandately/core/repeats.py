@@ -1,17 +1,28 @@
 # SPDX-License-Identifier: BUSL-1.1
-"""Repeats filed (STK-4544): a kind of finding that keeps coming back files one request on the team's board, with its
-evidence from the ledger.
+"""Repeats filed (STK-4544): a class that keeps coming back files one request on the team's board, with its evidence
+from the ledger, and that one request stands for the class until the class is gone (STK-5238).
 
 A finding row (core.health `keep`) opens a spell each time the watch's pass finds it again after it cleared, each one
-a `findings.seen` transition. A repeat is counted per kind and cause (STK-4766): where the kind names what caused it,
-the spell's `seen` transition carries it (core.health CAUSE: the rule that refused, for `refused`; the wait's state and
-limit, for `late`), and each cause counts and files on its own; any other kind is one cause. Within a cause each pass
-that opened spells counts once, and only when it found a subject not found before: one issue blocked twice is one
-instance, two late issues are two (`times`). A spell counts only when nothing cleared it on its own: one a heal cleared (a
-core.heals `HEALING` transition before its `findings.cleared`, a role's fix by hand included) is a heal working, and one
-that cleared within its normal time a timer or a retry working (2026-12-03: of the nine requests the first pass filed on
-18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as designed:
-STK-4738, STK-4740, STK-4741, STK-4743, STK-4744). A spell still open counts.
+a `findings.seen` transition. A repeat is counted per class (`class_of`, STK-5238): its cause, the part that failed,
+`<path>[: <key>]` as an escape line names it (`escape_class`). Where the kind names what caused it, the spell's `seen`
+transition carries it (core.health CAUSE: the rule that refused, for `refused`; the wait's state and limit, for `late`;
+the repository and check, for `main`; the lifecycle.yml row that holds the work, for `machine_held`), and a spell kept
+before its kind gave one reads it from the ledger where it can (core.health `cause_of`). A cause that names a path is
+the class itself, so a finding, a fix by hand on it and an escape line of one part count as one; a doctor's sort that
+names a part (core.heals CLASS) puts its spell there. Any other cause counts under its kind, and a kind with none is
+one class. Before STK-5238 each kind other than `refused` and `late` was one cause: `machine_held` filed STK-4936 and
+STK-5124 for two causes, with a third behind STK-5143, and `main` filed STK-4968 and STK-5232 for one. Within a class
+each pass that opened spells counts once, and only when it found a subject not found before: one issue blocked twice
+is one instance, two late issues are two (`times`). A spell counts only when nothing cleared it on its own: one a
+heals.yml row cleared by rule (its last heal a core.heals `HEALING` transition with no `hand`) is a heal working, and
+one that cleared within its normal time a timer or a retry working (2026-12-03: of the nine requests the first pass
+filed on 18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as
+designed: STK-4738, STK-4740, STK-4741, STK-4743, STK-4744). A fix by hand counts, however soon it cleared: a role, an
+agent or a person had to step in (on 2026-12-08 a host session's two fixes, STK-5216 and STK-5143, left no count). A
+doctor's `wait` on a day, a person or open work (core.heals REAL) is a real wait, and does not count; with the
+`hand_fixes` source off, no fix by hand counts. A spell still open counts toward a filing once it outlasts its normal
+time, at least `min_open_min` (STK-5211 was filed on two `said` spells minutes old), and never opens a closed request
+again (`closed`, below).
 
 Each kind's and cause's normal time comes from its own history (STK-5011): the spells that began in the last `days`
 days and cleared on their own (no heal, no escalation and no sort by hand before the clear), and of their lengths the
@@ -31,13 +42,13 @@ beside the incident Ops works (`_incident_open`). Nor does a kind the rules'
 time is a slip on that work and not a defect of the rules (2026-12-04: of the twelve requests the first evening filed,
 STK-4928 to STK-4939, three were such kinds, `late`, `held_admissions` and `finished_open`, each cancelled). A
 request already open for a kind the rules then skip takes no more times, and its row still closes with it.
-Once a cause came back `times` times in the last `days` days (lifecycle.yml `repeats`, the default pack's 2 in 14: an
+Once a class came back `times` times in the last `days` days (lifecycle.yml `repeats`, the default pack's 2 in 14: an
 escape triage's two real instances), the pass files one request for it through the board's `file_issue`, in the
 rules' `project` (the board connection's own without it), its kind of work `defect` in the playbooks' `kind` mark, in
 the board status a request waits for its release in (the one that means core.selection's `backlog` state, so never
-`todo`: STK-4757), its kind and cause in the playbooks' `signature` mark (`signature`: `repeat:<kind>[:<cause>]`, its
-row's id less the round), so that two such requests for different kinds or causes, whose titles differ in that alone,
-are never likely twins (core.twins `told_apart`, STK-4972). Intake then routes it as it routes any request a person
+`todo`: STK-4757), its class in the playbooks' `signature` mark (`signature`: `repeat:<class>`, its row's id less the
+round), so that two such requests for different classes, whose titles differ in that alone, are never likely twins
+(core.twins `told_apart`, STK-4972). Its source's row (`sources`) is `findings` when a finding is among its spells. Intake then routes it as it routes any request a person
 files: its filing check, its class and its release.
 
 The request carries the evidence: each spell counted, with its finding row, its subject, when it was seen and when it
@@ -45,19 +56,34 @@ cleared, its attempts and each heal tried in it (a transition on the row whose r
 heal, as core.heals `healed` records it; the row's other moves, as `findings.verifying`, are no heal), and each spell
 left out with why. A spell still open counts its row's `attempts` when more were tried than recorded.
 
-On the ledger each request is a row of kind `repeat` (`repeat:<kind>/<round>`, `repeat:<kind>:<cause>/<round>` for a
-kind with a cause), its round 1 for the first and one more for each after a close. Its states:
+On the ledger each request is a row of kind `repeat` (`repeat:<class>/<round>`, its `class` in its data), its round 1:
+a class's request is never filed again. A row from before STK-5238 has no `class`, which its kind and cause give
+(`row_class`). One with no cause, of a kind that gives one now, and a fix by hand's (its cause's kind) stand for each
+class of that kind with no open row of its own (`_old`): while it is open each of their spells goes onto its request,
+and nothing is filed beside it; once it closed, its close bounds what they count from (STK-4936's close, 2026-12-05,
+for `landing.holds.none`; STK-5232 open for `main`). Its states:
 - `shadow`: the board cannot file it now (its writes are off, or it files no issue), recorded once
   (`findings.repeat_would_file`); the first pass that can files it. A shadow whose kind came back fewer than `times`
   times in the window lapses (`lapsed`, `findings.repeat_lapsed`), and nothing is filed for it.
-- `open`: its request is filed (`findings.repeat_filed`). The cause files nothing new while it stands: each spell that
-  begins later is added to that request as one comment, at most once every `update_h` hours
-  (`findings.repeat_back`), all the spells since the last one in it.
-- `closed` (`findings.repeat_closed`): its request closed on the board. The cause counts again from that close, and a
-  new round files a new request.
+- `open`: its request is filed (`findings.repeat_filed`). The class files nothing new: each spell that begins later is
+  added to that request as one comment, at most once every `update_h` hours (`findings.repeat_back`), all the spells
+  since the last one in it. Its exit check (`_stand`): its request's work closing done is no proof the class is gone
+  (19 requests of 5 to 8 December closed on their one instance). A done before the class read zero for
+  lifecycle.yml `repeats.quiet_days` since it (`_quiet`) is refused, once for each close: the request moved back to
+  the status it had (core.closing `_status_before`) with a comment, `findings.repeat_refused`, and the close's time
+  kept (FIXED). Once the class read zero that long, Mandately closes the request itself (the board's `close_issue`).
+- `closed` (`findings.repeat_closed`): its request closed on the board: Mandately's close, a cancel, a request from
+  before STK-5238, a drain, a kind the rules skip now, or a board that cannot move it back. A class that comes back
+  then opens the same request again (`findings.repeat_reopened`), in the status a request waits for its release in,
+  with the spells since its close as one comment: no new round. Only a time that ended and counts opens it: a spell
+  still open opens nothing, however long it stood, since a heals.yml row may still be working on it (its `escalate`
+  takes it to the doctor and the owner). Once a fix by hand clears it, it counts; once a heal does, it never counts
+  (2026-12-09: STK-4741, `slots`, opened again on a spell open 30 min while its heal row's wake stood, STK-5328). A drain of learnings files a new round, as before:
+  its close resolved the learnings it named.
 
 The control plane had no answer: its escapes were triaged by hand, a class seen twice filed by a person as a rule
-row, and core.proposals files a rule change for asks alone.
+row, and core.proposals files a rule change for asks alone. Nor had it one for a request held open until its class
+was quiet: a request closed when its work landed (its cp/closing.py `anything_open`).
 """
 from __future__ import annotations
 
@@ -67,7 +93,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import heals, health, playbooks, selection, timeouts
+from mandately.core import heals, health, playbooks, reads, selection, timeouts
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.metrics import FINDINGS
 from mandately.core.policy import PolicySet
@@ -77,10 +103,12 @@ from mandately.evidence import redact
 KIND = "repeat"
 NORMAL = f"{FINDINGS}normal"            # the mark: each kind's and cause's normal time, kept once a pass (`keep_normal`)
 SHADOW, OPEN, CLOSED, LAPSED = "shadow", "open", "closed", "lapsed"
-FILED, WOULD_FILE, BACK, ENDED, LAPSE = (f"{FINDINGS}repeat_{w}" for w in ("filed", "would_file", "back", "closed",
-                                                                          "lapsed"))
+FILED, WOULD_FILE, BACK, ENDED, LAPSE, REOPENED, REFUSED = (
+    f"{FINDINGS}repeat_{w}" for w in ("filed", "would_file", "back", "closed", "lapsed", "reopened", "refused"))
+FIXED = "fixed"                         # a class row's data: when its request's work last closed done (`_stand`)
 TITLE = "A finding keeps coming back"   # how a repeat's request is titled, before its kind
-HAND = "hand_fix"                       # a repeat's kind for the doctor's fixes by hand, its cause "<kind> by <act>"
+HAND = "hand_fix"                       # a repeat's kind for the doctor's fixes by hand before STK-5238, its cause
+#                                         "<kind> by <act>": its rows stand, and a fix by hand counts in its class now
 ESCAPE, LEARNING = "escape", "learning"     # what a comment says, a spell on a finding row of its own (`heard`)
 SOURCES = {HAND: "hand_fixes", ESCAPE: "escapes", LEARNING: "learnings"}   # a repeat's kind that counts under a
 #                                         source of its own (`source_of`); any other is a kind of finding
@@ -94,22 +122,16 @@ SAID = 300                              # the characters of a heard line kept on
 IMPACT = "impact"                       # the board metadata a request's class is read from (core.policy `impact_read`)
 # What each source's request says, by lifecycle.yml `repeats.sources` row (`title`, `body`)
 TITLES = {"findings": TITLE + ": {what}, {times} in {days} days",
-          "hand_fixes": "Fixed by hand again and again: {kind} by {act}, {times} in {days} days",
           "escapes": "An escape keeps coming back: {cause}, {times} in {days} days",
           "learnings": "Write back the learnings on {issue}: {open} open"}
 BODIES = {"findings": "The watch found {what} {n} in the last {days} days. Your rules file one request when a kind of "
                       "finding comes back {times} in {days} days for one cause (lifecycle.yml `repeats`).",
-          "hand_fixes": "A role fixed `{kind}` by hand with `{act}` {n} in the last {days} days. Your rules file one "
-                        "request when one kind is fixed by hand the same way {times} in {days} days (lifecycle.yml "
-                        "`repeats`, `hand_fixes`).",
           "escapes": "Escape lines named `{cause}` {n} in the last {days} days. Your rules file one request when "
                      "one part comes back {times} in {days} days (lifecycle.yml `repeats`, `escapes`).",
           "learnings": "{open} learnings stand open on {issue} since the last request to write them back closed. Your "
                        "rules file one when {want} stand open (lifecycle.yml `repeats`, `learnings`)."}
-LISTS = {"findings": "Each time it was found:", "hand_fixes": "Each fix by hand:", "escapes": "Each escape:",
-         "learnings": "Each learning:"}
+LISTS = {"findings": "Each time it was found:", "escapes": "Each escape:", "learnings": "Each learning:"}
 DOES = {"findings": "Fix what keeps causing it, or add a rule that heals it.",
-        "hand_fixes": "Add a heals.yml row that does it by rule, so Mandately fixes it without a role's hand.",
         "escapes": "Add the rule row that stops it: a timer, an `unless`, a consent rule, a key name or a routing "
                    "entry.",
         "learnings": "Write each one back where it belongs, such as the AGENTS.md, skill or runbook it names. This "
@@ -140,18 +162,32 @@ class Spell:
     def minutes(self, now: datetime) -> float:
         return ((self.cleared or now) - self.seen).total_seconds() / 60
 
-    def out(self, conf, normal: float | None = None) -> str:
-        """Why it does not count as a time the cause came back (module doc), in words; "" when it counts, as one
-        still open does. `normal`: its kind's and cause's normal time, which a time within it does not outlast."""
-        if self.cleared is None or self.source != "findings":
-            return ""                           # open, or a moment that always counts (a fix by hand, a comment)
-        if self.heals:
+    @property
+    def cls(self) -> str:
+        """The class it counts in (`class_of`)."""
+        return class_of(self.kind, self.cause)
+
+    def out(self, conf, normal: float | None = None, now: datetime | None = None, hands: bool = True) -> str:
+        """Why it does not count as a time its class came back (module doc), in words; "" when it counts. `normal`:
+        its kind's and cause's normal time, which a time within it does not outlast; `now`: the pass's time, which
+        an open spell must outlast it by (None: one still open counts); `hands`: a fix by hand counts."""
+        if self.source != "findings":
+            return ""                           # a comment heard: one moment that always counts
+        last = self.heals[-1] if self.cleared is not None and self.heals else None
+        if last is not None and not last.data.get(heals.HAND_FIX):
             return "a heal cleared it"
-        took, least = int((self.cleared - self.seen).total_seconds() // 60), floor(conf, normal)
+        if last is not None and not hands:
+            return "a fix by hand cleared it"
+        if last is not None:
+            return f"its fix by hand was a real wait, on {last.data[heals.REAL]}" if last.data.get(heals.REAL) else ""
+        if self.cleared is None and now is None:
+            return ""
+        took, least = int(self.minutes(now) // 1), floor(conf, normal)
         if took >= least:
             return ""
-        return f"it cleared on its own after {took} min, within its normal time of {least} min" if least > \
-            conf["min_open_min"] else f"it cleared on its own after {took} min, under the {least} that count"
+        how = "it cleared on its own" if self.cleared is not None else "it is still open"
+        return f"{how} after {took} min, within its normal time of {least} min" if least > conf["min_open_min"] \
+            else f"{how} after {took} min, under the {least} that count"
 
 
 def floor(conf, normal: float | None) -> int:
@@ -166,7 +202,10 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
     `skip`) or a lever, nor Ops' (core.health OPS) unless `ops`: an alert's cause is its incident's `key`. `heard`: the
     spells of that kind of HEARD alone (`heard`), since `since` or ever."""
     out: dict[tuple[str, str], list[Spell]] = {}
-    for row in ledger.rows(kind="finding", since=since):
+    rows = {r.id: r for r in ledger.rows(kind="finding", since=since)}
+    if since is not None and not heard:         # an open spell however old: it holds its class open (`_quiet`)
+        rows.update({r.id: r for r in ledger.rows(kind="finding", open_only=True) if r.closed is None})
+    for row in rows.values():
         kind = row.data.get("kind")
         if heard and kind != heard or not heard and kind in HEARD:
             continue                            # a comment heard is no finding, and the other way round
@@ -183,11 +222,12 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
                 found[-1]["heals"].append(t)        # a heal tried in the spell, as it recorded itself
             elif found and found[-1]["cleared"] is None and t.rule in (heals.ESCALATED, heals.SORTED):
                 found[-1]["acted"] = True
+                found[-1]["cause"] = str(t.data.get(heals.CLASS) or found[-1]["cause"])    # the class a sort named
         alert = _alert_key(row, ledger) if kind in health.OPS else ""
         for f in found:
-            if since is None or f["seen"] > since:
+            if since is None or f["seen"] > since or f["cleared"] is None:
                 tried = len(f["heals"]) if f["cleared"] else max(len(f["heals"]), int(row.data.get("attempts") or 0))
-                cause = f["cause"] or alert
+                cause = f["cause"] or alert or health.cause_of(kind, row.data.get("subject") or "", ledger, f["seen"])
                 out.setdefault((kind, cause), []).append(Spell(
                     row.id, row.data.get("subject") or "", f["seen"], f["cleared"], tried, tuple(f["heals"]), cause,
                     kind, f["acted"], source_of(kind), f["said"]))
@@ -274,9 +314,34 @@ def times(found: list[Spell]) -> int:
     return n
 
 
-def signature(kind: str, cause: str) -> str:
-    """What a repeat's request carries in the `signature` mark: `repeat:<kind>`, `repeat:<kind>:<cause>` for a cause."""
-    return f"{KIND}:{':'.join(filter(None, (kind, cause)))}"
+def class_of(kind: str, cause: str) -> str:
+    """The class a spell counts in (module doc): its cause where that names a part, a path (an escape line's, a part
+    a detector or a sort names: `.mandately/lifecycle.yml: request.states.built`), so findings, fixes by hand and
+    escapes of one part count as one; else its kind, and the cause after it (`refused:command.release`, as a
+    request's signature named it before STK-5238); a product alert's by its kind always."""
+    if cause and (kind in HEARD or "/" in cause and kind not in health.OPS):
+        return cause
+    return f"{kind}:{cause}" if cause else kind
+
+
+def row_class(row: Row) -> str:
+    """The class a repeat's row stands for: its `class`, else (a row from before STK-5238) its kind and cause."""
+    return str(row.data.get("class") or class_of(row.data["kind"], row.data.get("cause") or ""))
+
+
+def held_quiet(ledger: Ledger) -> dict[str, Row]:
+    """The requests held open for their class's quiet days, by issue key: an `open` row's request whose work closed
+    done (FIXED), refused, which `_stand` closes once the class reads zero for `quiet_days`. Nothing else closes them,
+    so core.health reads none as stuck (STK-5240: STK-5303 found `stuck` from 12-09 while it waited out its 7 days),
+    core.selection `lineage_wait` frees its slot and core.checks `dead` reads its wait as Mandately's (STK-5425). The
+    rows are read as the store holds them (core.reads `peek`): each lineage_wait reads them."""
+    return {str(r.data["issue"]).upper(): r for r in reads.peek(ledger, KIND)
+            if r.state == OPEN and r.data.get(FIXED) and r.data.get("issue")}
+
+
+def signature(kind: str, cause: str = "") -> str:
+    """What a repeat's request carries in the `signature` mark: `repeat:<class>` (`class_of`)."""
+    return f"{KIND}:{class_of(kind, cause)}"
 
 
 def name(kind: str, cause: str, code: bool = False) -> str:
@@ -289,66 +354,64 @@ def source_of(kind: str) -> str:
     return SOURCES.get(kind, "findings")
 
 
-def hand_spells(ledger: Ledger, since: datetime) -> dict[tuple[str, str], list[Spell]]:
-    """The `hand_fixes` source: each fix by hand since `since` (a core.heals HEALING transition with `hand` in its
-    data, `heals.hand`), by the finding's kind and the act, oldest first. Each is a spell of its own that counts."""
-    out: dict[tuple[str, str], list[Spell]] = {}
-    for row in ledger.rows(kind="finding", since=since):
-        for t in ledger.transitions(row.id):
-            act = str(t.data.get(heals.HAND_FIX) or "") if t.rule == heals.HEALING else ""
-            if act and t.at > since:
-                cause = f"{row.data.get('kind')} by {act}"
-                out.setdefault((HAND, cause), []).append(Spell(row.id, row.data.get("subject") or "", t.at, None, 1,
-                                                                (t,), cause, HAND, source="hand_fixes", said=t.reason))
-    return {k: sorted(v, key=lambda s: (s.seen, s.row)) for k, v in out.items()}
-
-
 def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -> list[str]:
-    """File a request for each kind and cause back `times` times in `days` days, by its source's row (lifecycle.yml
-    `repeats.sources`), add later spells to it, and close its row once its request closed (module doc). What the board
-    did not take, as "<what>: <why>", tried again on the next pass."""
+    """File a request for each class back `times` times in `days` days, by its source's row (lifecycle.yml
+    `repeats.sources`), add later spells to it, hold it open until its class is quiet, and open it again when the class
+    comes back (module doc). What the board did not take, as "<what>: <why>", tried again on the next pass."""
     conf = policy.repeats
     if not conf:
         return []
     srcs = policy.repeat_sources
     cutoff = {n: (now - timedelta(days=r.days)) if r.days else None for n, r in srcs.items()}
-    latest: dict[tuple[str, str], Row] = {}
+    latest: dict[str, Row] = {}
     for r in ledger.rows(kind=KIND):
-        key = (r.data["kind"], r.data.get("cause") or "")
-        if r.data["round"] > getattr(latest.get(key), "data", {}).get("round", 0):
-            latest[key] = r
-    told = [datetime.fromisoformat(r.data["told"]) for r in latest.values() if r.state == OPEN]
-    days = now - timedelta(days=conf["days"])
+        if r.data["round"] > getattr(latest.get(row_class(r)), "data", {}).get("round", 0):
+            latest[row_class(r)] = r
+    told = [datetime.fromisoformat(r.data["told"]) for r in latest.values() if r.state == OPEN and r.data.get("told")]
+    days = now - timedelta(days=conf["days"])       # a closed row's close filters what counts, and widens no read
     every = spells(ledger, min([days, *told]), ops=True)        # one read: the normal times, then the counts
     normal = normal_times(every, conf, days, now)
     keep_normal(ledger, normal, now)
     skip = tuple(conf.get("skip") or ())
-    found = {k: v for k, v in every.items() if k[0] not in skip}
-    if "hand_fixes" in srcs:
-        found.update(hand_spells(ledger, min([cutoff["hand_fixes"] or days, *told])))
+    found: dict[str, list[Spell]] = {}
+    for (kind, _), mine in every.items():
+        if kind not in skip:
+            for s in mine:
+                found.setdefault(s.cls, []).append(s)
     for kind in HEARD:                          # the comments `heard` kept: an `open` row reads them since its close
         name_ = SOURCES[kind]
         if name_ in srcs:
             since = cutoff[name_]
-            found.update(spells(ledger, min([since, *told]) if since else None, heard=kind))
+            for mine in spells(ledger, min([since, *told]) if since else None, heard=kind).values():
+                for s in mine:
+                    found.setdefault(s.cls, []).append(s)
+    stands, bound = _old(latest)
+    for cls in [c for c in found if getattr(latest.get(c), "state", None) != OPEN]:
+        to = next((stands[s.kind] for s in found[cls] if s.kind in stands), None)
+        if to is not None:                      # a row from before STK-5238 that stands for it (`_old`)
+            found.setdefault(row_class(to), []).extend(found.pop(cls))
+    hands = srcs.get("hand_fixes") is not None and srcs["hand_fixes"].times >= 1
     can = writes and board is not None and offers(board, "issues")
     failed: list[str] = []
-    for key in sorted(set(found) | set(latest)):
-        row, mine, src = latest.get(key), found.get(key, []), srcs.get(source_of(key[0]))
-        n = normal_of(ledger, *key, kept=normal)
-        if row is not None and row.state == OPEN and not _ended(row, ledger, now):
-            new = [s for s in mine if s.seen > datetime.fromisoformat(row.data["told"]) and not s.out(conf, n)]
-            if new and can and src is not None and src.times >= 1 and \
-                    now - datetime.fromisoformat(row.data["told_at"]) >= timedelta(hours=conf["update_h"]):
-                failed += _back(row, new, board, ledger, now)
+    for cls in sorted(set(found) | set(latest)):
+        row, mine = latest.get(cls), sorted(found.get(cls, []), key=lambda s: (s.seen, s.row))
+        src = srcs.get(_source(mine, row))
+        counts = [s for s in mine if not s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), now, hands)]
+        if row is not None and row.state in (OPEN, CLOSED) and row.data.get("issue") and \
+                not (row.state == CLOSED and src is not None and src.files == "drain"):
+            failed += _stand(row, mine, counts, src, board, policy, ledger, now, can)
             continue
         if src is None or src.times < 1:
             continue                            # its source is off: it files nothing (module doc)
-        after = row.data.get("after") if row is not None else None
+        after = max([datetime.fromisoformat(a) for a in [row.data.get("after") if row is not None else None] if a] +
+                    [bound[s.kind] for s in mine if s.kind in bound], default=None)
         since = cutoff.get(src.name)
-        window = [s for s in mine if (since is None or s.seen > since) and
-                  (after is None or s.seen > datetime.fromisoformat(after))]
-        counted = [s for s in window if not s.out(conf, n)]
+        window = [s for s in mine if (since is None or s.seen > since) and (after is None or s.seen > after)]
+        counted = [s for s in window if s in counts]
+        lead = next((s for s in [*counted, *mine] if s.source == "findings"), ([*counted, *mine] or [None])[0])
+        if lead is None and row is None:
+            continue
+        key = (lead.kind, lead.cause) if lead is not None else (row.data["kind"], row.data.get("cause") or "")
         what = name(*key)
         if row is not None and row.state == SHADOW and times(counted) < src.times:
             _move(row, LAPSED, now, ledger, LAPSE, f"Found {what} {_times(times(counted))} in {_window(src)}, under "
@@ -358,15 +421,144 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
         elif times(counted) >= src.times and (row is None or row.closed is not None or can):
             if row is None or row.closed is not None:
                 nxt = row.data["round"] + 1 if row is not None else 1
-                row = Row(id=f"{signature(*key)}/{nxt}", kind=KIND, state="", opened=now, updated=now,
-                          data={"kind": key[0], "round": nxt, "after": after, **({"cause": key[1]} if key[1] else {})})
+                row = Row(id=f"{KIND}:{cls}/{nxt}", kind=KIND, state="", opened=now, updated=now,
+                          data={"class": cls, "kind": key[0], "round": nxt, "after": after and after.isoformat(),
+                                **({"cause": key[1]} if key[1] else {})})
             if can:
-                failed += _file(row, key, window, counted, board, policy, ledger, now, n)
+                failed += _file(row, key, window, counted, board, policy, ledger, now, normal_of(ledger, *key, kept=normal),
+                                lambda s: s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), now, hands))
             else:
                 _move(row, SHADOW, now, ledger, WOULD_FILE, f"Would file the request "
                       f"\"{title(key, counted, src)}\". Nothing was filed: the board's writes are off, or it cannot "
                       "file an issue.")
     return failed
+
+
+def _old(latest: dict[str, Row]) -> tuple[dict[str, Row], dict[str, datetime]]:
+    """The rows from before STK-5238 that stand for classes they do not name (module doc), by the kind of finding
+    each stands for: one with no cause its own kind, a fix by hand's its cause's kind. The open one of each kind, and
+    the latest close of the closed ones."""
+    stands: dict[str, Row] = {}
+    bound: dict[str, datetime] = {}
+    for r in latest.values():
+        cause = str(r.data.get("cause") or "")
+        kind = cause.split(" by ", 1)[0] if r.data["kind"] == HAND else "" if cause else r.data["kind"]
+        if r.data.get("class") or not kind or not r.data.get("issue"):
+            continue
+        if r.state == OPEN:
+            stands[kind] = r
+        elif r.state == CLOSED and r.data.get("after"):
+            at = datetime.fromisoformat(r.data["after"])
+            bound[kind] = max(bound.get(kind, at), at)
+    return stands, bound
+
+
+def _source(mine: list[Spell], row: Row | None) -> str:
+    """The row of lifecycle.yml `repeats.sources` a class files by: `findings` when a finding is among its spells,
+    else its spells', else its row's kind's (`source_of`)."""
+    got = {s.source for s in mine}
+    return "findings" if "findings" in got else next(iter(got)) if got else \
+        source_of(row.data["kind"]) if row is not None else "findings"
+
+
+def _stand(row: Row, mine: list[Spell], counts: list[Spell], src, board, policy: PolicySet, ledger: Ledger,
+           now: datetime, can: bool) -> list[str]:
+    """The one standing request of a class (module doc): each later time added to it as a comment; a close done
+    before its class was quiet refused, its request moved back; once its work closed done and the class read zero
+    for `quiet_days` since, the request closed; and a class that comes back after its close opens it again."""
+    issue, conf = row.data["issue"], policy.repeats
+    req = ledger.get(f"board:{issue}")
+    since = datetime.fromisoformat(row.data["after"] if row.state == CLOSED else row.data["told"])
+    # a closed row opens on a time that ended alone: a heal may yet clear one still open (module doc, `closed`)
+    new = [s for s in counts if s.seen > since and (row.state != CLOSED or s.cleared is not None)]
+    if row.state == CLOSED:
+        return _reopen(row, new, board, policy, ledger, now) if new and can and src is not None and src.times >= 1 \
+            else []
+    if req is not None and req.closed is not None:
+        return _closed(row, req, mine, counts, board, policy, ledger, now, can,
+                       src is not None and src.files == "drain" or row.data["kind"] in (conf.get("skip") or ()))
+    if new and can and src is not None and src.times >= 1 and \
+            now - datetime.fromisoformat(row.data["told_at"]) >= timedelta(hours=conf["update_h"]):
+        return _back(row, new, board, ledger, now)
+    if row.data.get(FIXED) and can and not _quiet(row, mine, counts, conf, now):
+        try:
+            board.close_issue(issue)
+        except Exception as err:  # noqa: BLE001 - tried again on the next pass
+            return [f"{issue}, whose class is quiet: {err}"]
+        row.data["after"] = now.isoformat()
+        _move(row, CLOSED, now, ledger, ENDED, f"Closed {issue}: {name(row_class(row), '')} read zero for "
+              f"{conf['quiet_days']} days since its work closed. It opens again if the class comes back.")
+    return []
+
+
+def _quiet(row: Row, mine: list[Spell], counts: list[Spell], conf, now: datetime) -> str:
+    """Why the class of `row` is not quiet yet, in words; "" once it read zero for lifecycle.yml
+    `repeats.quiet_days` since its request's work last closed done (FIXED): nothing of it open now, and no time it came
+    back that ended later than that many days ago."""
+    if any(s.cleared is None for s in mine):
+        return "it is found now"
+    fixed = datetime.fromisoformat(row.data[FIXED])
+    since = max([fixed, *(s.cleared for s in counts if s.cleared is not None and s.cleared > fixed)])
+    left = since + timedelta(days=conf["quiet_days"]) - now
+    return "" if left <= timedelta(0) else \
+        f"it read zero for {span((now - since).total_seconds() / 60)} of the {conf['quiet_days']} days that close it"
+
+
+def _closed(row: Row, req: Row, mine: list[Spell], counts: list[Spell], board, policy: PolicySet, ledger: Ledger,
+            now: datetime, can: bool, stands: bool) -> list[str]:
+    """A class's request closed on the board (module doc): a cancel, a request from before STK-5238, one whose close
+    `stands` (a drain, whose close resolves its learnings, or a kind the rules skip now) or a board that cannot move
+    it back closes the row; a done before its class was quiet is refused, the request moved back to the
+    status it had, once for each close, and the time its work closed kept (FIXED)."""
+    from mandately.core import closing          # it reads core.dispatch, which reaches this module: read at the call
+    issue, conf = row.data["issue"], policy.repeats
+    done = req.outcome == closing.done_state(req, policy)
+    if done and row.data.get("class") and can and not stands:
+        row.data[FIXED] = req.closed.isoformat()
+        why = _quiet(row, mine, counts, conf, now)
+        t = closing.closed_by(req, policy, ledger)
+        status = closing._status_before(req, t, policy, ledger) if t is not None else None
+        event = f"{row.id}#{REFUSED}@{req.closed.isoformat()}"
+        if why and status is not None and not any(x.event == event for x in ledger.transitions(row.id)):
+            try:
+                board.move_issue(issue, status)
+                board.comment(issue, f"Not closed: {why}. This request stands for its class, "
+                                     f"{name(row_class(row), '', code=True)}, and closes once nothing of it is found "
+                                     f"for {conf['quiet_days']} days since its work closed; Mandately closes it then. "
+                                     "Cancel it to end it now.\n\nAdded by Mandately from lifecycle.yml `repeats`.")
+            except Exception as err:  # noqa: BLE001 - tried again on the next pass
+                return [f"{issue}, closed before its class was quiet: {err}"]
+            ledger.put(row)
+            ledger.record(Transition(row.id, now, OPEN, health.BOT.id, health.BOT.type, from_state=OPEN, event=event,
+                                     rule=REFUSED, reason=f"{issue} closed while {why}. Moved back to `{status}`."))
+            return []
+        if why and status is not None:
+            return []                           # refused once already: the board's move back is on its way
+    row.data["after"] = req.closed.isoformat()
+    _move(row, CLOSED, now, ledger, ENDED, f"{issue} closed. It opens again if "
+          f"{name(row_class(row), '')} comes back.", closed=req.closed)
+    return []
+
+
+def _reopen(row: Row, new: list[Spell], board, policy: PolicySet, ledger: Ledger, now: datetime) -> list[str]:
+    """Open a class's request again, in the board status a request waits for its release in, with the times it came
+    back since its close as one comment: no second request is filed (module doc)."""
+    issue = row.data["issue"]
+    wait = selection._filed(policy)
+    try:
+        board.move_issue(issue, timeouts.status_of(policy, "request", wait) or wait)
+        board.comment(issue, f"{name(row_class(row), '', code=True)} came back {_times(times(new))} since this request "
+                             f"closed, so it is open again:\n{_list(new)}\n\nAdded by Mandately from lifecycle.yml "
+                             "`repeats`.")
+    except Exception as err:  # noqa: BLE001 - tried again on the next pass
+        return [f"{issue}, whose class came back: {err}"]
+    row.closed = row.outcome = None
+    row.data.pop(FIXED, None)
+    row.data.update(told=new[-1].seen.isoformat(), told_at=now.isoformat(),
+                    rows=sorted({*row.data.get("rows", []), *(s.row for s in new)}))
+    _move(row, OPEN, now, ledger, REOPENED, f"Opened {issue} again: {name(row_class(row), '')} came back "
+          f"{_times(times(new))} since it closed.")
+    return []
 
 
 def heard(e, policy: PolicySet, ledger: Ledger) -> str | None:
@@ -442,8 +634,11 @@ def title(key: tuple[str, str], counted: list[Spell], src) -> str:
                                    days=src.days)
 
 
-def body(kind: str, cause: str, window: list[Spell], conf, normal: float | None = None, src=None) -> str:
-    counted, left = [s for s in window if not s.out(conf, normal)], [s for s in window if s.out(conf, normal)]
+def body(kind: str, cause: str, window: list[Spell], conf, normal: float | None = None, src=None, why=None) -> str:
+    """A repeat's request's text, by its source: the times that counted, each one `why` leaves out with its reason
+    (`why`: a spell's reason it does not count, `Spell.out` by default), and what the request is for."""
+    why = why or (lambda s: s.out(conf, normal))
+    counted, left = [s for s in window if not why(s)], [s for s in window if why(s)]
     what, act = name(kind, cause, code=True), cause.split(" by ", 1)
     name_ = src.name if src is not None else "findings"
     days = src.days if src is not None else conf["days"]
@@ -455,14 +650,17 @@ def body(kind: str, cause: str, window: list[Spell], conf, normal: float | None 
                                 days=days, times=_times(want), want=want, open=len({s.subject for s in counted}),
                                 issue=src.issue if src is not None else "")
     return (said + usual + f"\n\n{LISTS[name_]}\n{_list(counted)}\n\n" +
-            (f"Left out, as something cleared it on its own:\n{_list(left, conf, normal)}\n\n" if left else "") +
+            (f"Left out, each with why:\n{_list(left, why)}\n\n" if left else "") +
             DOES[name_] + " Mandately adds each later time here as a comment, at most once every "
-            f"{conf['update_h']} hours, and files no other request for it while this one is open.\n\n"
+            f"{conf['update_h']} hours, and files no other request for it: this one stands for "
+            f"{name(class_of(kind, cause), '', code=True)}. Once its work is done it stays open until nothing of it is "
+            f"found for {conf['quiet_days']} days, and it opens again if it comes back.\n\n"
             "Filed by Mandately from lifecycle.yml `repeats`.")
 
 
-def _list(found: list[Spell], conf=None, normal: float | None = None) -> str:
-    """Each spell in a line, its heals below it; with the rules' `conf`, why one is left out."""
+def _list(found: list[Spell], why=None) -> str:
+    """Each spell in a line, its heals below it; with `why`, a spell's reason it does not count, why it is left
+    out."""
     lines = []
     for s in found:
         if s.source != "findings":              # a fix by hand, or a comment heard: one moment each
@@ -470,17 +668,18 @@ def _list(found: list[Spell], conf=None, normal: float | None = None) -> str:
                          (f" {s.said}" if s.said else ""))
             continue
         gone = f", gone at {_at(s.cleared)}" if s.cleared else ", still open"
-        why = f" Left out: {s.out(conf, normal)}." if conf and s.out(conf, normal) else ""
+        out = f" Left out: {why(s)}." if why and why(s) else ""
         lines.append(f"- {s.subject or 'the kind as a whole'}: found at {_at(s.seen)}{gone}. "
-                     f"Heals tried: {s.attempts}. Row `{s.row}`.{why}")
+                     f"Heals tried: {s.attempts}. Row `{s.row}`.{out}")
         lines += [f"  - {_at(t.at)}, `{t.rule}`: {t.reason}" for t in s.heals]
     return "\n".join(lines)
 
 
 def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spell], board, policy: PolicySet,
-          ledger: Ledger, now: datetime, normal: float | None = None) -> list[str]:
+          ledger: Ledger, now: datetime, normal: float | None = None, why=None) -> list[str]:
     """File the request in the board status a request waits for its release in (module doc), with the project,
-    playbook, class, outcome and consent lines the rules give each one (lifecycle.yml `repeats`), and record it."""
+    playbook, class, outcome and consent lines the rules give each one (lifecycle.yml `repeats`), and record it.
+    `why`: a spell's reason it does not count (`body`)."""
     marks = policy.playbooks.marks if policy.playbooks else playbooks.MARKS
     conf, what, src = policy.repeats, name(*key), policy.repeat_sources[source_of(key[0])]
     wait = selection._filed(policy)            # the state a request waits for its release in (`backlog`)
@@ -492,7 +691,7 @@ def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spe
             told[mark] = str(value)
     if src.files == "drain" and policy.learnings_key:  # its close resolves them (core.closing `_learnings`)
         told[policy.learnings_key] = ",".join(dict.fromkeys(s.subject.split(":", 1)[-1] for s in counted))
-    text = body(*key, window, conf, normal, src)
+    text = body(*key, window, conf, normal, src, why)
     if conf.get("consent"):
         text += "\n\n## Consent\n" + "\n".join(str(line) for line in conf["consent"])
     try:
@@ -524,17 +723,6 @@ def _back(row: Row, new: list[Spell], board, ledger: Ledger, now: datetime) -> l
                     rows=sorted({*row.data.get("rows", []), *(s.row for s in new)}))
     _move(row, OPEN, now, ledger, BACK, f"Listed {what} on {key} again: found {_times(times(new))} more.")
     return []
-
-
-def _ended(row: Row, ledger: Ledger, now: datetime) -> bool:
-    """Close the row once its request closed on the board; its kind and cause then count from that close."""
-    req = ledger.get(f"board:{row.data['issue']}")
-    if req is None or req.closed is None:
-        return False
-    row.data["after"] = req.closed.isoformat()
-    _move(row, CLOSED, now, ledger, ENDED, f"{row.data['issue']} closed. The kind "
-          f"{name(row.data['kind'], row.data.get('cause') or '')} counts again from its close.", closed=req.closed)
-    return True
 
 
 def _move(row: Row, to: str, now: datetime, ledger: Ledger, rule: str, reason: str,

@@ -422,7 +422,7 @@ def test_every_key_of_the_blocks_it_holds_is_a_field_here_or_named_files_only():
     or named Files only with why (`FILES_ONLY`)."""
     assert _unheld(flowrules.FIELDS) == []
     assert all(why for (n, _), why in admin.FILES_ONLY.items())
-    assert len(_schema_keys("lifecycle.yml", ("change",))) == 26       # the states' keys too, each by its column
+    assert len(_schema_keys("lifecycle.yml", ("change",))) == 27       # the states' keys too, each by its column
 
 
 def test_the_guard_finds_a_key_whose_field_is_taken_out():

@@ -1304,6 +1304,11 @@ def test_units_read_as_a_person_names_them():
         == ["WX-12", "api#41", "api@83736d3", "api#7"]
 
 
+def test_names_read_as_a_sentence_lists_them_and_none_reads_as_nothing():
+    """STK-5488: `_and([])` raised IndexError (STK-5433's note); none is the empty string."""
+    assert [common._and(n) for n in ([], ["a"], ["a", "b"], ["a", "b", "c"])] == ["", "a", "a and b", "a, b and c"]
+
+
 def test_mand_lists_its_verbs(capsys):
     assert cli.main([]) == 0
     out = capsys.readouterr().out

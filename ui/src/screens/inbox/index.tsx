@@ -17,12 +17,12 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fold } from "@/kit/advanced";
-import { Confirm } from "@/kit/confirm";
+import { Confirm, useAsk } from "@/kit/confirm";
 import { FeedCard, FeedDue, RuleTip } from "@/kit/feed-card";
 import { Button, NativeSelect } from "@/kit/controls";
 import { FirstRows } from "@/kit/first-rows";
 import { FormingCount, FormingPanel, formingN, useForming, type Forming } from "@/kit/forming";
-import { AppLink, FileLink, LinkButton } from "@/kit/link";
+import { AppLink, FileLink, LinkButton, OutLink } from "@/kit/link";
 import { toasts } from "@/kit/overlays";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Banner, Card, ClassBadge, Hint, IssueRef, NotBuilt, NotRead, Row, Said, Status, Tabs, type Rule } from "@/kit/parts";
@@ -30,6 +30,7 @@ import { Who } from "@/kit/people";
 import { Allow, Word } from "@/kit/word";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useInPlace } from "@/lib/query";
 import { useRights } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
@@ -389,8 +390,8 @@ function Action({ a, n, onNote, onRetried }: { a: Act; n: Need;
   if (a.show) return null;                // its steps are the row's Fold, The steps
   const link = session?.issue_link;
   return link
-    ? <a className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text"
-      href={link.replace("{ref}", encodeURIComponent(a.open || ""))} target="_blank" rel="noopener noreferrer" data-open={a.open}>{a.label}</a>
+    ? <OutLink className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text"
+      href={link.replace("{ref}", encodeURIComponent(a.open || ""))} data-open={a.open}>{a.label}</OutLink>
     : <Hint as="span" data-open={a.open}>{a.label}: {a.open}</Hint>;
 }
 
@@ -399,16 +400,10 @@ function Action({ a, n, onNote, onRetried }: { a: Act; n: Need;
 // with `data-said` and the sentence as its description, as a word's does (kit/word.tsx), until the stack's next read
 // draws the ask as the problem's note in the same sentence.
 function Rerun({ a }: { a: Act }) {
-  const [open, setOpen] = React.useState(false);
   const saidId = React.useId();
-  const m = useMutation({
-    mutationFn: () => api<{ said: string; at: string }>("/api/rerun", { issue: a.rerun }),
-    meta: { inPlace: true },
-    onSuccess: (r) => {
-      const i = r.said.indexOf(". ");                 // its first sentence the title, the rest under it
-      toasts.add({ title: i > 0 ? r.said.slice(0, i + 1) : r.said, description: i > 0 ? r.said.slice(i + 2) : undefined });
-    },
-    onSettled: () => setOpen(false),
+  const { m, ask } = useAsk(() => api<{ said: string; at: string }>("/api/rerun", { issue: a.rerun }), (r) => {
+    const i = r.said.indexOf(". ");                   // its first sentence the title, the rest under it
+    toasts.add({ title: i > 0 ? r.said.slice(0, i + 1) : r.said, description: i > 0 ? r.said.slice(i + 2) : undefined });
   });
   if (m.data) {
     return (
@@ -420,8 +415,7 @@ function Rerun({ a }: { a: Act }) {
   }
   return (
     <div className="word" data-rerun={a.rerun}>
-      <Confirm label={a.label} question={a.does || ""} yes={a.label} title={`Rerun ${a.rerun}`} open={open}
-        onOpenChange={(o) => { setOpen(o); if (o) m.reset(); }} busy={m.isPending} onYes={() => m.mutate()}
+      <Confirm label={a.label} question={a.does || ""} yes={a.label} title={`Rerun ${a.rerun}`} {...ask}
         refused={m.error?.message} />
     </div>
   );
@@ -430,12 +424,8 @@ function Rerun({ a }: { a: Act }) {
 // Try again now on an ask your board did not take: posted at once through the watch's own board connection (POST
 // /api/ask-retry), then the Inbox is read again. What it did stays on the item, or above the list when the ask closed.
 function Retry({ a, n, onRetried }: { a: Act; n: Need; onRetried?: (id: string, r: Retried) => void }) {
-  const m = useMutation({
-    mutationFn: () => api<{ outcome: string; text: string }>("/api/ask-retry", { ask: a.retry }),
-    meta: { inPlace: true },
-    onSuccess: (r) => onRetried?.(n.id, { outcome: r.outcome, text: r.text }),
-    onError: (e: Error) => onRetried?.(n.id, { outcome: "error", text: e.message }),
-  });
+  const m = useInPlace(() => api<{ outcome: string; text: string }>("/api/ask-retry", { ask: a.retry }),
+    (r) => onRetried?.(n.id, { outcome: r.outcome, text: r.text }), [], (e) => onRetried?.(n.id, { outcome: "error", text: e.message }));
   return <Button data-retry={a.retry} disabled={m.isPending} onClick={() => m.mutate()}>{a.label}</Button>;
 }
 
@@ -452,11 +442,8 @@ function RunStep({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) =>
     meta: { inPlace: true },
     onSuccess: (r) => { w.reset(); onNote?.(r.says); setOpen(false); void client.invalidateQueries({ queryKey: ["/api/inbox"] }); },
   });
-  const w = useMutation({
-    mutationFn: () => api<{ says: string }>("/api/step-run", { step: n.issue, withdraw: true }),
-    meta: { inPlace: true },
-    onSuccess: (r) => { m.reset(); onNote?.(r.says); void client.invalidateQueries({ queryKey: ["/api/inbox"] }); },
-  });
+  const w = useInPlace(() => api<{ says: string }>("/api/step-run", { step: n.issue, withdraw: true }),
+    (r) => { m.reset(); onNote?.(r.says); }, ["/api/inbox"]);
   const asked = w.isSuccess ? undefined : a.asked_at || m.data?.at;
   if (asked) {
     return (
@@ -533,22 +520,14 @@ function Deputy({ items, onNote }: { items: Need[]; onNote: (says: string) => vo
 // Not now on a step: choose when it comes back, confirm, and it leaves the Inbox until then. Kept on the ledger as you;
 // its due time still counts, so a late step is still asked about.
 function Later({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) => void }) {
-  const client = useQueryClient();
   const choices = a.later || [];
-  const [open, setOpen] = React.useState(false);
   const [hours, setHours] = React.useState(choices[0]?.hours ?? 0);
   const pick = choices.find((c) => c.hours === hours) || choices[0];
-  const m = useMutation({
-    mutationFn: () => api<{ says: string }>("/api/step", { step: n.issue, hours: pick.hours }),
-    meta: { inPlace: true },
-    onSuccess: (r) => { onNote?.(r.says); setOpen(false); void client.invalidateQueries({ queryKey: ["/api/inbox"] });
-      void client.invalidateQueries({ queryKey: ["/api/words"] }); },
-    onError: () => setOpen(false),
-  });
+  const { m, ask } = useAsk(() => api<{ says: string }>("/api/step", { step: n.issue, hours: pick.hours }),
+    (r) => onNote?.(r.says), ["/api/inbox", "/api/words"]);
   return (
     <div className="word" data-later={n.issue}>
-      <Confirm label={a.label} yes={a.label} title={`Not now on ${n.issue}`} open={open}
-        onOpenChange={(o) => { setOpen(o); if (o) m.reset(); }} busy={m.isPending} onYes={() => m.mutate()}
+      <Confirm label={a.label} yes={a.label} title={`Not now on ${n.issue}`} {...ask}
         question={`Take ${n.issue} out of your Inbox until ${pick?.until_text}? Its due time still counts.`}
         refused={m.error?.message}>
         <NativeSelect aria-label={`How long ${n.issue} stays out of your Inbox`} value={String(hours)}

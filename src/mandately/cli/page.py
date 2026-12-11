@@ -5,7 +5,8 @@ one call to it gives, and the refusal it answers with.
 A screen is its own files, and no list elsewhere names it, so a new screen edits no shared file:
 
 - the module of cli/ that reads it declares `SCREEN = Screen(...)` at its top level: the screen's name (its files'),
-  its views and their addresses (`paths`), its calls (`get`, `post`), the reads the page keeps for it (`kept`), what
+  its views and their addresses (`paths`), its calls (`get`, `post`), the reads the page keeps for it (`kept`, which
+  this module serves where it is all the call does: `Kept`, `serve`), what
   it draws not built yet (`not_built`) and the `mand` verbs and board words it does or gives (`verbs`, `words`). Its
   notes, what a person changing it must know, open that module's docstring.
 - its folder of ui/src/screens/ draws it in the app on the kit: `screen.json` declares each view's address (the same as
@@ -15,10 +16,11 @@ A screen is its own files, and no list elsewhere names it, so a new screen edits
 - tests/screens/test_<name>.py holds its tests, its place in the menu (`PLACES`) and its rows of the headless check
   (`FRAMED`).
 
-Where a value comes from (UI30) is read here too, so every screen and the one setting pattern (the app's `Setting`,
-cli/admin.py `/api/where`) say it alike: `layers` reads a rules file as the team holds it and as the default pack does,
-and `origin` names the layer whose value counts for one key, as core.policy `load` reads it, else Mandately's own
-default (`own_default`). It sits here and not in cli/admin.py, which imports every screen's module as it loads.
+Where a value comes from (UI30) is read through here too, so every screen and the one setting pattern (the app's
+`Setting`, cli/admin.py `/api/where`) say it alike: `layers` reads a rules file as the team holds it and as the default
+pack does, and `origin` names the layer whose value counts for one key, as core.policy `load` reads it, else Mandately's
+own default (`own_default`). They are core.origins' since STK-5394, which decides them; this module gives them to the
+screens, and not cli/admin.py, which imports every screen's module as it loads.
 
 cli/admin.py finds them (`found`): every module of cli/ that declares a `SCREEN`. It serves the app at each view's
 address (`paths`, `app_route`), routes their calls and keeps their reads, each read again when a page asks for it
@@ -36,17 +38,14 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
 
-from mandately.core.yamlio import yaml_load
 from mandately.core import names as core_names
+from mandately.core.origins import (  # noqa: F401 - where a value comes from, as every screen reads it here
+    TEAM, PACK, OWN_DEFAULT, COMPANY, OWN_DEFAULTS, COLUMN_DEFAULTS, PACK_KEYS, OWN_ONLY, FRONT, column_default,
+    doc_of, get, kind_of, layers, origin, own_default, path_of, plain, text_of, yaml_of)
 
 CLI = Path(__file__).resolve().parent
 STATIC = CLI.parent / "admin"
 DECLARES = re.compile(r"^SCREEN = ", re.M)       # a module of cli/ that declares a screen, at its top level
-# Where a value comes from (UI30), the layer every screen names: the team's own file; the default pack's, a file of
-# packs/default/; or Mandately's own default, a value the engine supplies itself where neither sets the key, named by the
-# file and the constant it comes from (`core/policy.py`, `ROUNDS`), never as the default pack (STK-3967).
-TEAM, PACK, OWN_DEFAULT = "team", "default pack", "Mandately's own default"
-COMPANY = "company"     # the layer above the team's: named, and empty until a second team (UI30)
 
 
 class Refused(ValueError):
@@ -60,14 +59,114 @@ class Refused(ValueError):
 @dataclass(frozen=True)
 class Kept:
     """A read the page keeps for a screen (core.reads): `read(page, policy)`, or `read(page, policy, person)` with
-    `people` for each person people.yml names, gives its key and its `compute(snapshot, now)`. It is read with the rules'
-    version, with `control` the control issue too, or with `version(page, policy, ledger)` where the rules' version
-    does not hold what it reads. `route` is the call that serves it."""
-    read: Callable[..., tuple[str, Callable]]
-    route: str
+    `people` for each person people.yml names, gives its key and its `compute(snapshot, now)`; or, declared, its `key`
+    and `compute(page, policy, snapshot, now)` (`of` gives either). It is read with the rules' version, with `control`
+    the control issue too, or with `version(page, policy, ledger)` where the rules' version does not hold what it reads
+    (`kept_with`). `route` is the call that serves it: the screen's own `get`, else `serve` here, which answers with no
+    stack `refused`, else the read of the rules here with no ledger, and on the stack the read as stored, with
+    `said(found, policy, ledger, person)` on top (the person's own words that wait for the next pass, `said_at`) and
+    each person named by `renamed(found, names)` (`known` the names by email too, `Page.known`; else `Page.names`)."""
+    read: Callable[..., tuple[str, Callable]] | None = None
+    route: str = ""
     people: bool = False
     control: bool = False
     version: Callable[..., str] | None = None
+    key: str = ""
+    compute: Callable[..., Any] | None = None
+    refused: str = ""
+    said: Callable[..., dict] | None = None
+    renamed: Callable[[dict, dict], dict] | None = None
+    known: bool = False
+
+    def __post_init__(self):
+        if not self.route or (self.read is None) == (self.compute is None):
+            raise ValueError(f"a kept read names its route and either its read or its key and compute: {self.route}")
+
+    def of(self, pg, policy, *person) -> tuple[str, Callable]:
+        if self.read is not None:
+            return self.read(pg, policy, *person)
+        return ":".join((self.key, *person)), lambda snap, now: self.compute(pg, policy, snap, now, *person)
+
+    def kept_with(self, pg, policy, led) -> str:
+        return self.version(pg, policy, led) if self.version else read_with(policy, pg.control(led)) \
+            if self.control else policy.version
+
+
+def on_stack(name: str) -> str:
+    """What a screen of the ledger answers with no stack (`Kept.refused`)."""
+    return (f"{name} reads your ledger, on your stack's page, where you sign in with Multica. Here, mand admin shows "
+            "your rules only.")
+
+
+def serve(kept: Kept, call: "Call") -> dict:
+    """GET at a kept read's route (`Kept`): as stored, with its "as of" and whether a re-read is on its way."""
+    from datetime import datetime, timezone
+    pg = call.page
+    if pg.team is None:
+        if kept.refused:
+            raise Refused(kept.refused, HTTPStatus.NOT_FOUND)
+        return kept.of(pg, pg.rules_here())[1](None, datetime.now(timezone.utc))
+    policy = pg.team.rules()
+    person = call.who(policy) if kept.people or kept.said else None
+    mine = kept.of(pg, policy, person) if kept.people else kept.of(pg, policy)
+    said = (lambda v, led_, _: kept.said(v, policy, led_, person)) if kept.said else None
+    with pg.opened() as led:
+        out = call.served(led, mine, kept.kept_with(pg, policy, led), said=said)
+        return kept.renamed(out, pg.known(policy, led) if kept.known else pg.names(policy)) if kept.renamed else out
+
+
+def said_at(*paths: str) -> Callable[..., dict]:
+    """A screen's `Kept.said` where each word a person gives sits at one of `paths` of its read (dots, `[]` for each
+    row: `failed.[].words.[]`), as its `issue` and `text`: as stored, with each the person gave that waits for the next
+    pass marked `said_at`, so it shows given, never as a button to give again (core.words `waiting`)."""
+    def said(found: dict, policy, ledger, person: str) -> dict:
+        from mandately.core import words as core_words
+        given = {(s.ref, s.text): s.at.isoformat() for _, s in core_words.waiting(ledger)
+                 if policy.person(s.actor) == person}
+
+        def mark(x, path: list[str]):
+            if not path:
+                hit = isinstance(x, dict) and (x.get("issue"), x.get("text")) in given
+                return {**x, "said_at": given[x["issue"], x["text"]]} if hit else x
+            if path[0] == "[]":
+                return [mark(v, path[1:]) for v in x] if isinstance(x, list) else x
+            return {**x, path[0]: mark(x[path[0]], path[1:])} if isinstance(x, dict) and path[0] in x else x
+        for p in paths if given else ():
+            found = mark(found, p.split("."))
+        return found
+    return said
+
+
+def rule(file: str, key: str) -> dict:
+    """The rule a row of a screen names: its file and key."""
+    return {"file": file, "key": key}
+
+
+def layer_at(layer: str, file: str, key: str, given: bool) -> dict:
+    """Where a value of a screen comes from: its layer (`origin`), file and key, and whether that layer sets it."""
+    return {"layer": layer, "file": file, "key": key, "set": given}
+
+
+def key_of(file: str, key) -> str:
+    """A setting's place in a screen's `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
+    import json
+    return json.dumps([file, *key], separators=(",", ":"))
+
+
+def wheres(admin, drawn: Callable[[], list], texts: tuple, kept: dict, refused: tuple = ()) -> dict:
+    """What `/api/where` (cli/admin.py `Admin.where`) answers for each (file, key) a screen draws (`drawn()`), by
+    `key_of`: one read for the screen, kept in `kept` while `texts`, the files it reads, say the same. A key a file
+    refuses answers its error where `refused` names the refusal (drawn under its row), else the read is refused."""
+    if kept.get("texts") != texts:
+        out = {}
+        for file, key in drawn():
+            try:
+                out[key_of(file, key)] = admin.where(file, list(key))
+            except refused as e:
+                out[key_of(file, key)] = {"error": str(e)}
+        kept.clear()
+        kept.update(texts=texts, settings=out)
+    return kept["settings"]
 
 
 # What of a view holds a setting beyond its folds (`Field.part`), each opened as a person opens it.
@@ -104,7 +203,8 @@ class Screen:
     """One screen of the page, as the module that reads it declares it. `name` is its files' (its folder of
     ui/src/screens/, its part of the docs `admin/<name>.md`);
     `views` the page's views it registers; `get` and `post` its calls, {path: function(call)} and {path:
-    function(call, body)}; `kept` the reads the page keeps for it; `not_built` what it draws switched off, {key: {what,
+    function(call, body)}; `kept` the reads the page keeps for it, each served at its route (`serve`) where `get` does
+    not answer it; `not_built` what it draws switched off, {key: {what,
     issue}} (the app's `NotBuilt`); `counts(folder)` the count beside a view in the menu from the rules alone, {view: n},
     where it has one before its own read (cli/admin.py `counts`, /api/counts); `fields` the settings it draws with the
     setting pattern (`Field`); `files_only` the keys of the files it holds that it draws as no field, {(file, key):
@@ -157,7 +257,9 @@ def found() -> tuple[Screen, ...]:
         screen = importlib.import_module(f"{__package__}.{path.stem}").SCREEN
         if screen.name in declared:
             raise RuntimeError(f"cli/{path.name} and {declared[screen.name].module} declare the screen {screen.name}")
-        declared[screen.name] = Screen(**{**screen.__dict__, "module": f"cli/{path.name}"})
+        served = {k.route: functools.partial(serve, k) for k in screen.kept if k.route not in screen.get}
+        declared[screen.name] = Screen(**{**screen.__dict__, "get": {**served, **screen.get},
+                                          "module": f"cli/{path.name}"})
     return tuple(declared[name] for name in sorted(declared))
 
 
@@ -232,267 +334,6 @@ def app_route(path: str) -> bool:
     that climbs out (`..`) or is empty."""
     parts = path.split("/")[1:]
     return all(p not in ("", ".", "..") for p in parts) and view_at(path) is not None
-
-
-# --- where a value comes from (UI30) ---------------------------------------------------------------------------------
-_POLICY, _GITHUB, _PLAYBOOKS = "core/policy.py", "adapters/github.py", "core/playbooks.py"
-# Mandately's own default for each key a screen draws as a field, where neither the team's file nor the default pack's
-# sets it (STK-3967): the file and the constant the engine takes it from, or where the default is no constant, the
-# function that gives it (`_timezone`: the machine's time zone). None: the file must set the key (a load without it is
-# refused), the connection's kind decides it, or the default pack's row is its only default (`_people_default` reads
-# the pack: with no row there, the engine has no value). A key the loader takes from the default pack has no row here
-# (`PACK_KEYS`, core.policy `PACK_ROWS`); tests/test_own_default.py holds each row to a name its file defines, and to a
-# value that never comes from the pack.
-OWN_DEFAULTS: dict[tuple[str, str], str | None] = {
-    **{("people.yml", k): f"{_POLICY} {v}" for k, v in (
-        ("ask_to", "_ask_to"), ("review_by", "_reviewers"), ("release_by", "_reviewers"), ("timezone", "_timezone"),
-        ("waiting", "_waiting"), ("waiting_order", "WAITING_MOVES"), ("waiting_link", "load"))},
-    ("people.yml", "session_hours"): None, ("people.yml", "session_recheck_min"): None,
-    ("people.yml", "boxes"): "core/personal.py parse",
-    ("people.yml", "consent"): "core/deputies.py parse_standing", ("people.yml", "deputy"): "core/deputies.py parse",
-    ("classes.yml", "default"): None,
-    **{("classes.yml", k): f"{_POLICY} {v}" for k, v in (
-        ("labels", "load"), ("text", "_pattern"), ("standing", "_standing"),
-        ("released_with_parent", "load"), ("consent_stands_for_go", "load"), ("consent_stands_for_owner_go", "load"),
-        ("consent_scope", "HELD"), ("consent_with_parent", "load"), ("own_go", "load"),
-        ("consent_delegated", "DELEGATED"), ("consent_enforce", "REFUSE"), ("consent_enforce_since", "load"),
-        ("consent_fix", "load"), ("review_rounds", "ROUNDS"), ("update_keeps", "KEEPS"), ("built", "_built"),
-        ("work_classes", "load"))},
-    **{("sensitive.yml", k): f"{_POLICY} {v}" for k, v in (
-        ("go_paths", "load"), ("never_consent", "load"), ("never_deputy", "load"), ("free_paths", "load"), ("look_paths", "load"),
-        ("generated", "_merge_rules"), ("max_blob_mb", "_merge_rules"), ("keys", "CREDENTIAL"), ("steward", "_steward"),
-        ("known_red", "load"), ("keys.pattern", "CREDENTIAL"), ("steward.canary.every_days", "_steward"),
-        ("steward.canary.timeout_min", "_steward"))},
-    ("prices.yml", "currency"): None,
-    **{("prices.yml", k): f"{_POLICY} {v}" for k, v in (
-        ("run_hour_utc", "RUN_HOUR_UTC"), ("pace_min_days", "PACE_MIN_DAYS"), ("no_reading_h", "_spend_rules"),
-        ("unknown_days", "_spend_rules"), ("backfill_from", "BACKFILL_FROM"))},
-    **{("connections.yml", k): None for k in ("board.kind", "board.workspace", "git.kind", "git.repos", "alerts.kind",
-                                              "alerts.url", "alerts.project", "cloud.kind")},
-    ("connections.yml", "board.control"): "core/control.py resolve",
-    ("connections.yml", "board.writes"): "cli/local.py board_writes",
-    **{("connections.yml", f"git.{k}"): f"{_GITHUB} GitHubForge" for k in ("issue_prefix", "deploys", "merges",
-                                                                             "environments", "writes")},
-    ("connections.yml", "git.workflows"): f"{_GITHUB} _ship_workflows",
-    ("connections.yml", "cloud.writes"): "adapters/base.py refusal",
-    **{("playbooks.yml", f"marks.{k}"): f"{_PLAYBOOKS} MARKS" for k in (
-        "kind", "playbook", "serves", "due", "type", "released_at", "held_at", "release_pos", "signature", "severity")},
-    **{("playbooks.yml", f"marks.{k}"): f"{_PLAYBOOKS} WAIT_MARKS" for k in (
-        "after", "waits_on", "parked", "until", "more_lands", "land_after", "after_kind")},
-    ("playbooks.yml", "marks.zoom"): f"{_PLAYBOOKS} ZOOM_MARK", ("playbooks.yml", "checks"): f"{_PLAYBOOKS} PLAN_CHECKS",
-    # a role's, an agent's and routing.yml's keys the loaders fill (core.roles `Role.slots`, core.routing), as Agents
-    # names them (STK-4071): a role's file and an agent's by their schema's name (`kind_of`)
-    ("role.md", "capacity"): "core/roles.py Role.slots",
-    ("routing.yml", "lane.metadata"): "core/routing.py LANE_KEY",
-    # ship.yml's keys the loader fills where the file leaves them out (core.policy `_ship`), as Flows > Ships names them
-    **{("ship.yml", k): f"{_POLICY} _ship {k}" for k in ("preflight.checks", "preflight.in_flight", "deploy.recommend",
-                                                         "deploy.conclusions", "asks_again", "pin")},
-    # schedule.yml's `limits` each file leaves out (core.schedule `parse`), as Flows > Loops names them
-    **{("schedule.yml", f"limits.{k}"): "core/schedule.py LIMITS" for k in ("silent", "failing", "slow", "watch")},
-    ("schedule.yml", "limits.watch_failing"): "core/schedule.py WATCH_FAILING",
-}
-# Mandately's own default for each column of a table's row the loader fills where the row leaves it out (STK-4065), by
-# its table and column with the row as `*` (a row of a list by its place as `[]`, STK-4069): the file and the constant or
-# function it comes from, as `OWN_DEFAULTS` names them, and the value it gives (None: it is no one value, and `says`
-# says what it is). A setting's row draws an unset column as this value, marked as Mandately's own, and writes nothing
-# for it (cli/admin.py `_columns`); tests/screens/test_company.py and test_shiprules.py hold each value to what the
-# loader reads.
-COLUMN_DEFAULTS: dict[tuple[str, str], tuple[str, Any, str | None]] = {
-    ("ship.yml", "planes.*.needs"): (f"{_POLICY} ALONE", "alone", None),
-    ("ship.yml", "smoke.[].status"): (f"{_POLICY} _ship", 200, None),
-    ("ship.yml", "candidate.[].requests"): (f"{_POLICY} _ship_candidates", True, None),
-    ("ship.yml", "deploy.steps.[].miss"): (f"{_POLICY} _ship_steps", "failed", None),
-    ("routing.yml", "lend.[].max_hours"): ("core/routing.py LEND_HOURS", 5, None),
-    ("prices.yml", "caps.*.warn"): (f"{_POLICY} WARN_SHARE", 0.7, None),
-    **{("prices.yml", f"caps.*.{k}"): (f"{_POLICY} _caps", v, None) for k, v in (
-        ("pace", True), ("runs", True), ("asks", "warn"), ("stops_work", False), ("counts", "usage"))},
-    ("prices.yml", "subscriptions.*.billed"): (f"{_POLICY} _subscriptions", None,
-                                               "the list price, or 0 where Covered by says"),
-    ("prices.yml", "subscriptions.*.since"): ("core/spend.py seats", None, "the first day of last month"),
-    ("zones.yml", "zones.*.push"): ("runner/zones.py load", False, None),
-}
-
-
-def kind_of(name: str) -> str:
-    """The name a file's rows go by here: a role's, an agent's or a skill's file by its schema's (`role.md`,
-    `agent.md`, `skill.md`: every one of them holds the same keys), any other file by its own."""
-    if name.rsplit("/", 1)[-1] == "SKILL.md":
-        return "skill.md"
-    return {"roles": "role.md", "agents": "agent.md"}.get(name.split("/", 1)[0] if "/" in name else "", name)
-
-
-def column_default(name: str, key) -> dict | None:
-    """Mandately's own default for a row's column (`COLUMN_DEFAULTS`), {layer, file, key, value, says}, by the
-    column's path with its row as `*`; None where the loader gives it none."""
-    found = COLUMN_DEFAULTS.get((kind_of(name), ".".join(path_of(key))))
-    if found is None:
-        return None
-    at, value, says = found
-    file, constant = at.split(" ", 1)
-    return {"layer": OWN_DEFAULT, "file": file, "key": constant, "value": value, "says": says}
-
-
-# The keys the loader takes from the default pack whole where the team's file leaves them out, beside core.policy
-# `PACK_ROWS` (which also take the pack's row for an empty value): classes.yml `levels` (core.policy `_levels`).
-# lifecycle.yml's `build`, `run`, `step`, `change`, `incident`, `asks`, `reactions`, `writes`, `spend` and `rotation`
-# blocks are each read whole from the pack where the team's file has none (core.policy `_default_block`, `_table`;
-# evidence.rotation `_states`): a key under one counts as the pack's then, and a setting's change to it writes the
-# pack's whole block with the change (cli/admin.py `_from_pack`).
-PACK_KEYS: dict[str, tuple[str, ...]] = {"classes.yml": ("levels",),
-                                         "lifecycle.yml": ("build", "run", "step", "change", "incident", "asks",
-                                                           "reactions", "writes", "spend", "rotation")}
-# The rules files the loader reads from the team's folder alone: without one, nothing counts, and the default pack's
-# file is only where a change starts from (core.policy: shift.yml, "Without one, no trigger raises a shift").
-OWN_ONLY = ("shift.yml",)
-
-
-def text_of(folder: Path, name: str) -> str | None:
-    """A rules file's text in `folder`, or None where it has none."""
-    p = Path(folder) / name
-    return p.read_text() if p.is_file() else None
-
-
-def yaml_of(text: str | None) -> dict | None:
-    """A rules file as written, for where a value comes from only (what it means is the loaders'). Each text is parsed
-    once (`_parsed`): lifecycle.yml took half a second, and a screen asks for each of its fields (STK-4066). The caller
-    gets its own copy."""
-    import copy
-    return None if text is None else copy.deepcopy(_parsed(text))
-
-
-@functools.lru_cache(maxsize=32)
-def _parsed(text: str) -> dict:
-    import yaml
-    try:
-        doc = yaml_load(text)
-    except yaml.YAMLError:
-        return {}
-    return doc if isinstance(doc, dict) else {}
-
-
-FRONT = re.compile(r"---\n(.*?\n)?---\n?(.*)", re.S)      # a Markdown file's front matter and its body (cli/admin.py)
-
-
-def doc_of(name: str, text: str | None) -> dict | None:
-    """A rules file as written, for where a value comes from: a role's, an agent's or a skill's Markdown file by its
-    front matter, the block between its `---` lines (STK-4071); any other file whole (`yaml_of`)."""
-    if text is not None and name.endswith(".md"):
-        m = FRONT.match(text)
-        text = (m.group(1) or "") if m else ""
-    return yaml_of(text)
-
-
-def layers(folder: Path, name: str) -> dict:
-    """The team's file and the default pack's, as written (a Markdown file's front matter, `doc_of`). The team's counts
-    where it has one; with none, the pack's counts where it has one, as the loader reads it in its place (core.policy
-    `default_document`, core.roles `register`: a role's file the folder lacks is the pack's; a required file, core.policy
-    `FILES`, is never missing from a folder that loads), but for a file the loader reads only from the team's folder
-    (`OWN_ONLY`), where nothing counts."""
-    from mandately.core import policy as core_policy
-    team, pack = doc_of(name, text_of(folder, name)), doc_of(name, text_of(core_policy.DEFAULT_PACK, name))
-    return {"team": team or {}, "own": team is not None, "pack": pack,
-            "counts": TEAM if team is not None else PACK if pack is not None and name not in OWN_ONLY else None}
-
-
-def path_of(key) -> tuple[str, ...]:
-    """A key's path: `request.states.in_review.timeout_h`, or its parts as a list (a part that holds a dot, such as a
-    model's name, comes only as a list)."""
-    return tuple(str(k) for k in key) if isinstance(key, (list, tuple)) else tuple(str(key).split("."))
-
-
-def get(doc, key) -> tuple[Any, bool]:
-    """The value at `key` in a file as written, and whether the file sets it."""
-    node = doc
-    for part in path_of(key):
-        if isinstance(node, list) and part.isdigit() and int(part) < len(node):      # a row of a list, by its place
-            node = node[int(part)]
-            continue
-        if not isinstance(node, dict) or part not in node:
-            return None, False
-        node = node[part]
-    return node, True
-
-
-def plain(v):
-    """A value as the page reads it: dates as their day, any other odd scalar as its text."""
-    import datetime
-    if isinstance(v, dict):
-        return {str(k): plain(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
-        return [plain(x) for x in v]
-    if isinstance(v, (datetime.date, datetime.datetime)):
-        return v.isoformat()
-    return v if v is None or isinstance(v, (str, int, float, bool)) else str(v)
-
-
-def own_default(name: str, key) -> dict | None:
-    """Mandately's own default for `key` of `name` (`OWN_DEFAULTS`), {layer, file, key, value}: the file and the
-    constant it comes from, and the value where that constant gives the key one (`_own_value`); None where the file must
-    set the key, the connection's kind decides it, or no screen named it yet."""
-    at = OWN_DEFAULTS.get((kind_of(name), ".".join(path_of(key))))
-    if at is None:
-        return None
-    file, constant = at.split(" ", 1)
-    return {"layer": OWN_DEFAULT, "file": file, "key": constant, "value": _own_value(kind_of(name), at, path_of(key))}
-
-
-@functools.cache
-def _own_value(kind: str, at: str, key: tuple[str, ...]) -> Any:
-    """The value Mandately's own default gives `key` (STK-4103: "0, was 2, Mandately's own default"), as the file would
-    hold it: the constant itself (`ROUNDS`), or its entry for the key where it is a table of the keys around it
-    (`MARKS`, by the key's last part), and only where that value passes the key's schema; None where the default is a
-    function (`load`, `_timezone`), a class, or a constant in another form than the file's (`LIMITS` counts seconds where
-    schedule.yml says "15 minutes")."""
-    from mandately.core import schema as core_schema
-    file, constant = at.split(" ", 1)
-    if not file.endswith(".py") or " " in constant or "." in constant:
-        return None
-    module = importlib.import_module("mandately." + file[:-3].replace("/", "."))
-    v = getattr(module, constant, None)
-    if callable(v):
-        return None
-    if isinstance(v, dict):
-        v = v.get(key[-1])
-    v = v.pattern if isinstance(v, re.Pattern) else plain(v)
-    if v is None:
-        return None
-    try:
-        core_schema.check(kind, v, ".".join(key))
-    except core_schema.Invalid:
-        return None
-    return v
-
-
-def origin(name: str, f: dict, key) -> dict:
-    """Where one key's value comes from: each layer that holds the file, with whether it sets the key and its value
-    there, and the layer that counts (None: neither does, and Mandately's own default applies, `own_default` naming its
-    file and constant where the engine gives the key one). A per-key row of the
-    default pack (core.policy `PACK_ROWS`) counts where the team's file gives the key no value, as the loader reads it
-    (`_people_value`, `_waiting_order`), and a key of `PACK_KEYS`, or a key inside it, where the team's file leaves
-    it out (`_levels`: `levels.D` reads the pack's while the file has no `levels`; `_default_block`: lifecycle.yml's
-    blocks)."""
-    from mandately.core import policy as core_policy
-    at = ".".join(path_of(key))
-    found = []
-    if f["pack"] is not None:
-        v, given = get(f["pack"], key)
-        found.append({"layer": PACK, "file": f"packs/default/{name}", "key": at, "set": given,
-                      "value": plain(v) if given else None})
-    if f["own"]:
-        v, given = get(f["team"], key)
-        found.append({"layer": TEAM, "file": name, "key": at, "set": given, "value": plain(v) if given else None})
-    shown = next((x for x in found if x["layer"] == f["counts"]), None)
-    counts = f["counts"] if shown and shown["set"] else None
-    pack = next((x for x in found if x["layer"] == PACK), None)
-    if at in core_policy.PACK_ROWS.get(name, ()) and (counts is None or not shown["value"]) and pack and pack["set"]:
-        counts, shown = PACK, pack          # the team's file gives it no value: the loader reads the pack's row
-    elif counts is None and pack and pack["set"] and any(
-            (at == k or at.startswith(f"{k}.")) and not (f["own"] and get(f["team"], k)[1]) for k in PACK_KEYS.get(name, ())):
-        counts, shown = PACK, pack          # the team's file leaves it (or the key it is in) out: the loader reads the pack's
-    for x in found:
-        x["counts"] = x["layer"] == counts
-    return {"layers": found, "counts": counts, "file": name, "key": at,
-            "value": shown["value"] if counts else None, "own_default": None if counts else own_default(name, key)}
 
 
 # --- what a screen reads from ----------------------------------------------------------------------------------------

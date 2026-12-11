@@ -209,8 +209,9 @@ def test_a_later_hand_in_or_changes_takes_the_pass_away(pol, after):
 def test_a_read_its_review_left_in_review_is_found_naming_its_hold_and_a_pass_clears_it(pol):
     """core.health `machine_held` (STK-5010, STK-5121): work in review that no change names, whose reviewer's run since
     the hand-in ended with neither a pass with nothing to land nor a send-back, carries the hold UNPASSED in its facts,
-    which the default pack's `machine_held` heal row reads (`held in [...]`). Work whose review is still to come does
-    not: the hand-in woke its reviewer."""
+    which the default pack's `machine_held` heal row reads (`held in [...]`). Work whose review is still to come holds
+    REVIEW, which the same row reads (STK-5240); work its review sent back or passed with nothing to land holds
+    neither."""
     pol.roles = {**pol.roles, "reviewer": []}
     board, led = Board(handed_in()), SQLiteLedger()
     run(pol, led, board, 11, first=True)
@@ -223,8 +224,9 @@ def test_a_read_its_review_left_in_review_is_found_naming_its_hold_and_a_pass_cl
         f = next(f for f in health.check(pol, led, now, now - health.WINDOW) if f.kind == "machine_held")
         assert [(i["row"], i["change"]) for i in f.data["items"]] == [(f"board:{KEY}", "none")]
         return f.data[health.FACTS][f"board:{KEY}"]
-    plain = {"work": KEY, "state": "in_review", "holds": "No rule names what holds it."}
-    assert facts() == plain                                     # its review is still to come
+    plain = {"work": KEY, "state": "in_review",
+             "holds": "Its close waits on its review, with no open change: review it, or send it back."}
+    assert facts() == {**plain, "held": [health.REVIEW]}        # its review is still to come
     led.put(Row(id=f"board:{KEY}/runs/r9", kind="run", state="completed", opened=mins(11), updated=mins(12),
                 closed=mins(12), data={"request": KEY, "agent": REVIEWER.id}))
     assert facts() == {**plain, "held": [health.UNPASSED],

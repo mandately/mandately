@@ -45,6 +45,7 @@ Issues' too.
 """
 from __future__ import annotations
 
+import functools
 import json
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -61,8 +62,7 @@ from mandately.core.roles import Role
 
 
 
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
+rule = page.rule
 
 
 RULES = {"block": rule("core/playbooks.py", "block"), "stages": rule("playbooks.yml", "projects.stages"), "moved": rule("core/projects.py", "projects.moved"),
@@ -136,22 +136,18 @@ def data(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
             "stages": core_projects.stages(policy), "change": {"may": not why, "why": why}, "rules": RULES}
 
 
-def renamed(found: dict, names: dict[str, str]) -> dict:
-    """Projects as stored, with each person by name where `names` (people.yml's id or an email -> the name the board
-    gives, cli/common.py `renamed_in`) has one: who may say a move, who moved it, mapped a matrix or changed a list,
-    and each person a sentence of why not names."""
-    return renamed_in(found, names, keys=("by",), texts=("why",), lists=("holders",))
+# Projects as stored, with each person by name where the board gives one (cli/common.py `renamed_in`): who may say a
+# move, who moved it, mapped a matrix or changed a list, and each person a sentence of why not names.
+renamed = functools.partial(renamed_in, keys=("by",), texts=("why",), lists=("holders",))
 
 
 
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet, actor: str):
-    """Now > Projects as the page keeps it for `actor` (core.reads)."""
-    def compute(snap, now):
-        return data(policy, snap, now, pg.roles(), actor)
-    return f"projects:{actor}", compute
+# Now > Projects as the page keeps it for each person (core.reads), with the rules' version alone.
+KEPT = page.Kept(route="/api/projects", key="projects", people=True,
+                 compute=lambda pg, policy, snap, now, actor: data(policy, snap, now, pg.roles(), actor))
 
 
 def api_projects(call) -> dict:
@@ -174,7 +170,7 @@ def api_projects(call) -> dict:
         return {"read": False, "projects": [], "at_stage": {}, "evidence": {}, "stages": here,
                 "change": {"may": False, "why": ""}}
     pol = pg.team.rules()
-    mine = kept(pg, pol, call.who(pol))                        # by people.yml's id
+    mine = KEPT.of(pg, pol, call.who(pol))                        # by people.yml's id
     with pg.opened() as led:
         out, at = call.screen(led, mine, pol.version, said=lambda v, led_, _: {
             **v, "projects": core_projects.waiting_on(v["projects"], led_)})
@@ -225,7 +221,7 @@ def counted(call, ledger) -> dict:
 SCREEN = page.Screen("projects", counted=counted, paths={"area:projects": "/projects", "area:projects:<name>": "/projects/<name>"},
                      views=("area:projects",), get={"/api/projects": api_projects},
                      post={"/api/project": api_project},
-                     kept=(page.Kept(kept, "/api/projects", people=True),),
+                     kept=(KEPT,),
                      not_built={
                          # milestones (UI25): no engine holds them; a follow-up the plan names, STK-3822
                          "milestones": {"what": "milestones, a follow-up of the plan", "issue": "STK-3822"},

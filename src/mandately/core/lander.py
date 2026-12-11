@@ -78,6 +78,7 @@ it came from (`landed_for.from`). Only from the issue's own branches:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -86,6 +87,7 @@ from mandately.core import agents as core_agents, asks, engine, integrator, perm
 from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import PolicySet
+from mandately.core import review as core_review
 from mandately.core.review import PASS
 from mandately.core.roles import Role
 
@@ -116,6 +118,14 @@ def mark(issue: str, repo: str | None) -> str:
     """The mark that keeps the commit last landed, or refused, for `issue` in `repo` (None or "": found in none). A
     mark from before marks were per repository is `landed:<issue>` (`latest` reads it)."""
     return f"{MARK}{issue}:{repo or NONE}"
+
+
+def by_hand(key: str) -> tuple[str, str] | None:
+    """The issue and commit of a person's ask to land a commit the git connection may not push, read from the key
+    `_land` raised it under (`landed:<issue>:<sha>:unpermitted`, core.permits); None for any other key."""
+    issue, _, rest = key.removeprefix(MARK).partition(":") if key.startswith(MARK) else ("", "", "")
+    sha, _, end = rest.partition(":")
+    return (issue, sha) if issue and end == "unpermitted" and re.fullmatch(r"[0-9a-f]{7,40}", sha) else None
 
 
 def latest(row: Row, marks: dict[str, str]) -> list[tuple[dict, str | None]]:
@@ -350,9 +360,8 @@ def run_clones(forge, clones, policy: PolicySet, ledger: Ledger, now: datetime) 
                 res.failed.append(f"{issue}: the zones' clones could not be read: {err}")
                 continue
             if found.on_main:
-                _refuse(issue_row, issue, sha, repo, f"{review['name']} passed {sha[:7]}, which main has already, so "
-                                                     "there is nothing to land. Review the commit its branch holds.",
-                        ledger, now, res, quiet=True)
+                _refuse(issue_row, issue, sha, repo, _on_main(review, issue, sha, policy, ledger), ledger, now, res,
+                        quiet=True)
             elif found.repo is None:
                 _refuse(issue_row, issue, sha, repo, f"{review['name']} passed {sha[:7]}, which is on none of "
                                                      f"{issue}'s agent branches ({', '.join(found.branches)}), so it "
@@ -375,6 +384,19 @@ def run_clones(forge, clones, policy: PolicySet, ledger: Ledger, now: datetime) 
                            now, res):
                 return res
     return res
+
+
+def _on_main(review: dict, issue: str, sha: str, policy: PolicySet, ledger: Ledger) -> str:
+    """Why a pass at `sha`, a commit main has already, is not landed: with nothing of `issue` to land (core.review
+    `pending` empty: no change open, no agent branch with a commit main lacks), to pass it with `lands: none`, which
+    closes it; else to review the commit its branch holds. Why: on 2026-12-10 the Conductor passed read-only STK-5027
+    at its base 0e08bfe5 at 09:49Z; the refusal said to review the commit its branch holds, no branch held one, and it
+    stood in `built` until a `lands: none` pass at 10:15Z. The control plane took such a pass as landed with no pull
+    request (its cp/steps/land.py:407-411, `on_main` at :441-447)."""
+    said = f"{review['name']} passed {sha[:7]}, which main has already, so there is nothing to land."
+    if core_review.pending(issue, policy, ledger):
+        return f"{said} Review the commit its branch holds."
+    return f"{said} Nothing else of {issue} lands either: pass it with `lands: none`, which closes it."
 
 
 def _without_echoes(clones, found, sha: str) -> tuple[dict, str]:

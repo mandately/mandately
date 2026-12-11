@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-WkwZ5CU-.js";import{ai as t}from"./page-ChucIMSU.js";var n=e(t(),1),r=new Map;function i(e,t){let[i,a]=n.useState(()=>r.has(e)?r.get(e):t);return[i,n.useCallback(t=>a(n=>{let i=t(n);return r.set(e,i),i}),[e])]}export{i as t};

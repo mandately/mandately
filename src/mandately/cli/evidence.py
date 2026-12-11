@@ -14,43 +14,6 @@ from mandately.cli.common import _day, _ledger, _out, _root, _rules, _state, _un
 from mandately.cli.local import CliError
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("retention")
-    p.add_argument("--apply", action="store_true",
-                   help="remove the rows listed, and record each removal on the ledger (default: list only)")
-    rules_opts(p)
-
-    p = verb("export")
-    p.add_argument("folder", help="a new folder for the export")
-    p.add_argument("--key", required=True, metavar="PATH",
-                   help="your team's signing key, as ssh-keygen reads it; it is only passed to ssh-keygen")
-    p.add_argument("--signer", required=True, metavar="NAME",
-                   help="who signs, as named in the allowed signers file your auditor holds")
-    rules_opts(p)
-
-    p = verb("verify")
-    p.add_argument("folder", help="the export's folder")
-    p.add_argument("--allowed-signers", required=True, metavar="FILE",
-                   help="the allowed signers file with your team's published key (ssh-keygen's format)")
-
-    p = verb("leaks")
-    p.add_argument("paths", nargs="*", metavar="PATH",
-                   help="the files and folders to read (default: `scan` in your keys.yml)")
-    p.add_argument("--again", action="store_true",
-                   help="read every file from its start, not from where the last check stopped")
-    rules_opts(p)
-
-    p = verb("training")
-    p.add_argument("person", help="who was trained, as your people.yml names them")
-    p.add_argument("topic", help="what the training covered, in quotes when it has spaces")
-    p.add_argument("--evidence", required=True, metavar="REF",
-                   help="where the proof is: a certificate's number, a document's path")
-    p.add_argument("--on", metavar="DATE", help="the day it was done, like 2026-11-16 (default: today)")
-    p.add_argument("--valid-until", metavar="DATE",
-                   help="the day it lapses, as your team sets it (default: it stays current)")
-    rules_opts(p)
-
-
 def _n(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
@@ -177,47 +140,10 @@ def cmd_training(args) -> int:
     if until is not None and until <= at:
         raise CliError("--valid-until is on or before the day the training was done. Give a later day.", 2)
     ledger, _ = _ledger(args, root)
-    for line in train(policy, ledger, person, topic, args.evidence, at, until):
+    from mandately.core import training
+    for line in training.train(policy, ledger, person, topic, args.evidence, at, until):
         _out(line)
     return 0
-
-
-def train(policy, ledger, person: str, topic: str, evidence: str, at: datetime, until: datetime | None,
-          actor: str = "mandately", actor_type: str = "bot") -> list[str]:
-    """Record `person`'s training on `topic` done on `at`, valid until `until` (None: it stays current), as `actor`:
-    a `literacy` row, and each record of the same person and topic before the latest closed on the day the latest was
-    done (`literacy.replaced`). `mand training` records it as Mandately; Record's Add a record as the person who adds
-    it (cli/record.py `api_training`), the same rows. Returns what it did, in the command's words."""
-    from mandately.core.ledger import Row, Transition
-    from mandately.core.metrics import _date
-    data = {"person": person, "topic": topic, "date": at.isoformat(), "evidence": evidence,
-            "valid_until": until.date().isoformat() if until else None}
-    rid = f"literacy:{person}:{topic}:{at.date().isoformat()}"
-    ledger.put(Row(id=rid, kind="literacy", state="recorded", opened=at, updated=at, data=data))
-    ledger.record(Transition(rid, at, "recorded", actor, actor_type, event=rid, rule="literacy.recorded",
-                             reason=f"{person}'s training on {topic}, evidence {evidence}"))
-    # Per person and topic the latest record counts (core.metrics.literacy); each one before it closes on the day the
-    # latest was done, so retention removes it once its period has passed.
-    same = [r for r in ledger.rows(kind="literacy")
-            if policy.person(str((r.data or {}).get("person") or "")) == person
-            and str((r.data or {}).get("topic") or "") == topic and _date((r.data or {}).get("date")) is not None]
-    latest = max(same, key=lambda r: _date(r.data["date"]))
-    replaced = []
-    for r in same:
-        if r.id != latest.id and r.closed is None:
-            when = _date(latest.data["date"])
-            frm, r.state, r.closed, r.updated, r.outcome = r.state, "replaced", when, when, "replaced"
-            ledger.put(r)
-            ledger.record(Transition(r.id, when, "replaced", actor, actor_type, from_state=frm,
-                                     event=f"{latest.id}#replaces", rule="literacy.replaced",
-                                     reason=f"replaced by the record of {_day(when)}"))
-            replaced.append(_date(r.data["date"]))
-    valid = f"valid until {_day(until)}" if until else "with no end date"
-    said = [f"Recorded {person}'s training on {topic}, done {_day(at)}, {valid}."]
-    if latest.id != rid:
-        said.append(f"A later record, of {_day(_date(latest.data['date']))}, counts for {person} on {topic}.")
-    said += [f"It replaces the record of {_day(d)}." for d in sorted(replaced)]
-    return said
 
 
 COMMANDS = {"retention": cmd_retention, "export": cmd_export, "verify": cmd_verify, "leaks": cmd_leaks,

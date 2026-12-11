@@ -29,13 +29,13 @@ that names such a name is refused until each key has a name of its own.
 from __future__ import annotations
 
 import math
-import os
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Callable, Mapping
 
-from mandately.adapters.base import Bill, refuse
-from mandately.adapters.http import Client, NotConnected, Transport, origin
+from mandately.adapters.base import Bill
+from mandately.adapters.http import NotConnected, Transport
+from mandately.adapters.usage import Source, months, number, words
 from mandately.adapters import needs
 
 ADAPTER = "PortkeySpend"
@@ -45,28 +45,6 @@ API = "https://api.portkey.ai/v1"
 CURRENCY = "USD"                                # Portkey's costs and limits are US dollars
 RESETS = ("monthly", "weekly")                  # Portkey's periodic_reset, the same words as base.RESETS
 PAGE = 50
-MAX_PAGES = 100
-
-
-def _amount(v: object) -> float | None:
-    return None if v is None or isinstance(v, bool) else float(v)
-
-
-def _month_start(at: datetime) -> datetime:
-    return at.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-
-
-def _months(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
-    """The UTC months that start inside [since, until), each as [its first moment, its end or `until`)."""
-    first = _month_start(since)
-    if first < since:
-        first = _month_start(first + timedelta(days=32))
-    out = []
-    while first < until:
-        nxt = _month_start(first + timedelta(days=32))
-        out.append((first, min(nxt, until)))
-        first = nxt
-    return out
 
 
 def _cost_limit(k: dict) -> tuple[float | None, str | None]:
@@ -74,55 +52,36 @@ def _cost_limit(k: dict) -> tuple[float | None, str | None]:
     lim = k.get("usage_limits") or {}
     if lim.get("type", "cost") != "cost" or lim.get("credit_limit") is None:
         return None, None
-    return _amount(lim["credit_limit"]), lim.get("periodic_reset") if lim.get("periodic_reset") in RESETS else None
+    return number(lim["credit_limit"]), lim.get("periodic_reset") if lim.get("periodic_reset") in RESETS else None
 
 
-class PortkeySpend:
-    name = "portkey"
+class PortkeySpend(Source):
+    name = kind = "portkey"
+    thing = "virtual key"
     limit_step = 1                              # Portkey holds whole dollars
 
     def __init__(self, budgets: Mapping[str, str] | None = None, workspace: str | None = None, url: str | None = None,
                  writes: bool = False, token: str | None = None, transport: Transport | None = None,
                  env: Mapping[str, str] | None = None, clock: Callable[[], datetime] | None = None) -> None:
-        env = os.environ if env is None else env
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str) and k
-                                                       for b, k in budgets.items()):
-            raise NotConnected("portkey: `budgets` maps each budget to the name of its virtual key, like "
-                               "{agents: mandately-agents}")
-        if len(set(budgets.values())) != len(budgets):
-            raise NotConnected("portkey: `budgets` names one key for two budgets. Give each budget a key of its own, "
-                               "so each bill counts once")
-        if not isinstance(writes, bool):
-            raise NotConnected("portkey: `writes` is true or false")
+        env = self._source(budgets, env, clock, "the name of its virtual key, like {agents: mandately-agents}",
+                           writes=writes)
         if workspace is not None and (not isinstance(workspace, str) or not workspace):
             raise NotConnected("portkey: `workspace` is the slug of a Portkey workspace")
-        self.budgets, self.writes, self.workspace = dict(budgets), writes, workspace
+        self.workspace = workspace
         home = (url or env.get("PORTKEY_API_URL") or API) if token is not None else (env.get("PORTKEY_API_URL") or API)
-        if token is None:
-            token = env.get("PORTKEY_ADMIN_KEY")
-        if not token:
-            raise NotConnected("portkey: no key. Set PORTKEY_ADMIN_KEY, an admin API key, which may list your virtual "
-                               "keys, read their costs and set their budget limits")
-        if url and origin(url) != origin(home):
-            raise NotConnected(f"portkey: connections.yml names {origin(url)}, but your Portkey key is for "
-                               f"{origin(home)}. A key goes only to the server it was issued for: set PORTKEY_API_URL "
-                               "with PORTKEY_ADMIN_KEY on this machine")
-        self.http = Client(home.rstrip("/"), {"x-portkey-api-key": token}, transport)
-        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self._hosted(url, home, token, env, "PORTKEY_ADMIN_KEY", "PORTKEY_API_URL", "Portkey", "no key. Set "
+                     "PORTKEY_ADMIN_KEY, an admin API key, which may list your virtual keys, read their costs and set "
+                     "their budget limits", transport, lambda t: {"x-portkey-api-key": t})
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
-        months = _months(since, min(until, self.clock()))
-        if not months:
+        whole = months(since, min(until, self.clock()), whole=True)
+        if not whole:
             return []
         named = self._names(self._keys())
-        for budget, key in self.budgets.items():
-            if key not in named and any(word.startswith(f"{key}#") for word in named):
-                raise ValueError(f"portkey: more than one virtual key is called {key}, which the {budget} budget "
-                                 "names. Give each key a name of its own")
+        self._one_each(named)
         out = []
-        for first, end in months:
+        for first, end in whole:
             for word, k in named.items():
                 limit, reset = _cost_limit(k)
                 out.append(Bill(key=word, since=first, until=end, cost=round(self._cost(k["slug"], first, end), 6),
@@ -131,12 +90,7 @@ class PortkeySpend:
 
     # --- writing -------------------------------------------------------------------------------------------------
     def set_limit(self, key: str, amount: float) -> float:
-        refuse(self, "spend")
-        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 1:
-            raise ValueError(f"portkey: a budget limit is whole {CURRENCY}, 1 or more, not {amount!r}")
-        k = self._names(self._keys()).get(key)
-        if k is None:
-            raise ValueError(f"portkey: no virtual key called {key}, or more than one")
+        k = self._limit_key(key, amount, f"a budget limit is whole {CURRENCY}, 1 or more", least=1)
         was = k.get("usage_limits") or {}
         if was.get("type", "cost") != "cost" and was.get("credit_limit") is not None:
             raise ValueError(f"portkey: the virtual key {key} has a token limit, which stays")
@@ -154,14 +108,11 @@ class PortkeySpend:
     # --- the parts -----------------------------------------------------------------------------------------------
     def _keys(self) -> list[dict]:
         """Every virtual key: the list pages by `current_page`, from 0."""
-        out: dict[str, dict] = {}
-        for page in range(MAX_PAGES):
-            body = self.http.get("/virtual-keys", {"current_page": page, "page_size": PAGE}) or {}
+        def page(n: int, held: Mapping[str, dict]) -> tuple[list, bool]:
+            body = self.http.get("/virtual-keys", {"current_page": n, "page_size": PAGE}) or {}
             got = [k for k in body.get("data") or [] if isinstance(k, dict) and k.get("slug")]
-            out.update((str(k["slug"]), k) for k in got)
-            if not got or len(out) >= int(body.get("total") or 0):
-                return list(out.values())
-        raise RuntimeError(f"portkey: the virtual key list ran past {MAX_PAGES} pages")
+            return got, not got or len({*held, *(str(k["slug"]) for k in got)}) >= int(body.get("total") or 0)
+        return self._every("the virtual key list", "slug", page)
 
     def _cost(self, slug: str, first: datetime, end: datetime) -> float:
         """The key's cost in [first, end), in dollars: the graph's total is in cents."""
@@ -178,8 +129,4 @@ class PortkeySpend:
     @staticmethod
     def _names(keys: list[dict]) -> dict[str, dict]:
         """Each key by the word a bill names it with: its name, or `name#slug` when two share it."""
-        count: dict[str, int] = {}
-        for k in keys:
-            count[str(k.get("name") or "")] = count.get(str(k.get("name") or ""), 0) + 1
-        return {(str(k.get("name") or "") if k.get("name") and count[str(k["name"])] == 1
-                 else f"{k.get('name') or ''}#{k['slug']}"): k for k in keys}
+        return dict(words(keys, lambda k: k["slug"]))

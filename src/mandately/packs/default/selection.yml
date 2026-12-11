@@ -48,12 +48,15 @@ refused:
 #               has passed since, the work is still in the same spell in the state, and no hold of the state stands,
 #               nor one the limit's own `unless` names, such as `run_going`: work with a run going is not stuck; nor
 #               does the request it is part of wait (an `after` on open work, a park, a day to come, a person's wait
-#               or a hold), as dispatch reads it before it gives an item: an item whose request waits is not stuck
+#               or a hold), nor the item's own `after` on it, as dispatch reads them before it gives an item: an item
+#               whose request waits is not stuck. A wait the woken agent recorded (its `note`'s `waits_on`, the
+#               `waits_on` mark) on an issue or a day holds it until that ends, and then the limit wakes again
 #   item        intake routed it an item: a sub-issue of work that plans it
 #   request     intake routed it a request
 # Verdicts: `ask` asks the person the state's `ask` names, else its `owner`, once in that spell, with the state's
-# `ask_replies` (else `continue`, `park` and `cancel`); a move out of the state closes the ask. `wait` asks nobody, and
-# `mand health` names work whose last limit acted. To turn it off, keep only the last row.
+# `ask_replies` (else `continue`, `park` and `cancel`); a move out of the state closes the ask. Where the work's wait
+# opens with people of people.yml (`ann: the copy`), it holds nothing and they are asked instead. `wait` asks nobody, and `mand health` names
+# work whose last limit acted. To turn it off, keep only the last row.
 stalled:
   - {when: [wake_spent, item], then: ask, why: "An item a wake did not move asks a person once: continue, park or cancel"}
   - {when: [], then: wait, why: "A request has its state's own asks, and the rest waits on its limits"}

@@ -154,6 +154,11 @@ marked ready gets no run where your CI runs only when one is opened, pushed to o
 issue once for that commit and wakes the agent that may build, whose new commit starts them. A person's own change
 gets the same note, and nobody is woken.
 
+A change whose box check runs on its merge with the base (`cloud.merged`) can show a conflict sooner. Its merge check
+waits for that box, so the forge never refuses it. The box check opens the same recovery job, once for that commit,
+and the Integrator opens no second one there. Read
+[When a check cannot run](test-boxes.md#when-a-check-cannot-run).
+
 Each of these is on the ledger, on the change's row. Mandately tries the merge again on each pass. It writes no code
 into a change itself: the forge's own update merges the base in, an agent resolves a conflict, and the merge over
 copies of main takes main's files as they are.

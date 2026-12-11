@@ -106,6 +106,14 @@ def test_a_box_takes_the_teams_time_zone_and_monday_to_friday_without_its_own(tm
     assert personal.newest_edge(b, at(0, 9)) == ("start", at(0, 7, 30))      # 08:30 in Amsterdam is 07:30 UTC
 
 
+def test_a_box_made_without_an_up_runs_until_the_next_working_days_stop(pol):
+    import dataclasses
+    (b,) = pol.boxes
+    assert personal.next_stop(b, at(0, 9)) == at(0, 15)         # inside Monday's hours: Monday's stop
+    assert personal.next_stop(b, at(4, 16)) == at(7, 15)        # after Friday's: Monday's, past the weekend
+    assert personal.next_stop(dataclasses.replace(b, days=()), at(0, 9)) == at(7, 9)    # no working day: a week on
+
+
 @pytest.mark.parametrize("box,says", [
     ({"start": "6:00 am"}, "boxes.dev@wexby.example.start is a time of day as HH:MM"),
     ({"stop": "06:00"}, "`start` and `stop` are the same time"),

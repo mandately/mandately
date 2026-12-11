@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from conftest import FakeForge
+from mandately.adapters.http import HttpError
 from mandately.cli import inbox as inbox_cli
 from mandately.core import asks, closing, cracks, inboxes, policy, watch
 from mandately.core.events import Actor, Event
@@ -349,3 +350,93 @@ def test_a_pull_request_in_an_ask_is_a_link_through_the_forge_the_watch_holds(tm
     assert text.split("\n")[0] == ("ASK (go): Merging [wexby/api#41](https://git.example/wexby/api/pull/41) waits for "
                                     "the owner's `go`.")
     assert "src/WX-9.py" in text and "[WX-9]" not in text           # a path is no key
+
+
+# --- STK-5303: the board refuses the ask issue's assignment ------------------------------------------------------------
+FORBIDDEN = HttpError("POST", "https://board.example/api/issues", 403,
+                      b'{"error": "you do not have permission to assign work to this agent"}')
+DEPUTY = Actor("agent-deputy", "Deputy", "agent")
+
+
+class Refusing(Filing):
+    """test_ask_issues' board, which refuses to file or reopen an issue with an assignee (`err`), as Multica answered
+    the `ask` tool on STK-5294 for the owner's deputy, twice, on 9 December 2026; it files one with none. It lists a
+    deputy, an agent it wakes."""
+    capabilities = Filing.capabilities | frozenset({"runs"})
+
+    def __init__(self, events: list[Event], err: Exception) -> None:
+        super().__init__(events)
+        self.err, self.woken, self.moved = err, [], []
+
+    def file_issue(self, title, description, project=None, assignee=None, **kw):
+        if assignee is not None:
+            raise self.err
+        return super().file_issue(title, description, project=project, **kw)
+
+    def people(self):
+        return [*super().people(), DEPUTY]
+
+    def wake(self, ref, agent, text):
+        self.woken.append((ref, agent, text))
+        return f"w{len(self.woken)}"
+
+    def reopen(self, ref, person, status=None):
+        raise self.err
+
+    def move_issue(self, ref, status, unassign=False):
+        self.moved.append((ref, status))
+
+    def statuses(self):
+        return [{"key": "backlog", "name": "Backlog", "category": "backlog"},
+                {"key": "todo", "name": "Todo", "category": "todo"}]
+
+
+def test_stk_5303_an_ask_issue_the_board_will_not_assign_is_filed_unassigned_and_its_comment_mentions_them(tmp_path):
+    pol, board, led = rules(tmp_path), Refusing(started(), FORBIDDEN), SQLiteLedger()
+    a_pass(pol, led, board, 3, first=True)
+    (child,) = board.filed
+    assert (child["key"], child["assignee"], child["parent"], child["metadata"]) == ("WX-30", None, "WX-1", ASK_MD)
+    assert child["description"] == ("Waits on: Ann. The ask on WX-1 is the comment below: reply here or on WX-1. "
+                                    "The board did not let Mandately assign it to them, so the comment below mentions "
+                                    "them.")
+    ((ref, text, mention),) = asked(board)
+    assert (ref, mention) == ("WX-30", [ANN]) and text.startswith("ASK (release): Work on WX-1 waits for a `release`.")
+    (row,) = led.rows(kind="ask")
+    assert (row.state, row.data["child"], row.data["to"], row.data["unassigned"]) == ("open", "WX-30", ANN, True)
+    (opened,) = [t for t in led.transitions(row.id) if t.rule == "ask.opened"]
+    assert opened.reason.endswith("on WX-30, filed unassigned as the board refused the assignment.")
+    a_pass(pol, led, board, 4)
+    assert len(board.filed) == len(asked(board)) == 1                  # filed once, asked once
+
+
+@pytest.mark.parametrize("err", [
+    RuntimeError("503 from the board"),
+    HttpError("POST", "https://board.example/api/issues", 500, b"{}"),
+    HttpError("POST", "https://board.example/api/issues", 403, b"{}", {"retry-after": "60"}),    # a rate limit
+])
+def test_stk_5303_any_other_refusal_files_nothing_and_the_ask_waits_unposted_as_before(tmp_path, err):
+    pol, board, led = rules(tmp_path), Refusing(started(), err), SQLiteLedger()
+    a_pass(pol, led, board, 3, first=True)
+    assert board.filed == [] and asked(board) == []
+    (row,) = led.rows(kind="ask")
+    assert row.state == "unposted"
+
+
+def test_stk_5303_a_deputys_ask_issue_filed_unassigned_wakes_the_deputy(tmp_path):
+    pol, board = rules(tmp_path), Refusing(started(), FORBIDDEN)
+    got = asks.on_child(board, pol, "WX-1", ANN, DEPUTY.id, "Release WX-1?", "ASK (release): Release WX-1?", wake=True)
+    assert (got.child, got.to, got.unassigned, got.comment) == ("WX-30", ANN, True, "w1")
+    assert board.woken == [("WX-30", DEPUTY.id, "ASK (release): Release WX-1?")] and asked(board) == []
+    with pytest.raises(RuntimeError, match="503"):
+        asks.on_child(Refusing(started(), RuntimeError("503 from the board")), pol, "WX-1", ANN, ANN, "x", "ASK x")
+
+
+def test_stk_5303_an_ask_issue_asked_again_that_the_board_will_not_give_back_opens_as_it_is_and_mentions_them(
+        tmp_path):
+    pol, board = rules(tmp_path), Refusing(started(), FORBIDDEN)
+    got = asks.again(board, pol, "WX-30", ANN, ANN, "ASK (go): Merge wexby/api#41?")
+    assert (got.child, got.unassigned) == ("WX-30", True)
+    assert board.moved == [("WX-30", pol.ask_status or "todo")]
+    assert board.posted == [("WX-30", "ASK (go): Merge wexby/api#41?", [ANN])]
+    with pytest.raises(RuntimeError, match="503"):
+        asks.again(Refusing(started(), RuntimeError("503 from the board")), pol, "WX-30", ANN, ANN, "ASK x")

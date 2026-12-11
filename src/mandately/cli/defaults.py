@@ -17,14 +17,6 @@ from mandately.cli.local import CliError
 from mandately.core.yamlio import yaml_load
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("defaults")
-    p.add_argument("--since", metavar="DATE", help="read from this date, like 2026-08-01 (default: the last 90 days)")
-    p.add_argument("--propose", action="store_true",
-                   help="open the numbers that differ from your rules as one pull request on your rules' repository")
-    rules_opts(p)
-
-
 def texts(rules: Path) -> Callable[[str], str | None]:
     """A file of the rules by its path under .mandately/: the rules' own, else the default pack's; None for neither."""
     from mandately.core.policy import DEFAULT_PACK

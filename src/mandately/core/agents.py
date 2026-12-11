@@ -219,6 +219,30 @@ def joined(names: list[str], live: list[dict], aliases: dict[str, str],
     return out
 
 
+def pushed_ids(ledger) -> dict[str, str]:
+    """{name, in lower case: the actor id its runs carry} for each agent the ledger kept a push of (its `agent` row)."""
+    return {str(r.data.get("name") or "").lower(): r.id.removeprefix("agent:")
+            for r in ledger.rows(kind="agent") if r.data.get("name")}
+
+
+def listed(files: list[str], register: list, live: list[dict], aliases: dict[str, str],
+           known: dict[str, str]) -> tuple[dict[str, str], dict[str, dict]]:
+    """Every agent the Agents screen lists, once ({name, in lower case: name}), and the board's agent each one is: the
+    names the agent files (`files`) and the register's roles give, joined to the board's agents `live` by
+    `joined`, then each board agent no file or role names, under its own name. The Agents screen's cards and the
+    menu's count (cli/agents.py `data`, `counted`) are both these (STK-5394, from cli/agents.py)."""
+    names: dict[str, str] = {}
+    for n in [*files, *(r.agent for r in register if r.agent)]:
+        names.setdefault(n.lower(), n)
+    joined_ = joined(list(names.values()), live, aliases, known)
+    claimed = {str(a["id"]) for a in joined_.values()}
+    for a in live:                          # the board's agents no file or role names, each under its own name
+        if a.get("name") and str(a["id"]) not in claimed:
+            names.setdefault(a["name"].lower(), a["name"])
+            joined_.setdefault(a["name"].lower(), a)
+    return names, joined_
+
+
 def named(name: str, people, aliases: dict[str, str] | None = None) -> Actor | None:
     """The board's agent among `people` (Actors, people included) that is the agent `name` by `joined`'s rule: its
     name, people.yml's alias, or that name with a note in brackets (STK-3765); None. Each place that finds a role's agent

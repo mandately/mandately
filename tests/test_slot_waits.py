@@ -21,6 +21,7 @@ a team that does not name it. The operating team's pack names `{states: [merged]
 """
 from __future__ import annotations
 
+import dataclasses
 import shutil
 from datetime import timedelta
 from pathlib import Path
@@ -29,7 +30,7 @@ import pytest
 import yaml
 
 from conftest import private_pack
-from mandately.core import closing, dispatch, health, selection, watch
+from mandately.core import closing, dispatch, health, repeats, selection, watch
 from mandately.core.events import Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.policy import load
@@ -349,3 +350,55 @@ def test_stk_4524_a_request_in_merged_whose_released_items_are_open_is_admitted_
     pol, reg = selecting(rules, {"wip": 1, "waits_on_no_agent": {"states": ["merged"]}})    # a slot frees
     git_pass(pol, reg, b, led, forge)
     assert slot_moves(led, "WX-7") == ["block", "admit"] and [k for k, _, _ in assigned(b)] == ["WX-31"]
+
+
+# --- 5. STK-5425: a request `repeats` holds open for its class's quiet days waits on Mandately ----------------------
+def _held_open(led, key: str, state: str = repeats.OPEN, fixed: bool = True) -> None:
+    """The class row of a request lifecycle.yml `repeats` filed, whose work closed done and was refused (core.repeats
+    `held_quiet`, with `fixed` its close kept)."""
+    at = (T0 - timedelta(minutes=10)).isoformat()
+    led.put(Row(f"repeat:escape src/x.py/{key}", repeats.KIND, state, T0 - timedelta(hours=1), T0 - timedelta(
+        minutes=10), data={"class": "escape src/x.py", "kind": "escape", "round": 1, "issue": key, "told": at,
+                           "told_at": at, **({repeats.FIXED: at} if fixed else {})}))
+
+
+@pytest.mark.parametrize("own_plan", [True, False])
+@pytest.mark.parametrize("state, fixed", [(repeats.OPEN, True), (repeats.OPEN, False), (repeats.CLOSED, True)])
+def test_stk_5425_a_request_held_open_for_its_class_s_quiet_days_waits_on_no_agent(rules, own_plan, state, fixed):
+    """Every repeats request is planned onto itself, for the Lander, and `lineage_wait` freed the slot of none planned
+    so: STK-5303, STK-5378, STK-5391 and STK-5393 each held theirs for their class's 7 quiet days. One held open so
+    waits on Mandately, which closes it, planned onto itself or not; not before its work closed done, nor once its class
+    row closed."""
+    pol, _ = selecting(rules, {"wip": 1})
+    led = _family(own_plan, "work")
+    if not own_plan:                                    # its item still open: no quiet time to wait out
+        led.put(dataclasses.replace(led.get("board:WX-8"), state="todo", closed=None, outcome=None))
+    assert selection.lineage_wait("WX-7", T0, pol, led) is None
+    _held_open(led, "WX-7", state, fixed)
+    want = "lifecycle.yml `repeats` closes it once its class reads zero for 7 days since its work closed"
+    assert selection.lineage_wait("WX-7", T0, pol, led) == (want if state == repeats.OPEN and fixed else None)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_stk_5425_a_request_held_open_for_its_quiet_days_gives_its_slot_up_and_slots_never_names_it(
+        rules, released, held):
+    """The live slot count frees it (core.dispatch `admit` reads `lineage_wait`), so `slots` (core.health
+    `_slot_holds`, which reads core.dispatch `holds_slot`) never names it, and the Conductor writes no wait by hand to
+    give its slot back (STK-5378, STK-5391 and STK-5393 on 2026-12-10). Without its class row held, it keeps its slot
+    and is named past the limit."""
+    pol, reg = selecting(rules, {"wip": 6, "slot_limit_h": 1})
+    b, led = released, SQLiteLedger()
+    planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
+    pass_(pol, reg, b, led, first=True)
+    assert slot_moves(led, "WX-7") == ["admit"]
+    b.run("WX-7", "t-plan", "a-planner", done=True)
+    b.move("WX-31", "done")
+    row = led.get("board:WX-7")
+    row.data["plan"] = [{**row.data["plan"][0], "key": "WX-7"}]     # planned onto itself, as every repeats request
+    led.put(row)
+    if held:
+        _held_open(led, "WX-7")
+    pass_(pol, reg, b, led)
+    assert dispatch.holds_slot(led.get("board:WX-7"), led) is not held
+    assert slot_moves(led, "WX-7") == ["admit", *(["freed"] if held else [])]
+    assert [f.units for f in slots(pol, led, 9)] == ([] if held else [["board:WX-7"]])

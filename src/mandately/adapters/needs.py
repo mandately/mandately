@@ -20,6 +20,11 @@ which credential a Permission is for: "app" (a GitHub App's installation), "toke
 `required` false is declared, so the stack carries it and a guard knows its calls, but the connection works without it
 (it reads around a refusal, or a person's action uses it): `mand ready` never names it missing.
 
+GitHub shows no fine-grained token's permissions, so a token's are read one by one (STK-5447): for each permission the
+rules need, one GET that uses it (`probes`: a Permission's `probe`, else its first GET with no part but the repository
+and a branch), in each repository (`tried`). `mand ready` and the Integrations page's token test both read them so, and
+the page lists the same permissions (`rows`). A refused pass names its permission the same way (`refusal`).
+
 The one way a connection's secrets reach the stack (STK-3225), by the keys' registry (STK-3321, keys.yml's rows): `mand
 up` reads the rules on main and, for each connection they turn on (`carrying`), puts each Variable the tokens file holds
 whose row the service holds in that service's env file (the watch's connections.env) as MANDATELY_<KIND>_<NAME>
@@ -33,7 +38,8 @@ command that makes a missing `pair`, `goes_with` the variables carried only besi
 beside its key), `unread` what fails while the stack cannot read it, and `said` what `mand up` says when it carries a
 new one.
 
-This module only reads the declaration; it reads no machine and no credential.
+This module only reads the declaration; it reads no machine and no credential, save `tried`, which reads with the
+client it is given.
 """
 from __future__ import annotations
 
@@ -68,6 +74,7 @@ class Permission:
     when: Callable[[Mapping], bool] = always
     by: str = ""                            # app, token, or "" for both
     required: bool = True
+    probe: str = ""                         # a GET that needs this permission alone, when none of `calls` does
 
 
 @dataclass(frozen=True)
@@ -140,6 +147,13 @@ def lacking(needed: Mapping[str, str], granted: Mapping[str, str]) -> dict[str, 
     return {k: v for k, v in needed.items() if LEVELS.get(str(granted.get(k) or ""), 0) < LEVELS[v]}
 
 
+def rows(kind: str, section: Mapping, by: str = "") -> list[dict]:
+    """The permissions the connection needs for this section, as a page lists them: {key, name, level, needs}, `needs`
+    as GitHub's settings name the level (`Read-only`)."""
+    return [{"key": k, "name": LABELS.get(k, k), "level": v, "needs": SETTING_LEVELS[v]}
+            for k, v in permissions(kind, section, by).items()]
+
+
 def label(name: str, level: str) -> str:
     """As a line of `mand ready` names it: `Deployments: read`."""
     return f"{LABELS.get(name, name)}: {level}"
@@ -148,6 +162,87 @@ def label(name: str, level: str) -> str:
 def setting(name: str, level: str) -> str:
     """As the App's settings page sets it: `Deployments: Read-only`."""
     return f"{LABELS.get(name, name)}: {SETTING_LEVELS[level]}"
+
+
+def fix(names: Mapping[str, str], app: bool) -> str:
+    """Where a person adds the permissions `names` ({permission: level}): on the App's settings page, or on the token's."""
+    many = len(names) > 1
+    said = _and([setting(*p) for p in names.items()])
+    if app:
+        return (f"On GitHub, open the App's settings, set {said}, then accept the new permission{'s' * many} on its "
+                "installation.")
+    return f"On GitHub, open the token in Settings, Developer settings, set {said}, and save it."
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+# --- a token's permissions, read one by one (STK-5447) ---------------------------------------------------------------
+PROBE_PARTS = re.compile(r"\{(repo|branch|sha)\}")
+
+
+def probe(need: Permission) -> str:
+    """The path of a GET that shows `need` held: its `probe`, else its first GET call with no part but the repository
+    and a branch or commit; "" when it has none."""
+    for call in ((f"GET {need.probe}",) if need.probe else need.calls):
+        method, _, path = call.partition(" ")
+        if method == "GET" and "{" not in PROBE_PARTS.sub("", path):
+            return path
+    return ""
+
+
+def probes(kind: str, section: Mapping, by: str = "") -> dict[str, str]:
+    """{permission: the path a test reads to see it} for each permission the connection needs here (`permissions`),
+    from the first Permission of that name with a read (a write is proven only by the write)."""
+    out: dict[str, str] = {}
+    for name in permissions(kind, section, by):
+        out[name] = next((probe(n) for n in of(kind) if isinstance(n, Permission) and n.name == name and probe(n)), "")
+    return out
+
+
+def tried(get, kind: str, section: Mapping, branches: Mapping[str, str], by: str = "token") -> dict[str, tuple]:
+    """Each permission the connection needs here, read with `get` (a client's: path, params -> its answer) in each
+    repository of `branches` ({repo: its default branch}): {permission: (state, why)}, state `ok`, `missing` (GitHub
+    refused it: 401, 403 or 404), `unread` (no answer, a rate limit, another status, or no read shows it), `why` the
+    first refusal, as `owner/name (HTTP 403)`, "" when no read shows it."""
+    import urllib.parse
+    from mandately.adapters.http import HttpError, TransportError
+    out = {k: ("ok", "") for k in permissions(kind, section, by)}
+    for name, path in probes(kind, section, by).items():
+        if not path:
+            out[name] = ("unread", "")
+            continue
+        for repo, branch in branches.items():
+            ref = urllib.parse.quote(branch, safe="")
+            try:
+                get(path.replace("{repo}", repo).replace("{branch}", ref).replace("{sha}", ref), {"per_page": 1})
+            except HttpError as e:
+                state = "missing" if e.status in (401, 403, 404) and not e.limited else "unread"
+                if out[name][0] == "ok" or (out[name][0], state) == ("unread", "missing"):
+                    out[name] = (state, f"{repo} (HTTP {e.status})")
+            except TransportError as e:
+                if out[name][0] == "ok":
+                    out[name] = ("unread", f"{repo} ({e})")
+    return out
+
+
+def refusal(kind: str, call: str) -> tuple[str, str] | None:
+    """The permission (name, level) the connection declares for a call GitHub refused: `GET /repos/a/b/deployments`, or
+    `graphql repository.deployments`; None for a call it names none for. Of several, the lowest level: a refused read
+    lacks read."""
+    found = []
+    for n in of(kind):
+        if isinstance(n, Permission) and n.name and any(_matches(c, call) for c in n.calls):
+            found.append((n.name, n.level))
+    return min(found, key=lambda p: LEVELS[p[1]]) if found else None
+
+
+def _matches(declared: str, call: str) -> bool:
+    """Whether `call` is one the declared call names: each part in braces one path segment, {repo} two."""
+    pattern = re.sub(r"\\\{(\w+)\\\}", lambda m: "[^/]+/[^/]+" if m.group(1) == "repo" else "[^/]+",
+                     re.escape(declared))
+    return re.fullmatch(pattern, call) is not None
 
 
 # --- what the stack carries (STK-3225) ---------------------------------------------------------------------------------

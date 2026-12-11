@@ -121,7 +121,7 @@ def test_standing_work_a_row_with_own_agent_finds_is_no_crack_and_starting_excus
     """STK-4395: work a row finds by who filed it and its title, when the row says `own_agent: true`, has an agent of
     its own, as an issue a row names by its key has (core.dispatch `own_agent`): no crack names it or an item under it,
     and Starting does not list it. The work a row without it finds is still named and listed (STK-4390)."""
-    from mandately.cli import starting
+    from mandately.core import starting_reads as starting
     from mandately.core import policy
     rules(tmp_path)
     d = tmp_path / ".mandately"

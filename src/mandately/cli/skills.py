@@ -38,13 +38,6 @@ from mandately.adapters.base import offers, refusal
 from mandately.cli.common import _ledger, _out, _root, _rules
 
 
-def options(verb, rules_opts) -> None:
-    p = verb("skills")
-    p.add_argument("action", choices=["check", "push"],
-                   help="check: what differs, changing nothing; push: update the board's skills from the files")
-    rules_opts(p)
-
-
 def files(root: Path, unmerged: bool) -> tuple[dict[str, bytes], dict[str, str | None]]:
     """({path: bytes} for each file under skills/ and .claude/skills/ (core.skills `DIRS`), {skill folder: the commit of
     main that last changed it}): as merged on origin's main branch, or in the working copy with --unmerged (no commits

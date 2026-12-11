@@ -32,12 +32,12 @@ HOST = "shop-server"                                          # the daemon's mac
 
 
 class FakeGitHub:
-    """The reads the token test makes, for TOKEN only; Actions is refused, as for a token without that permission,
-    until `actions` is set."""
+    """The reads the token test makes, for TOKEN only; Deployments is refused, as for a token without that permission
+    (STK-5447's rehearsal token), until `deployments` is set."""
 
     def __init__(self):
         self.paths: list[str] = []
-        self.actions = False
+        self.deployments = False
         self.protected = False                  # set by a POST of a ruleset: from then on main requires the check
         self.posts: list[tuple[str, dict]] = []
         self.deny = False                       # a token that may not administer the repository
@@ -53,14 +53,14 @@ class FakeGitHub:
                 if self.headers.get("Authorization") != f"Bearer {TOKEN}":
                     return self._send(401, {"message": "Bad credentials"})
                 answers = {"/repos/wexby/api": {"default_branch": "main", "private": True, "permissions": {"push": True}},
-                           "/repos/wexby/api/commits": [], "/repos/wexby/api/pulls": [],
+                           "/repos/wexby/api/commits": [], "/repos/wexby/api/pulls": [], "/repos/wexby/api/issues": [],
                            "/repos/wexby/api/commits/main/statuses": [], "/repos/wexby/api/rulesets": [],
                            "/repos/wexby/api/rules/branches/main": [{"type": "required_status_checks", "parameters": {
                                "required_status_checks": [{"context": "mandately/merge-check"}]}}] if fake.protected else [],
                            "/user": {"login": "wexby-bot"}}
-                if path == "/repos/wexby/api/actions/runs":
-                    if fake.actions:
-                        return self._send(200, {"total_count": 0, "workflow_runs": []})
+                if path == "/repos/wexby/api/deployments":
+                    if fake.deployments:
+                        return self._send(200, [])
                     return self._send(403, {"message": "Resource not accessible by personal access token"})
                 if path == "/repos/wexby/api/branches/main/protection/required_status_checks":
                     return self._send(404, {"message": "Branch not protected"})
@@ -123,10 +123,10 @@ class FakeBoard(conftest.FakeBoard):
 
 def pieces(signin="unread", protection="missing") -> list[Piece]:
     """A setup check as `ready.check` returns it: the stack sees no daemon, so Claude Code's sign-in is unread there."""
-    said = {"unread": ("no daemon runs on this machine", ready.BY_HAND_SIGNIN),
+    said = {"unread": ("no daemon runs on this machine", ready.READY["signin:by_hand"]),
             "ok": ("signed in for the daemon's user, and Claude answered one short turn", ""),
             "missing": ("Claude refused the daemon's sign-in (Invalid bearer token), so your agents' runs fail",
-                        ready.SIGN_IN, "refused")}[signin]
+                        ready.READY["signin:refused"], "refused")}[signin]
     prot = {"missing": ("wexby/api lets a change merge to main without mandately/merge-check",
                         "In wexby/api's settings on GitHub, add a branch protection rule for main that requires "
                         "mandately/merge-check. Only a repository admin can.", "unprotected"),
@@ -273,7 +273,7 @@ def test_a_check_where_no_daemon_runs_never_hides_the_daemons_try_at_the_sign_in
     stack = pieces()
     assert {p.key: p.reason for p in stack}["signin"] == ""                  # the fixture's, kept before reasons
     no_answer = Piece("signin", "Claude Code's sign-in", "unread", "Claude Code gave no answer to one short turn in "
-                      "the daemon's environment (timed out)", ready.BY_HAND_SIGNIN)
+                      "the daemon's environment (timed out)", ready.READY["signin:by_hand"])
     ready.record(led, [no_answer], HOST, t - timedelta(minutes=5), part="signin")
     ready.record(led, stack, integrations.STACK, t, by="ann@wexby.test")
     by = {p["key"]: p for p in setup_check.setup(ready.readings(led))["pieces"]}
@@ -560,11 +560,15 @@ def test_the_token_of_its_own_is_tested_per_permission(stack, github, monkeypatc
     out = integrations.own_token(conns, {})
     assert (out["found"], out["login"]) == (True, "wexby-bot")
     assert [(r["key"], r["state"]) for r in out["rows"]] == [
-        ("contents", "ok"), ("pull_requests", "ok"), ("statuses", "ok"), ("actions", "missing"),
-        ("administration", "ok")]
-    assert out["rows"][3]["text"] == "the token may not read it in wexby/api (HTTP 403)"
-    assert out["rows"][1]["text"] == "read works; write is proven by the first merge check"
+        ("metadata", "ok"), ("pull_requests", "ok"), ("contents", "ok"), ("issues", "ok"), ("deployments", "missing")]
+    assert out["rows"][4]["text"] == "the token may not read it in wexby/api (HTTP 403)"
+    assert out["rows"][1]["text"] == "read works"
     assert out["text"] == "1 of 5 permissions is short or unread."
+    on = integrations.own_token({"git": {**conns["git"], "writes": True}}, {})      # what the rules turn on, read
+    assert {r["key"]: r["needs"] for r in on["rows"]} == {
+        "metadata": "Read-only", "pull_requests": "Read and write", "contents": "Read and write", "issues": "Read-only",
+        "deployments": "Read-only", "statuses": "Read and write"}
+    assert {r["key"]: r["text"] for r in on["rows"]}["statuses"] == "read works; write is proven by the first merge check"
     assert out["waiting"] and not integrations.clean(out)
     waits = integrations.own_token(conns, {"GITHUB_TOKEN": "ghp_signin"})   # the token that waits, not the one in use
     assert waits["waiting"] and waits["login"] == "wexby-bot"
@@ -573,13 +577,41 @@ def test_the_token_of_its_own_is_tested_per_permission(stack, github, monkeypatc
     assert refused["rows"][0]["text"] == "GitHub refused the token (HTTP 401)"
     used = integrations.own_token(conns, {"GITHUB_TOKEN": TOKEN})                # its own in use: none waits
     assert not used["waiting"] and used["login"] == "wexby-bot"
-    github.actions = True
+    github.deployments = True
     assert integrations.clean(integrations.own_token(conns, {}))
     monkeypatch.setenv("MANDATELY_ENV_FILE", str(stack.ledger.parent / "none"))
     none = integrations.own_token(conns, {})
     assert (none["found"], none["waiting"], none["rows"]) == (False, False, [])
     assert none["text"] == ("No GITHUB_TOKEN where Mandately runs. Put the token in ~/.config/mandately/env on your "
                             "server and run mand up there, then test it.")
+
+
+def test_the_page_lists_the_permissions_the_git_connection_declares_for_a_token(stack, github):
+    """STK-5447: one list. The page showed a list of its own, with no Deployments and no Issues, while the watch's
+    passes failed on Deployments; now it is github.NEEDS for a token, for the parts the rules turn on."""
+    from mandately.adapters import needs
+    sign_in(stack, "tok-ann")
+    git = {"kind": "github", "repos": ["wexby/api"], "api": github.url}
+    assert read(stack)["permissions"] == [{k: r[k] for k in ("key", "name", "needs")}
+                                          for r in needs.rows("github", git, "token")]
+    assert [p["name"] for p in read(stack)["permissions"]] == ["Metadata", "Pull requests", "Contents", "Issues",
+                                                               "Deployments"]
+    releases = integrations._permissions({"git": {**git, "deploys": "releases"}})
+    assert "deployments" not in [p["key"] for p in releases]
+
+
+def test_the_docs_table_names_each_permission_the_page_can_list():
+    """The install guide's table and the page name the same permissions: each a token may need, for any rules."""
+    from pathlib import Path
+    from mandately.adapters import needs
+    text = (Path(__file__).resolve().parents[1] / "docs" / "getting-started" / "on-a-multica-you-run.md").read_text()
+    table = text[text.index("| what Mandately does | permissions |"):]
+    table = table[:table.index("\n\n")]
+    named = {needs.LABELS[n.name] for n in needs.of("github") if isinstance(n, needs.Permission) and n.name
+             and n.by != "app"}
+    assert named == {"Metadata", "Contents", "Issues", "Pull requests", "Deployments", "Actions", "Commit statuses",
+                     "Administration"}
+    assert [x for x in sorted(named) if x not in table] == []
 
 
 def test_a_token_that_waits_means_the_stack_is_not_on_its_own_token_yet(tmp_path):
@@ -610,12 +642,12 @@ def test_use_its_own_token_is_an_owners_once_it_tests_clean_and_kept_on_the_ledg
     assert read(stack, "tok-bo")["own"] == {"waiting": True, "chosen": None, "may": False, "why": data["error"],
                                             "finish": "mand up"}
     ann, _ = sign_in(stack, "tok-ann")
-    status, _, data = call(stack, "POST", "/api/integrations/own", {}, headers=ann)        # Actions is short
+    status, _, data = call(stack, "POST", "/api/integrations/own", {}, headers=ann)        # Deployments is short
     assert status == 409 and data["error"] == ("The token did not test clean: 1 of 5 permissions is short or "
                                                "unread. Nothing was recorded.")
     led = SQLiteLedger(stack.ledger)
     assert token_choice.chosen(led) is None
-    github.actions = True
+    github.deployments = True
     status, _, data = call(stack, "POST", "/api/integrations/own", {}, headers=ann)
     assert status == 200, data
     c = data["own"]["chosen"]
@@ -781,7 +813,7 @@ def test_integrations_fires_every_control_and_names_the_issue_of_each_switched_o
             "connections.yml git", *(f"cli/ready.py {k}" for k in integrations.PIECES["github"])]
         gh.locator("[data-own-token] .adv-h").click()                       # a token of its own: folded at rest
         assert gh.locator("[data-permission]").evaluate_all("els => els.map((e) => e.dataset.permission)") == [
-            "contents", "pull_requests", "statuses", "actions", "administration"]
+            "metadata", "pull_requests", "contents", "issues", "deployments"]      # github.NEEDS for a token
         secret = gh.get_by_label("Secret name")
         assert secret.input_value() == "GITHUB_TOKEN" and secret.get_attribute("readonly") is not None
         use = gh.locator("[data-use-own] button")                          # Use its own token: off until Test is clean
@@ -792,10 +824,10 @@ def test_integrations_fires_every_control_and_names_the_issue_of_each_switched_o
         said = gh.locator("[data-token-said]")
         said.wait_for()
         assert said.inner_text() == "Signed in as wexby-bot. 1 of 5 permissions is short or unread."
-        assert gh.locator("[data-permission=actions] .badge").inner_text() == "missing"
+        assert gh.locator("[data-permission=deployments] .badge").inner_text() == "missing"
         assert gh.locator("[data-permission=contents] .badge").inner_text() == "ok"
         assert use.is_disabled()
-        github.actions = True                                               # the token gains Actions: Test again
+        github.deployments = True                                           # the token gains Deployments: Test again
         gh.locator("[data-test-token]").click()
         gh.locator("[data-token-said]", has_text="The token has every permission Mandately reads with.").wait_for()
         assert gh.locator("[data-use-own=on] button").is_enabled()

@@ -36,7 +36,6 @@ whatever its row's state, as core.spend writes it at 0.
 from __future__ import annotations
 
 from datetime import datetime
-from http import HTTPStatus
 
 from mandately.cli import integrations as integrations_cli
 from mandately.cli import page
@@ -52,14 +51,8 @@ from mandately.core import names as core_names
 
 FILE, CONNECTIONS, METRICS = "prices.yml", "connections.yml", "core/metrics.py"
 TEAM, PACK = page.TEAM, page.PACK           # where a value comes from, as every screen says it (cli/page.py)
-
-
-def rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
-
-
-def _at(layer: str, file: str, key: str, given: bool) -> dict:
-    return {"layer": layer, "file": file, "key": key, "set": given}
+rule = page.rule
+_at = page.layer_at
 
 
 def _raw(policy: PolicySet) -> tuple[dict, str]:
@@ -197,26 +190,8 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
                                  if b.get("ask") else b for b in found.get("budgets") or []]}
 
 
-# --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet):
-    """Spend as the page keeps it (core.reads), with the rules' version alone."""
-    return "spend", lambda snap, now: data(policy, snap, pg.connections(), now)
-
-
-def api_spend(call) -> dict:
-    """GET /api/spend: Spend, each budget this month with its spend, warn line, cap and pace, the spend connections, the
-    tasks over their cap, the runs with no cost and the seats (`data`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Spend reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    mine = kept(pg, policy)
-    with pg.opened() as led:
-        out, at = call.screen(led, mine, policy.version)
-    return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
-
-
-SCREEN = page.Screen("spend", paths={"area:spend": "/reports/spend"},
-                     views=("area:spend",), get={"/api/spend": api_spend},
-                     kept=(page.Kept(kept, "/api/spend"),))
+# /api/spend: Spend, each budget this month with its spend, warn line, cap and pace, the spend connections, the tasks
+# over their cap, the runs with no cost and the seats (`data`), with the rules' version alone.
+SCREEN = page.Screen("spend", paths={"area:spend": "/reports/spend"}, views=("area:spend",),
+                     kept=(page.Kept(route="/api/spend", key="spend", renamed=renamed, refused=page.on_stack("Spend"),
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now)),))

@@ -775,10 +775,43 @@
             }
           }
         },
+        "not": {
+          "required": [
+            "workflow"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "url"
+              ]
+            },
+            {
+              "required": [
+                "status"
+              ]
+            },
+            {
+              "required": [
+                "json"
+              ]
+            },
+            {
+              "required": [
+                "tries"
+              ]
+            },
+            {
+              "required": [
+                "timeout"
+              ]
+            }
+          ]
+        },
         "additionalProperties": false,
         "x-says": {
           "type": "{at} takes `url`, `status`, `json`, `tries`, `timeout`, `workflow`, `repo`, `deploy` and `when`",
-          "additionalProperties": "{at} takes `url`, `status`, `json`, `tries`, `timeout`, `workflow`, `repo`, `deploy` and `when`"
+          "additionalProperties": "{at} takes `url`, `status`, `json`, `tries`, `timeout`, `workflow`, `repo`, `deploy` and `when`",
+          "not": "{path}: a `workflow` check takes no `url`, `status`, `json`, `tries` or `timeout`"
         }
       }
     },
@@ -885,6 +918,37 @@
             "x-says": {
               "required": "{path}.wait_min is a number of minutes above 0: how long a `ship` waits for the box's verdict before its place stops"
             }
+          },
+          {
+            "not": {
+              "properties": {
+                "requests": {
+                  "const": false
+                }
+              },
+              "required": [
+                "requests"
+              ],
+              "not": {
+                "required": [
+                  "verify"
+                ]
+              }
+            },
+            "x-says": "{path} checks nothing: give it a `verify`, or leave `requests` true"
+          },
+          {
+            "not": {
+              "required": [
+                "stall_min"
+              ],
+              "not": {
+                "required": [
+                  "wake"
+                ]
+              }
+            },
+            "x-says": "{path}.stall_min needs a `wake`: the role told when the check has no verdict"
           }
         ],
         "additionalProperties": false,

@@ -276,7 +276,7 @@ def test_every_agent_of_the_register_shows_once_with_its_definition_roles_runtim
 
 
 def test_the_menus_count_of_agents_is_every_agent_the_screen_lists(stack, multica):  # noqa: F811
-    """The number beside Agents in the menu (/api/counts) is the screen's cards (cli/agents.py `listed`): the agent
+    """The number beside Agents in the menu (/api/counts) is the screen's cards (core/agents.py `listed`): the agent
     files', the register's and the board's own, Scout among them, the board read with the person's own sign-in; with a
     board that does not answer, the files' and the register's, as the screen lists then."""
     from mandately.cli import agents as agents_cli

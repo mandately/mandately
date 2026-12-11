@@ -22,6 +22,7 @@ import test_phases as tp
 from test_outcomes import rules
 from test_lander import World
 from test_proposals import REPO, Forge
+from stack_page import snap
 from test_signin import ENV, _signed_in, _view, call, multica, repo, sh, sign_in  # noqa: F401
 
 PACK_PLAYBOOKS = (policy.DEFAULT_PACK / "playbooks.yml").read_text()
@@ -517,7 +518,7 @@ def test_a_phase_shows_its_numbers_and_its_rules_forming_where_it_was_switched_o
         assert ".mandately/playbooks.yml" in row.locator(".q").inner_text()
         row.locator(".confirm").get_by_role("button", name="Open the pull request").click()
         page.locator("[data-proposed]").wait_for()
-        page.screenshot(path=str(tmp_path / "follow-ups.png"), full_page=True)
+        snap(page, tmp_path / "follow-ups.png", full_page=True)
         [opened] = stack.forge.opened
         assert opened["path"] == ".mandately/playbooks.yml"
         assert changed_lines(PACK_PLAYBOOKS, opened["text"]) == ['-        who: {"*": release}',
@@ -580,7 +581,7 @@ def test_flows_issues_edits_each_value_in_place_and_opens_it_as_a_pull_request(s
         assert exit_.locator("[data-setting-problem]").inner_text() == ("The check refuses it: playbooks.yml: "
             "playbooks.change.phases[5].who names who says the phase's exit words, and it has no exit")   # `exit` as code
         assert exit_.locator("[data-setting-open]").is_disabled()
-        page.screenshot(path=str(tmp_path / "merge-in-place.png"), full_page=True)
+        snap(page, tmp_path / "merge-in-place.png", full_page=True)
 
         # build's Advanced: Edit rules opens the lifecycle editor's fields; a build's state, by its count now
         path.locator(".pstep", has_text="build").click()
@@ -603,7 +604,7 @@ def test_flows_issues_edits_each_value_in_place_and_opens_it_as_a_pull_request(s
         assert changed_lines((repo / ".mandately" / "lifecycle.yml").read_text(), stack.forge.opened[1]["text"]) == [
             "-    in_progress: {owner: assignee, category: started}",
             "+    in_progress: {owner: assignee, category: started, timeout_h: 6}"]
-        page.screenshot(path=str(tmp_path / "lifecycle-editor.png"), full_page=True)
+        snap(page, tmp_path / "lifecycle-editor.png", full_page=True)
 
         # plan's Advanced: the plan checks' order, one pick, every row a must-have
         path.locator(".pstep", has_text="plan").click()

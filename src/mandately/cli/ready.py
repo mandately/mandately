@@ -21,7 +21,8 @@ the daemon's environment, on the team's own model account. That turn is the one 
 What a connection needs is its own declaration (adapters/needs.py, STK-3224): each permission its GitHub calls use, its
 variables and its files, checked where the watch runs. With Mandately's stack on this machine, that is the stack's
 watch: the GitHub line reads with the App or token the watch has (cli/up.py `watch_environ`) and says so, and the chat
-and the cloud lines look for their variables there; else this machine. A permission no credential shows is unread.
+and the cloud lines look for their variables there; else this machine. A fine-grained token shows no permissions, so
+each is read with it (STK-5447); a write it may hold is unread until it writes.
 
 `mand health` reads only the ledger, for what needs a person in the work; this reads the machine and the
 connections, for what the setup still lacks. `--json` prints the pieces as a list. Two pieces read the ledger: a
@@ -67,47 +68,19 @@ from mandately.adapters.base import offers, refusal
 from mandately.cli.common import _and, _out, _root, _state
 from mandately.cli import local
 from mandately.cli.local import CliError
-from mandately.core.setup_check import p_lower
+from mandately.core.lines import READY, say
+from mandately.core.rerun import NO_DAEMON_SAID as NO_DAEMON
+from mandately.core.setup_check import PIECE_ENDS, PIECE_LABELS, PIECE_WORDS, p_lower
 
-EPILOG = ("To prove Claude Code's sign-in, mand ready makes one short Claude Code turn in the daemon's environment, on "
-          "your team's model account.")
 WATCH_RECENT = timedelta(minutes=10)    # a watch that ran this recently is a schedule that runs (no stack here)
-LATE_JOBS = ("On the machine that runs your jobs, run mand schedule --list to read each job's last run. To run them "
-             "on this machine, run mand schedule install.")
 DAEMON_UNIT = "multica-daemon.service"   # the daemon's service, as `multica daemon autostart enable` writes it
 MULTICA_TESTED = "0.8.1"                # the Multica the install guide is tested with (docs/getting-started/)
 LABELS = {"ok": "ok", "missing": "missing", "unread": "unread", "note": "note", "later": "later",
           "skipped": "skipped"}
-BY_HAND_TOOLS = ("Run multica agent list, then multica agent mcp list with each agent's id, and check that each lists "
-                 "mandately.")
-BY_HAND_ZONES = "Add .mandately/zones.yml by pull request: each place your agents run, and what it may hold."
-BY_HAND_SIGNIN = ("On the daemon's machine, as the daemon's user, load ~/.config/multica-daemon.env and run claude -p "
-                  "ready. Claude answers once its sign-in works.")
-RESTART = "Then restart the daemon with systemctl --user restart multica-daemon."
-SIGN_IN = ("Run claude setup-token, and put the token it prints in ~/.config/multica-daemon.env as "
-           "CLAUDE_CODE_OAUTH_TOKEN, as the install guide says. The token starts sk-ant-oat01-. " + RESTART)
-API_KEY = ("Check the API key in ~/.config/multica-daemon.env, ANTHROPIC_API_KEY, in your model account's console, or "
-           "use a token from claude setup-token instead, as the install guide says. " + RESTART)
 TOKEN, KEY = "sk-ant-oat", "sk-ant-api"     # a sign-in token claude setup-token prints; an Anthropic API key
 TURN = "Reply with the one word: ready"     # the short turn that proves the sign-in
 TURN_WAIT = 120                             # seconds the turn may take
-NO_DAEMON = "no daemon runs on this machine"
 REFUSED = re.compile(r"\b40[13]\b|authenticat|invalid (api key|bearer)|oauth token|not logged in|/login", re.I)
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("ready", epilog=EPILOG)
-    p.add_argument("--json", action="store_true", help="each piece as JSON")
-    p.add_argument("--rerun", action="store_true",
-                   help="check Claude Code's sign-in only, and only while a rerun asked on the Inbox waits or a run "
-                        "failed on it since the last check; once it is proven, start each asked run again through "
-                        "your board (the schedule's job `rerun`)")
-    p.add_argument("--signin", action="store_true",
-                   help="check Claude Code's sign-in only, with one short Claude Code turn, and keep it for your "
-                        "stack's page (the schedule's job `signin`, every hour)")
-    p.add_argument("--workspace", metavar="SLUG", help="the Multica workspace to check before your rules name one "
-                                                       "(default: the multica sign-in's)")
-    rules_opts(p)
 
 
 @dataclass
@@ -142,7 +115,9 @@ REASONS = {"unprotected": "protection: main merges without the merge check",
            "unpinned": "protection: main requires the merge check from any account that may write to it",
            "refused": "signin: Claude refused the daemon's sign-in",
            "no_daemon": "signin, path, wake: no daemon runs on the machine that checked, so it could not try "
-                        "(core.rerun `tried`)"}
+                        "(core.rerun `tried`)",
+           "first_pass": "stack: healthy, and the watch has not ended its first pass yet (cli/up.py FIRST_PASS), "
+                         "which mand start waits for"}
 
 
 @dataclass
@@ -166,18 +141,11 @@ class Env:
         from mandately.cli import local
         from mandately.cli import schedule as schedule_cli
         from mandately.cli import up as up_cli
-        self.build = self.build or local.build_adapter
-        self.run = self.run or _run
-        self.daemon = self.daemon or _daemon
-        self.environ_of = self.environ_of or _environ_of
-        self.login = self.login or multica.cli_login
-        self.installed = self.installed or schedule_cli.installed
-        self.stack = self.stack or up_cli.status
-        self.watch = self.watch or up_cli.watch_environ
-        self.held = self.held or up_cli.held_environ
-        self.settings = self.settings or up_cli.stack_settings
-        self.claude = self.claude or _claude
-        self.turn = self.turn or _turn
+        for name, real in {"build": local.build_adapter, "run": _run, "daemon": _daemon, "environ_of": _environ_of,
+                           "login": multica.cli_login, "installed": schedule_cli.installed, "stack": up_cli.status,
+                           "watch": up_cli.watch_environ, "held": up_cli.held_environ,
+                           "settings": up_cli.stack_settings, "claude": _claude, "turn": _turn}.items():
+            setattr(self, name, getattr(self, name) or real)
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess:
@@ -246,23 +214,15 @@ def _said(words: str) -> str:
     return redact.text(first)[0][:120].rstrip(".")
 
 
-def _shape(environ: dict) -> tuple[str, str] | None:
-    """What is wrong with the shape of the daemon's Claude Code token or key, as (what it holds, the fix), never its
-    value; None when nothing is."""
+def _shape(environ: dict) -> str | None:
+    """What is wrong with the shape of the daemon's Claude Code token or key, as the sign-in's end (core.setup_check
+    `PIECE_ENDS`), never its value; None when nothing is."""
     token = (environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
     key = (environ.get("ANTHROPIC_API_KEY") or "").strip()
     if token and not token.startswith(TOKEN):
-        if token.startswith(KEY):
-            return "CLAUDE_CODE_OAUTH_TOKEN holds an API key, not a sign-in token", \
-                "Put the API key in ~/.config/multica-daemon.env as ANTHROPIC_API_KEY instead. " + RESTART
-        if "#" in token:
-            return ("CLAUDE_CODE_OAUTH_TOKEN holds the code your browser showed, not the token claude setup-token "
-                    "printed after it"), SIGN_IN
-        return "CLAUDE_CODE_OAUTH_TOKEN holds no sign-in token: a token starts sk-ant-oat01-", SIGN_IN
-    if key.startswith(TOKEN):
-        return "ANTHROPIC_API_KEY holds a sign-in token, not an API key", \
-            "Put the token in ~/.config/multica-daemon.env as CLAUDE_CODE_OAUTH_TOKEN instead. " + RESTART
-    return None
+        return "signin:token_is_key" if token.startswith(KEY) else "signin:browser_code" if "#" in token \
+            else "signin:no_token"
+    return "signin:key_is_token" if key.startswith(TOKEN) else None
 
 
 def _environ_of(pid: int) -> dict:
@@ -322,18 +282,18 @@ def _could_not_answer(e: Exception) -> bool:
 
 
 def _source(keys: tuple[str, ...], signin: str) -> tuple[str, bool]:
-    """Where this mand took a token from, and whether the shell's value hides the one in the tokens file, which the
-    schedule's jobs read."""
+    """Where this mand took a token from (`signin`, its word in core.setup_check `PIECE_WORDS`, when no shell or file
+    holds one), and whether the shell's value hides the one in the tokens file, which the schedule's jobs read."""
     from mandately.cli import local
     f = local.env_file()
     home = "~/" + str(f.relative_to(Path.home())) if f.is_relative_to(Path.home()) else str(f)
     key = next((k for k in keys if os.environ.get(k)), None)
     if key is None:
-        return signin, False
+        return _word(f"source:{signin}"), False
     if key in local.FROM_FILE:
-        return f"the token in {home}", False
+        return _word("source:file", home=home), False
     filed = local.read_env_file(f)
-    return f"{key} of this shell", bool(filed.get(key)) and filed[key] != os.environ[key]
+    return _word("source:shell", key=key), bool(filed.get(key)) and filed[key] != os.environ[key]
 
 
 def signin(env: Env) -> Piece:
@@ -343,36 +303,46 @@ def signin(env: Env) -> Piece:
     return _signin(d, env.environ_of(int(d["pid"])) if d is not None else {}, env)
 
 
-def _signin(d: dict | None, environ: dict, env: Env) -> Piece:
-    def piece(st, detail, fix="", reason=""):
-        return Piece("signin", "Claude Code's sign-in", st, detail, fix, reason)
+def _piece(end: str, /, fix_end: str = "", **values) -> Piece:
+    """A piece as its row says it (STK-5433): core.setup_check `PIECE_ENDS` by its end, `<piece>:<end>`, and its fix,
+    the row of core.lines `READY` by that end or by `fix_end`, each filled with `values`."""
+    key = end.split(":", 1)[0]
+    state, detail, command, reason = (*PIECE_ENDS[end], "", "")[:4]
+    return Piece(key, PIECE_LABELS[key], state, say(detail, values), say(READY.get(fix_end or end, ""), values), reason,
+                 say(command, values))
 
+
+def _word(key: str, /, **values) -> str:
+    """A part of a piece's detail a probe picks (core.setup_check `PIECE_WORDS`), filled with `values`."""
+    return say(PIECE_WORDS[key], values)
+
+
+def _last(r: subprocess.CompletedProcess | None) -> str:
+    """What git said last, when it refused a push or a fetch; "" when it did not."""
+    return ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1] if r and r.returncode else ""
+
+
+def _signin(d: dict | None, environ: dict, env: Env) -> Piece:
     if d is None:
-        return piece("unread", NO_DAEMON, BY_HAND_SIGNIN, "no_daemon")
+        return _piece("signin:no_daemon")
     if not environ:
-        return piece("unread", "the daemon's environment could not be read", BY_HAND_SIGNIN)
+        return _piece("signin:no_environ")
     if _shape(environ) is not None:
-        what, fix = _shape(environ)
-        return piece("missing", f"{what}, so your agents' runs fail", fix)
+        return _piece(_shape(environ))
     said = env.claude(environ)
     if said is None:
-        return piece("unread", "claude auth status gave no answer in the daemon's environment", BY_HAND_SIGNIN)
+        return _piece("signin:no_answer")
     if said.get("loggedIn") is not True:
-        return piece("missing", "not signed in for the daemon's user, so your agents' runs cannot start", SIGN_IN)
+        return _piece("signin:signed_out")
     answered, why = env.turn(environ)
     keyed = not environ.get("CLAUDE_CODE_OAUTH_TOKEN") and bool(environ.get("ANTHROPIC_API_KEY"))
-    if answered is True:
-        return piece("ok", "signed in for the daemon's user, and Claude answered one short turn")
-    if answered is False:
-        return piece("missing", f"Claude refused the daemon's sign-in ({why}), so your agents' runs fail",
-                     API_KEY if keyed else SIGN_IN, "refused")
-    return piece("unread", f"Claude Code gave no answer to one short turn in the daemon's environment ({why})",
-                 BY_HAND_SIGNIN)
+    return _piece("signin:ok" if answered is True else "signin:refused" if answered is False else "signin:no_turn",
+                  "signin:keyed" if keyed and answered is False else "", why=why)
 
 
 def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: datetime | None = None) -> list[Piece]:
     """Every piece, in the install guide's order. What could not be read is `unread`, with the way to check it by
-    hand, never left out or counted as there."""
+    hand, never left out or counted as there. Each piece's words are its rows (`_piece`): this picks the end."""
     from mandately.adapters.http import HttpError, NotConnected, TransportError
     from mandately.cli import local
     from mandately.cli.up import CONNECTIONS_ENV, WATCH
@@ -380,9 +350,8 @@ def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: 
     now = now or datetime.now(timezone.utc)
     out: list[Piece] = []
 
-    def add(key, label, st, detail="", fix="", reason="", command=""):
-        out.append(Piece(key, label, st, detail, fix, reason, command))
-        return st == "ok" or st == "note"
+    def add(end, **values):
+        out.append(_piece(end, **values))
 
     # the rules first, quietly: the board and the repositories they name are what the rest checks. A mistake in any
     # of their files makes them missing, so nothing below reads half of them.
@@ -396,164 +365,90 @@ def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: 
         rules, conns, policy, keys, rules_error = None, {}, None, None, str(e)
 
     # --- Multica, and the account ------------------------------------------------------------------------------
-    sign_in = ("Sign in as the Mandately account with multica login --token, or set MULTICA_TOKEN in "
-               "~/.config/mandately/env, with MULTICA_SERVER_URL if you run your own Multica server.")
     cfg = (conns.get("board") or {}).copy()
     if not cfg:
         ws = workspace or env.login().get("workspace_id") or os.environ.get("MULTICA_WORKSPACE_ID")
         cfg = {"kind": "multica", "workspace": ws} if ws else {}
     board = None
     if rules is not None and "board" not in conns:
-        add("multica", "Multica", "skipped", "your rules name no board, so Mandately reads git alone")
+        add("multica:no_board")
     elif not cfg:
-        add("multica", "Multica", "missing", "no workspace to check: your rules name none yet, and no multica sign-in "
-            "names one", "Sign in as the Mandately account with multica login --token, or name your workspace with "
-            "--workspace.")
+        add("multica:no_workspace")
     else:
         try:
-            board = env.build("board", {k: v for k, v in cfg.items() if k != "writes"})
-            ws = board.workspace
-            me = board.account
-            host = board.server.split("://", 1)[-1]
-            source, hidden = _source(("MULTICA_TOKEN",), "the multica sign-in")
-            if hidden:
-                add("multica", "Multica", "note", f"workspace {ws.get('slug') or ws.get('id')} on {host}, signed in "
-                    f"as {me.id} with {source}, not the token your jobs read", "Unset MULTICA_TOKEN in this shell, "
-                    "so mand ready checks the token in ~/.config/mandately/env.")
-            else:
-                add("multica", "Multica", "ok", f"workspace {ws.get('slug') or ws.get('id')} on {host}, signed in as "
-                    f"{me.id} with {source}")
+            built = env.build("board", {k: v for k, v in cfg.items() if k != "writes"})
+            ws, me, host = built.workspace, built.account, built.server.split("://", 1)[-1]
+            source, hidden = _source(("MULTICA_TOKEN",), "multica")
+            add("multica:hidden" if hidden else "multica:ok", ws=ws.get("slug") or ws.get("id"), host=host, me=me.id,
+                source=source)
+            board = built                           # read: the pieces below may use it
         except (HttpError, TransportError) as e:
-            board = None
-            if _could_not_answer(e):
-                add("multica", "Multica", "unread", f"the board did not answer ({_why(e)})", "Check that it "
-                    "answers: run multica workspace list, signed in as the Mandately account, then mand ready again.",
-                    command="multica workspace list")
-            elif e.status == 401:
-                add("multica", "Multica", "missing", f"the board refused the token ({_why(e)})", sign_in)
-            else:
-                add("multica", "Multica", "missing", f"this account cannot open the workspace "
-                    f"{cfg.get('workspace')} ({_why(e)})", "Check the workspace's slug, and that the Mandately "
-                    "account is a member of it.")
+            add("multica:unanswered" if _could_not_answer(e) else "multica:refused" if e.status == 401
+                else "multica:closed", why=_why(e), workspace=cfg.get("workspace"))
         except (CliError, NotConnected) as e:
-            board = None
-            add("multica", "Multica", "missing", f"could not read the board ({_why(e)})", sign_in)
+            add("multica:unconnected", why=_why(e))
     if board is None:
-        add("account", "The Mandately account", "skipped", "needs Multica")
-        add("daemon", "The daemon", "skipped", "needs Multica")
+        add("account:skipped")
+        add("daemon:skipped")
     else:
         try:
-            role = board.role()
+            role, why = board.role(), _word("account:unsaid")
         except (HttpError, TransportError) as e:
             role, why = None, _why(e)
-        else:
-            why = "the board did not say"
-        if role in ("owner", "admin"):
-            add("account", "The Mandately account", "ok", f"{'an admin' if role == 'admin' else 'the owner'} of the "
-                "workspace")
-        elif role == "member":
-            add("account", "The Mandately account", "note", "a member of the workspace: mand agents push cannot "
-                "make agents or add Mandately's server, and who holds a skill waits for an admin's push",
-                "Make it an admin of the workspace, as the install guide recommends.")
-        else:
-            add("account", "The Mandately account", "unread", f"its role could not be read ({why})",
-                "Run multica workspace member list and check that the Mandately account is an admin.",
-                command="multica workspace member list")
+        add(f"account:{role}" if role in ("owner", "admin", "member") else "account:unread", why=why)
         try:
             runtimes = board.runtimes()
         except (HttpError, TransportError) as e:
-            runtimes = None
-            add("daemon", "The daemon", "unread", f"the runtimes could not be read ({_why(e)})",
-                "Run multica runtime list and check that a Claude Code runtime is online.", command="multica runtime list")
-        if runtimes is not None:
+            add("daemon:unread", why=_why(e))
+        else:
             online = [r for r in runtimes if r["status"] == "online"]
             claude = [r for r in online if r["provider"] == "claude"]
             other = sorted({r.get("multica") for r in claude if r.get("multica") not in ("", None, MULTICA_TESTED)})
-            if claude and other:
-                add("daemon", "The daemon", "note", f"{len(claude)} Claude Code runtime{'s' * (len(claude) > 1)} "
-                    f"online: {', '.join(r['name'] for r in claude)}, on Multica {', '.join(other)}",
-                    f"The install guide is tested with Multica {MULTICA_TESTED}. If a step works differently, "
-                    f"install {MULTICA_TESTED} as Multica's guide says.")
-            elif claude:
-                add("daemon", "The daemon", "ok", f"{len(claude)} Claude Code runtime{'s' * (len(claude) > 1)} "
-                    f"online: {', '.join(r['name'] for r in claude)}")
-            elif online:
-                add("daemon", "The daemon", "missing", "online, with no runtime for Claude Code",
-                    "Install Claude Code on the daemon's machine and sign it in, then run multica daemon restart.")
-            else:
-                add("daemon", "The daemon", "missing", "no runtime of the workspace is online",
-                    "Start the daemon on your server with multica daemon start, signed in as the Mandately account.",
-                    command="multica daemon start")
+            add("daemon:other" if claude and other else "daemon:ok" if claude else "daemon:no_claude" if online
+                else "daemon:offline", n=len(claude), s="s" * (len(claude) > 1), other=", ".join(other),
+                names=", ".join(r["name"] for r in claude), tested=MULTICA_TESTED)
 
     # --- this machine's daemon: Claude Code signed in, and mand on its PATH ----------------------------------------
     d = env.daemon()
     environ = env.environ_of(int(d["pid"])) if d is not None else {}
     out.append(_signin(d, environ, env))
-    if d is None:
-        add("path", "mand on the daemon's PATH", "unread", "no daemon runs on this machine",
-            "Run mand ready on the daemon's machine, or check there that command -v mand prints a path, then run "
-            "multica daemon restart from that shell.", "no_daemon")
-    else:
-        path = environ.get("PATH")
-        found = _on_path("mand", path) if path is not None else None
-        if path is None:
-            add("path", "mand on the daemon's PATH", "unread", "the daemon's environment could not be read",
-                "Check that command -v mand prints a path in the shell that starts the daemon.", command="command -v mand")
-        elif found:
-            add("path", "mand on the daemon's PATH", "ok", found)
-        else:
-            add("path", "mand on the daemon's PATH", "missing", "the daemon finds no mand, so your agents' runs "
-                "cannot start Mandately's tools", "Run pipx install mandately and pipx ensurepath, open a new "
-                "terminal, then run multica daemon restart from it.")
+    path = environ.get("PATH")
+    found = _on_path("mand", path) if path is not None else None
+    add("path:no_daemon" if d is None else "path:no_environ" if path is None else "path:ok" if found
+        else "path:missing", found=found)
     out.append(_wake(d, environ, (conns.get("board") or {}).get("writes") is True))
 
     # --- git on this machine: push ------------------------------------------------------------------------------
     has_origin = local.has_origin(root)
-    if not has_origin:
-        add("push", "Git push access", "missing", "this checkout has no origin",
-            "Run mand ready in a clone of the repository that holds your rules.")
-    else:
-        r = env.run(["git", "-C", str(root), "push", "--dry-run", "--quiet", "origin",
-                     "HEAD:refs/heads/mandately/ready-check"])
-        if r.returncode == 0:
-            add("push", "Git push access", "ok", "git may push to origin")
-        else:
-            last = ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1]
-            add("push", "Git push access", "missing", f"git could not push to origin ({last})",
-                "Sign in as the GitHub account your agents push as, with write access: run gh auth login, then gh "
-                "auth setup-git.")
+    r = env.run(["git", "-C", str(root), "push", "--dry-run", "--quiet", "origin",
+                 "HEAD:refs/heads/mandately/ready-check"]) if has_origin else None
+    add("push:no_origin" if r is None else "push:refused" if r.returncode else "push:ok", last=_last(r))
 
     # --- the rules ----------------------------------------------------------------------------------------------
-    if rules is None:
-        if "are not on" in rules_error:
-            add("rules", "Your rules", "missing", f"not on {local.main_branch(root)} yet",
-                "Run mand init, then merge its pull request.")
-        else:
-            add("rules", "Your rules", "missing", rules_error.rstrip("."), "Fix it by pull request, then run mand "
-                "ready again.")
+    if rules is None and "are not on" not in rules_error:
+        add("rules:mistake", error=rules_error.rstrip("."))
     else:
-        add("rules", "Your rules", "ok", f"on {local.main_branch(root)}, version {policy.version[:8]}"
-            + (f"; {_writes(local.board_writes(conns))}" if "board" in conns else ""))
+        add("rules:not_on" if rules is None else "rules:ok", main=local.main_branch(root),
+            version=getattr(policy, "version", "")[:8],
+            writes=_writes(local.board_writes(conns)) if "board" in conns else "")
 
     # --- GitHub: the credential the watch uses, the stack's when mand up set one up here (STK-3224) -----------------
     stack = env.stack()
     watch_env = env.watch() if stack else None
     forge, repos, branches = None, [], {}
     writes_on = (conns.get("git") or {}).get("writes") is True
-    token_fix = ("Set GITHUB_TOKEN in ~/.config/mandately/env, with read access to contents, pull requests and "
-                 "metadata.")
     if rules is None:
-        add("github", "The GitHub token", "skipped", "needs your rules, which name the repositories")
+        add("github:no_rules")
     elif "git" not in conns:
-        add("github", "The GitHub token", "skipped", "your rules name no repositories")
+        add("github:no_repos")
     elif watch_env is not None and not _git_held(watch_env):
         what, fix, command = _no_git(keys, WATCH, CONNECTIONS_ENV)
-        add("github", "The GitHub token", "missing", f"{what}, so every pass fails on GitHub", fix, command=command)
+        add("github:watch_lacks", what=what, fix=fix, command=command)
     else:
         try:
             forge = env.build("git", conns["git"], *([{"env": watch_env}] if watch_env is not None else []))
         except (CliError, NotConnected) as e:
-            add("github", "The GitHub token", "missing", _why(e), token_fix)
+            add("github:unconnected", why=_why(e))
         else:
             repos = list(forge.repos)
             refused, unanswered = [], []
@@ -564,103 +459,67 @@ def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: 
                 except (HttpError, TransportError) as e:
                     (unanswered if _could_not_answer(e) else refused).append((repo, e))
                 except NotConnected as e:
-                    installed = Piece("github", "The GitHub token", "missing", _why(e), APP_FIX.format(repo=repo))
+                    installed = _piece("github:app_unconnected", why=_why(e), repo=repo)
                     break
-            source, hidden = _source(("GITHUB_TOKEN", "GH_TOKEN"), "the gh sign-in")
-            if forge.app is not None:               # the App wins over a token in the shell (adapters/github.py)
-                source, hidden = "Mandately's GitHub App", False
-            if watch_env is not None:               # the stack's watch reads its own, whatever this shell holds
-                source, hidden = ("Mandately's GitHub App, as the stack's watch has it" if forge.app is not None
-                                  else "the gh sign-in's token the stack's watch has"
-                                  if watch_env.get("MANDATELY_GITHUB_SOURCE") == "gh"
-                                  else "the token the stack's watch has"), False
+            # the stack's watch reads its own, whatever this shell holds; else the App wins over a token in the shell
+            # (adapters/github.py)
+            source, hidden = (_word("source:watch_app" if forge.app is not None else "source:watch_gh"
+                                    if watch_env.get("MANDATELY_GITHUB_SOURCE") == "gh" else "source:watch"), False) \
+                if watch_env is not None else (_word("source:app"), False) if forge.app is not None \
+                else _source(("GITHUB_TOKEN", "GH_TOKEN"), "gh")
             if isinstance(installed, Piece):
                 branches = {}
                 out.append(installed)
-            elif refused:
-                repo, e = refused[0]
-                if e.status == 401:
-                    add("github", "The GitHub token", "missing", f"GitHub refused {source} (HTTP 401)", token_fix)
-                else:
-                    add("github", "The GitHub token", "missing", f"{source} cannot read {repo} (HTTP {e.status})",
-                        f"Give the token read access to contents, pull requests and metadata in {repo}.")
-            elif unanswered:
-                repo, e = unanswered[0]
-                add("github", "The GitHub token", "unread", f"GitHub did not answer for {repo} ({_why(e)})",
-                    f"Check that it answers: run gh api repos/{repo} --jq .full_name, then mand ready again.",
-                    command=f"gh api repos/{repo} --jq .full_name")
-            elif hidden:
-                add("github", "The GitHub token", "note", f"reads {', '.join(repos)} with {source}, not the token "
-                    "your jobs read", "Unset GITHUB_TOKEN and GH_TOKEN in this shell, so mand ready checks the token "
-                    "in ~/.config/mandately/env.")
             else:
-                add("github", "The GitHub token", "ok", f"reads {', '.join(repos)} with {source}")
+                repo, e = (refused or unanswered or [(None, None)])[0]
+                add("github:refused" if refused and e.status == 401 else "github:cannot_read" if refused
+                    else "github:unanswered" if unanswered else "github:hidden" if hidden else "github:ok",
+                    source=source, repo=repo, status=getattr(e, "status", None), why=_why(e) if e else "", repos=repos)
             if branches:
-                out.append(_permissions(forge, conns["git"], next(iter(branches.values())).get("scopes")))
+                out.append(_permissions(forge, conns["git"], branches))
     if out[-1].key != "permissions":
-        add("permissions", "The GitHub permissions", "skipped", "needs the GitHub token")
+        add("permissions:skipped")
 
     # --- git on this machine: fetch -----------------------------------------------------------------------------
-    if has_origin:
-        r = env.run(["git", "-C", str(root), "ls-remote", "--quiet", "origin", "HEAD"])
-        if r.returncode == 0:
-            add("fetch", "git fetch", "ok", "fetches origin without a prompt")
-        else:
-            last = ((r.stderr or r.stdout).strip().splitlines() or ["no reason given"])[-1]
-            add("fetch", "git fetch", "missing", f"git could not fetch origin ({last})",
-                "Give git credentials that work without a prompt: gh auth setup-git, or a deploy key.")
-    else:
-        add("fetch", "git fetch", "skipped", "this checkout has no origin")
+    r = env.run(["git", "-C", str(root), "ls-remote", "--quiet", "origin", "HEAD"]) if has_origin else None
+    add("fetch:no_origin" if r is None else "fetch:refused" if r.returncode else "fetch:ok", last=_last(r))
 
-    # --- Mandately's stack, when mand up set one up on this machine ---------------------------------------------
+    # --- Mandately's stack, when mand up set one up on this machine: its words are cli/up.py `status`'s -----------
     if stack:
-        add("stack", "Mandately's stack", *stack, command=_run_alone(stack[2]))
+        out.append(Piece("stack", PIECE_LABELS["stack"], *stack, command=_run_alone(stack[2])))
 
     # --- the agents and their tools -----------------------------------------------------------------------------
     if rules is None or board is None:
-        add("tools", "Mandately's tools on each agent", "skipped", "needs your rules and Multica")
+        add("tools:skipped")
     else:
         out.append(_tools(root, board, (conns.get("board") or {}).get("writes") is True))
     if rules is None or not offers(board, "agents"):
-        add("repos", "Your repositories in Multica", "skipped", "needs your rules and Multica")
+        add("repos:skipped")
     elif not (conns.get("git") or {}).get("repos"):
-        add("repos", "Your repositories in Multica", "skipped", "your rules name no repositories")
+        add("repos:no_repos")
     else:
         out.append(_repos(board, conns["git"], (conns.get("board") or {}).get("writes") is True))
 
     # --- the schedule: on a stack server, the stack runs the watch and the schedule the other jobs -----------------
     how, problem, fix = env.installed(root)
-    watch = "" if not stack else ("; the stack runs the watch" if stack[0] == "ok" else
-                                  "; the watch is the stack's, and the line Mandately's stack says what it lacks")
+    watch = "" if not stack else _word("schedule:stack_ok" if stack[0] == "ok" else "schedule:stack_lacks")
     if how and not problem:
-        add("schedule", "The schedule", "ok", {"systemd": "systemd timers for this checkout, running",
-                                               "hatchet": "the Hatchet worker's systemd service for this checkout, "
-                                                          "running"}.get(
-            how, "mand schedule in the tmux session mandately, for this checkout") + watch)
+        add(f"schedule:{how}" if how in ("systemd", "hatchet") else "schedule:tmux", watch=watch)
     elif problem:
-        add("schedule", "The schedule", "missing", problem, fix, command=_run_alone(fix))
+        add("schedule:problem", problem=problem, fix=fix, command=_run_alone(fix))
     elif (ran := _ledger_runs(rules, state, now, policy))[0] in ("ok", "missing"):
-        add("schedule", "The schedule", ran[0], ran[1] + watch, "" if ran[0] == "ok" else LATE_JOBS)
+        add("schedule:ledger_ok" if ran[0] == "ok" else "schedule:ledger_late", said=ran[1], watch=watch)
     elif stack:
-        add("schedule", "The schedule", "missing", f"nothing runs your other jobs on this machine{ran[1]}{watch}",
-            "Run mand schedule install. It runs the other jobs, and leaves the watch to the stack.",
-            command="mand schedule install")
+        add("schedule:stack", ran=ran[1], watch=watch)
     else:
         last = _last_watch(state)
-        if last and now - last <= WATCH_RECENT:
-            add("schedule", "The schedule", "ok", f"the watch ran at {last.astimezone():%H:%M}")
-        else:
-            add("schedule", "The schedule", "missing", "nothing runs your jobs on this machine"
-                + (f": the watch last ran {last.astimezone():%d %B %H:%M}" if last else "") + ran[1],
-                "Run mand schedule install. If your server stack runs them, run mand ready there.",
-                command="mand schedule install")
+        add("schedule:watch_ran" if last and now - last <= WATCH_RECENT else "schedule:none",
+            last=last.astimezone() if last else None, ran=ran[1])
 
     # --- a project block still under its old heading (STK-3055): it reads the same, and the note says how to rename it
     old = _old_headings(state)
     if old:
-        add("blocks", "Project blocks", "note", f"{_and(old)} {'heads its' if len(old) == 1 else 'head their'} block "
-            "## Initiative, the heading before projects. It reads the same as ## Outcomes",
-            "In each project's description on your board, rename the heading to ## Outcomes. Nothing else changes.")
+        add("blocks:old", old=_and(old), heads="heads its" if len(old) == 1 else "head their")
 
     # --- the team chat, when your rules name one: the watch and the schedule's `notices` job push to it --------------
     if "notify" in conns:
@@ -676,68 +535,37 @@ def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: 
 
     # --- zones ----------------------------------------------------------------------------------------------------
     if rules is None:
-        add("zones", "Zones", "skipped", "needs your rules")
+        add("zones:skipped")
     else:
         from mandately.core.policy import PolicyError
         from mandately.runner import zones
         try:
             named = zones.load(rules)
         except PolicyError as e:
-            add("zones", "Zones", "missing", f"zones.yml has a mistake ({e})", "Fix it by pull request.")
+            add("zones:mistake", why=e)
         else:
-            if named:
-                add("zones", "Zones", "ok", f"{len(named)} zone{'s' * (len(named) > 1)}: "
-                    + ", ".join(z.name for z in named))
-            else:
-                add("zones", "Zones", "note", "your rules name no zones, so the isolation check has nothing to "
-                    "check yet", BY_HAND_ZONES + " Read rules/zones in the docs.")
+            add("zones:ok" if named else "zones:none", n=len(named), s="s" * (len(named) > 1),
+                names=[z.name for z in named])
 
     # --- once the rules are on: commit statuses and branch protection --------------------------------------------
     if forge is None or not branches:
-        add("statuses", "Commit statuses", "skipped", "needs the GitHub token")
-        add("protection", "Branch protection", "skipped", "needs the GitHub token")
+        add("statuses:skipped")
+        add("protection:skipped")
     elif not writes_on:
-        add("statuses", "Commit statuses", "later", "needed once your rules are on, to post the merge check")
-        add("protection", "Branch protection", "later", f"needed once your rules are on: main requires "
-            f"{forge.check_context}")
+        add("statuses:later")
+        add("protection:later", check=forge.check_context)
     else:
         may = [r for r, a in branches.items() if a["statuses"] is False]
         unknown = [r for r, a in branches.items() if a["statuses"] is None]
-        if may and forge.app is not None:
-            add("statuses", "Commit statuses", "missing", f"the App may not post check runs in {may[0]}, which is how "
-                "it posts the merge check", "On GitHub, open the App's settings, set Checks: Read and write, then "
-                "accept the new permission on its installation.")
-        elif may:
-            add("statuses", "Commit statuses", "missing", f"the token may not post them in {may[0]}",
-                "Give the token read and write access to commit statuses.")
-        elif unknown and forge.app is not None:
-            add("statuses", "Commit statuses", "unread", "GitHub shows no permissions for a GitHub App, which posts "
-                "the merge check as a check run", "On GitHub, open the App's settings and check Checks: Read and "
-                "write, and Commit statuses: Read and write.")
-        elif unknown:
-            add("statuses", "Commit statuses", "unread", "GitHub shows no permissions for this kind of token",
-                "On GitHub, open the token in Settings, Developer settings, and check Commit statuses: Read and "
-                "write.")
-        else:
-            add("statuses", "Commit statuses", "ok", "the App may post the merge check as a check run"
-                if forge.app is not None else "the token may post the merge check")
-        lacking, unread, unpinned, others = [], [], [], {}
-        for repo, a in branches.items():
-            try:
-                req = forge.required_sources(repo, a["branch"])
-                how = forge.merge_check_required(repo, a["branch"], req) if req is not None else None
-            except (HttpError, TransportError, NotConnected):
-                req = how = None
-            if req is None:
-                unread.append((repo, a["branch"]))
-                continue
-            if how == "no":
-                lacking.append((repo, a["branch"]))
-                continue
-            if how == "any":            # required, but any account that may write to it can post it (STK-3166)
-                unpinned.append((repo, a["branch"]))
-            if set(req) - {forge.check_context}:
-                others[repo] = sorted(set(req) - {forge.check_context})
+        add(f"statuses:{'app_' if forge.app is not None else ''}"
+            + ("may_not" if may else "unshown" if unknown else "ok"), repo=(may or [None])[0])
+        reads = {(repo, a["branch"]): _required(forge, repo, a["branch"]) for repo, a in branches.items()}
+        unread = [at for at, (req, how) in reads.items() if req is None]
+        lacking = [at for at, (req, how) in reads.items() if how == "no"]
+        # required, but any account that may write to it can post it (STK-3166)
+        unpinned = [at for at, (req, how) in reads.items() if how == "any"]
+        others = {repo: sorted(set(req) - {forge.check_context}) for (repo, _), (req, how) in reads.items()
+                  if req is not None and how != "no" and set(req) - {forge.check_context}}
         blind, unseen = [], {}  # main requires more checks than the merge check, and the token may not read them
         for repo, names in others.items():       # (STK-3019), or sees them nowhere: another app's check runs
             try:
@@ -749,47 +577,26 @@ def check(root: Path, state: Path, env: Env, workspace: str | None = None, now: 
             else:
                 if missed:
                     unseen[repo] = missed
-        if lacking:
-            repo, branch = lacking[0]
-            add("protection", "Branch protection", "missing", f"{repo} lets a change merge to {branch} without "
-                f"{forge.check_context}", f"On your stack's page, an owner opens Integrations, Merge check, and "
-                f"presses Require it on main. Or in {repo}'s settings on GitHub, add a branch protection rule for "
-                f"{branch} that requires {forge.check_context}"
-                + (", with Mandately's GitHub App as its source" if forge.app is not None else "")
-                + ". Only a repository admin can.", "unprotected")
-        elif unpinned and forge.app is not None:
-            repo, branch = unpinned[0]
-            add("protection", "Branch protection", "missing", f"main in {repo} requires {forge.check_context} from "
-                "any account that may write to it, so an agent's push account can post it", "On your stack's page, "
-                "an owner opens Integrations, Merge check, and presses Require it on main again: it names Mandately's "
-                f"GitHub App as the source. Or in {repo}'s settings on GitHub, set the source of "
-                f"{forge.check_context} to Mandately's App. Only a repository admin can.", "unpinned")
-        elif unread:
-            repo, branch = unread[0]
-            add("protection", "Branch protection", "unread", f"the token may not read the branch protection of "
-                f"{repo}", f"As a repository admin, run gh api repos/{repo}/branches/{branch}/protection "
-                f"--jq .required_status_checks.contexts and check that it lists {forge.check_context}.",
-                command=f"gh api repos/{repo}/branches/{branch}/protection --jq .required_status_checks.contexts")
-        elif blind:
-            add("protection", "Branch protection", "missing", f"main in {blind[0]} requires "
-                f"{', '.join(others[blind[0]])} besides {forge.check_context}, and the token may not read "
-                f"{'it' if len(others[blind[0]]) == 1 else 'them'}", "Give the token read access to actions.")
-        elif unseen:
-            repo, names = next(iter(unseen.items()))
-            add("protection", "Branch protection", "note", f"main in {repo} requires {', '.join(names)}, which the "
-                f"token finds in no commit status and no GitHub Actions job: the merge check never sees "
-                f"{'it' if len(names) == 1 else 'them'} red", "A check another app posts as a check run is read with a "
-                "GitHub App's token only. Read rules/connections in the docs.")
-        elif unpinned:
-            add("protection", "Branch protection", "note", f"main requires {forge.check_context}, and any account "
-                "that may write to your repository can post it, an agent's push account too", "A requirement can "
-                "name a GitHub App as the source, never a token. Give Mandately a GitHub App, and main requires the "
-                "check from it. Read Require the check from Mandately's App in the install guide.", "unpinned")
-        else:
-            also = sorted({c for cs in others.values() for c in cs})
-            add("protection", "Branch protection", "ok", f"main requires {forge.check_context} from Mandately's "
-                "GitHub App" + (f", and the token reads {', '.join(also)}" if also else ""))
+        # the first end that holds, with its repository and its branch, or the checks it names (blind, unseen)
+        ends = (("unprotected", lacking), ("app_unpinned", unpinned if forge.app is not None else []),
+                ("unread", unread), ("blind", [(r, others[r]) for r in blind]), ("unseen", list(unseen.items())),
+                ("unpinned", unpinned))
+        end, (repo, x) = next(((e, xs[0]) for e, xs in ends if xs), ("ok", (None, [])))
+        add(f"protection:{end}", repo=repo, branch=x, names=x, it="it" if len(x) == 1 else "them",
+            check=forge.check_context, app=_word("protection:app") if forge.app is not None else "",
+            also=sorted({c for cs in others.values() for c in cs}))
     return out
+
+
+def _required(forge, repo: str, branch: str) -> tuple[list | None, str | None]:
+    """What main requires in `repo` (forge `required_sources`), and whether it requires the merge check from the App,
+    from any account (`any`) or not at all (`no`); (None, None) when the token may not read it."""
+    from mandately.adapters.http import HttpError, NotConnected, TransportError
+    try:
+        req = forge.required_sources(repo, branch)
+        return req, forge.merge_check_required(repo, branch, req) if req is not None else None
+    except (HttpError, TransportError, NotConnected):
+        return None, None
 
 
 def _wake(d: dict | None, environ: dict, on: bool) -> Piece:
@@ -797,49 +604,25 @@ def _wake(d: dict | None, environ: dict, on: bool) -> Piece:
     server adds it in the agents' first run, so it is missing only where that could not write, or no run started yet."""
     from mandately.cli import wake
     from mandately.cli.local import CliError
-    label = "The wake hook"
     if d is None:
-        return Piece("wake", label, "unread", "no daemon runs on this machine", "Run mand ready on the daemon's "
-                     "machine, or run mand wake check there as the user that runs the daemon.", "no_daemon")
-    path = wake.settings_path(environ)
+        return _piece("wake:no_daemon")
     managed = wake.managed_only()
-    if managed is not None:                     # a user's hook never loads here: the managed file's is the one
-        path = managed
+    # a user's hook never loads where a managed file allows managed hooks only: the managed file's is the one
+    path = managed if managed is not None else wake.settings_path(environ)
     try:
         there = wake.installed(path)
         idle = wake.idle(path, environ) if there else None
     except CliError as e:
-        return Piece("wake", label, "missing", _why(e), "Fix that file, then run mand wake install as the user that "
-                     "runs the daemon.")
-    if idle:
-        return Piece("wake", label, "missing", f"in {path}, and does nothing: {idle}",
-                     "Run mand wake install as the user that runs the daemon, with mand on the PATH. It writes the "
-                     "path of mand into the hook.", command="mand wake install")
-    if there:
-        return Piece("wake", label, "ok", f"in {path}")
-    if managed is not None:
-        return Piece("wake", label, "missing", f"not in {managed}, which allows managed hooks only, so no other hook "
-                     "loads", "Put the entry mand wake install --print prints in that file.")
-    fix = ("Mandately's server adds it in your agents' next run. To add it now, run mand wake install as the user that "
-           "runs the daemon.")
-    if not on:
-        return Piece("wake", label, "later", f"not in {path} yet; it ends a run a person's word woke once your rules "
-                     "are on", fix, command="mand wake install")
-    return Piece("wake", label, "missing", f"not in {path}, so a run a person's word wakes spends a turn on it", fix,
-                 command="mand wake install")
+        return _piece("wake:broken", why=_why(e))
+    return _piece("wake:idle" if idle else "wake:ok" if there else "wake:managed" if managed is not None
+                  else "wake:missing" if on else "wake:later", path=path, idle=idle)
 
 
 def _writes(w) -> str:
     """Which of the board's writes connections.yml turns on (core.policy `Writes`), as the rules piece says it."""
     from mandately.core.policy import WRITES
-
-    def names(keys: tuple[str, ...]) -> str:
-        return keys[0] if len(keys) == 1 else ", ".join(keys[:-1]) + " and " + keys[-1]
-    if w.all:
-        return "the board's writes are on"
-    if not w.any:
-        return "the board's writes are off, the watch week"
-    return f"the board's writes on: {names(w.on)}; off: {names(tuple(k for k in WRITES if k not in w.on))}"
+    return _word("writes:all" if w.all else "writes:some" if w.any else "writes:none", on=w.on,
+                 off=[k for k in WRITES if k not in w.on])
 
 
 def _tools(root: Path, board, writes_on: bool) -> Piece:
@@ -849,35 +632,23 @@ def _tools(root: Path, board, writes_on: bool) -> Piece:
     from mandately.cli.local import CliError
     from mandately.core import agents
     from mandately.core.policy import PolicyError
-    label = "Mandately's tools on each agent"
-    fix = ("Run mand agents push." if writes_on else "Your rules are not on yet: make each agent in Multica, and give "
-           "it Mandately's server by hand, as the agents guide says.")
     try:
         defs = agents.load({p: t for p, (t, _) in local.agent_files(root, False).items()})
     except (CliError, PolicyError) as e:
-        return Piece("tools", label, "missing", f"the agent files have a mistake ({_why(e)})", "Fix it by pull "
-                     "request.")
+        return _piece("tools:mistake", why=_why(e))
     if not defs:
-        return Piece("tools", label, "note", "your rules define no agents in .mandately/agents/",
-                     "Add a file for each agent by pull request, then run mand agents push.")
+        return _piece("tools:none")
     try:
         live = {a["name"].lower(): a for a in board.agents() if a.get("name")}
         server = mcp.library_server(board)
-        lacking = []
-        for d in defs:
-            a = live.get(d.name.lower())
-            if a is None:
-                lacking.append(f"{d.name} is not on the board")
-            elif server is not None and (server["id"] is None or server["id"] not in board.agent_mcp_servers(a["id"])):
-                lacking.append(f"{d.name} has none")
+        lacking = [_word("tools:absent" if a is None else "tools:no_server", name=d.name) for d in defs
+                   if (a := live.get(d.name.lower())) is None or server is not None
+                   and (server["id"] is None or server["id"] not in board.agent_mcp_servers(a["id"]))]
     except (HttpError, TransportError) as e:
-        return Piece("tools", label, "unread", f"the agents could not be read ({_why(e)})", BY_HAND_TOOLS)
-    if lacking:
-        return Piece("tools", label, "missing", ", ".join(lacking), fix, command="mand agents push" if writes_on else "")
-    detail = ", ".join(d.name for d in defs) + (" have them" if len(defs) > 1 else " has them")
-    if server is None:
-        return Piece("tools", label, "unread", "this Multica shows no MCP library", BY_HAND_TOOLS)
-    return Piece("tools", label, "ok", detail)
+        return _piece("tools:unread", why=_why(e))
+    return _piece(("tools:lacking" if writes_on else "tools:by_hand") if lacking else "tools:no_library"
+                  if server is None else "tools:ok", lacking=lacking, names=[d.name for d in defs],
+                  have="have" if len(defs) > 1 else "has")
 
 
 def _repos(board, git: dict, writes_on: bool) -> Piece:
@@ -885,28 +656,15 @@ def _repos(board, git: dict, writes_on: bool) -> Piece:
     folder without (STK-3019)."""
     from mandately.adapters.http import HttpError, TransportError
     from mandately.adapters.multica import same_repository
-    label = "Your repositories in Multica"
     try:
         have = board.repositories()
     except (HttpError, TransportError) as e:
-        return Piece("repos", label, "unread", f"the workspace's repositories could not be read ({_why(e)})",
-                     "Run multica repo list and check that it lists each repository your rules name.",
-                     command="multica repo list")
+        return _piece("repos:unread", why=_why(e))
     urls = local.repository_urls(git)
     lacking = [(repo, url) for repo, url in urls.items() if not any(same_repository(url, h) for h in have)]
-    if lacking:
-        by_hand = "multica repo add " + " ".join(url for _, url in lacking)
-        return Piece("repos", label, "missing", f"{', '.join(r for r, _ in lacking)} "
-                     f"{'is' if len(lacking) == 1 else 'are'} not registered with the workspace, so your agents' runs "
-                     "start without a checkout", (f"Run mand agents push, or run {by_hand} as a workspace admin."
-                                                 if writes_on else f"As a workspace admin, run {by_hand}."),
-                     command="mand agents push" if writes_on else by_hand)
-    return Piece("repos", label, "ok", f"{', '.join(urls)} registered with the workspace")
-
-
-APP_FIX = ("On GitHub, open the settings of the account that installed Mandately's GitHub App, and press Configure "
-           "beside it. Add {repo} under Repository access: the App reads every repository your rules name through "
-           "that one installation.")
+    return _piece(("repos:lacking" if writes_on else "repos:by_hand") if lacking else "repos:ok",
+                  repos=[r for r, _ in lacking] or list(urls), are="is" if len(lacking) == 1 else "are",
+                  urls=" ".join(url for _, url in lacking))
 
 
 def _installed(forge) -> Piece | None:
@@ -915,52 +673,49 @@ def _installed(forge) -> Piece | None:
     while the stack's App was not installed on one). None with a token, when it covers them all, or when GitHub did
     not list them: the reads after it then speak for each repository."""
     from mandately.adapters.http import HttpError, NotConnected, TransportError
-    label = "The GitHub token"
     if forge.app is None:
         return None
     try:
         covered = forge.installed()
     except NotConnected as e:              # its token: an App installed on none of them, or a key openssl cannot use
-        return Piece("github", label, "missing", _why(e), APP_FIX.format(repo=forge.repos[0]))
+        return _piece("github:app_unconnected", why=_why(e), repo=forge.repos[0])
     except (HttpError, TransportError):
         return None
     lacking = [r for r in forge.repos if r.lower() not in (covered or set())]
-    if not lacking:
-        return None
-    return Piece("github", label, "missing", f"Mandately's GitHub App is not installed on {_and(lacking)}, so the "
-                 f"watch cannot read {'it' if len(lacking) == 1 else 'them'}", APP_FIX.format(repo=_and(lacking)))
+    return _piece("github:not_installed", repo=_and(lacking), it="it" if len(lacking) == 1 else "them") \
+        if lacking else None
 
 
-def _permissions(forge, git: dict, scopes: list[str] | None) -> Piece:
+def _permissions(forge, git: dict, branches: dict) -> Piece:
     """Each permission the git connection declares for its calls (adapters/needs.py, github.NEEDS), checked against the
-    credential it read with: an App's installation token as GitHub gave it, a classic token's scopes. A fine-grained
-    token shows none, so it is unread, with the list to check by hand, never ok (STK-3224)."""
+    credential it read with: an App's installation token as GitHub gave it, a classic token's scopes. GitHub shows a
+    fine-grained token's none, so each is read with it, one read a permission in each repository (`needs.tried`, as
+    the Integrations page's token test reads them), and each it lacks is named with where to add it (STK-5447:
+    a token without Deployments failed every pass while this said nothing was missing). A write is proven only by
+    the write, so a token that reads them all and needs a write is unread, with the writes to check by hand."""
     from mandately.adapters import needs
-    label = "The GitHub permissions"
+    need = needs.permissions("github", git, "token" if forge.app is None else "app")
     if forge.app is not None:
-        need = needs.permissions("github", git, "app")
-        granted = forge.app.permissions
-        if not isinstance(granted, dict):
-            return Piece("permissions", label, "unread", "GitHub gave the App's token without its permissions",
-                         f"On GitHub, open the App's settings and check {_and([needs.setting(*p) for p in need.items()])}.")
-        gap = needs.lacking(need, granted)
-        if gap:
-            many = len(gap) > 1
-            return Piece("permissions", label, "missing", f"Mandately's GitHub App lacks "
-                         f"{_and([needs.label(*p) for p in gap.items()])}, which the git connection uses, so each "
-                         f"read or write that needs {'them' if many else 'it'} fails",
-                         f"On GitHub, open the App's settings, set {_and([needs.setting(*p) for p in gap.items()])}, "
-                         f"then accept the new permission{'s' * many} on its installation.")
-        return Piece("permissions", label, "ok", f"the App holds each permission the git connection uses: "
-                     f"{_and([needs.label(*p) for p in need.items()])}")
-    need = needs.permissions("github", git, "token")
+        shown = isinstance(forge.app.permissions, dict)
+        gap = needs.lacking(need, forge.app.permissions) if shown else need    # unshown: the fix names each it needs
+        return _piece("permissions:app_lacks" if shown and gap else "permissions:app_ok" if shown
+                      else "permissions:app_unshown", labels=[needs.label(*p) for p in (gap or need).items()],
+                      settings=[needs.setting(*p) for p in gap.items()], it="them" if len(gap) > 1 else "it",
+                      fix=needs.fix(gap, app=True))
+    scopes = next(iter(branches.values())).get("scopes")
     if scopes is not None and "repo" in scopes:
-        return Piece("permissions", label, "ok", "a classic token with the repo scope, which holds each permission "
-                     "the git connection uses")
-    what = ("GitHub shows this token's scopes, " + (", ".join(scopes) or "none") + ", and not the repo scope"
-            if scopes is not None else "GitHub does not show a fine-grained token's permissions")
-    return Piece("permissions", label, "unread", what, f"On GitHub, open the token in Settings, Developer settings, "
-                 f"and check it has {_and([needs.setting(*p) for p in need.items()])}.")
+        return _piece("permissions:repo_scope")
+    tried = needs.tried(forge.http.get, "github", git, {r: a["branch"] for r, a in branches.items()}, "token")
+    gap = {k: need[k] for k, (state, _) in tried.items() if state == "missing"}
+    unread = next((k for k, (state, _) in tried.items() if state == "unread"), "")
+    writes = {k: v for k, v in need.items() if v != "read"}
+    return _piece("permissions:" + ("token_lacks" if gap else "token_unread" if unread else "token_ok" if not writes
+                                    else "fine_grained" if scopes is None else "scopes"),
+                  labels=[needs.label(*p) for p in (gap or need).items()],
+                  where=tried[next(iter(gap))][1] if gap else "", each="each" if len(gap) > 1 else "it",
+                  it="them" if len(gap) > 1 else "it", fix=needs.fix(gap, app=False),
+                  read=needs.label(unread, "read") if unread else "", why=tried.get(unread, ("", ""))[1],
+                  scopes=", ".join(scopes or []) or "none", settings=[needs.setting(*p) for p in writes.items()])
 
 
 def _lacks(kind: str, section: dict, place: dict, stack: bool) -> list[tuple[str, str]]:
@@ -977,11 +732,10 @@ def _lacks(kind: str, section: dict, place: dict, stack: bool) -> list[tuple[str
                 out.append((name, name))
         elif isinstance(n, needs.File):
             named = str(place.get(n.variable) or "").strip()
+            path = Path(named or n.default).expanduser()
             if stack and not named:
                 out.append((n.variable, f"{n.variable}, the path of {Path(n.default).name}"))
-                continue
-            path = Path(named or n.default).expanduser()
-            if not path.is_file():
+            elif not path.is_file():
                 out.append((n.variable, str(path)))
             elif n.pair and not path.with_name(path.name + n.pair).is_file():
                 out.append((n.variable, str(path) + n.pair))
@@ -1001,8 +755,8 @@ def _rows(lacking: list[tuple[str, str]], keys, stack: bool, where: str = "") ->
     for name, shown in lacking:
         row = keys.row(name) if keys is not None else None
         held = ", ".join(rotation.carried(row)) if row is not None and rotation.carried(row) else f"stack:{up.WATCH}"
-        out.append(f"keys.yml: {name} held_by {held}: " + (f"missing from {where}" if stack or shown == name else
-                                                            f"{shown} is not a file on this machine"))
+        out.append(_word("keys:row" if stack or shown == name else "keys:file", name=name, held=held, where=where,
+                         shown=shown))
     return out
 
 
@@ -1013,11 +767,8 @@ def _stack_fix(lacking: list[tuple[str, str]], keys=None) -> str:
     names = [name for name, _ in lacking]
     elsewhere = [n for n in names if keys is not None and keys.row(n) is not None
                  and f"stack:{up.WATCH}" not in keys.row(n).held_by]
-    fix = (f"Put {_and(names)} in ~/.config/mandately/env, then run mand up again in a checkout of your rules: it "
-           f"gives {'it' if len(names) == 1 else 'them'} to the stack's watch.")
-    if elsewhere:
-        fix = (f"Add stack:{up.WATCH} to the holders of {_and(elsewhere)} in keys.yml by pull request. " + fix)
-    return fix
+    return say(READY["keys:stack"], {"names": names, "it": "it" if len(names) == 1 else "them", "watch": up.WATCH,
+                                     "elsewhere": elsewhere})
 
 
 GIT_ROWS = ("GITHUB_TOKEN", "MANDATELY_GITHUB_APP_ID")      # the git connection's credential: its token, or its App
@@ -1033,15 +784,11 @@ def _no_git(keys, service: str, where: str) -> tuple[str, str, str]:
     """(the clause, its fix, its command) for a service of the stack that holds neither the git connection's token nor
     its App, in its env file `where`: both rows named, as either serves (STK-3321). The command is mand up's, unless
     keys.yml needs a pull request first."""
-    from mandately.cli import up
-    who = "the stack's watch" if service == up.WATCH else f"the stack's {service}"
-    fix = (f"Run mand up again in a checkout of your rules: it gives {who} the App or the token in "
-           "~/.config/mandately/env, else your gh sign-in's.")
-    command = "mand up"
-    if keys is not None and not any(keys.row(k) is not None and f"stack:{service}" in keys.row(k).held_by
-                                    for k in GIT_ROWS):
-        fix, command = f"Add stack:{service} to the holders of GITHUB_TOKEN in keys.yml by pull request. " + fix, ""
-    return f"{who} has neither {' nor '.join(_rows([(k, k) for k in GIT_ROWS], keys, True, where))}", fix, command
+    pull = keys is not None and not any(keys.row(k) is not None and f"stack:{service}" in keys.row(k).held_by
+                                        for k in GIT_ROWS)
+    return (_word("keys:neither", who=_who(service), rows=_rows([(k, k) for k in GIT_ROWS], keys, True, where)),
+            say(READY["keys:no_git"], {"who": _who(service), "service": service, "pull": pull}),
+            "" if pull else "mand up")
 
 
 def _made(settings: dict | None) -> tuple[str, str, str] | None:
@@ -1050,17 +797,14 @@ def _made(settings: dict | None) -> tuple[str, str, str] | None:
     never made again: its database keeps the old one, so the fix is the .env it was made with (cli/up.py `passwords`)."""
     from mandately.cli import up
     from mandately.evidence import rotation
-    if settings is None:
-        return None
-    lacking = [k for k in rotation.made() if not str(settings.get(k.name) or "").strip()]
+    lacking = [k for k in rotation.made() if not str(settings.get(k.name) or "").strip()] if settings is not None \
+        else []
     if not lacking:
         return None
-    rows = [f"keys.yml: {k.name} held_by {', '.join(k.held_by)}: missing from .env" for k in lacking]
     kept = [k.name for k in lacking if up.DATABASE in k.held_by]
-    fix = (f"Put back the .env the stack was made with, which holds {_and(kept)}, then run mand up again. A new password "
-           "would lock the stack out of its own data, so mand up makes none while its database is there."
-           if kept else f"Run mand up again: it makes {_and([k.name for k in lacking])} into the stack's .env.")
-    return f"the stack's .env lacks {_and(rows)}", fix, "" if kept else "mand up"
+    return (_word("keys:unmade", rows=[_word("keys:made_row", name=k.name, held=", ".join(k.held_by)) for k in lacking]),
+            say(READY["keys:kept" if kept else "keys:made"], {"kept": kept, "names": [k.name for k in lacking]}),
+            "" if kept else "mand up")
 
 
 def _held(conns: dict, keys, watch_env: dict, held: dict | None, settings: dict | None = None) -> Piece:
@@ -1083,14 +827,11 @@ def _held(conns: dict, keys, watch_env: dict, held: dict | None, settings: dict 
                 if isinstance(n, (needs.Variable, needs.File))}
     prefixes = tuple(n.prefix for k in needs.kinds() for n in needs.of(k) if isinstance(n, needs.Variable) and n.prefix)
     places = {up.WATCH: (up.CONNECTIONS_ENV, watch_env), **{s: v for s, v in (held or {}).items() if s != up.WATCH}}
-    said, fixes, commands = [], [], []
+    found: list[tuple[str, str, str]] = []           # (the clause, its fix, its command), each service in turn
     for service, (where, place) in places.items():
         rows = {k.name for k in keys.held(f"stack:{service}") if k.made is None}
         if "git" in conns and service != up.WATCH and rows & set(GIT_ROWS) and not _git_held(place):
-            clause, fix, command = _no_git(keys, service, where)
-            said.append(clause)
-            fixes.append(fix)
-            commands.append(command)
+            found.append(_no_git(keys, service, where))
         lacking: list[tuple[str, str]] = []
         for kind, section in local.connection_sections(conns):
             if not (service == up.WATCH and any(section is conns.get(s) for s in ("cloud", "notify"))):
@@ -1098,50 +839,35 @@ def _held(conns: dict, keys, watch_env: dict, held: dict | None, settings: dict 
         lacking += [(v, v) for v in sorted(rows - set(GIT_KEYS) - needs.own() - {up.OWN, doctor.KEY} - declared)
                     if not (prefixes and v.startswith(prefixes)) and not str(place.get(v) or "").strip()]
         if lacking:
-            who = "the stack's watch" if service == up.WATCH else f"the stack's {service}"
-            said.append(f"{who} lacks {_and(_rows(lacking, keys, True, where))}")
-            fixes.append(f"Put {_and([v for v, _ in lacking])} in ~/.config/mandately/env, then run mand up again in "
-                         f"a checkout of your rules: it writes each into {where}.")
-            commands.append("")
-    made = _made(settings)
-    if made:
-        said.append(made[0])
-        fixes.append(made[1])
-        commands.append(made[2])
-    if said:
-        return Piece("keys", "The stack's keys", "missing", "; ".join(said), " ".join(fixes),
-                     command=commands[0] if len(commands) == 1 else "")
-    return Piece("keys", "The stack's keys", "ok", "each service of the stack holds the keys keys.yml gives it")
+            found.append((_word("keys:lacks", who=_who(service), rows=_and(_rows(lacking, keys, True, where))),
+                          say(READY["keys:put"], {"names": [v for v, _ in lacking], "where": where}), ""))
+    found += [m for m in [_made(settings)] if m]
+    said, fixes, commands = zip(*found) if found else ((), (), ())
+    return _piece("keys:missing" if found else "keys:ok", said=said, fixes=" ".join(fixes),
+                  command=commands[0] if len(commands) == 1 else "")
+
+
+def _who(service: str) -> str:
+    """A service of the stack, as a clause names it: the stack's watch, the stack's api."""
+    from mandately.cli import up
+    return _word("keys:watch" if service == up.WATCH else "keys:service", service=service)
 
 
 def _cloud(section: dict, watch_env: dict | None, keys=None) -> Piece:
     """The cloud connections.yml's `cloud` names: each variable and file it declares (its keys and the box key), where
     the watch runs, whose Minter starts the test boxes: the stack's watch when mand up set one up here, else this
     machine. Each missing one is named by its keys.yml row (`_rows`). It starts nothing."""
-    label = "The test boxes' cloud"
     kind = str(section.get("kind") or "")
-    place = os.environ if watch_env is None else watch_env
-    lacking = _lacks(kind, section, place, watch_env is not None)
-    where = "this machine" if watch_env is None else "the stack's watch"
-    if lacking:
-        command = ""
-        if watch_env is not None:
-            fix = _stack_fix(lacking, keys)
-        else:
-            names = [name for name, shown in lacking if name == shown]
-            files = [shown for name, shown in lacking if name != shown]
-            fix = " ".join(([f"Set {_and(names)} in ~/.config/mandately/env, where the watch reads "
-                             f"{'it' if len(names) == 1 else 'them'}."] if names else [])
-                           + ([f"Make the box key with ssh-keygen -t ed25519 -N '' -f {files[0].removesuffix('.pub')}."]
-                              if files else []))
-            if files and not names:
-                command = f"ssh-keygen -t ed25519 -N '' -f {files[0].removesuffix('.pub')}"
-        return Piece("cloud", label, "missing", f"{kind}: {where} lacks {_and(_rows(lacking, keys, watch_env is not None))}"
-                     ", so the watch starts no test box", fix, command=command)
-    detail = f"{kind}, with its keys and the box key on {where}"
-    if section.get("writes") is not True:
-        return Piece("cloud", label, "later", f"{detail}; it starts boxes once its `writes` is true")
-    return Piece("cloud", label, "ok", detail)
+    here = watch_env is None
+    lacking = _lacks(kind, section, os.environ if here else watch_env, not here)
+    names = [name for name, shown in lacking if here and name == shown]         # this machine: what to set, and
+    files = [shown for name, shown in lacking if here and name != shown]        # the box key to make
+    return _piece("cloud:lacks" if lacking else "cloud:ok" if section.get("writes") is True else "cloud:later",
+                  kind=kind, where=_word("cloud:here" if here else "cloud:watch"),
+                  rows=_and(_rows(lacking, keys, not here)) if lacking else "",
+                  fix="" if here or not lacking else _stack_fix(lacking, keys), names=names,
+                  it="it" if len(names) == 1 else "them", both=bool(names and files),
+                  key=files[0].removesuffix(".pub") if files else "", alone=bool(files and not names))
 
 
 def _chat(conns: dict, build: Callable, watch_env: dict | None = None, keys=None) -> Piece:
@@ -1151,24 +877,16 @@ def _chat(conns: dict, build: Callable, watch_env: dict | None = None, keys=None
     from mandately.adapters.http import NotConnected
     from mandately.cli import local
     from mandately.cli.local import CliError
-    label = "The team chat"
     cfg = conns.get("notify") or {}
     lacking = _lacks(str(cfg.get("kind") or ""), cfg, watch_env, True) if watch_env is not None else []
     if lacking:
-        return Piece("chat", label, "missing", f"the stack's watch lacks {_and(_rows(lacking, keys, True))}, so it "
-                     "pushes nothing to your chat", _stack_fix(lacking, keys))
+        return _piece("chat:watch_lacks", rows=_and(_rows(lacking, keys, True)), fix=_stack_fix(lacking, keys))
     try:
         [chat], _ = local.connect_notify(conns, build)
     except (CliError, NotConnected) as e:
-        if str(e).startswith(local.CONNECTIONS):
-            return Piece("chat", label, "missing", _why(e), "Fix it by pull request, then run mand ready again.")
-        return Piece("chat", label, "missing", _why(e), "Put the webhook's address in ~/.config/mandately/env, where "
-                     "your jobs read it, then run mand ready again.")
-    where = f"{chat.name}, with the webhook's address in {chat.variable}" if getattr(chat, "variable", "") \
-        else chat.name
-    if chat.writes is not True:
-        return Piece("chat", label, "later", f"{where}; it pushes once its `writes` is true")
-    return Piece("chat", label, "ok", where)
+        return _piece("chat:mistake" if str(e).startswith(local.CONNECTIONS) else "chat:no_webhook", why=_why(e))
+    return _piece("chat:ok" if chat.writes is True else "chat:later",
+                  where=_word("chat:where", name=chat.name, variable=getattr(chat, "variable", "")))
 
 
 def _ledger_runs(rules: Path | None, state: Path, now: datetime, policy=None) -> tuple[str, str]:
@@ -1209,38 +927,34 @@ def _ledger_runs(rules: Path | None, state: Path, now: datetime, policy=None) ->
     return ("missing", f"{said}; late or failed: {', '.join(late)}") if late else ("ok", said)
 
 
-def _last_watch(state: Path) -> datetime | None:
-    """When the watch job last finished on this machine's ledger, or None."""
+def _from_ledger(state: Path, read: Callable, none):
+    """`read` of this machine's ledger; `none` without one, or when it does not open or cannot be read (an old,
+    locked or unreachable ledger: nothing is known from it)."""
     from mandately.cli import local
-    from mandately.core import queue
     try:
         if not local.has_ledger(state):
-            return None
+            return none
         led = local.open_ledger(state)
         try:
-            run = queue.runs(led).get("watch")
+            return read(led)
         finally:
-            led.db.close()
-    except Exception:  # noqa: BLE001 - an old, locked or unreachable ledger: the schedule is not known from it
-        return None
+            _close(led)
+    except Exception:  # noqa: BLE001 - the same
+        return none
+
+
+def _last_watch(state: Path) -> datetime | None:
+    """When the watch job last finished on this machine's ledger, or None."""
+    from mandately.core import queue
+    run = _from_ledger(state, lambda led: queue.runs(led).get("watch"), None)
     return run.finished if run is not None and run.state == "done" else None
 
 
 def _old_headings(state: Path) -> list[str]:
     """The projects whose block the watch last read under `## Initiative` (core.checks `old_heading`), from this
     machine's ledger; [] without one, or when it does not open."""
-    from mandately.cli import local
     from mandately.core import checks
-    try:
-        if not local.has_ledger(state):
-            return []
-        led = local.open_ledger(state)
-        try:
-            return checks.old_heading(led)
-        finally:
-            led.close() if hasattr(led, "close") else led.db.close()
-    except Exception:  # noqa: BLE001 - an old, locked or unreachable ledger: nothing to say from it
-        return []
+    return _from_ledger(state, checks.old_heading, [])
 
 
 # --- the record: each machine's last check, for the stack's page (STK-3076) ----------------------------------------
@@ -1278,32 +992,23 @@ def _keep(state: Path, pieces: list[Piece]) -> dict:
     from mandately.cli import local
     from mandately.evidence import redact
     where = socket.gethostname()
-    to_stack = "set MANDATELY_LEDGER_URL to your stack's ledger, then run mand ready again"
 
-    def failed(e: Exception, what: str) -> dict:
-        return {"kept": False, "reason": "ledger_error", "where": where,
-                "line": f"Not kept for your stack's page: {what} ({redact.text(_why(e))[0]})."}
+    def kept(line: str, reason: str = "", e: Exception | None = None) -> dict:
+        return {"kept": line == "shared", "reason": reason or line, "where": where,
+                "line": say(READY[f"kept:{line}"], {"where": where, "why": e and redact.text(_why(e))[0]})}
     try:
         if not local.has_ledger(state):
-            return {"kept": False, "reason": "no_ledger", "where": where,
-                    "line": f"Not kept for your stack's page: this machine has no ledger. To keep it, {to_stack}."}
+            return kept("no_ledger")
         led = local.open_ledger(state)
     except Exception as e:  # noqa: BLE001 - an unreachable or older ledger: the check stands, and the line says why
-        return failed(e, "the ledger did not open")
+        return kept("unopened", "ledger_error", e)
     try:
         record(led, pieces, where, datetime.now(timezone.utc))
     except Exception as e:  # noqa: BLE001 - the same
-        return failed(e, "the ledger did not keep it")
+        return kept("unkept", "ledger_error", e)
     finally:
-        close = getattr(led, "close", None) or getattr(getattr(led, "db", None), "close", None)
-        if close is not None:
-            close()
-    if local.ledger_url():
-        return {"kept": True, "reason": "shared", "where": where,
-                "line": f"Kept for your stack's page, as {where}'s check."}
-    return {"kept": False, "reason": "local", "where": where,
-            "line": f"Kept on this machine's ledger only, which your stack's page does not read. To show it there, "
-                    f"{to_stack}."}
+        _close(led)
+    return kept("shared" if local.ledger_url() else "local")
 
 
 def text(pieces: list[Piece]) -> str:
@@ -1416,13 +1121,8 @@ def reruns(root: Path, state: Path, env: Env, now: datetime | None = None) -> li
 
 def _before(piece: Piece, issues: list[str]) -> str:
     """The proof before a run, in one line: what it found for the runs on `issues` that wait for it."""
-    on = f"on {', '.join(issues)}"
-    if piece.state == "ok":
-        return f"Claude Code's sign-in is proven, so Mandately may start runs {on} again."
-    if piece.state == "missing":
-        return f"The setup check says {piece.detail}. Runs Mandately starts {on} wait until it works."
-    return (f"The setup check could not prove Claude Code's sign-in: {piece.detail}. Runs Mandately starts {on} wait "
-            "for the next check.")
+    return say(READY[f"proof:{piece.state}" if piece.state in ("ok", "missing") else "proof:unread"],
+               {"issues": issues, "detail": piece.detail})
 
 
 def signins(state: Path, env: Env, now: datetime | None = None) -> tuple[list[str], bool]:
@@ -1441,16 +1141,8 @@ def signins(state: Path, env: Env, now: datetime | None = None) -> tuple[list[st
     lines = [f"{LABELS[piece.state]}  {piece.label}" + (f": {piece.detail}." if piece.detail else ".")]
     if piece.state != "ok" and piece.fix:
         lines.append(piece.fix)
-    if piece.detail == NO_DAEMON:
-        lines.append("Nothing was kept. Run mand ready --signin on the daemon's machine.")
-    elif not local.has_ledger(state):
-        lines.append("Not kept: this machine has no ledger. To keep it, set MANDATELY_LEDGER_URL to your stack's "
-                     "ledger.")
-    elif local.ledger_url():
-        lines.append("Kept for the watch and your stack's page.")
-    else:
-        lines.append("Kept on this machine's ledger only, which your stack's page does not read. To show it there, "
-                     "set MANDATELY_LEDGER_URL to your stack's ledger.")
+    lines.append(READY["signins:" + ("no_daemon" if piece.detail == NO_DAEMON else "no_ledger"
+                                     if not local.has_ledger(state) else "shared" if local.ledger_url() else "local")])
     return lines, piece.state == "missing"
 
 

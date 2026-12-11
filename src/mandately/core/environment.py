@@ -39,6 +39,7 @@ from mandately.core import plans
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import PolicySet
+from mandately.core.twins import post_notes
 from mandately.evidence import redact
 
 BOT = Actor("mandately", "Mandately", "bot")
@@ -212,24 +213,6 @@ def note(request: str, lines: dict[str, list[str]], command: str) -> str:
 
 
 def post(board, ledger: Ledger) -> list[str]:
-    """Post each recorded note not posted yet, mentioning nobody: "<request>: <why>" for each the board did not take."""
-    failed = []
-    for req in ledger.rows(kind="request", open_only=True):
-        kept = req.data.get(NOTES)
-        if not kept or req.closed is not None:
-            continue
-        changed = False
-        for n in kept.get("notes") or []:
-            if n.get("posted"):
-                continue
-            try:
-                n["posted"] = board.comment(req.id.removeprefix("board:"), n["text"]) or True
-            except NotImplementedError:
-                return failed                   # this board cannot write: it waits
-            except Exception as err:  # noqa: BLE001 - a note the board refused is posted on a later pass
-                failed.append(f"{req.id.removeprefix('board:')}: the plan's environment note: {err}")
-                continue
-            changed = True
-        if changed:
-            ledger.put(req)
-    return failed
+    """Post each recorded note not posted yet (core.twins `post_notes`)."""
+    return post_notes(board, ledger, lambda req: ((n, n["text"]) for n in (req.data.get(NOTES) or {}).get("notes") or []
+                                                   if not n.get("posted")), "the plan's environment note")

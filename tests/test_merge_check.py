@@ -821,7 +821,9 @@ def test_a_change_outside_its_consent_asks_the_release_holders_once_for_each_set
     row, = ask_rows(led)
     assert (row.state, row.data["who"], row.data["rule"]) == ("open", ["ann", "cy"], gate.CONSENT_RULE)
     assert row.data["lines"] == ["scope: wx/api:README.md"]     # what a `widen` writes
-    item, = [i for i in inbox.data(pol, led, person="cy", control_issue=None, now=repo.now)["now"] if i["id"] == row.id]
+    # it was asked of Ann (`to`), so it is on her Inbox alone (STK-5443); Cy may still answer it
+    item, = [i for i in inbox.data(pol, led, person="ann", control_issue=None, now=repo.now)["now"] if i["id"] == row.id]
+    assert row.id not in [i["id"] for i in inbox.data(pol, led, person="cy", control_issue=None, now=repo.now)["now"]]
     assert (item["tag"], item["issue"]) == ("Ask", "WX-21")
     assert item["text"].startswith("Merging wx/api#21 needs 1 line")
     assert [(w["word"], w["primary"]) for w in item["words"]] == [("widen", True), ("hold", False)]

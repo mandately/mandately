@@ -68,19 +68,37 @@ Optional. The one person each right's asks go to, or `*` for every right you do 
 only, as an ask issue assigned to them ([Ask](../intake/asks.md#when-mandately-asks)). Everyone who holds the right
 may still answer it.
 
+The ask is that person's alone. It is on their Inbox and their Needs you, and on nobody else's. A reminder names them
+only, and so does the ask when it is posted again. Anyone else who holds the right, the owner too, may still answer it
+on the board.
+
 ```yaml title=".mandately/people.yml"
 ask_to: {"*": ann@wexby.example, ship: bo@wexby.example}
 ```
 
 In place of a person, a right can name `filer`: the person who filed the work's top issue, the one the others sit
-under. When an agent filed that issue, it is the person whose `release` released it. The ask goes to them when they
-hold the ask's right, and `asks` too when `roles` lists it. When nobody released it by name, such as a release by
-delegation, or the filer lacks the right, the next match decides: the row for `*`, then the owner. Use it to send each
-`test` ask to whoever asked for the work, and everything else to the owner:
+under. When an agent filed that issue, it is the person whose `release` released it. Before anyone releases it by
+name, it is the one filer of all the issues its first line names, such as the issues a follow-up comes from.
+The ask goes to them when they hold the ask's right, and `asks` too when `roles` lists it. Otherwise the next match
+decides: the row for `*`, then the owner. That happens when the filer lacks the right, or when an agent's issue was
+released by delegation and the issues it names have several filers or none. Use it to send each `test` ask to whoever
+asked for the work, and everything else to the owner:
 
 ```yaml title=".mandately/people.yml"
 ask_to: {accept: filer, "*": ann@wexby.example}
 ```
+
+Where `ask_to` names `filer`, the rest of what is about the work goes where an ask would go. That is the work's person
+when they may be asked, else the next `ask_to` match, then the owner:
+
+- A host session's ask goes where an ask for `go` goes. That person's `go`, `hold` or other reply answers it, and your
+  Inbox lists the host-session work to them.
+- A release on your Inbox is listed only to the person its `release` ask goes to. Everyone who holds `release` may
+  still say it on the board.
+- A step an agent files without naming a person goes where the row for `*` sends it, when that row names `filer`.
+
+Without `filer`, nothing here changes: the host ask and the step go to the owner, and a release is listed to everyone
+who may give it.
 
 A right can also name `answered`: the person who answered the last ask that needed the same right on the same work,
 while they still hold it. A second look then goes to whoever answered the first one. A right takes a list too, tried
@@ -241,8 +259,9 @@ Its keys are files on the stack's machine among those `MANDATELY_DEPUTY_TOKENS` 
 Some acts stay the person's, whatever the rules say: `ship`, any act on work of class A, work that changes people.yml,
 classes.yml, sensitive.yml, zones.yml, routing.yml or keys.yml, a path [`never_deputy`](../reviews/the-owners-paths.md#never-deputy) names,
 a workflow change the [workflow check](../reviews/the-owners-paths.md#go-paths) does not clear, a step with no command, and approving its own
-act. A word it gives there counts as nothing, and the ask stays with the person. It signs in to the stack's
-page as its person, with their read rights alone.
+act. A word it gives there counts as nothing, and the ask stays with the person. An ask about such work, or work
+outside the person's standing consent, goes to the person, and its card on their [Inbox](the-app.md#inbox) says why it
+was not sent to the deputy. It signs in to the stack's page as its person, with their read rights alone.
 
 Every act is on the ledger, with the standing consent line or rule that decided it. An ask that goes to the deputy
 says so on its row. When the deputy comments on that ask without a word, it has left the ask for its person: Mandately

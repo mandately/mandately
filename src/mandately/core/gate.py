@@ -108,6 +108,7 @@ from datetime import datetime, timezone
 
 from mandately.core import asks, boxes, consent, control, deputies, engine, metrics, minter, review, steward, waits
 from mandately.core import workflows
+from mandately.core.lines import or_list
 from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.asks import ASKER, Ask, for_verdict, holders, wanted
 from mandately.core.events import NAMES_ISSUE, Actor, Event
@@ -568,7 +569,7 @@ def _for_review(ref: str, issue: str | None, sha: str | None, policy: PolicySet,
     the request for that role when one can be asked: a role may give it, the change names its issue and its head is
     known, and the role has not asked for changes at that head."""
     who = [p for p in holders(policy, "go") if not policy.is_agent(p)]
-    also = f"A go from {_either(who)} passes it too." if who else "No person in people.yml holds go yet."
+    also = f"A go from {or_list(who)} passes it too." if who else "No person in people.yml holds go yet."
     kind = engine._kind(issue, ledger)
     steps = steps or policy.review_states(kind)
     keep = engine.kept(ledger.get(f"git:{ref}"), sha, "review", policy)
@@ -576,7 +577,7 @@ def _for_review(ref: str, issue: str | None, sha: str | None, policy: PolicySet,
         ([], steps[0], None)
     step = step or steps[-1]
     names = policy.reviewers_of(kind, step)
-    title = f"Waits for a review from {_either(list(names))}" if names else "Waits for a review"
+    title = f"Waits for a review from {or_list(list(names))}" if names else "Waits for a review"
     if not names:
         return Check("pending", title, f"Waits for a review. {policy.no_reviewer_of(kind, step)}\n{also}",
                      why="review")
@@ -589,7 +590,7 @@ def _for_review(ref: str, issue: str | None, sha: str | None, policy: PolicySet,
         title = f"Waits for a person after {n} rounds of changes"
         return Check("pending", title,
                      f"{title}. Your rules allow {step.rounds} before a person decides.\n"
-                     f"A `release` from {_either(release) if release else 'a person who holds it'} gives it another "
+                     f"A `release` from {or_list(release) if release else 'a person who holds it'} gives it another "
                      f"round. A go takes it over, and a `hold` stops it.\n{also}", why="rounds")
     if last is not None and last["word"] != "pass":     # the latest review of this change asked for changes
         return Check("pending", f"{last['name']} asked for changes",
@@ -783,10 +784,6 @@ def _known_red(check: Check, known: list[tuple[str, str]]) -> Check:
         return check
     line = "Known red on main, holding nothing: " + ", ".join(f"{n} (until {issue})" for n, issue in known) + "."
     return replace(check, summary=f"{check.summary}\n{line}")
-
-
-def _either(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
 
 
 def _repo(ref: str, ledger: Ledger) -> str | None:

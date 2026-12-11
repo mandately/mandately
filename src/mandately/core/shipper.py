@@ -35,7 +35,9 @@ the merges, each pass works through the noted words:
   given after its last change merged. Otherwise nothing is dispatched for that repository, and one ask (kind `ship`)
   goes to the holders about the issue, through the watch's poster like every ask (its own sub-issue, assigned to one
   person), naming the requests that wait; its reply is `ship all` (`EVERY`), a new word, and `ship` naming some is the
-  narrower one. While such an ask is open on the issue, no second one is posted. It is one ask per range: the ask keeps
+  narrower one. A request a `hold` keeps out of `ship all` is named with its hold (who, where, when), and the ask
+  offers the word that lifts it beside `ship all`, which alone could never start that deploy (`_holds_line`,
+  STK-5335). While such an ask is open on the issue, no second one is posted. It is one ask per range: the ask keeps
   its range's key (`ask_key`: each deploy stream's last successful commit and the carried changes that are code,
   `never_deploys` in ship.yml naming those that are not), and stands while requests wait though the key moves, since
   `ship all` ships what waits when it is said; it closes in one line once none does (`_settle_asks`, STK-3042 B41,
@@ -165,8 +167,17 @@ ledger's times), the requests asked about, the release candidate, the preflight 
 behind main through the forge's `pinned` and counts what shipped to it (`cut`); the deploy that comes back at main's
 head at the dispatch is linked by it (`head`). A pinned commit the forge cannot start stops its place and asks for a
 `repin` (`_moved`). `repin`, a person's word from a holder of `ship`, moves the pin of a word none of whose deploys
-started to main as it is now and asks again (`_repin`). The control plane's pinned candidate (its tools/shipper.py:
-534-546, :4194-4216 form_trains, :2934-2937 the dispatch, :2668 the run, :601-657 `repin`; policy/pickup.yml:241).
+started to main as it is now and asks again (`_repin`); said for a departure's posted ask, its trains wait again at
+main for their pass, as a departure that waits does (`_repin_asked`). The control plane's pinned candidate (its
+tools/shipper.py: 534-546, :4194-4216 form_trains, :2934-2937 the dispatch, :2668 the run, :601-657 `repin`;
+policy/pickup.yml:241).
+
+Reverts (STK-5251). A change reverted before it shipped and the revert that undid it leave what a deploy owes together,
+both in the commit read (`_owing`): no deploy carries either. A revert of a change that shipped stays. A pinned train
+holding a change main reverted after its pin (`_stale`), or whose deploy's inputs could not be read, cannot deploy its
+list as it stands (`_stuck`): its ask offers `repin` and `hold`, never `ship all`, and each pass reads the departure's
+open asks again against main (`_reread`), asking for that `repin` in place of a `ship all`, and ending a train left with
+nothing that waits for a `ship` (`nothing_left`).
 
 Roll forward or back. `rollback` and `rollforward` are a person's words, from a holder of `ship` (core.commands): said
 on the issue the ask is on, or naming a request (`rollback WX-21`). Each is noted once, as a mark `back:<event>`, and
@@ -257,7 +268,8 @@ from mandately.core import asks, commands, control, engine, gate, minter, reads,
 from mandately.core import trains as records    # each train's facts, decisions and outcome (STK-4960)
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
-from mandately.core.policy import ALONE, CONCLUSIONS, SHIP_DEPLOY, SHIP_FACTS, SHIP_REPO, PolicySet
+from mandately.core.lines import and_list
+from mandately.core.policy import ALONE, CONCLUSIONS, SHIP_DEPLOY, SHIP_FACTS, SHIP_REPO, PolicySet, lifts_hold
 
 BOT = Actor("mandately", "Mandately", "bot")
 WORD, DEPLOY = "ship:", "deploy:"      # the marks: a word still to work through, a deploy still to come back
@@ -380,8 +392,8 @@ def _ready_at(said: datetime, policy: PolicySet, ledger: Ledger, forge=None,
                         if r.data.get("merged_sha") and r.data.get("repo")}):
         if not deploys(repo, forge) or (only is not None and repo not in only):
             continue
-        carried = _owns(units, repo, [c for c in unshipped(repo, ledger, forge) if _merged_at(c) <= said and (
-            repo not in (pins or {}) or _at_pin(c, repo, pins[repo], ledger))], forge, ledger)
+        carried = _owns(units, repo, [c for c in unshipped(repo, ledger, forge, (pins or {}).get(repo))
+                                      if _merged_at(c) <= said], forge, ledger)
         for r in _requests(carried, policy, ledger):
             if engine.held([r["row"]], ledger, policy) is None:
                 out.setdefault(r["key"], r)
@@ -493,6 +505,7 @@ def run(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
     try:
         _shipped_asks(forge, policy, ledger, now)       # the other asks for a `ship` whose work a train shipped
         _settle_asks(board, forge, policy, ledger, now, post, res)
+        _reread(forge, policy, ledger, now, post, res)    # the open departure asks, against main
         for name, rp in repins:                 # before the words: a word it uses up starts nothing this pass
             _repin(name, rp, board, forge, policy, ledger, now, post, res)
         _waiting_asks(forge, policy, ledger, now, post, tell, res)
@@ -561,7 +574,7 @@ def _work(name: str, word: dict, board, forge, policy: PolicySet, ledger: Ledger
                  **({"repo": p["repo"]} if unit != p["repo"] else {}))
             _save(name, word, ledger)
     if not found and not done:
-        keys = _names(word["requests"])
+        keys = and_list(word["requests"])
         their = "its" if len(word["requests"]) == 1 else "their"
         text = (f"Nothing to ship for {keys}: none of {their} changes merged since the last deploy, so no deploy "
                 "started.") if not word.get("every") else \
@@ -591,7 +604,8 @@ def _work(name: str, word: dict, board, forge, policy: PolicySet, ledger: Ledger
     for repo in sorted(todo):
         if repo in done and done[repo] != "waits":
             continue
-        carried = _owns(word.get("units"), repo, _carried(word, repo, unshipped(repo, ledger, forge), ledger), forge,
+        mine = unshipped(repo, ledger, forge, (word.get("pin") or {}).get(repo))    # a revert in its pin takes out both
+        carried = _owns(word.get("units"), repo, _carried(word, repo, mine, ledger), forge,
                         ledger)                 # a word that answered an ask about some trains: theirs alone
         requests = _requests(carried, policy, ledger)
         waiting = [r for r in requests if r["waits"]]
@@ -599,7 +613,7 @@ def _work(name: str, word: dict, board, forge, policy: PolicySet, ledger: Ledger
             if _ask(word, repo, waiting, forge, policy, ledger, now, post, res):
                 done[repo] = "asked"
                 _set_repo(word, repo, STOPPED, "shipper.waits", f"The deploy of {repo} waits for a `ship` on "
-                          f"{_names([r['key'] for r in waiting])}.", now, ledger)
+                          f"{and_list([r['key'] for r in waiting])}.", now, ledger)
                 _save(name, word, ledger)
             continue
         if not _planes_pass(name, word, repo, carried, forge, policy, ledger, now, post, res):
@@ -770,7 +784,7 @@ def _start(name: str, word: dict, repo: str, unit: str, flow: str | None, paths:
         record["cut"] = cut.isoformat()
     ledger.set_mark(f"{DEPLOY}{unit}:{word['event']}", json.dumps(record))
     how = "" if unit != repo else f" ({got.get('workflow')})"
-    inputs = f", with the inputs {_names(record['inputs'])}," if record["inputs"] else ""
+    inputs = f", with the inputs {and_list(record['inputs'])}," if record["inputs"] else ""
     text = (f"Started the deploy of {unit} at {record['sha'][:7]}{how}{inputs} for {word['by']}'s `ship`: "
             f"{_count(len(requests), 'request')} and {_count(len(carried), 'change')}.")
     _note(word, unit, "shipper.dispatched", text, now, ledger)
@@ -964,11 +978,41 @@ def _split(word: dict, repo: str, units: list[str], ledger: Ledger,
     ledger.put(row)
 
 
-def unshipped(repo: str, ledger: Ledger, forge=None) -> list[Row]:
-    """The changes that reached `repo`'s default branch and a deploy still owes (`owed`)."""
+def unshipped(repo: str, ledger: Ledger, forge=None, pin: str | None = None) -> list[Row]:
+    """The changes that reached `repo`'s default branch and a deploy still owes (`owed`); with `pin`, those in that
+    commit (`_at_pin`). A change reverted before it shipped leaves with the revert that undid it (`_owing`)."""
+    return _owing(repo, ledger, forge, pin)[0]
+
+
+def _owing(repo: str, ledger: Ledger, forge=None, pin: str | None = None) -> tuple[list[Row], dict[str, str]]:
+    """(`unshipped`, each change that left: {its row id: the change that undid it or that it undid}). A change whose
+    revert merged (core.engine `_learn` keeps `reverted_by` from `change.reverted`) and the revert, both owed and both
+    in what is read, leave together: neither one's code is in that commit, so no deploy carries it, and a revert of a
+    change that shipped stays, as it undoes what runs. A revert past the pin leaves the change in it (`_stale`)."""
     lasts = _lasts(repo, ledger, forge)
-    return sorted((r for r in ledger.rows(kind="land") if r.data.get("repo") == repo and r.data.get("merged_sha")
-                   and owed(r, forge, lasts)), key=lambda r: (_merged_at(r), r.id))
+    rows = [r for r in ledger.rows(kind="land") if r.data.get("repo") == repo and r.data.get("merged_sha")]
+    owing = {r.id: r for r in rows if owed(r, forge, lasts) and (pin is None or _at_pin(r, repo, pin, ledger))}
+    undid: dict[str, list[str]] = {}            # a revert's row id -> the changes it undid
+    for r in rows:
+        if r.data.get("reverted_by"):
+            undid.setdefault(f"git:{r.data['reverted_by']}", []).append(r.id)
+    gone: dict[str, str] = {}
+    for by, ids in undid.items():
+        if by in owing and all(i in owing for i in ids):
+            gone[by] = ", ".join(sorted(i.removeprefix("git:") for i in ids))
+            gone.update({i: by.removeprefix("git:") for i in ids})
+    return sorted((r for r in owing.values() if r.id not in gone), key=lambda r: (_merged_at(r), r.id)), gone
+
+
+def _stale(repo: str, pin: str, ledger: Ledger, forge=None) -> list[tuple[Row, str]]:
+    """The changes in `repo`'s pin that a revert merged after it undid, neither shipped: (the change, its revert's
+    ref). A `ship` there deploys their code, which main no longer carries."""
+    out = []
+    for c in unshipped(repo, ledger, forge, pin):
+        by = ledger.get(f"git:{c.data.get('reverted_by')}") if c.data.get("reverted_by") else None
+        if by is not None and by.data.get("merged_sha") and not _at_pin(by, repo, pin, ledger):
+            out.append((c, by.id.removeprefix("git:")))
+    return out
 
 
 def owed(change: Row, forge, lasts: dict[str | None, Row | None]) -> list[str | None]:
@@ -1109,9 +1153,7 @@ def waiting(policy: PolicySet, ledger: Ledger, forge=None, pins: dict[str, str] 
     for repo in sorted(str(x) for x in repos if x):
         if not deploys(repo, forge) or (pins is not None and repo not in pins):
             continue
-        carried = unshipped(repo, ledger, forge)
-        if pins is not None:
-            carried = [c for c in carried if _at_pin(c, repo, pins[repo], ledger)]
+        carried = unshipped(repo, ledger, forge, pins[repo] if pins is not None else None)
         for r in _requests(carried, policy, ledger):
             if r["waits"] and r["needs"] == "ship" and engine.held([r["row"]], ledger, policy) is None:
                 got = out.setdefault(r["key"], {**r, "repos": [], "changes": []})
@@ -1176,7 +1218,7 @@ def _alone_line(keys: list[str], ledger: Ledger) -> str:
     if not rest:
         return ""
     one = len(rest) == 1
-    return (f" Merged code that ships alone waits for a deploy too: {_names([w['key'] for w in rest])}, class "
+    return (f" Merged code that ships alone waits for a deploy too: {and_list([w['key'] for w in rest])}, class "
             f"{' or '.join(sorted({w['class'] for w in rest}))} work, which {'rides' if one else 'ride'} the next "
             "deploy a `ship` starts.")
 
@@ -1207,7 +1249,7 @@ def depart(issue: str, forge, policy: PolicySet, ledger: Ledger, now: datetime,
     res = Departure(named=[r["key"] for r in due], alone=[r["key"] for r in keep_alone(policy, ledger, forge)])
     if res.alone:                               # named at every departure, an ask or none (STK-4180)
         _on_issue(issue, f"{DEPARTURE}{now.isoformat()}#alone", "shipper.alone",
-                  f"Merged code that ships alone waits for a deploy to carry it: {_names(res.alone)}. It rides the "
+                  f"Merged code that ships alone waits for a deploy to carry it: {and_list(res.alone)}. It rides the "
                   "next deploy a `ship` starts: `ship all`, or a `ship` naming it, starts one.", now, ledger)
     for a in [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and not r.data.get("timeout")
               and not r.data.get("asked_by") and r.data.get("departure")]:
@@ -1216,8 +1258,10 @@ def depart(issue: str, forge, policy: PolicySet, ledger: Ledger, now: datetime,
                 res.stands, res.on = a.id, a.refs[0].removeprefix("board:")
             continue
         res.moved = list(a.data.get("named") or str(a.data.get("recommended") or "").split()[1:])
-        why = (f"It named {_names(res.moved)}, and its reply was their keys: a new ask, whose reply is `ship all`, "
-               "takes its place." if due else f"It named {_names(res.moved)}, and nothing waits for a `ship` any more.")
+        why = (f"It asked for a `repin` of {and_list(res.moved)}: this departure pins main as it is now, and a new ask "
+               "takes its place." if due and a.data.get("recommended") == "repin" else
+               f"It named {and_list(res.moved)}, and its reply was their keys: a new ask, whose reply is `ship all`, "
+               "takes its place." if due else f"It named {and_list(res.moved)}, and nothing waits for a `ship` any more.")
         asks.moot(a, why, now, f"{DEPARTURE}{now.isoformat()}#moved", ledger)
         if not due:                             # its trains end there: nothing is left to ship
             _end_tickets({"issues": a.data.get("issues") or {}, "event": asks.raised_by(a), "kind": "departure"},
@@ -1245,7 +1289,7 @@ def depart(issue: str, forge, policy: PolicySet, ledger: Ledger, now: datetime,
         if res.waits is not None:
             _told(board, forge, policy, ledger, now, res)
             return res
-    row, why = _departure_ask(issue, due, pins, event, policy, ledger, now, post, res.trains)
+    row, why = _departure_ask(issue, due, pins, event, policy, ledger, now, post, res.trains, forge=forge)
     res.asked = row is not None
     res.on = row.refs[0].removeprefix("board:") if row is not None else None
     if why is not None:
@@ -1268,8 +1312,8 @@ def _told(board, forge, policy: PolicySet, ledger: Ledger, now: datetime, res) -
 
 
 def _departure_ask(issue: str, due: list[dict], pins: dict[str, str], event: str, policy: PolicySet, ledger: Ledger,
-                   now: datetime, post: Callable[[str, str, list], tuple],
-                   trains: dict[str, str] | None = None, units: list[str] | None = None) -> tuple[Row | None, str | None]:
+                   now: datetime, post: Callable[[str, str, list], tuple], trains: dict[str, str] | None = None,
+                   units: list[str] | None = None, forge=None) -> tuple[Row | None, str | None]:
     """Post the departure's ask about the control issue `issue`, naming the requests `due`, with its `pins` on its row,
     raised by the departure's `event`: (its row, why it was not posted), as `asks.post` returns them. With train issues
     (`trains`, the train tables), on the train issue of the place that goes first instead (`_train_ask`). `units`: an
@@ -1284,10 +1328,10 @@ def _departure_ask(issue: str, due: list[dict], pins: dict[str, str], event: str
     rules = list(dict.fromkeys(r["rule"] for r in due))
     one = len(keys) == 1
     if trains and any(_ticket(k, ledger) for k in trains.values()):
-        return _train_ask(trains, due, pins, event, policy, ledger, now, post, more)
+        return _train_ask(trains, due, pins, event, policy, ledger, now, post, more, forge)
     ask = asks.Ask(ref=issue, needs="ship", who=[p for p in asks.holders(policy, "ship") if not policy.is_agent(p)],
                    what=f"Merged work waits for a `ship`: {_count(len(keys), 'request')}.",
-                   why=f"{'It is' if one else 'They are'} {_names(keys)}, class {' or '.join(classes)} work, merged "
+                   why=f"{'It is' if one else 'They are'} {and_list(keys)}, class {' or '.join(classes)} work, merged "
                        f"and not deployed. {'It ships' if one else 'Each ships'} on a `ship` from a person who holds "
                        f"`ship`, given after its last change merged{_autoship(rules, ledger)}."
                        f"{_alone_line(keys, ledger)} ({', '.join(rules)})",
@@ -1304,13 +1348,20 @@ def _departure_ask(issue: str, due: list[dict], pins: dict[str, str], event: str
 
 def _train_ask(trains: dict[str, str], due: list[dict], pins: dict[str, str], event: str, policy: PolicySet,
                ledger: Ledger, now: datetime, post: Callable[[str, str, list], tuple],
-               more: dict | None = None) -> tuple[Row | None, str | None]:
+               more: dict | None = None, forge=None) -> tuple[Row | None, str | None]:
     """The departure's ask on the train issue of the first place whose `train_ask` row says `ask` (else the first),
     asked there alone (`on_issue`: one comment, and no sub-issue; the watch's pass gives the issue to the person asked,
     `_give`): its first line names the train and its members, its text counts the changes and requests the `ship`
     deploys and points at the list above it, and names the other trains it ships; its reply is `ship all`, as before.
     The control plane's ask on its train issue (tools/shipper.py:3580-3629: "ASK (ship): the {kind} train ({members}):
-    ", assigned to the person asked; :2142-2180 the range and its count, "this is where you accept the request")."""
+    ", assigned to the person asked; :2142-2180 the range and its count, "this is where you accept the request").
+    Pinned, a train whose `ship` cannot deploy its pin as its list says (`_stuck`: a change in it that main reverted
+    since, or inputs its deploy cannot be sent) is asked for a `repin` instead, recommended, and never `ship all`; with
+    no answer the next departure pins main (core.trains REPIN). STK-5190: at 19:26 on 2026-12-07 the app train's ask
+    offered `ship all` at 3d69c82, though #1938 had reverted #1780 at 18:52 and its `mode` input could not be read, so
+    its one reply would have stopped at that read. The control plane asked no `ship` its deploy would refuse and said
+    why once per range (tools/shipper.py:3567-3570), and re-pinned on a person's `repin` (:601-657); it read each range
+    from git on every pass (:2708, :2770), so a revert took a change out with no rule of its own (`_owing` is new)."""
     keys = [r["key"] for r in due]
     classes = sorted({r["class"] for r in due})
     rules = list(dict.fromkeys(r["rule"] for r in due))
@@ -1322,12 +1373,30 @@ def _train_ask(trains: dict[str, str], due: list[dict], pins: dict[str, str], ev
                      + ("follows once this one has shipped" if t.get("follows") else "ships on the same `ship`")
                      + f", with {_count(t.get('changes') or 0, 'change')}." for t in rest)
     one = len(keys) == 1
+    stuck = [f"The {t['kind']} train ({t['key']}): {why}." for t in found
+             if pins and (why := _stuck(t, policy, ledger, forge))]
+    if stuck:
+        _, _, how, wait = records.REPIN
+        rule = policy.rule("ship.pin")
+        ask = asks.Ask(ref=lead["key"], needs="ship",
+                       who=[p for p in asks.holders(policy, "ship") if not policy.is_agent(p)], on_issue=True,
+                       what=f"the {lead['kind']} train ({lead.get('body') or _body(lead.get('members') or [])}): a "
+                            "`repin` before its `ship`.",
+                       why=f"Its `ship` cannot deploy the list above as it stands. {' '.join(stuck)} {how} ({rule})",
+                       options=[("repin", "Mandately pins main as it is now, checks it, and asks for a `ship` on it"),
+                                ("hold", "nothing is deployed until someone says otherwise")],
+                       recommended="repin", if_no_answer=wait,
+                       details=ship_summary.text(said := _summary(due, policy, ledger, now)))
+        raised = Event("board", "departure", now, lead["key"], BOT, {}, id=event)
+        return asks.post(ask, raised, rule, now, post, ledger,
+                         {"named": keys, "issues": dict(trains), "departure": True, "pin": pins, "stuck": stuck,
+                          **(more or {}), "summary": said})
     ask = asks.Ask(ref=lead["key"], needs="ship",
                    who=[p for p in asks.holders(policy, "ship") if not policy.is_agent(p)], on_issue=True,
                    what=f"the {lead['kind']} train ({lead.get('body') or _body(lead.get('members') or [])}): "
                         f"{_count(lead.get('changes') or 0, 'change')} of "
                         f"{_count(lead.get('requests') or 0, 'request')} wait for a `ship`.",
-                   why=f"The list above is what it deploys{at}.{follow} Of them, {_names(keys)} "
+                   why=f"The list above is what it deploys{at}.{follow} Of them, {and_list(keys)} "
                        f"{'is' if one else 'are'} class {' or '.join(classes)} work, merged and not deployed, which "
                        f"ships only on a `ship` from a person who holds `ship`, given after its last change "
                        f"merged{_autoship(rules, ledger)}.{_alone_line(keys, ledger)} ({', '.join(rules)})",
@@ -1365,7 +1434,7 @@ def summary_now(row: Row, policy: PolicySet, ledger: Ledger, now: datetime, forg
         due = waiting(policy, ledger, forge, d.get("pin") or None)
     elif d.get("pin"):
         repo, pin = next(iter(d["pin"].items()))
-        due = _requests([c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)], policy, ledger)
+        due = _requests(unshipped(repo, ledger, forge, pin), policy, ledger)
     else:
         return None
     return _summary(due, policy, ledger, now)
@@ -1382,8 +1451,7 @@ def _ahead(issue: str, due: list[dict], forge, policy: PolicySet, ledger: Ledger
         return
     for repo in sorted({repo for r in due for repo in r["repos"]}):
         judged = (pins or {}).get(repo) or newest(repo, ledger)    # pinned: the commit the departure fixed
-        carried = [c for c in unshipped(repo, ledger, forge) if repo not in (pins or {})
-                   or _at_pin(c, repo, judged, ledger)]
+        carried = unshipped(repo, ledger, forge, (pins or {}).get(repo))
         if not carried:
             continue
         for unit, flow in _flows(forge, repo, carried, ledger):
@@ -1538,7 +1606,7 @@ def _needed(rec: dict, forge, policy: PolicySet, ledger: Ledger) -> list[tuple[s
     train, its check, its ship.yml row)."""
     out = []
     for repo, pin in sorted((rec.get("pins") or {}).items()):
-        carried = [c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)]
+        carried = unshipped(repo, ledger, forge, pin)
         if not carried:
             continue
         for unit, flow in _flows(forge, repo, carried, ledger):
@@ -1571,7 +1639,7 @@ def _who_fixes(row: dict) -> str:
 
 
 def _why(parts: list[str], asked: list[str] | None = None) -> str:
-    head = f"Asked for the `ship` of {_names(asked)}; not asking for the rest yet: " if asked else \
+    head = f"Asked for the `ship` of {and_list(asked)}; not asking for the rest yet: " if asked else \
         "Not asking for a `ship` yet: "
     return head + "; ".join(parts) + "."
 
@@ -1672,7 +1740,7 @@ def _unit_due(pins: dict[str, str], units: list[str], forge, policy: PolicySet, 
     for another train came since: a train starts only on a word said about it."""
     out: dict[str, dict] = {}
     for repo, pin in sorted(pins.items()):
-        carried = [c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)]
+        carried = unshipped(repo, ledger, forge, pin)
         for r in _requests(_owns(units, repo, carried, forge, ledger), policy, ledger):
             if r["needs"] == "ship" and engine.held([r["row"]], ledger, policy) is None:
                 got = out.setdefault(r["key"], {**r, "repos": [], "changes": []})
@@ -1721,8 +1789,8 @@ def _supersede(pins: dict[str, str], event: str, now: datetime, ledger: Ledger) 
                                                                      "pins": pins}))
     for name, rec in _pending_marks(ledger):
         if rec["pins"] != pins:
-            _end_ask(name, rec, f"The departure of {_on_day(now)} takes its place, at "
-                                f"{_names([sha[:7] for _, sha in sorted(pins.items())])}.", now, ledger,
+            _end_ask(name, rec, f"The departure of {ship_summary.at_time(now)} takes its place, at "
+                                f"{and_list([sha[:7] for _, sha in sorted(pins.items())])}.", now, ledger,
                      ended="superseded")
 
 
@@ -1732,9 +1800,10 @@ def _superseded(name: str, word: dict, sup: dict, board, ledger: Ledger, now: da
     its trains have issues of their own, each place's line is the note of its stop there (`_noted`), and the new
     departure closed those it found open (`_file_trains`)."""
     issue = _train_issue(word, ledger)
-    ships = _names([f"{sha[:7]}" if len(sup["pins"]) == 1 else f"{repo} at {sha[:7]}"
+    ships = and_list([f"{sha[:7]}" if len(sup["pins"]) == 1 else f"{repo} at {sha[:7]}"
                     for repo, sha in sorted(sup["pins"].items())])
-    text = f"Superseded by the departure of {_on_day(datetime.fromisoformat(sup['at']))}, which ships {ships}."
+    text = (f"Superseded by the departure of {ship_summary.at_time(datetime.fromisoformat(sup['at']))}, "
+            f"which ships {ships}.")
     if not sup.get("said"):
         if not _issues_of(word, ledger) and not _comment(board, issue, f"{text} This train starts nothing more.",
                                                          f"{issue}: the superseded train", res):
@@ -1786,7 +1855,7 @@ def _waiting_asks(forge, policy: PolicySet, ledger: Ledger, now: datetime, post:
             left = _left(rec, due, forge, ledger)
         else:
             repo, pin = rec["repo"], rec["pins"][rec["repo"]]
-            carried = [c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)]
+            carried = unshipped(repo, ledger, forge, pin)
             left = bool(carried)
         if not left:
             _end_ask(name, rec, "Nothing waits for a `ship` at its commit any more, so it asks nothing.", now, ledger)
@@ -1810,11 +1879,11 @@ def _waiting_asks(forge, policy: PolicySet, ledger: Ledger, now: datetime, post:
             mine = _unit_due(rec["pins"], units, forge, policy, ledger)
             if mine:
                 row, why = _departure_ask(rec["issue"], mine, rec["pins"], rec["event"], policy, ledger, now, post,
-                                          _issues_of(rec, ledger), units)
+                                          _issues_of(rec, ledger), units, forge=forge)
                 if row is None:
                     continue                    # the board does not write: the next pass asks
                 if why is not None:
-                    res.failed.append(f"{rec['issue']}: the ask for a `ship` of {_names(units)}: {why}")
+                    res.failed.append(f"{rec['issue']}: the ask for a `ship` of {and_list(units)}: {why}")
                 res.asked += 1
             if not parts:                       # the last of its trains: nothing waits for a pass any more
                 _asking(name, rec, now, ledger, "asked", POSTED)
@@ -1827,12 +1896,12 @@ def _waiting_asks(forge, policy: PolicySet, ledger: Ledger, now: datetime, post:
                     t["asks"], t["follows"] = True, None
                     _keep(t, ledger)
             _on_issue(issue, f"{rec['event']}#asked:{_digest(','.join(units))}", "shipper.waiting",
-                      f"The release candidate of {_names(units)} passed at its commit, so its own ask for a `ship` is "
+                      f"The release candidate of {and_list(units)} passed at its commit, so its own ask for a `ship` is "
                       "posted; the rest waits for its own check.", now, ledger)
         elif not parts:
             if rec["kind"] == "departure":
                 row, why = _departure_ask(rec["issue"], due, rec["pins"], rec["event"], policy, ledger, now, post,
-                                          _issues_of(rec, ledger))
+                                          _issues_of(rec, ledger), forge=forge)
             else:
                 row, why = _ask_again({"issue": rec["issue"], "issues": _issues_of(rec, ledger)},
                                       {"by": rec["by"], "at": rec["said"], "event": rec["repin"]},
@@ -1935,11 +2004,6 @@ def _on_issue(issue: str, event: str, rule: str, reason: str, now: datetime, led
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-
-def _on_day(at: datetime) -> str:
-    at = at.astimezone(timezone.utc)
-    return f"{at.day} {at:%B %H:%M} UTC"
 
 
 class _Teller:
@@ -2064,8 +2128,8 @@ def _form(word: dict, todo: dict[str, list[Row]], forge, policy: PolicySet, ledg
     rid = TRAIN + word["event"]
     members: dict[str, dict] = {}
     for repo in sorted(todo):
-        carried = _owns(word.get("units"), repo, _carried(word, repo, unshipped(repo, ledger, forge), ledger), forge,
-                        ledger)
+        mine = unshipped(repo, ledger, forge, (word.get("pin") or {}).get(repo))
+        carried = _owns(word.get("units"), repo, _carried(word, repo, mine, ledger), forge, ledger)
         for r in _requests(carried, policy, ledger):
             m = members.setdefault(r["key"], {"key": r["key"], "class": r["class"], "row": r["row"], "repos": []})
             m["repos"].append(repo)
@@ -2087,11 +2151,11 @@ def _form(word: dict, todo: dict[str, list[Row]], forge, policy: PolicySet, ledg
             row.data["issues"] = word["issues"] = issues
             _heard(word, issues, ledger)
     ledger.put(row)
-    pinned = f" It ships {_names([f'{r} at {sha[:7]}' for r, sha in sorted(pins.items())])}." if pins else ""
+    pinned = f" It ships {and_list([f'{r} at {sha[:7]}' for r, sha in sorted(pins.items())])}." if pins else ""
     ledger.record(Transition(rid, now, RIDING, BOT.id, BOT.type, event=f"{word['event']}#train", verdict="record",
                              rule="shipper.train",
                              reason=f"{word['by']}'s `ship` on {issue} put {_count(len(keys), 'request')} on one train "
-                                    f"to {_names(sorted(todo))}: {_names(keys)}.{pinned}"))
+                                    f"to {and_list(sorted(todo))}: {and_list(keys)}.{pinned}"))
     word["train"] = rid
     for repo in sorted(todo):                   # the word that started it, a fact of each place (core.trains)
         records.fact(records.record_of(row, now, ledger), repo, "ship", _train_issue(word, ledger, repo), now, ledger,
@@ -2267,7 +2331,7 @@ def _places_at(pins: dict[str, str], forge, ledger: Ledger) -> list[tuple[str, s
     for repo, pin in sorted(pins.items()):
         if not deploys(repo, forge):
             continue
-        carried = [c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)]
+        carried = unshipped(repo, ledger, forge, pin)
         if not carried:
             continue
         flows = _flows(forge, repo, carried, ledger)
@@ -2319,7 +2383,8 @@ def _file_trains(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
         if new is None:
             continue
         if old is not None and how == "supersede":
-            _say(old["key"], f"Superseded by the {'departure' if event else 'word'} of {_on_day(now)}, which ships "
+            _say(old["key"], f"Superseded by the {'departure' if event else 'word'} of {ship_summary.at_time(now)}, "
+                             "which ships "
                              f"{pins[repo][:7]}: this train starts nothing more, and {new['key']} is the next.", ledger,
                  f"{event or word}#superseded", ended={"superseded": True})
         issues[unit] = new["key"]
@@ -2389,12 +2454,14 @@ def _describe(t: dict, policy: PolicySet, ledger: Ledger, forge, now: datetime) 
     at its commit: issue, title, class, its review and box verdict as the ledger keeps them ("none on record" where it
     keeps none), a visual change's look (`look_of`) where its paths ask one (core.gate `visual`, sensitive.yml
     `look_paths`), and whether its request boards the train or rides along, and why
-    (`train_board`, `_boarding`). {title, text, members (the boarded requests' keys, a change with no issue left out),
-    body, looks (each looked change, for `_frames`)}; None once nothing at its commit is owed any more (it shipped), so
-    a list is never written empty."""
+    (`train_board`, `_boarding`), then one line for each change a revert undid (`_reverts`). {title, text, members (the
+    boarded requests' keys, a change with no issue left out), body, looks (each looked change, for `_frames`), reverted
+    (each such line by its change, for its note)}; None once nothing at its commit is owed any more (it shipped), so a
+    list is never written empty."""
     repo, flow, unit, pin = t["repo"], t["flow"], t["unit"], t["pins"][t["repo"]]
     lasts = _lasts(repo, ledger, forge)
-    carried = _carries([c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, pin, ledger)], flow, forge, lasts)
+    owing, gone = _owing(repo, ledger, forge, pin)
+    carried = _carries(owing, flow, forge, lasts)
     if not carried:
         return None
     requests = _requests(carried, policy, ledger)
@@ -2441,8 +2508,37 @@ def _describe(t: dict, policy: PolicySet, ledger: Ledger, forge, now: datetime) 
                      f"Review: {_review_of(c, rid, ledger)}. Box: {_box_of(c, t['key'], kept)}. "
                      + (f"Look: {_look_said(look) if look else 'none on record'}. " if seen else "")
                      + (f"Boards: {why}." if on else f"Rides along, not accepted here: {why}."))
+    reverted = _reverts(t, gone, forge, lasts, ledger)
+    if reverted:
+        lines += ["", f"Reverted ({len(reverted)}):", *[line for _, line in reverted]]
     return {"title": _title(t, members), "text": "\n".join(lines).rstrip() + "\n", "members": members,
-            "body": _body(members), "changes": len(carried), "requests": len(requests), "looks": looks}
+            "body": _body(members), "changes": len(carried), "requests": len(requests), "looks": looks,
+            "reverted": reverted}
+
+
+def _head(c: Row) -> str:
+    """A change as a train issue's list names it: its request's key, with its ref where that is another."""
+    key, ref = request(c)[0], c.id.removeprefix("git:")
+    return key if key == ref else f"{key} ({ref})"
+
+
+def _reverts(t: dict, gone: dict[str, str], forge, lasts: dict, ledger: Ledger) -> list[tuple[str, str]]:
+    """One line for each change of the train's place that a revert undid, neither shipped (row id, line): one the
+    revert in its pin undid left with it (`_owing` `gone`); one a revert merged after its pin undid stays in the list,
+    which a `repin` past the revert takes out (`_stale`)."""
+    repo, pin = t["repo"], t["pins"][t["repo"]]
+    out = []
+    for rid in sorted(gone):
+        c = ledger.get(rid)
+        if c is not None and c.data.get("reverted_by") and _carries([c], t["flow"], forge, lasts):
+            out.append((rid, f"- Left the train: {_head(c)}, reverted by {gone[rid]} before either shipped, so no "
+                             "deploy carries either."))
+    for c, by in _stale(repo, pin, ledger, forge):
+        if _carries([c], t["flow"], forge, lasts):
+            out.append((c.id, f"- Reverted on main after {pin[:7]}: {_head(c)}, by {by}. A `ship` here deploys it, "
+                              "though main no longer carries it; a `repin` moves the train past the revert, where both "
+                              "leave."))
+    return out
 
 
 def _lead_of(t: dict, ledger: Ledger) -> dict | None:
@@ -2476,9 +2572,33 @@ def _services(t: dict, carried: list[Row], requests: list[dict], forge, ledger: 
         line = ("Services: " + "; ".join(f"`{k}` {v}" for k, v in sorted(sent.items()))
                 + f", as {flow or 'its deploy'} would be sent them at {pin[:7]}.") if sent else None
     except Exception as err:  # noqa: BLE001 - what the inputs say is shown, never needed to file
-        line = f"Services: could not be read: {err}."
+        line = f"{UNREAD}{err}."
     t["services"] = {"at": at, "line": line}
     return line
+
+
+UNREAD = "Services: could not be read: "     # the start of `_services`' line for a read that failed
+
+
+def _stuck(t: dict, policy: PolicySet, ledger: Ledger, forge) -> str | None:
+    """Why a `ship` on the train issue `t` cannot deploy its pin as its list says: a change in it that a revert merged
+    since undid (`_stale`), or the inputs its deploy would be sent at its pin could not be read (`_services`, read
+    again when its pin or changes moved since, and kept); None when neither."""
+    repo, pin = t["repo"], t["pins"][t["repo"]]
+    lasts = _lasts(repo, ledger, forge)
+    stale = [(c, by) for c, by in _stale(repo, pin, ledger, forge) if _carries([c], t["flow"], forge, lasts)]
+    if stale:
+        return (f"{and_list([c.id.removeprefix('git:') for c, _ in stale])} {'was' if len(stale) == 1 else 'were'} "
+                f"reverted on main by {and_list(sorted({by for _, by in stale}))} after {pin[:7]}, so a `ship` deploys "
+                "what main no longer carries")
+    carried = _carries(unshipped(repo, ledger, forge, pin), t["flow"], forge, lasts)
+    line = str(_services(t, carried, _requests(carried, policy, ledger), forge, ledger) or "") if carried else ""
+    if t.get("key"):
+        _keep(t, ledger)
+    if line.startswith(UNREAD):
+        return (f"the inputs its deploy would be sent at {pin[:7]} could not be read "
+                f"({line.removeprefix(UNREAD).rstrip('.')}), so its deploy cannot start")
+    return None
 
 
 def _candidate_said(want: minter.Want, key: str, ledger: Ledger) -> str:
@@ -2492,7 +2612,8 @@ def _candidate_said(want: minter.Want, key: str, ledger: Ledger) -> str:
         where = str((box.data.get("issue") if box is not None else None) or key)
         return (f"{'passed' if v else 'FAILED'} its box check at {sha}"
                 + (f" on box {box.data.get('name') or box.id}" if box is not None else "")
-                + (f", {_on_day(datetime.fromisoformat(at))}" if at else "") + ". Its verdict, with the files and "
+                + (f", {ship_summary.at_time(datetime.fromisoformat(at))}" if at else "")
+                + ". Its verdict, with the files and "
                 f"pictures it attached, is the Minter's comment on {'this issue' if where == key else where}.")
     if minter.gave_up(want, ledger):
         return f"no box could be readied for its check at {sha}."
@@ -2535,7 +2656,8 @@ LOOK_MAX_FRAMES = 20
 def _look_said(ask: Row) -> str:
     where = ask.data.get("child") or ask.refs[0].removeprefix("board:")
     when = datetime.fromisoformat(str(ask.data["said_at"])) if ask.data.get("said_at") else ask.closed
-    return f"`{LOOKED}` by {ask.data.get('by') or 'someone'} on {where}" + (f", {_on_day(when)}" if when else "")
+    return (f"`{LOOKED}` by {ask.data.get('by') or 'someone'} on {where}"
+            + (f", {ship_summary.at_time(when)}" if when else ""))
 
 
 def _frames(board, t: dict, looks: list[dict], ledger: Ledger, res) -> None:
@@ -2621,15 +2743,22 @@ def _say(key: str | None, text: str, ledger: Ledger, event: str, ended: dict | N
     there whether the issue closes once it is posted. Nothing for an issue that closes already, and one end for each
     issue: a second end said before the first is posted (a departure's supersede, then its ask's) is left out."""
     t = _ticket(key, ledger)
-    if t is None or t.get("closed") or t.get("closing") or any(n.get("event") == event for n in t["notes"]):
-        return
+    if t is not None and _add_note(t, text, event, ended, members, member_text):
+        _keep(t, ledger)
+
+
+def _add_note(t: dict, text: str, event: str, ended: dict | None = None, members: list[str] | None = None,
+              member_text: str | None = None) -> bool:
+    """Add a note to the train issue's record `t` as `_say` keeps it, for its caller to keep: True when added."""
+    if t.get("closed") or t.get("closing") or any(n.get("event") == event for n in t["notes"]):
+        return False
     def ends(facts) -> bool:
         return any((facts or {}).get(f) for f in ENDS)
     if ends(ended) and any(ends(n.get("ended")) and not n.get("posted") for n in t["notes"]):
-        return
+        return False
     t["notes"].append({"event": event, "text": text, **({"ended": ended} if ended else {}),
                        **({"members": members, "member_text": member_text} if members else {})})
-    _keep(t, ledger)
+    return True
 
 
 def _noted(row: Row, place: str, state: str, rule: str, why: str, ledger: Ledger) -> None:
@@ -2669,7 +2798,7 @@ def _proof(row: Row, place: str, why: str, ledger: Ledger) -> str:
     changes, reqs = shipped.get("changes") or [], [r["key"] for r in shipped.get("requests") or []]
     passed = [c["check"] for c in spot.get("checks") or [] if c.get("result") == "passed"]
     return (f"Shipped. {why}" + (f" Its run: {run}." if run else "")
-            + (f" It carried {_count(len(changes), 'change')} of {_count(len(reqs), 'request')}: {_names(reqs)}."
+            + (f" It carried {_count(len(changes), 'change')} of {_count(len(reqs), 'request')}: {and_list(reqs)}."
                if reqs else "")
             + (f" Checks passed: {'; '.join(passed)}." if passed else "")
             + " Each request this train accepted has a note.")
@@ -2810,6 +2939,8 @@ def _rewrite(board, forge, policy: PolicySet, ledger: Ledger, now: datetime, t: 
     made = _describe(t, policy, ledger, forge, now)
     if made is None:
         return None
+    for rid, line in made["reverted"]:          # one note for each, posted on the next pass
+        _add_note(t, line.removeprefix("- "), f"{t['key']}#reverted:{rid}:{_digest(line)}")
     digest = _digest(f"{made['title']}\n{made['text']}")
     if digest != t.get("digest") and offers(board, "issues"):
         try:
@@ -2979,7 +3110,7 @@ def _planes_pass(name: str, word: dict, repo: str, carried: list[Row], forge, po
             if needs != "ship":                 # `go` names issues alone (core.commands): a change no issue names is
                 keys = [k for k in keys if re.fullmatch(commands.KEY, k)]   # carried by the `go` on this issue too
             reply = f"{'ship' if needs == 'ship' else 'go'}{''.join(' ' + k for k in keys)}"
-            names = _names([p for p, _ in mine])
+            names = and_list([p for p, _ in mine])
             holder = "the owner" if needs == "owner" else f"a person who holds `{needs}`"
             plane = "plane" if len(mine) == 1 else "planes"
             rules = [policy.rule(f"ship.planes.{p}.needs") for p, _ in mine]
@@ -2996,7 +3127,7 @@ def _planes_pass(name: str, word: dict, repo: str, carried: list[Row], forge, po
                    said=said if said != needs else None)
         done[repo] = "waits"
         _save(name, word, ledger)
-    names = _names([p for p, _, _ in missing])
+    names = and_list([p for p, _, _ in missing])
     _set_repo(word, repo, STOPPED, "shipper.planes", f"The deploy of {repo} waits for a word on its {names} "
               f"{'plane' if len(missing) == 1 else 'planes'}.", now, ledger, waits=True)
     return False
@@ -3426,7 +3557,7 @@ def _ask(word: dict, repo: str, waiting: list[dict], forge, policy: PolicySet, l
         key = ask_key(repo, unshipped(repo, ledger, forge), policy, ledger, forge)
         _ship_ask(issue, repo, role, mine, key, raised, word["event"], policy, ledger, now, post, res)
         _note(word, repo, "shipper.waits", f"The deploy of {repo} waits for a `ship` on "
-              f"{_names([r['key'] for r in mine])}.", now, ledger)
+              f"{and_list([r['key'] for r in mine])}.", now, ledger)
     return True
 
 
@@ -3467,6 +3598,14 @@ def _ship_ask(issue: str, repo: str, role: str, mine: list[dict], key: str, rais
     one comment and no mention."""
     keys = [r["key"] for r in mine]
     who = [p for p in asks.holders(policy, role) if not policy.is_agent(p)]
+    held = [(r["key"], h) for r in mine if (h := engine.standing([r["row"]], ledger, policy)) is not None]
+    lift = "release" if "release" in lifts_hold(policy) else lifts_hold(policy)[0]
+    every = (EVERY, f"the deploy of {repo} starts, with all the merged work that waits when you answer"
+             + (", once no hold keeps any of it out" if held else ""))
+    stop = ("hold", "nothing is deployed until someone says otherwise")
+    lifted = (f"release {' '.join(k for k, _ in held)}", f"lifts the hold on {and_list([k for k, _ in held])}; this ask "
+              f"stays open, and the next `{EVERY}` deploys {'it' if len(held) == 1 else 'them'}")
+    options = [every, lifted, stop] if held and lift == "release" else [every, stop]
     classes = sorted({r["class"] for r in mine})
     rules = list(dict.fromkeys(r["rule"] for r in mine))
     holder = "the owner" if role == "owner" else f"a person who holds `{role}`"
@@ -3476,13 +3615,11 @@ def _ship_ask(issue: str, repo: str, role: str, mine: list[dict], key: str, rais
                    what=(f"the {train['kind']} train ({train.get('body') or ''}): " if train else "")
                         + f"{'its deploy' if train else f'The deploy of {repo}'} waits for a `ship`: "
                           f"{_count(len(keys), 'request')}.",
-                   why=f"It carries {_names(keys)}, which {'has' if one else 'have'} no `ship` since "
+                   why=f"It carries {and_list(keys)}, which {'has' if one else 'have'} no `ship` since "
                        f"{'its' if one else 'their'} changes merged. A deploy that carries class "
                        f"{' or '.join(classes)} work waits for a `ship` from {holder}, given after its changes "
-                       f"merged{_autoship(rules, ledger)}. ({', '.join(rules)})",
-                   options=[(EVERY, f"the deploy of {repo} starts, with all the merged work that waits when you "
-                                    "answer"),
-                            ("hold", "nothing is deployed until someone says otherwise")],
+                       f"merged{_autoship(rules, ledger)}.{_holds_line(held, lift)} ({', '.join(rules)})",
+                   options=options,
                    recommended=EVERY, if_no_answer=f"nothing is deployed to {repo}; the merged changes wait.",
                    word="ship" if role != "ship" else None, details=ship_summary.text(said := _summary(mine, policy,
                                                                                                        ledger, now)))
@@ -3497,6 +3634,16 @@ def _ship_ask(issue: str, repo: str, role: str, mine: list[dict], key: str, rais
         res.failed.append(f"{issue}: the ask for a `ship`: {why}")
     row.data["ship_key"], row.data["named"] = key, keys
     ledger.put(row)
+
+
+def _holds_line(held: list[tuple[str, Transition]], lift: str) -> str:
+    """What a ship ask says of each request a `hold` keeps out of `ship all` (`_ready_at`), so the deploy cannot start
+    while it waits (STK-5335: the train STK-5324 asked again with only `ship all` and `hold`, and `ship all` left
+    STK-5261 out again): who said it, where and when, and `lift`, the word that lifts it (lifecycle.yml
+    `hold.lifted_by`). "" when none is held."""
+    return "".join(f" {key} is on hold: {h.actor} said `hold` on {engine.said_on(h)} at "
+                   f"{ship_summary.at_time(h.at)}. Until a `{lift}` lifts it, `{EVERY}` leaves it out and this "
+                   "deploy waits." for key, h in held)
 
 
 def _settle_asks(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
@@ -3520,7 +3667,7 @@ def _settle_asks(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
         issue = row.refs[0].removeprefix("board:")
         named = list(row.data.get("named") or str(row.data.get("recommended") or "").split()[1:])
         if not deploys(repo, forge):
-            text = (f"The ask for a `ship` on {_names(named)} is settled: {repo} has no deploy workflow in the rules, "
+            text = (f"The ask for a `ship` on {and_list(named)} is settled: {repo} has no deploy workflow in the rules, "
                     "so a `ship` starts nothing there.")
             if _comment(board, issue, text, f"{issue}: the settled ask for a `ship`", res):
                 asks.moot(row, text, now, f"{row.data['event']}#settled", ledger)
@@ -3532,7 +3679,7 @@ def _settle_asks(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
         mine = [r for r in _requests(carried, policy, ledger) if r["waits"] and r["needs"] == role]
         if mine and (policy.ship or {}).get("asks_again") == "departure":
             asks.moot(row, f"What a deploy of {repo} carries changed since this ask. Asked again by the next "
-                           f"departure, which names what waits: {_names([r['key'] for r in mine])}.", now,
+                           f"departure, which names what waits: {and_list([r['key'] for r in mine])}.", now,
                       f"{row.data['event']}#settled", ledger)
             continue
         if mine and row.data.get("recommended") == EVERY:
@@ -3541,11 +3688,11 @@ def _settle_asks(board, forge, policy: PolicySet, ledger: Ledger, now: datetime,
             raised = Event("board", "issue.comment", datetime.fromisoformat(row.data["waiting_since"]), issue, BOT,
                            {}, id=f"{base}#ship:{repo}:{role}@{now.strftime('%Y%m%dT%H%M%SZ')}")
             asks.moot(row, f"What a deploy of {repo} carries changed since this ask: the deploy now waits for a "
-                           f"`ship` on {_names([r['key'] for r in mine])}, asked again.", now,
+                           f"`ship` on {and_list([r['key'] for r in mine])}, asked again.", now,
                       f"{raised.id}#settled", ledger)     # first: the new ask is no repeat of it (core.asks `repeat`)
             _ship_ask(issue, repo, role, mine, key, raised, base, policy, ledger, now, post, res)
             continue
-        text = (f"The ask for a `ship` on {_names(named)} is settled: " +
+        text = (f"The ask for a `ship` on {and_list(named)} is settled: " +
                 (f"none of the requests a deploy of {repo} carries waits for a `ship` now. A `ship` deploys it "
                  "without further words." if carried else
                  f"everything it asked about has shipped, and nothing waits to deploy on {repo}."))
@@ -3652,8 +3799,8 @@ def _shipped_line(places: list[dict]) -> str:
         at.append(str(built(p["deploy"]) or "")[:7] + (f" on {p['place']}" if len(places) > 1 else "")
                   + (f" (run {run})" if run else ""))
     return (f"Shipped by the train of {w['by']}'s `{EVERY if w.get('every') else 'ship'}` at "
-            f"{_on_day(datetime.fromisoformat(w['at']))} on {w['issue']}, at {_names(at)}: nothing waits for a `ship` "
-            "here any more.")
+            f"{ship_summary.at_time(datetime.fromisoformat(w['at']))} on {w['issue']}, at {and_list(at)}: "
+            "nothing waits for a `ship` here any more.")
 
 
 def _autoship(rules: list[str], ledger: Ledger) -> str:
@@ -3707,7 +3854,7 @@ def _after(word: dict, repo: str, kind: str, rule: str, what: str, why: str, pri
     forth, hold = ("rollforward", forward), ("hold", "nothing more happens until someone says otherwise")
     if never:
         cite = policy.rule(f"ship.planes.{never[0]}.rollback")
-        tail = f"A deploy that carried the {_names(never)} plane{'' if len(never) == 1 else 's'} is never rolled back."
+        tail = f"A deploy that carried the {and_list(never)} plane{'' if len(never) == 1 else 's'} is never rolled back."
         options, recommended = [forth, hold], "rollforward"
     else:
         back = ("rollback", f"Mandately puts back {prior[:7]}, the deploy before it" if prior else
@@ -3912,7 +4059,7 @@ def _judge(d: dict, row: Row, forge, policy: PolicySet, ledger: Ledger, now: dat
         text = f"The deploy of {repo} came back {state or 'with no state'}, which is no real conclusion."
         _set(word, repo, STOPPED, "shipper.conclusion", text, now, ledger, **spot)
         _again(word, repo, "conclusion", rule, text, "It was skipped or cancelled, or it stopped before its end. "
-               f"A real conclusion is {_names(list(real), 'or')}. ({rule})", _keys(d["requests"]), policy, ledger, now, post,
+               f"A real conclusion is {and_list(list(real), 'or')}. ({rule})", _keys(d["requests"]), policy, ledger, now, post,
                res)
         return
     prior = before(row, ledger)
@@ -3960,11 +4107,11 @@ def _judge(d: dict, row: Row, forge, policy: PolicySet, ledger: Ledger, now: dat
         return
     said = f", and {_count(passed, 'smoke check')} passed" if passed else ""
     if flows or rows or again:                  # these conclude on later steps (_checks)
-        waits = ([f"{_names(sorted({c['workflow'] for c in flows}))} concludes success"] if flows else []) \
+        waits = ([f"{and_list(sorted({c['workflow'] for c in flows}))} concludes success"] if flows else []) \
             + (["its run has ended as ship.yml asks"] if rows else []) \
             + (["each smoke check has answered"] if again else [])
         _set(word, repo, RIDING, "shipper.checking", f"{_succeeded(repo, sha, nothing, policy)}{said}; it has shipped "
-             f"once {_names(waits)}.", now, ledger, **spot)
+             f"once {and_list(waits)}.", now, ledger, **spot)
         ledger.set_mark(f"{LIVE}{repo}:{word['event']}", json.dumps({
             "unit": repo, "repo": d["repo"], "sha": d["sha"], "deploy": row.id, "word": d["word"], "train": train.id,
             "smoke": passed, "begun": now.isoformat(), "planes": list(carried), "requests": _keys(d["requests"]),
@@ -4106,12 +4253,12 @@ def _verdict(rows: list[dict], jobs: list[dict], ended_only: bool = False) -> di
         if not pair["missed"]:
             name = f"`{r['job']}`'s step `{r['step']}`" if r["step"] else f"`{r['job']}`"
             lines.setdefault(r["job"], []).append(
-                f"{name} {'is absent' if got == 'absent' else f'concluded {got}'}, not {_names(list(r['is']), 'or')}")
+                f"{name} {'is absent' if got == 'absent' else f'concluded {got}'}, not {and_list(list(r['is']), 'or')}")
         pair["missed"] = True
     for job, m in means.items():                # a red job names the steps it failed in, before its rows' lines
         failed = [f"`{x['name']}`" for x in by.get(job, {}).get("steps") or [] if x.get("conclusion") == "failure"]
         if m != "owed" and failed:
-            lines[job].insert(0, f"`{job}` failed in {_names(failed)}")
+            lines[job].insert(0, f"`{job}` failed in {and_list(failed)}")
     made = [{"check": f"run: {job} / {step}" if step else f"run: {job}",
              "result": means[job] if x["missed"] else "passed",
              "detail": "not in the run" if x["got"] == "absent" else x["got"]} for (job, step), x in pairs.items()]
@@ -4120,7 +4267,7 @@ def _verdict(rows: list[dict], jobs: list[dict], ended_only: bool = False) -> di
     for j in jobs:
         if j.get("conclusion") == "failure" and j["name"] not in means:
             failed = [f"`{x['name']}`" for x in j.get("steps") or [] if x.get("conclusion") == "failure"]
-            broke.append(f"`{j['name']}` failed" + (f" in {_names(failed)}" if failed else ""))
+            broke.append(f"`{j['name']}` failed" + (f" in {and_list(failed)}" if failed else ""))
     return {"means": worst, "broke": broke, "red": [x for j, m in means.items() if m != "owed" for x in lines[j]],
             "owes": [x for j, m in means.items() if m == "owed" for x in lines[j]],
             "owed": [j for j, m in means.items() if m == "owed"], "checks": made,
@@ -4303,10 +4450,10 @@ def _settle(m: dict, within: float | None, forge, policy: PolicySet, ledger: Led
         return
     parts = ([_count(smoke, "smoke check")] if smoke else []) + \
         ([_count(v["passed"], "step check")] if v and v["passed"] else [])
-    text = _succeeded(repo, sha, bool(m.get("nothing")), policy) + (f", and {_names(parts)} passed" if parts else "") \
+    text = _succeeded(repo, sha, bool(m.get("nothing")), policy) + (f", and {and_list(parts)} passed" if parts else "") \
         + "."
     if v and v["owed"]:                         # the train ships; the owed jobs are run again (`_owed`)
-        jobs, rules = _names([f"`{j}`" for j in v["owed"]]), (policy.ship or {}).get("owed")
+        jobs, rules = and_list([f"`{j}`" for j in v["owed"]]), (policy.ship or {}).get("owed")
         again = bool(rules) and offers(forge, "rerun")
         text += f" Owed: {'; '.join(v['owes'])}{where}."
         if again:
@@ -4338,7 +4485,7 @@ def _owed(forge, policy: PolicySet, ledger: Ledger, now: datetime, post: Callabl
             ledger.set_mark(name, None)         # the row is gone, or nothing runs a job again
             continue
         word, unit, sha = {**m["word"], "train": train.id}, m["unit"], m["sha"][:7]
-        jobs, where = _names([f"`{j}`" for j in m["jobs"]]), f" ({m['url']})" if m.get("url") else ""
+        jobs, where = and_list([f"`{j}`" for j in m["jobs"]]), f" ({m['url']})" if m.get("url") else ""
         cite = policy.rule("ship.deploy.owed")
 
         def ask(what: str, why: str) -> None:
@@ -4473,7 +4620,7 @@ def _back(name: str, b: dict, board, forge, policy: PolicySet, ledger: Ledger, n
         sorted(r for r, s in spots.items() if s.get("deploy"))
     said = {"by": b["by"], "at": b["at"], "event": b["event"], "issue": issue}
     if b["word"] == "rollforward":
-        text = (f"Rolling forward on {_names(repos)}: nothing is rolled back, and the fix ships with the next "
+        text = (f"Rolling forward on {and_list(repos)}: nothing is rolled back, and the fix ships with the next "
                 "`ship`.")
         if not _comment(board, issue, text, f"{issue}: the reply to {b['by']}'s `rollforward`", res):
             return
@@ -4482,7 +4629,7 @@ def _back(name: str, b: dict, board, forge, policy: PolicySet, ledger: Ledger, n
         ledger.put(train)
         ledger.record(Transition(train.id, now, train.state, BOT.id, BOT.type, event=f"{b['event']}#rollforward",
                                  verdict="record", rule="shipper.rollforward",
-                                 reason=f"{b['by']} said `rollforward` on {issue}: the deploy of {_names(repos)} "
+                                 reason=f"{b['by']} said `rollforward` on {issue}: the deploy of {and_list(repos)} "
                                         "stays."))
         ledger.set_mark(name, None)
         return
@@ -4496,7 +4643,7 @@ def _back(name: str, b: dict, board, forge, policy: PolicySet, ledger: Ledger, n
         where = spots[repo].get("repo") or repo  # the repository itself, when its place on the train is one workflow
         never = [x for x in spots[repo].get("planes") or [] if (named.get(x) or {}).get("rollback") == "never"]
         if never and done.get(repo) != "rolling":   # ship.yml `rollback: never`: not rolled back, whoever says so
-            text = (f"{repo} is not rolled back: its deploy carried the {_names(never)} "
+            text = (f"{repo} is not rolled back: its deploy carried the {and_list(never)} "
                     f"plane{'' if len(never) == 1 else 's'}, which your rules never roll back. Say `rollforward`: the "
                     "fix ships with the next `ship`.")
             if not _comment(board, issue, text, f"{issue}: the reply to {b['by']}'s `rollback`", res):
@@ -4564,8 +4711,10 @@ def _repin(name: str, rp: dict, board, forge, policy: PolicySet, ledger: Ledger,
     departure that train is of, and their train issues list the new commit from then on (`_repinned`)."""
     issue, by, said = rp["issue"], rp["by"], datetime.fromisoformat(rp["at"])
     notes: list[str] = []
-    mine, waits = _pinned_on(_repin_issues(rp, ledger), said, ledger)
-    if not mine and not waits:
+    on = _repin_issues(rp, ledger)
+    mine, waits = _pinned_on(on, said, ledger)
+    posted = _posted_on(on, rp, ledger)
+    if not mine and not waits and not posted:
         notes.append(f"Nothing to re-pin on {issue}: no pinned `ship` waits there.")
     for wname, word in mine:
         for repo in sorted(word["pin"]):
@@ -4597,7 +4746,7 @@ def _repin(name: str, rp: dict, board, forge, policy: PolicySet, ledger: Ledger,
                         (row.data.get("pin") or {}).get(repo) == old:
                     asks.moot(row, f"Re-pinned to {new[:7]}: this ask was about {old[:7]}.", now,
                               f"{rp['event']}#moved", ledger)
-            carried = [c for c in unshipped(repo, ledger, forge) if _at_pin(c, repo, new, ledger)]
+            carried = unshipped(repo, ledger, forge, new)
             rec = {"kind": "repin", "issue": word["issue"], **({"on": word["on"]} if word.get("on") else {}),
                    "event": f"{rp['event']}#repin:{repo}", "at": now.isoformat(), "by": by, "said": rp["at"],
                    "repin": rp["event"], "repo": repo, "pins": {repo: new}, **({"issues": trains} if trains else {})}
@@ -4626,7 +4775,7 @@ def _repin(name: str, rp: dict, board, forge, policy: PolicySet, ledger: Ledger,
         moved = {repo: newest(repo, ledger) for repo in rec["pins"] if newest(repo, ledger) != rec["pins"][repo]}
         if not moved:
             notes.append(f"Not re-pinned: the departure's commit is main as it is now "
-                         f"({_names([sha[:7] for _, sha in sorted(rec['pins'].items())])}).")
+                         f"({and_list([sha[:7] for _, sha in sorted(rec['pins'].items())])}).")
             continue
         rec["pins"].update(moved)
         rec.pop("why", None)
@@ -4643,10 +4792,12 @@ def _repin(name: str, rp: dict, board, forge, policy: PolicySet, ledger: Ledger,
         for unit, _, _ in needed:               # each place re-pinned, by whose word (core.trains)
             records.fact(row, unit, "repin", _train_issue(rec, ledger, unit), now, ledger, key=rp["event"], by=by)
             records.decided(row, unit, "re-pinned", "", now, ledger, by=by)
-        text = (f"Re-pinned the departure's commit to {_names([sha[:7] for _, sha in sorted(moved.items())])} by "
+        text = (f"Re-pinned the departure's commit to {and_list([sha[:7] for _, sha in sorted(moved.items())])} by "
                 f"{by}: its ask for a `ship` follows the release candidate's pass there.")
         _on_issue(rec["issue"], f"{rp['event']}#repinned", "shipper.repin", text, now, ledger)
         notes.append(text)
+    for ask in posted:
+        notes.append(_repin_asked(ask, rp, forge, policy, ledger, now))
     for text in notes:
         _comment(board, issue, text, f"{issue}: the reply to {by}'s `repin`", res)
     ledger.set_mark(name, None)
@@ -4664,6 +4815,106 @@ def _pinned_on(issues: list[str], said: datetime, ledger: Ledger) -> tuple[list[
              and (p["issue"] in keys or keys & set(_issues_of(p, ledger).values()))
              and datetime.fromisoformat(p["at"]) <= said]
     return mine, waits
+
+
+def _posted_on(issues: list[str], rp: dict, ledger: Ledger) -> list[Row]:
+    """The departure's asks for a `ship` of pinned trains, posted, on one of `issues` or a train of theirs, that a
+    `repin` said at `rp` re-pins: open, or answered by that word, oldest first; never one of a departure that still
+    waits for its pass (`ASKING`), whose `repin` moves the trains not asked about yet (`_repin`)."""
+    keys, said = set(issues), datetime.fromisoformat(rp["at"])
+    waits = {rec["event"] for _, rec in _pending_marks(ledger)}  # a train asked about alone keeps its commit and its ask
+    return sorted((r for r in ledger.rows(kind="ask") if r.data.get("departure") and r.data.get("pin")
+                   and r.opened <= said and r.state != "unposted" and asks.raised_by(r) not in waits
+                   and (r.closed is None or rp["event"] in (r.data.get("reply"), r.data.get("reply_base")))
+                   and keys & ({x.removeprefix("board:") for x in r.refs} | set((r.data.get("issues") or {}).values()))),
+                  key=lambda r: (r.opened, r.id))
+
+
+def _repin_asked(ask: Row, rp: dict, forge, policy: PolicySet, ledger: Ledger, now: datetime) -> str:
+    """A `repin` of a departure's posted ask (`_posted_on`): the ask closes as moved, and its trains wait again as a
+    departure that waits for its release candidates' pass, at main as it is now (`ASKING`, `_waiting_asks`), on
+    their own issues, which list the new commit: its next pass asks for a `ship` there once they passed, or ends the
+    trains with nothing left. Returns the reply's line. Before STK-5251 a `repin` re-pinned only a word or a departure
+    that still waited for its pass, and on a posted ask said "Nothing to re-pin"."""
+    pins = dict(ask.data["pin"])
+    moved = {repo: newest(repo, ledger) for repo in pins if newest(repo, ledger) != pins[repo]}
+    if not moved:
+        return (f"Not re-pinned: the train's commit is main as it is now "
+                f"({and_list([sha[:7] for _, sha in sorted(pins.items())])}).")
+    pins.update(moved)
+    new = and_list([sha[:7] for _, sha in sorted(moved.items())])
+    if ask.closed is None:
+        asks.moot(ask, f"Re-pinned to {new} by {rp['by']}: this ask was about "
+                       f"{and_list([sha[:7] for _, sha in sorted(ask.data['pin'].items())])}.", now,
+                  f"{rp['event']}#moved", ledger)
+    trains = {u: k for u, k in (ask.data.get("issues") or {}).items()
+              if not ask.data.get("units") or u in ask.data["units"]}
+    rec = {"kind": "departure", "issue": control.at_issue(ledger) or ask.refs[0].removeprefix("board:"),
+           "event": f"{DEPARTURE}{now.isoformat()}", "at": now.isoformat(), "pins": pins, "named": list(ask.data.get("named")
+                                                                                             or []),
+           "repinned": {"by": rp["by"], "at": rp["at"]}, **({"issues": trains} if trains else {})}
+    for repo, sha in moved.items():
+        _repinned(trains, repo, sha, ledger)
+    for key in trains.values():                 # the trains are this record's now, so its end ends them
+        t = _ticket(key, ledger)
+        if t is not None and not t.get("closed"):
+            t["departure"] = rec["event"]
+            _keep(t, ledger)
+    needed = _needed(rec, forge, policy, ledger)
+    for _, want, _ in needed:
+        if minter.verdict_for(want, ledger) is None:
+            _mark(want, ledger, rec["event"], keep=True)
+    _ask_times(rec, [want for _, want, _ in needed], now, moved)
+    _asking(ASKING + rec["event"], rec, now, ledger)
+    row = records.row_of(rec, ledger, now)
+    for unit, _, _ in needed:
+        records.fact(row, unit, "repin", _train_issue(rec, ledger, unit), now, ledger, key=rp["event"], by=rp["by"])
+        records.decided(row, unit, "re-pinned", "", now, ledger, by=rp["by"])
+    text = f"Re-pinned the train's commit to {new} by {rp['by']}: its ask for a `ship` follows the release " + \
+        "candidate's pass there." if needed else f"Re-pinned the train's commit to {new} by {rp['by']}: its ask " \
+        "for a `ship` follows on the next pass."
+    _on_issue(rec["issue"], f"{rp['event']}#repinned", "shipper.repin", text, now, ledger)
+    return text
+
+
+def _reread(forge, policy: PolicySet, ledger: Ledger, now: datetime, post: Callable[[str, str, list], tuple],
+            res: Result) -> None:
+    """Each open departure ask for a `ship` of pinned trains, read again against main once a pass (STK-5251). A train
+    left with nothing that waits for a `ship` at its pins, once a revert took its change out (`_owing`), or one asked
+    for a `repin` (`_train_ask`), ends: the ask closes as moved, and its train issues end `nothing_left` with one line
+    saying why (`_end_tickets`); what only rides along (a class that ships alone) keeps no train. An ask whose reply is
+    `ship all` for trains whose `ship` cannot deploy their pin as their lists say any more (`_stuck`: main reverted a
+    change in it, or its deploy's inputs could not be read) closes, and the `repin` is asked in its place."""
+    for row in [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and r.data.get("departure")
+                and isinstance(r.data.get("pin"), dict) and r.data["pin"] and r.data.get("issues")
+                and not r.data.get("timeout") and not r.data.get("asked_by")]:
+        pins, units, base = row.data["pin"], row.data.get("units"), asks.raised_by(row)
+        trains = {u: k for u, k in row.data["issues"].items() if not units or u in units}
+        due = [r for r in _unit_due(pins, units, forge, policy, ledger) if r["waits"]] if units else \
+            waiting(policy, ledger, forge, pins)
+        undone = [(c, by) for repo, pin in sorted(pins.items()) for rid, by in sorted(_owing(repo, ledger, forge,
+                                                                                             pin)[1].items())
+                  if (c := ledger.get(rid)) is not None and c.data.get("reverted_by")]
+        if not due and (undone or row.data.get("recommended") == "repin"):
+            why = (f"{and_list([_head(c) for c, _ in undone])} left the train, reverted by "
+                   f"{and_list(sorted({by for _, by in undone}))} before either shipped, and nothing else in it waits "
+                   "for a `ship`." if undone else "Nothing waits for a `ship` at its commit any more.")
+            asks.moot(row, why, now, f"{row.data['event']}#reread", ledger)
+            _end_tickets({"issues": trains, "event": base, "kind": "departure"}, why, ledger)
+            continue
+        if not due or row.data.get("recommended") != EVERY:
+            continue
+        found = [t for t in (_ticket(k, ledger) for k in trains.values()) if t is not None and not t.get("closed")]
+        if not any(_stuck(t, policy, ledger, forge) for t in found):
+            continue
+        asks.moot(row, "Its `ship all` cannot deploy what its trains' lists say any more: a `repin` is asked in its "
+                       "place.", now, f"{row.data['event']}#reread", ledger)
+        got, why = _train_ask(trains, due, pins, f"{row.data['event']}#repin", policy, ledger, now, post,
+                              {"base": base, **({"units": list(units)} if units else {})}, forge)
+        if got is not None:
+            res.asked += 1
+        if why is not None:
+            res.failed.append(f"{row.refs[0].removeprefix('board:')}: the ask for a `repin`: {why}")
 
 
 def _repin_issues(rp: dict, ledger: Ledger) -> list[str]:
@@ -4710,7 +4961,7 @@ def _ask_again(word: dict, rp: dict, repo: str, pin: str, carried: list[Row], po
                         + (f", the {train['kind']} train ({_body([r['key'] for r in requests])})." if train else "."),
                    why=f"{rp['by']} said `repin`, so main as it is now is the pin of {repo}: "
                        f"{_count(len(carried), 'change')} merged and not deployed"
-                       + (", as the list above says" if train else f", from {_names(keys)}" if keys else "")
+                       + (", as the list above says" if train else f", from {and_list(keys)}" if keys else "")
                        + f". A `ship` said before the re-pin does not carry over. ({rule})",
                    options=options, recommended=EVERY,
                    if_no_answer=f"nothing is deployed to {repo}; the merged changes wait.",
@@ -4791,13 +5042,9 @@ def _save(name: str, word: dict, ledger: Ledger) -> None:
 
 
 def _merged_at(r: Row) -> datetime:
-    return r.closed or r.updated
-
-
-def _names(keys: list[str], last: str = "and") -> str:
-    if not keys:                    # nothing to name: `mand departure` with nothing waiting failed here (2026-11-16)
-        return ""
-    return keys[0] if len(keys) == 1 else f"{', '.join(keys[:-1])} {last} {keys[-1]}"
+    """When the change `r` merged: its merge's own time (core.engine `merged_at`), else when its row closed, else last
+    moved. A revert reopens the row and moves it, so a change reverted before STK-5251 reads as merged at its revert."""
+    return datetime.fromisoformat(r.data["merged_at"]) if r.data.get("merged_at") else r.closed or r.updated
 
 
 def _count(n: int, noun: str) -> str:

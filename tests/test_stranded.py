@@ -163,8 +163,8 @@ def test_a_team_file_that_names_neither_hold_closes_as_before(tmp_path):
     """Take a row out and it holds nothing: a team whose `holds` rows have no `run` and no `quiet` closes a request in
     the pass its last item closes."""
     pol = rules(tmp_path, "    - {when: [run_live], then: run, why: an agent's run on work that closes by its items is "
-                          "live}\n    - {when: [quiet_time], then: quiet, why: a sub-issue of it closed less than "
-                          "quiet_min ago}\n -> ")
+                          "live}\n    - {when: [quiet_time], then: quiet, why: 'a sub-issue of it closed, an ask on it "
+                          "was answered or its own change merged less than quiet_min ago'}\n -> ")
     assert [r["then"] for r in pol.landing_holds] == ["change", "pass", "more_lands", "sub_issue", "step", "ask",
                                                        "exit_check", "none"]
     board, forge, led = Moves(request("WX-7") + [started(19, "WX-1", "t-1")]), Forge(change(41, "WX-7", 10, 20)), \

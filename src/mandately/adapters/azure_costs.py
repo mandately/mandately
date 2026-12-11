@@ -102,24 +102,18 @@ def _streak(streak: object) -> dict | None:
 
 
 class AzureCostsSpend(Azure):
-    name = "azure_costs"
-    limits = False                              # no spending limit Mandately may set
-    period = "day"                              # a bill per UTC day: Cost Management's daily rows
+    name = kind = "azure_costs"
+    unit = "subscription"
+    no_limit = "an Azure subscription has no spending limit that stops it, and an Azure budget only alerts"
 
     def __init__(self, budgets: Mapping[str, str] | None = None, currency: str = "USD",
                  parts: Mapping[str, Mapping[str, str]] | None = None, streak: Mapping[str, float] | None = None,
                  transport: Transport | None = None, env: Mapping[str, str] | None = None,
                  clock: Callable[[], datetime] | None = None) -> None:
-        budgets = {} if budgets is None else budgets
-        if not isinstance(budgets, Mapping) or not all(isinstance(b, str) and b and isinstance(k, str)
-                                                       and GUID.match(k) for b, k in budgets.items()):
-            raise NotConnected("azure_costs: `budgets` maps each budget to the id of its Azure subscription, a GUID, "
-                               "like {azure: 00000000-0000-0000-0000-000000000000}")
-        if len({k.lower() for k in budgets.values()}) != len(budgets):
-            raise NotConnected("azure_costs: `budgets` names one subscription for two budgets. Give each budget a "
-                               "subscription of its own, so each bill counts once")
-        self.budgets, self.parts, self.streak = dict(budgets), _parts(parts), _streak(streak)
-        self._sign_in(currency, transport, env, clock)
+        env = self._source(budgets, env, clock, "the id of its Azure subscription, a GUID, like {azure: "
+                           "00000000-0000-0000-0000-000000000000}", GUID.match, str.lower)
+        self.parts, self.streak = _parts(parts), _streak(streak)
+        self._sign_in(currency, transport, env)
 
     # --- reading -------------------------------------------------------------------------------------------------
     def usage(self, since: datetime, until: datetime) -> list[Bill]:
@@ -147,7 +141,3 @@ class AzureCostsSpend(Azure):
                 out.append(Bill(key=key, since=lo, until=hi, cost=round(max(total, 0.0), 6), currency=self.currency,
                                 parts=parts))
         return sorted(out, key=lambda b: (b.since, b.key))
-
-    def set_limit(self, key: str, amount: float) -> float:
-        raise NotImplementedError("azure_costs: an Azure subscription has no spending limit that stops it, and an "
-                                  "Azure budget only alerts")

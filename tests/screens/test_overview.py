@@ -22,7 +22,7 @@ from screens.held import push
 from stack_page import (HISTORY_CONTROL, OWNER, SCHEMES, SPEND_CAPS, WIDTHS, _call, _Frames,  # noqa: F401 - fixtures
                         _history_pass, _listed, _say, _shots, _word, address, frame, made_weeks, menu, open_fold, repo,
                         scenario,
-                        scenario_files, server, ships)
+                        scenario_files, server, ships, snap)
 from test_signin import call, current, multica, sign_in  # noqa: F401 - fixtures
 
 PLACES = {"area:overview": ("Now", "Overview", 10, 20)}
@@ -171,14 +171,14 @@ def test_overview_shows_the_adoption_preview_read_only_and_says_once_adopted(ado
         assert fold.locator("button").all_inner_texts() == ["Read again"]   # no `adopt` here
         assert "null" not in fold.inner_text() and "undefined" not in fold.inner_text()
         assert page.evaluate("document.documentElement.scrollWidth") <= width
-        page.screenshot(path=str(tmp_path / f"adoption-{width}-{scheme}.png"), full_page=True)
+        snap(page, tmp_path / f"adoption-{width}-{scheme}.png", full_page=True)
 
         _adopted(adopting.ledger)                                    # adopted: it says so, and shows no preview
         page.reload()
         fold.locator("[data-adoption-standing]").wait_for()
         assert fold.locator("[data-adoption-standing]").inner_text().startswith("Adopted on 12 November 2026")
         assert fold.locator("[data-adoption-pass]").count() == 0
-        page.screenshot(path=str(tmp_path / f"adopted-{width}-{scheme}.png"), full_page=True)
+        snap(page, tmp_path / f"adopted-{width}-{scheme}.png", full_page=True)
         assert adopting.fake.posted == [] and page.errors == []
     finally:
         page.close()
@@ -227,14 +227,14 @@ def _overview_rules(d: dict) -> list[dict]:
 
 def test_every_finding_kind_has_its_line_and_one_action_on_overview():
     """Guard 5.6: every kind core.health finds has its line in core/lines.py `health_line` and the one action that
-    clears it in Overview's one table (cli/overview.py `ACTIONS`), and each action goes somewhere the page has."""
+    clears it in Overview's one table (core/overview_reads.py `ACTIONS`), and each action goes somewhere the page
+    has."""
     import inspect
-    from mandately.cli import overview
-    from mandately.core import health
-    assert set(overview.ACTIONS) == set(health.KINDS)
+    from mandately.core import health, overview_reads
+    assert set(overview_reads.ACTIONS) == set(health.KINDS)
     lines = inspect.getsource(core_lines)               # a kind health_line does not name falls through to isolation's
     assert [k for k in health.KINDS if f'"{k}"' not in lines and k != "isolation"] == []
-    for kind, (how, where, label) in overview.ACTIONS.items():     # never Grafana or Hatchet: a screen holds each row
+    for kind, (how, where, label) in overview_reads.ACTIONS.items():  # never Grafana or Hatchet: a screen holds each
         assert how in ("issue", "view", "job", "here", "word") and label, kind
         if how == "view":
             assert where.split("?", 1)[0] in menu(), (kind, where)     # a loop's own page: `job` (guard 5.6 `_lands`)
@@ -990,7 +990,7 @@ def test_go_to_keeps_what_is_typed_through_overviews_redraw_and_the_first_week_n
         assert missing.locator("code[data-command]").inner_text() == "mand wake install"      # as the other two draw it
         assert missing.get_by_role("button", name="Copy the fix").count() == 0                # Integrations copies it
         assert wide()
-        page.screenshot(path=str(tmp_path / f"first-run-{width}-{scheme}.png"), full_page=True)
+        snap(page, tmp_path / f"first-run-{width}-{scheme}.png", full_page=True)
         week.get_by_role("button", name="Open Integrations").click()
         page.wait_for_selector("[data-main][data-shown='area:integrations'] .studio h1")
         assert errors == []
@@ -1053,3 +1053,44 @@ def test_the_system_health_line_reads_the_finding_rows_heals_and_idle_minutes_an
             finally:
                 frames.page.close()
     assert wrong == {}, wrong
+
+
+# The lever words (11_ui_gaps.md rows 2.31, 2.33, 2.36 and 2.37), each said on the control issue through the page as
+# the owner, the watch's pass recording it, and the lever read back on Overview's Controls (cli/overview.py `levers`):
+# (the word, the control's key, what its value then says). In order: each lever set, then each put back. Moved from
+# tests/test_parity.py, which STK-5449 retired with its parity table: this case is the levers' own round trip.
+LEVER_TRIP = (("capacity Builder 2", "capacity:builder.md", r"^Set by ann@wexby\.test on \d+ \w+; its role file says \d+$"),
+              ("shift", "shift", r" first, by ann@wexby\.test on \d+ \w+$"),
+              ("autogo D", "autogo", r"^Class D as classes\.yml says, by ann@wexby\.test on \d+ \w+$"),
+              ("autoship D+C", "autoship", r"^Classes D and C as classes\.yml says, by ann@wexby\.test on \d+ \w+$"),
+              ("pause until 18:00", "work", r"^Paused until 18:00[^,]*, by ann@wexby\.test on \d+ \w+$"),
+              ("stop", "work", r"^Stopped, by ann@wexby\.test on \d+ \w+$"),
+              ("resume", "work", r"^On$"),
+              ("shift end", "shift", r"^None$"),
+              ("capacity Builder", "capacity:builder.md", r"^As its role file says$"),
+              ("autogo", "autogo", r"^As classes\.yml says$"),
+              ("autoship", "autoship", r"^As classes\.yml says$"))
+
+
+@pytest.mark.parametrize("scenario", ["Rules on"], indirect=True)
+def test_each_lever_word_said_on_the_control_issue_reads_back_on_overviews_controls(scenario):
+    """Each lever word, said on the control issue through the page (`/api/word`, as a
+    comment there says it) and recorded by the watch's pass as the word's own `control.<lever>` transition, reads back
+    on Overview's Controls as the value that word set and who said it; said again alone, each goes back to its file."""
+    from mandately.core import control
+    h = sign_in(scenario, "tok-ann")[0]
+    for text, key, value in LEVER_TRIP:
+        _word(scenario, h, text)
+        status, _, d = current(scenario, "/api/overview", headers=h)
+        assert status == 200, d
+        row = next(r for r in d["levers"]["rows"] if r["key"] == key)
+        assert re.search(value, row["value"]), (text, row["value"])
+        assert row["rule"]["file"] == "core/control.py" and row["rule"]["key"].startswith("control."), (text, row["rule"])
+    led = SQLiteLedger(scenario.ledger)
+    try:
+        said = [(t.rule, t.actor) for t in led.transitions(f"board:{HISTORY_CONTROL}") if t.rule.startswith("control.")]
+        lv = control.levers(HISTORY_CONTROL, led)
+    finally:
+        led.db.close()
+    assert len(said) >= len(LEVER_TRIP) and {a for _, a in said} == {"ann@wexby.test"}, said
+    assert (lv.mode, lv.shift, lv.autogo, lv.autoship, lv.capacity) == ("run", None, None, None, {}), "every lever back"

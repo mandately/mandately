@@ -6,10 +6,10 @@ The one reading of what a person's Inbox lists under "Blocked until you answer" 
 `found`, item for item): in its order, the runs that failed on the model's sign-in (the owner's), the ships that failed
 while their ask stands (for whoever holds `ship`), the asks open for them (but those that fold into such a ship, and a
 late wait's whose work closes on its own: `settles`), the releases they may give (`ready`, but those an open ask of
-theirs brings), their steps, the ask issues and strays assigned to them, host-session work nobody took (the owner's),
-and work whose `Waits on:` words name them; then each issue once, the rest left off by the rules the control plane's
-bucket() left them off by (`listed`, `off_needs`), and work whose wait is theirs from a day to come kept for that day
-(`later`, `dated`).
+theirs brings), their steps, the ask issues and strays assigned to them, host-session work nobody took (for whom its
+ask is, else the owner's), and work whose `Waits on:` words name them; then each issue once, the rest left off by the
+rules the control plane's bucket() left them off by (`listed`, `off_needs`), and work whose wait is theirs from a day to
+come kept for that day (`later`, `dated`).
 
 The pass ends with `keep`: on each open row (an ask, a step, a request or a build), `data.needs_you` is
 {person: [the kinds of their items on it]}, written only where it changed and dropped where nothing waits; a failed
@@ -84,7 +84,7 @@ def asked(policy: PolicySet, ledger: Ledger, person: str, skip: set[str]) -> tup
     on its own, which settles)."""
     now_, settles = [], []
     for row in _sorted(ledger.rows(kind="ask", open_only=True)):
-        if row.closed is not None or person not in (row.data.get("who") or []) or row.id in skip:
+        if row.closed is not None or person not in asks.whom(row.data) or row.id in skip:
             continue
         n = need("ask", row, _key(row.refs[0]) if row.refs else _key(row.id), id=row.id)
         late = not row.data.get("asked_by") and row.data.get("timeout")
@@ -195,12 +195,12 @@ def changing(policy: PolicySet, ledger: Ledger) -> set[str]:
 
 def hosts(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
     """Host-session work nobody took yet, or that a heal put back once the session that took it left it (`taken`,
-    PUT_BACK): the owner's, since a host session runs on the owner's machine."""
-    if person not in policy.owner:
-        return []
+    PUT_BACK): for whom its host session's ask is (core.asks `host_person`: the work's person where people.yml
+    `ask_to` names `filer`, STK-5344), else the owner's, as a host session ran on the owner's machine."""
     return [need("host", r, _key(r.id)) for r in _sorted(ledger.rows(kind="request", open_only=True))
             if r.closed is None and (r.data.get("route") or {}).get("kind") == "host"
-            and not taken(r.id, policy, ledger)]
+            and not taken(r.id, policy, ledger)
+            and person in ([h] if (h := asks.host_person(policy, _key(r.id), ledger)) else policy.owner)]
 
 
 def waits(policy: PolicySet, ledger: Ledger, person: str, today: str, skip: set[str]) -> list[dict]:
@@ -317,7 +317,7 @@ def listed(items: list[dict], policy: PolicySet, ledger: Ledger, person: str, no
     `asked`: `asked_children`, when the caller read it already. `later`: where an item left off for a wait of this
     person's that starts on a day to come goes, with that day and the wait's words (`coming`, `dated`)."""
     today = now.date().isoformat()
-    mine = [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and person in (r.data.get("who") or [])]
+    mine = [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and person in asks.whom(r.data)]
     own = {str(r.data["child"]).upper() for r in mine if r.data.get("child")} | \
         {_key(ref).upper() for r in mine for ref in r.refs}
     asked = {**{_key(ref).upper(): _key(ref) for r in mine for ref in r.refs},
@@ -375,7 +375,7 @@ def people(policy: PolicySet, ledger: Ledger, today: str) -> set[str]:
     wait names."""
     out = {*policy.holders(None), *policy.aliases.values()}
     for r in reads.peek(ledger, "ask", open_only=True):
-        out.update(r.data.get("who") or [])
+        out.update(asks.whom(r.data))
     for r in reads.peek(ledger, "step", open_only=True):
         out.add(steps.owner(policy, r) or "")
     for kind in ("request", "build"):

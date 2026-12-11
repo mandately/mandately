@@ -1,0 +1,17 @@
+{
+  "description": "Put the brief back after a compaction: the issue the branch names and your rules for it.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v mand >/dev/null 2>&1 || exit 0; mand brief",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

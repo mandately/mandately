@@ -7,6 +7,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useSearchParam } from "@/lib/search";
+import type { Figure } from "./groups";
 import { Hint } from "./parts";
 
 /** The group the address names (`?waits=`), null when it names none the page draws; and its setter (null: none). */
@@ -57,3 +58,22 @@ export function ColumnHeads({ lead, columns }: { lead: string; columns: readonly
 export function NoneHere({ children, ...rest }: { children: React.ReactNode } & { [k: `data-${string}`]: string | undefined }) {
   return <Hint className="border-0 border-b border-solid border-border px-card py-stack" {...rest}>{children}</Hint>;
 }
+
+/** The figure of the rows that wait on a person, its group's filter, in the line of numbers over the list. */
+export const personFigure = (n: number): Figure => ({ n, words: n === 1 ? "waits on a person" : "wait on a person", filter: "person",
+  tone: n ? "warn" : undefined, hooks: { "data-fig": "person" } });
+
+/** What an open row holds: why it waits, then its facts (Fact) beside it, under it on a phone. */
+export function Opened({ why, whyClass, children }: { why: React.ReactNode; whyClass?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-wrap gap-x-section gap-y-stack">
+      <div className={cn(whyClass, "grid min-w-0 grow basis-panel content-start gap-gap")}>{why}</div>
+      <dl className="m-0 grid min-w-0 grow basis-tile grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-card gap-y-inline text-small">{children}</dl>
+    </div>
+  );
+}
+
+/** One fact of an open row: its term, then its value. */
+export const Fact = ({ term, termClass = "text-muted", children }: { term: React.ReactNode; termClass?: string; children: React.ReactNode }) => (
+  <><dt className={termClass}>{term}</dt><dd className="m-0">{children}</dd></>
+);

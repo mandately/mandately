@@ -24,18 +24,19 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
 import shlex
 import subprocess
 import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO, Callable, Collection, Mapping, Protocol
+from typing import BinaryIO, Callable, Collection, Iterable, Mapping, Protocol
 
-from mandately.adapters.base import (GONE, RUNNING, STARTING, STOPPED, STOPPING, BoxLost, Machine, Machines, NotReady,
-                                     Ran, refuse)
+from mandately.adapters.base import (GONE, RUNNING, STARTING, STOPPED, STOPPING, BoxLost, Machine, Machines, NotAllowed,
+                                     NotReady, Ran, refuse)
 from mandately.adapters import needs
-from mandately.adapters.http import NotConnected
+from mandately.adapters.http import HttpError, NotConnected
 
 HOME = "mandately"              # the box's folder in root's home: the startup script, its output and its exit code
 WORK = f"{HOME}/work"           # where every script runs, and every path of `put` and `get` starts
@@ -47,6 +48,43 @@ HOSTS_ENV = "MANDATELY_BOX_HOSTS"   # where each box's host key is kept, when no
 PROBE = f"cat {HOME}/startup.exit 2>/dev/null || echo booting; tail -c 4000 {HOME}/startup.out 2>/dev/null"
 PUT_SECONDS = 600               # moving a commit's files to a box
 MARGIN = 30                     # what SSH may take beyond a script's own timeout
+
+
+# --- what the clouds' Machines share (hetzner.py, aws.py, azure.py, STK-5435) --------------------------------------
+def json_error(e: HttpError) -> tuple[str, str]:
+    """A cloud's error code and message from a failed answer in JSON, `{"error": {"code", "message"}}`: Azure's and
+    Hetzner's."""
+    try:
+        err = json.loads(e.body or b"{}").get("error") or {}
+    except (ValueError, AttributeError):
+        err = {}
+    return str(err.get("code") or ""), str(err.get("message") or "")
+
+
+def not_allowed(e: HttpError, code: str, said: str, cloud: str, what: str, refused: Collection[str]) -> None:
+    """NotAllowed, naming `what` the login may not touch, for an answer that says it may not: a code of `refused`, or
+    a 401 or 403. Else nothing, and the caller raises the answer."""
+    if code in refused or e.status in (401, 403):
+        raise NotAllowed(cloud, f"{what} ({code or e.status}: {said})") from e
+
+
+def first_free(cloud: str, what: str, make: Callable[..., str], tries: Iterable[tuple[str, tuple]],
+               error: Callable[[HttpError], tuple[str, str]], busy: Collection[str], refused: Collection[str],
+               none: str) -> str:
+    """What `make` gives for the first of `tries` (each a label and `make`'s arguments) the cloud has room for: an
+    answer whose code (`error` reads it) is in `busy` tries the next; one the login may not is NotAllowed
+    (`not_allowed`); any other raises. With no room in any, RuntimeError `none`, naming each it tried."""
+    tried = []
+    for label, args in tries:
+        try:
+            return make(*args)
+        except HttpError as e:
+            code, said = error(e)
+            if code not in busy:
+                not_allowed(e, code, said, cloud, what, refused)
+                raise
+            tried.append(label)
+    raise RuntimeError(f"{cloud}: {none}: {', '.join(tried)}")
 
 
 class Shell(Protocol):

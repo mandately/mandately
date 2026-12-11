@@ -4,17 +4,12 @@
 // pattern (Change its text), each opened as a pull request of the skill's files; its own Push to the board (STK-4501),
 // what `mand skills push` does for that one skill; New skill; the board's own skills; and the default pack's, read-only.
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Confirm } from "@/kit/confirm";
 import { Button } from "@/kit/controls";
-import { toasts } from "@/kit/overlays";
 import { Who } from "@/kit/people";
-import { Badge, Card, Chip, Hint, Label, Row, RuleRef, Said, Status, Table } from "@/kit/parts";
+import { Badge, Card, Chip, Hint, Label, Row, RuleRef, Said, Table } from "@/kit/parts";
 import type { Opened } from "@/kit/pull-request";
-import { api } from "@/lib/api";
-import { useRights } from "@/lib/rights";
-import { pluralOf, andList, clockOf, slug } from "@/lib/words";
-import { AgSetting, Naming, NewFile, OpenedLine, SkillText, Top, type AgentsRead, type Skill, type UiOf } from "./parts";
+import { andList, pluralOf, slug } from "@/lib/words";
+import { AgSetting, BoardPush, Naming, NewFile, OpenedLine, SkillText, Top, type AgentsRead, type Skill, type UiOf } from "./parts";
 
 const COLS = "roomy:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_minmax(0,auto)]";
 
@@ -48,44 +43,13 @@ function versionLine(s: Skill): string {
 const skillWaits = (s: Skill) => !s.on_board || (s.board !== undefined && s.board !== null && s.board !== s.version)
   || (!!s.board_holders && [...s.board_holders].sort().join() !== [...s.holders].sort().join());
 
-/** Push to the board on one skill (STK-4501): what mand skills push does for that skill, behind the kit's confirm. POST
- *  /api/skills/push sends it through the watch's board connection, and the ledger keeps the push as yours. */
+/** Push to the board on one skill (STK-4501): what it sends of this skill. */
 function SkillPush({ s }: { s: Skill }) {
-  const client = useQueryClient();
-  const rights = useRights();
-  const [asking, setAsking] = React.useState(false);
-  const [done, setDone] = React.useState<{ at: string; said: string[] } | null>(null);
-  const push = useMutation({
-    mutationFn: () => api<{ said?: string[]; at?: string }>("/api/skills/push", { skill: s.name }),
-    meta: { inPlace: true },
-    onSuccess: (r) => {
-      const at = clockOf(r.at || new Date().toISOString());
-      setAsking(false);
-      setDone({ at, said: r.said || [] });
-      toasts.add({ title: `You pushed ${s.name} to the board at ${at}.` });
-      void client.invalidateQueries({ queryKey: ["/api/agents"] });           // the board as the push left it
-    },
-    onError: () => setAsking(false),
-  });
   const gives = s.holders.length ? `gives it to ${andList(s.holders)}` : "gives it to no agent, as no agent's file names it";
   const sends = !s.on_board ? `Mandately makes it on your board from ${s.path} on main, and ${gives}`
     : s.board && s.board !== s.version ? `It sends version ${s.version} from ${s.path} on main, and ${gives}`
     : `It sends what differs from ${s.path} on main, and ${gives}`;
-  return (
-    <div className="word ag-push grid min-w-0 justify-items-start gap-inline roomy:justify-items-end" data-skill-push={s.name}>
-      <Confirm label="Push to the board" tone={skillWaits(s) ? "primary" : "quiet"} title={`Push ${s.name} to the board`}
-        question={`Push ${s.name} to the board? ${sends}. Mandately records the push as yours.`} yes="Push to the board"
-        busy={push.isPending} disabled={rights.starts().disabled} open={asking} buttonHooks={{ "data-starts-change": "" }}
-        onOpenChange={(o) => { setAsking(o); if (o) push.reset(); }} onYes={() => push.mutate()} />
-      {done ? (
-        <div className="ag-pushed-now grid gap-inline" role="status" data-skill-pushed-now={s.name}>
-          <p className="posted m-0 text-small text-accent">{`You pushed ${s.name} to the board at ${done.at}.`}</p>
-          {done.said.map((line, i) => <Hint key={i}>{line}</Hint>)}
-        </div>
-      ) : null}
-      {push.isError ? <Status tone="bad" data-skill-push-refused="">{push.error.message}</Status> : null}
-    </div>
-  );
+  return <BoardPush kind="skill" name={s.name} sends={sends} waits={skillWaits(s)} className="roomy:justify-items-end" />;
 }
 
 /** One skill: its name and what it is for, its folder, who holds it (or held by nobody), the version the board holds

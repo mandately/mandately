@@ -77,10 +77,10 @@ footer.foot { border-top: 1px solid var(--line); font-size: var(--type-small-siz
   color: var(--ink); white-space: nowrap; }
 .checks .from code { font: 400 var(--type-code-size)/1.5 var(--mono); color: var(--muted); white-space: nowrap; }
 .checks td code { font: 400 var(--type-code-size)/1.5 var(--mono); }
-.src a, .checks td a { color: var(--pine); }
-.src a:hover, .src a:focus-visible, .checks td a:hover, .checks td a:focus-visible { color: var(--pine-hover); }
-.btn.primary.off, .btn.primary.off:hover { background: var(--role-disabled); border-color: var(--line);
-  color: var(--role-disabled-text); cursor: default; }
+.src a, .checks td a, #report .sub a { color: var(--pine); }
+.src a:hover, .src a:focus-visible, .checks td a:hover, .checks td a:focus-visible, #report .sub a:hover,
+#report .sub a:focus-visible { color: var(--pine-hover); }
+.checks .from a code { color: inherit; }
 
 /* Legal (STK-4821, the canvas's WebLegal board): the five texts in one list, Privacy and Terms marked not published
    yet with what publishes them and no link; the licence by part and in plain words, the trademarks, the imprint. On a
@@ -186,6 +186,18 @@ footer.foot { border-top: 1px solid var(--line); font-size: var(--type-small-siz
 .steps .cmd .eyebrow { color: var(--band-muted); }
 .steps .cmd code { line-height: 1.4; overflow-wrap: anywhere; }
 .steps .cmd p code { font-size: inherit; }
+/* The install line (STK-5342): the command to copy, selected whole on a click with no script, and where the source
+   and the package are, in the hero and again in the closing band. */
+.install { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.install code { font: 500 var(--type-code-size)/1.4 var(--mono); background: var(--band); color: var(--band-ink);
+  border: 1px solid var(--band-line); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3);
+  user-select: all; }
+.install .where { display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--type-small-size); }
+.install a, .bigfact a, .faq a { color: var(--pine); }
+.install a:hover, .install a:focus-visible, .bigfact a:hover, .bigfact a:focus-visible, .faq a:hover,
+.faq a:focus-visible { color: var(--pine-hover); }
+.band.pine .install a, .band.pine .install a:hover { color: var(--close-ink); }
+.band.pine .install a:focus-visible { outline-color: var(--close-ink); }
 
 @media (max-width: 760px) {
   .shots { grid-template-columns: minmax(0, 1fr); }

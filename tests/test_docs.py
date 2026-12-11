@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -352,6 +351,7 @@ KEPT = {
     "the Mandately account": "the board account the install guide makes, by that name",
     "YAML reads": "the format's own rule for how a value reads, where a rules file must quote one",
     "compose plugin": "Docker's name for it",
+    "Claude Code plugin": "Claude Code's name for it, as the plugin's README says (STK-2883)",
     "volume or config": "Docker Compose's kinds of object",
     "process space": "a container's, as Docker says it",
     "server type": "Hetzner's word", "instance type": "EC2's word", "billing manager": "GitHub's role",
@@ -388,15 +388,18 @@ def test_the_glossary_words_are_used():
     assert kept == set(KEPT), set(KEPT) - kept                  # a phrase no page keeps any more leaves the list
 
 
+# Each page in the light scheme only (STK-5449): what this case holds (no request elsewhere, no error, no sideways
+# scroll, the fonts, one title, the code and Copy, the menus by width) reads the same in both, and in its record the
+# dark scheme caught nothing the light one did not (the one failure that named a dark case, the catalog's at 400 px on
+# mandately#31, failed in light alike). A figure's dark frame is held by the figure tests below.
 @pytest.mark.parametrize("js", [True, False], ids=["js", "no-js"])
 @pytest.mark.parametrize("width", [1280, 400])
-@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("name", PAGES)
-def test_the_page(browser, serve, name, scheme, width, js):
-    base = serve(DOCS)
+def test_the_page(browser, serve, name, width, js):
+    base, scheme = serve(DOCS), "light"
     path = "/" if name == "index" else f"/{name}"
     page, ctx, asked, bad, errors = visit(browser, base + path, scheme, width, js=js)
-    if js and os.environ.get("DOCS_SHOTS"):    # each page's frame, for an item's look and the parity table
+    if js and os.environ.get("DOCS_SHOTS"):    # each page's frame, for an item's look
         page.screenshot(path=str(Path(os.environ["DOCS_SHOTS"]) / f"{name.replace('/', '-')}-{width}-{scheme}.png"),
                         full_page=True)
     assert [u for u in asked if not u.startswith(base)] == []           # nothing from elsewhere, copy.js included
@@ -1078,7 +1081,7 @@ def test_each_workspace_management_page_names_its_rule_in_its_opening():
 
 
 def test_the_layers_are_said_as_the_app_says_them():
-    """Settings and where a value comes from names each layer as cli/page.py does (`TEAM`, `COMPANY`, `PACK`,
+    """Settings and where a value comes from names each layer as core/origins.py does (`TEAM`, `COMPANY`, `PACK`,
     `OWN_DEFAULT`, UI30), in the order the app lists them, so the page and every setting's layer line read alike."""
     from mandately.cli import page
     text = (DOCS / "workspace-management" / "settings-and-where-a-value-comes-from.md").read_text()
@@ -1185,7 +1188,7 @@ REFERENCE_READS = {
     "mand-commands": ("`cli/__init__.py` `VERBS`", "`cli/admin.py` `VERB_SCREENS`"),
     "words-and-levers": ("`core/commands.py`", "`core/control.py`", "`cli/admin.py` `WORD_CONTROLS`", "`people.yml`",
                          "`lifecycle.yml` `words`"),
-    "health-findings": ("`core/health.py` `KINDS`", "`core/lines.py` `health_line`", "`cli/overview.py` `ACTIONS`"),
+    "health-findings": ("`core/health.py` `KINDS`", "`core/lines.py` `health_line`", "`core/overview_reads.py` `ACTIONS`"),
     "ledger-kinds": ("`core/ledger.py` `KINDS`", "`lifecycle.yml`"),
     "report-measures": ("`core/metrics.py` `MEASURES`",),
     "glossary": ("`copy/glossary.md`",),
@@ -1660,598 +1663,27 @@ def test_the_shift_page_shows_the_lines_the_shift_posts(rules):
     assert len(lines) == 2 and shown == lines
 
 
-# The parity table (STK-4810; STK-3670 design calls 4 and 5; the charter's rule for outcome 4, 15_app_docs_site_project.md):
-# every page of the docs at mandately main PARITY_BASE (47 pages, the plan's list) and each of its `##` headings (304),
-# at its new home. A row is (the old heading, its home, and, only where the heading reads differently there, its words
-# now); a home is `/page#anchor`, or `/page` for a heading that became a page's title. Where a heading is on two pages
-# (a split leaves the settings on the rules page, a landing's card names it), the home is the page the old address
-# redirects to when it still holds the words there (not a "This part is on its own page now" line), else the page whose
-# title it is, else the page of its level; a page that keeps a heading twice (lifecycle's Changes) takes the `##` one.
-# The 13 headings no page says the same way were read by hand, the old section against the new one: the words table
-# renamed them (release to version, the page to the app, a count typed to none, STK-4799) or a split joined two. Read
-# from git by the base's list (`-k parity`); nothing retires here, outcome 6 (STK-3672) reads this table before it
-# removes an address.
-PARITY_BASE = "e075f219d4a767b9a08570af9f46d07e85fa6061"
-PARITY = {
-    "/404": [
-    ],
-    "/admin": [
-        ("Open the page", "/workspace-management/the-app#open-the-app", "Open the app"),
-        ("From your machine, pointed at your stack", "/workspace-management/the-app#from-your-machine-pointed-at-your-stack"),
-        ("On your stack", "/workspace-management/the-app#on-your-stack"),
-        ("The app", "/workspace-management/the-app"),
-        ("The flows", "/workspace-management/the-app#the-flows"),
-        ("Company, roles and zones", "/workspace-management/the-app#company-roles-and-zones"),
-        ("The draft", "/workspace-management/the-app#a-change-and-where-it-goes", "A change, and where it goes"),
-        ("What it does and does not do", "/workspace-management/the-app#what-it-does-and-does-not-do"),
-    ],
-    "/agents": [
-        ("Three layers", "/agents-and-automation/agents-as-files#three-layers"),
-        ("Add Mandately's tools to Multica", "/agents-and-automation/mandatelys-tools#add-mandately-s-tools-to-multica"),
-        ("The 11 tools", "/agents-and-automation/mandatelys-tools#the-tools", "The tools"),
-        ("Skills and docs come in through one door", "/agents-and-automation/skills#skills-and-docs-come-in-through-one-door"),
-        ("How an ask closes", "/intake/asks#how-an-ask-closes"),
-        ("When a person speaks on an issue", "/agents-and-automation/the-wake-hook-and-the-brief#when-a-person-speaks-on-an-issue"),
-        ("The Planner's draft", "/intake/write-a-request#the-planner-s-draft"),
-        ("New work, filed with its consent", "/intake/write-a-request#new-work-an-agent-files", "New work an agent files"),
-        ("How a plan becomes work", "/planning/plans-and-items#the-plan-and-its-items", "The plan and its items"),
-        ("The runner takes jobs within your rules", "/work-and-ships/builders-and-the-runner#the-runner-takes-jobs-within-your-rules"),
-        ("Your agents' definitions", "/agents-and-automation/agents-as-files#your-agents-definitions"),
-        ("Your team's skills", "/agents-and-automation/skills#your-team-s-skills"),
-        ("Sessions people start by hand", "/agents-and-automation/the-wake-hook-and-the-brief#sessions-people-start-by-hand"),
-    ],
-    "/checks": [
-        ("Every item serves the outcome", "/planning/three-checks#every-item-serves-the-outcome"),
-        ("Every outcome item has a live path", "/planning/three-checks#every-outcome-item-has-a-live-path"),
-        ("Building waits only on building", "/planning/three-checks#building-waits-only-on-building"),
-        ("What you see when one fails", "/planning/three-checks#what-you-see-when-one-fails"),
-        ("Read more", "/planning/three-checks#read-more"),
-    ],
-    "/concepts/ask": [
-        ("When Mandately asks", "/intake/asks#when-mandately-asks"),
-        ("Its shape", "/intake/asks#its-shape"),
-        ("Other asks", "/intake/asks#other-asks"),
-        ("How an ask closes", "/intake/asks#how-an-ask-closes"),
-        ("Your board's Inbox", "/intake/asks#your-board-s-inbox"),
-        ("Fewer asks over time", "/intake/asks#fewer-asks-over-time"),
-        ("Read more", "/intake/asks#read-more"),
-    ],
-    "/concepts/consent": [
-        ("Where it is written", "/intake/consent#where-it-is-written"),
-        ("Widen it with a reply", "/intake/consent#widen-it-with-a-reply"),
-        ("The lines", "/intake/consent#the-lines"),
-        ("Consent at release", "/intake/consent#consent-at-release"),
-        ("What checks it", "/intake/consent#what-checks-it"),
-        ("Read more", "/intake/consent#read-more"),
-    ],
-    "/concepts/constitution": [
-        ("In Mandately today", "/reference/glossary#in-mandately-today"),
-        ("Who may change it", "/reference/glossary#who-may-change-it"),
-        ("Read more", "/reference/glossary#read-more-3"),
-    ],
-    "/concepts/impact-class": [
-        ("The 5 classes", "/intake/impact-classes#the-5-classes"),
-        ("How work gets its class", "/intake/impact-classes#how-work-gets-its-class"),
-        ("What it changes", "/intake/impact-classes#what-it-changes"),
-        ("Read more", "/intake/impact-classes#read-more"),
-    ],
-    "/concepts/": [
-        ("How they fit together", "/reference/glossary#how-they-fit-together"),
-    ],
-    "/concepts/ledger": [
-        ("What it holds", "/reference/glossary#what-it-holds"),
-        ("Where it lives", "/reference/glossary#where-it-lives-2"),
-        ("What reads it", "/reference/glossary#what-reads-it"),
-        ("What it does not prove", "/reference/glossary#what-it-does-not-prove"),
-        ("Read more", "/reference/glossary#read-more-2"),
-    ],
-    "/concepts/mandate": [
-        ("Where it lives", "/reference/glossary#where-it-lives"),
-        ("What it decides", "/reference/glossary#what-it-decides"),
-        ("The watch week and rules on", "/reference/glossary#the-watch-week-and-rules-on"),
-        ("Read more", "/reference/glossary#read-more"),
-    ],
-    "/concepts/pack": [
-        ("The default pack", "/reference/glossary#the-default-pack"),
-        ("How a pack becomes your rules", "/reference/glossary#how-a-pack-becomes-your-rules"),
-        ("Read more", "/reference/glossary#read-more-4"),
-    ],
-    "/concepts/person-runner": [
-        ("Where steps come from", "/work-and-ships/steps-for-a-person#where-steps-come-from"),
-        ("How a person works through them", "/work-and-ships/steps-for-a-person#how-a-person-works-through-them"),
-        ("Why it refuses an edited step", "/work-and-ships/steps-for-a-person#why-it-refuses-an-edited-step-or-a-broken-command", "Why it refuses an edited step, or a broken command"),
-        ("Read more", "/work-and-ships/steps-for-a-person#read-more"),
-    ],
-    "/concepts/runner": [
-        ("What it does today", "/work-and-ships/builders-and-the-runner#the-runner-takes-jobs-within-your-rules", "The runner takes jobs within your rules"),
-        ("Your keys stay with the runner", "/work-and-ships/builders-and-the-runner#your-keys-stay-with-the-runner"),
-        ("Work from agents that may not push", "/work-and-ships/landing#work-from-agents-that-may-not-push"),
-        ("Run it", "/work-and-ships/builders-and-the-runner#run-it"),
-        ("Agents the board starts", "/work-and-ships/builders-and-the-runner#agents-the-board-starts"),
-        ("Read more", "/work-and-ships/builders-and-the-runner#read-more"),
-    ],
-    "/": [
-        ("Start here", "/#four-ways-in", "Four ways in"),
-        ("The words we use", "/reference/glossary#the-words", "The words"),
-        ("How work runs", "/getting-started/what-mandately-is#how-work-runs"),
-        ("The commands", "/#the-commands"),
-        ("Your rules", "/#your-rules"),
-        ("The source", "/#the-source"),
-    ],
-    "/install": [
-        ("Pick your path", "/getting-started/what-mandately-is#pick-your-path"),
-        ("Start from nothing", "/getting-started/start-from-nothing"),
-        ("Before you start", "/getting-started/on-a-multica-you-run#before-you-start"),
-        ("Set up", "/getting-started/on-a-multica-you-run#set-up"),
-        ("Check the setup", "/getting-started/on-a-multica-you-run#check-the-setup"),
-        ("Pick a pack", "/getting-started/on-a-multica-you-run#pick-a-pack"),
-        ("Guides for your agents", "/getting-started/your-teams-machines#guides-for-your-agents"),
-        ("Keep the watch running", "/getting-started/turn-your-rules-on#keep-the-watch-running"),
-        ("Your team's machines", "/getting-started/your-teams-machines"),
-        ("What the commands take", "/reference/mand-commands#what-the-commands-take"),
-        ("What a report shows", "/getting-started/your-first-week#what-a-report-shows"),
-        ("Run it on a server", "/getting-started/turn-your-rules-on#run-it-on-a-server"),
-        ("Where things live", "/workspace-management/security#where-things-live"),
-        ("Change a rule", "/workspace-management/how-rules-work#change-a-rule"),
-        ("Try it first", "/getting-started/your-first-week#try-it-first"),
-        ("If Mandately says", "/getting-started/start-from-nothing#if-mandately-says"),
-        ("Update", "/workspace-management/upgrades#install-the-new-version", "Install the new version"),
-        ("Remove it", "/getting-started/remove-it"),
-    ],
-    "/interoperate": [
-        ("The ledger in Microsoft's format", "/integrations/other-tools-formats#the-ledger-in-microsoft-s-format"),
-        ("A tool call that waits for a person", "/integrations/other-tools-formats#a-tool-call-that-waits-for-a-person"),
-    ],
-    "/ledger": [
-        ("Spend, incidents and keys", "/reference/ledger-kinds#spend-incidents-and-keys"),
-        ("Rows of one kind", "/reference/ledger-kinds#rows-of-one-kind"),
-        ("A red main", "/reference/ledger-kinds#a-red-main"),
-        ("Findings", "/reference/ledger-kinds#findings"),
-        ("Paid steps", "/reference/ledger-kinds#paid-steps"),
-        ("The Steward's canary", "/reference/ledger-kinds#the-steward-s-canary"),
-        ("Seats", "/reference/ledger-kinds#seats"),
-        ("Adoption", "/reference/ledger-kinds#adoption"),
-        ("Reruns", "/reference/ledger-kinds#reruns"),
-        ("Rule proposals", "/reference/ledger-kinds#rule-proposals"),
-        ("Training records", "/workspace-management/training-records"),
-        ("People's time", "/reference/ledger-kinds#people-s-time"),
-        ("One issue's trail", "/reference/ledger-kinds#one-issue-s-trail"),
-        ("The read tables", "/reference/ledger-kinds#the-read-tables"),
-        ("What each pass keeps", "/reference/ledger-kinds#what-each-pass-keeps"),
-        ("Retention", "/workspace-management/retention"),
-        ("Export", "/workspace-management/keep-export-and-verify#export"),
-        ("Verify", "/workspace-management/keep-export-and-verify#verify"),
-        ("Replay", "/workspace-management/keep-export-and-verify#replay"),
-        ("What it covers", "/workspace-management/keep-export-and-verify#what-it-covers"),
-    ],
-    "/playbooks": [
-        ("What a playbook fixes", "/planning/playbooks#what-a-playbook-fixes"),
-        ("The 5 playbooks", "/planning/playbooks#the-5-playbooks"),
-        ("Kinds of work", "/planning/playbooks#kinds-of-work"),
-        ("What Mandately does with them today", "/planning/playbooks#what-mandately-does-with-them-today"),
-        ("Change a playbook", "/planning/playbooks#change-a-playbook"),
-        ("Read more", "/planning/playbooks#read-more"),
-    ],
-    "/reports": [
-        ("Where the numbers come from", "/insights/read-your-weekly-report#where-the-numbers-come-from"),
-        ("The numbers", "/reference/report-measures#the-numbers"),
-        ("Flow", "/insights/how-reports-are-derived#flow"),
-        ("Delivery", "/insights/how-reports-are-derived#delivery"),
-        ("What the rules said", "/insights/how-reports-are-derived#what-the-rules-said"),
-        ("Training records", "/insights/how-reports-are-derived#training-records"),
-        ("Changes that came back", "/insights/how-reports-are-derived#changes-that-came-back"),
-        ("Learning", "/insights/how-reports-are-derived#learning"),
-        ("Scripts and agents", "/insights/how-reports-are-derived#scripts-and-agents"),
-        ("One slice of the work", "/insights/how-reports-are-derived#one-slice-of-the-work"),
-        ("By playbook phase", "/insights/how-reports-are-derived#by-playbook-phase"),
-        ("By project stage", "/insights/how-reports-are-derived#by-project-stage"),
-        ("By agent", "/insights/how-reports-are-derived#by-agent"),
-        ("By the outcome layer's rules", "/insights/how-reports-are-derived#by-the-outcome-layer-s-rules"),
-        ("Read more", "/insights/how-reports-are-derived#read-more"),
-    ],
-    "/research": [
-        ("The measures", "/reference/research#the-measures"),
-        ("How decisions are delegated", "/reference/research#how-decisions-are-delegated"),
-        ("What the design was read against", "/reference/research#what-the-design-was-read-against"),
-        ("Other tools' formats", "/reference/research#other-tools-formats"),
-    ],
-    "/roles/builder": [
-        ("The default", "/agents-and-automation/roles/builder#the-default"),
-        ("What it may do", "/agents-and-automation/roles/builder#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/builder#change-it"),
-    ],
-    "/roles/chief-of-staff": [
-        ("The default", "/agents-and-automation/roles/chief-of-staff#the-default"),
-        ("What it may do", "/agents-and-automation/roles/chief-of-staff#what-it-may-do"),
-        ("What intake checks", "/agents-and-automation/roles/chief-of-staff#what-intake-checks"),
-        ("Change it", "/agents-and-automation/roles/chief-of-staff#change-it"),
-    ],
-    "/roles/conductor": [
-        ("The default", "/agents-and-automation/roles/conductor#the-default"),
-        ("What it may do", "/agents-and-automation/roles/conductor#what-it-may-do"),
-        ("When it reviews first", "/agents-and-automation/roles/conductor#when-it-reviews-first"),
-        ("Who gives the work to agents", "/agents-and-automation/roles/conductor#who-gives-the-work-to-agents"),
-        ("Change it", "/agents-and-automation/roles/conductor#change-it"),
-    ],
-    "/roles/doctor": [
-        ("The default", "/agents-and-automation/roles/doctor#the-default"),
-        ("What starts its work", "/agents-and-automation/roles/doctor#what-starts-its-work"),
-        ("How it sorts a finding", "/agents-and-automation/roles/doctor#how-it-sorts-a-finding"),
-        ("What it may do", "/agents-and-automation/roles/doctor#what-it-may-do"),
-        ("Name your doctor", "/agents-and-automation/roles/doctor#name-your-doctor"),
-    ],
-    "/roles/": [
-        ("The default roles", "/agents-and-automation/roles/#the-default-roles"),
-        ("A role's file", "/agents-and-automation/roles/#a-role-s-file"),
-        ("What a role may do", "/agents-and-automation/roles/#what-a-role-may-do"),
-        ("What every register keeps", "/agents-and-automation/roles/#what-every-register-keeps"),
-        ("Capacity", "/agents-and-automation/roles/#capacity"),
-        ("Change a role", "/agents-and-automation/roles/#change-a-role"),
-    ],
-    "/roles/integrator": [
-        ("The default", "/agents-and-automation/roles/integrator#the-default"),
-        ("What is code, and what the agent does", "/work-and-ships/landing#what-is-code-and-what-the-agent-does"),
-        ("A required check that is red", "/work-and-ships/landing#a-required-check-that-is-red"),
-        ("When main is red", "/work-and-ships/landing#when-main-is-red"),
-        ("Changes that land together", "/work-and-ships/landing#changes-that-land-together"),
-        ("Work from agents that may not push", "/work-and-ships/landing#work-from-agents-that-may-not-push"),
-        ("What it may do", "/agents-and-automation/roles/integrator#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/integrator#change-it"),
-    ],
-    "/roles/merge-check": [
-        ("The default", "/agents-and-automation/roles/merge-check#the-default"),
-        ("Which issue a change is for", "/agents-and-automation/roles/merge-check#which-issue-a-change-is-for"),
-        ("A class that merges on `review`", "/agents-and-automation/roles/merge-check#a-class-that-merges-on-review", "A class that merges on review"),
-        ("A person's own session", "/agents-and-automation/roles/merge-check#a-person-s-own-session"),
-        ("What stands when a change is brought up to date", "/agents-and-automation/roles/merge-check#what-stands-when-a-change-is-brought-up-to-date"),
-        ("What a change is judged on", "/agents-and-automation/roles/merge-check#what-a-change-is-judged-on"),
-        ("The Steward", "/agents-and-automation/roles/merge-check#the-steward"),
-        ("What else holds a change", "/agents-and-automation/roles/merge-check#what-else-holds-a-change"),
-        ("Where it asks", "/agents-and-automation/roles/merge-check#where-it-asks"),
-        ("Who posts it", "/agents-and-automation/roles/merge-check#who-posts-it"),
-        ("What it may do", "/agents-and-automation/roles/merge-check#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/merge-check#change-it"),
-    ],
-    "/roles/minter": [
-        ("The default", "/agents-and-automation/roles/minter#the-default"),
-        ("What it does", "/work-and-ships/test-boxes#how-a-box-check-runs", "How a box check runs"),
-        ("A person's own box", "/work-and-ships/test-boxes#a-person-s-own-box"),
-        ("A team's Mac", "/work-and-ships/test-boxes#a-team-s-mac"),
-        ("What it may do", "/agents-and-automation/roles/minter#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/minter#change-it"),
-    ],
-    "/roles/ops": [
-        ("The default", "/agents-and-automation/roles/ops#the-default"),
-        ("What starts its work", "/agents-and-automation/roles/doctor#what-starts-its-work"),
-        ("What it may do", "/agents-and-automation/roles/ops#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/ops#change-it"),
-    ],
-    "/roles/planner": [
-        ("The default", "/agents-and-automation/roles/planner#the-default"),
-        ("What it may do", "/agents-and-automation/roles/planner#what-it-may-do"),
-        ("How it plans", "/agents-and-automation/roles/planner#how-it-plans"),
-        ("Change it", "/agents-and-automation/roles/planner#change-it"),
-    ],
-    "/roles/reviewer": [
-        ("The default", "/agents-and-automation/roles/reviewer#the-default"),
-        ("How it reviews", "/agents-and-automation/roles/reviewer#how-it-reviews"),
-        ("What it may do", "/agents-and-automation/roles/reviewer#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/reviewer#change-it"),
-    ],
-    "/roles/shipper": [
-        ("The default", "/agents-and-automation/roles/shipper#the-default"),
-        ("What is code", "/work-and-ships/ships-and-the-daily-departure#how-a-ship-runs", "How a ship runs"),
-        ("The daily ask", "/work-and-ships/ships-and-the-daily-departure#the-daily-ask"),
-        ("When a deploy goes wrong", "/work-and-ships/roll-back-or-forward#when-a-deploy-goes-wrong"),
-        ("What it may do", "/agents-and-automation/roles/shipper#what-it-may-do"),
-        ("Change it", "/agents-and-automation/roles/shipper#change-it"),
-    ],
-    "/rules/classes": [
-        ("The default", "/reference/rules/classes#the-default"),
-        ("Settings", "/reference/rules/classes#settings"),
-        ("Merge after the Reviewer's check", "/reference/rules/classes#merge-after-the-reviewer-s-check"),
-        ("Ship on a person's word", "/reference/rules/classes#ship-on-a-person-s-word"),
-        ("Classes of work", "/reference/rules/classes#classes-of-work"),
-        ("Change it", "/reference/rules/classes#change-it"),
-        ("Proposed changes", "/reference/rules/classes#proposed-changes"),
-    ],
-    "/rules/connections": [
-        ("An example", "/reference/rules/connections#an-example"),
-        ("The board", "/reference/rules/connections#the-board"),
-        ("Git", "/reference/rules/connections#git"),
-        ("Alerts", "/reference/rules/connections#alerts"),
-        ("Test boxes", "/reference/rules/connections#test-boxes"),
-        ("Tokens", "/reference/rules/connections#tokens"),
-        ("Spend", "/reference/rules/connections#spend"),
-        ("Notices", "/reference/rules/connections#notices"),
-    ],
-    "/rules/heals": [
-        ("What Mandately finds about itself", "/reference/rules/heals#what-mandately-finds-about-itself"),
-        ("What happens to a finding", "/reference/rules/heals#what-happens-to-a-finding"),
-        ("The doctor sorts it", "/reference/rules/heals#the-doctor-sorts-it"),
-        ("The daily digest", "/reference/rules/heals#the-daily-digest"),
-        ("Settings", "/reference/rules/heals#settings"),
-    ],
-    "/rules/": [
-        ("The files", "/workspace-management/how-rules-work#the-files"),
-        ("Change a rule", "/workspace-management/how-rules-work#change-a-rule"),
-        ("How a file is checked", "/workspace-management/how-rules-work#how-a-file-is-checked"),
-        ("What a rule decides", "/workspace-management/how-rules-work#what-a-rule-decides"),
-        ("The words people use", "/reference/words-and-levers#the-words-people-use"),
-        ("Starting points", "/workspace-management/how-rules-work#starting-points"),
-        ("Selection rows", "/workspace-management/how-rules-work#selection-rows"),
-        ("Routing", "/workspace-management/how-rules-work#routing"),
-        ("The shift", "/workspace-management/how-rules-work#the-shift"),
-        ("The ship path", "/workspace-management/how-rules-work#the-ship-path"),
-        ("The schedule", "/workspace-management/how-rules-work#the-schedule"),
-        ("Numbers from your ledger", "/workspace-management/how-rules-work#numbers-from-your-ledger"),
-    ],
-    "/rules/keys": [
-        ("Settings", "/reference/rules/keys#settings"),
-        ("When a key is due", "/workspace-management/key-rotation-and-leaks#when-a-key-is-due"),
-        ("The leak check", "/workspace-management/key-rotation-and-leaks#the-leak-check"),
-        ("When a key is missing", "/workspace-management/key-rotation-and-leaks#when-a-key-is-missing"),
-        ("Change it", "/reference/rules/keys#change-it"),
-    ],
-    "/rules/lifecycle": [
-        ("Every kind of work", "/reference/rules/lifecycle#every-kind-of-work"),
-        ("The default", "/reference/rules/lifecycle#the-default"),
-        ("Requests", "/reference/rules/lifecycle#requests"),
-        ("Builds", "/reference/rules/lifecycle#builds"),
-        ("Changes", "/reference/rules/lifecycle#changes-2"),
-        ("Agent runs", "/reference/rules/lifecycle#agent-runs"),
-        ("Steps", "/reference/rules/lifecycle#steps"),
-        ("Trains", "/reference/rules/lifecycle#trains"),
-        ("Budgets", "/reference/rules/lifecycle#budgets"),
-        ("Incidents", "/reference/rules/lifecycle#incidents"),
-        ("Main's checks", "/reference/rules/lifecycle#main-s-checks"),
-        ("Key rotation", "/reference/rules/lifecycle#key-rotation"),
-        ("Fixes", "/reference/rules/lifecycle#fixes"),
-        ("Asks", "/reference/rules/lifecycle#asks"),
-        ("Host sessions", "/reference/rules/lifecycle#host-sessions"),
-        ("Words", "/reference/rules/lifecycle#words"),
-        ("Holds", "/reference/rules/lifecycle#holds"),
-        ("Waits", "/reference/rules/lifecycle#waits"),
-        ("Verdicts", "/reference/rules/lifecycle#verdicts"),
-        ("The control issue", "/reference/words-and-levers#the-control-issue"),
-        ("Timeouts", "/reference/rules/lifecycle#timeouts"),
-        ("Cracks", "/reference/rules/lifecycle#cracks"),
-        ("Reactions", "/reference/rules/lifecycle#reactions"),
-        ("Running plans", "/reference/rules/lifecycle#running-plans"),
-        ("Close on landing", "/reference/rules/lifecycle#close-on-landing"),
-        ("Tests", "/reference/rules/lifecycle#tests"),
-        ("Retention", "/reference/rules/lifecycle#retention"),
-        ("The file's format", "/reference/rules/lifecycle#the-file-s-format"),
-        ("Change it", "/reference/rules/lifecycle#change-it"),
-    ],
-    "/rules/paths": [
-        ("The default", "/reviews/the-owners-paths#the-default"),
-        ("Settings", "/reviews/the-owners-paths#settings"),
-        ("Change it", "/reviews/the-owners-paths#change-it"),
-    ],
-    "/rules/people": [
-        ("The default", "/workspace-management/people-and-rights#the-default"),
-        ("Settings", "/workspace-management/people-and-rights#settings"),
-        ("Change it", "/workspace-management/people-and-rights#change-it"),
-    ],
-    "/rules/playbooks": [
-        ("Kind of work and playbook", "/reference/rules/playbooks#kind-of-work-and-playbook"),
-        ("The default", "/reference/rules/playbooks#the-default"),
-        ("Settings", "/reference/rules/playbooks#settings"),
-        ("Which phase an item is in", "/reference/rules/playbooks#which-phase-an-item-is-in"),
-        ("Projects on your board", "/reference/rules/playbooks#projects-on-your-board"),
-        ("Three checks on every plan change", "/reference/rules/playbooks#three-checks-on-every-plan-change"),
-        ("Zoom and exceptions", "/reference/rules/playbooks#zoom-and-exceptions"),
-        ("Mistakes", "/reference/rules/playbooks#mistakes"),
-    ],
-    "/rules/prices": [
-        ("The default", "/reference/rules/prices#the-default"),
-        ("Settings", "/reference/rules/prices#settings"),
-        ("Change it", "/reference/rules/prices#change-it"),
-    ],
-    "/rules/zones": [
-        ("Settings", "/reference/rules/zones#settings"),
-        ("What the check names", "/reference/rules/zones#what-the-check-names"),
-        ("Write it", "/reference/rules/zones#write-it"),
-    ],
-    "/shift": [
-        ("What raises it", "/work-and-ships/the-shift#what-raises-it"),
-        ("What changes, and what stays", "/work-and-ships/the-shift#what-changes-and-what-stays"),
-        ("On your control issue", "/work-and-ships/the-shift#on-your-control-issue"),
-        ("Read more", "/work-and-ships/the-shift#read-more"),
-    ],
-    "/upgrade": [
-        ("What an upgrade can change", "/workspace-management/upgrades#what-an-upgrade-can-change"),
-        ("Upgrade on your machine", "/workspace-management/upgrades#upgrade-on-your-machine"),
-        ("Adopt a ledger with history", "/workspace-management/upgrades#adopt-a-ledger-with-history"),
-        ("Upgrade the stack", "/workspace-management/upgrades#upgrade-the-stack"),
-        ("A ledger in Postgres", "/workspace-management/backups-and-restore#a-ledger-in-postgres"),
-        ("What changes in each release", "/reference/changelog", "Changelog"),
-    ],
-    "/write-a-connection": [
-        ("The files you work with", "/integrations/write-a-connection#the-files-you-work-with"),
-    ],
-}
-# Each moved page beside the page of today it comes from (its address at PARITY_BASE), for
-# test_parity_frames_each_moved_page_beside_todays: the old page that gave it most of its headings, else the first page
-# the map names as its source. A page the map calls new or gated has no page of today and is not here; a rules file's
-# page with no page of today (selection, schedule, shift, ship, routing, guides, sensitive) neither.
-PARITY_FRAMES = {
-    "/": "/",
-    "/agents-and-automation/agents-as-files": "/agents",
-    "/agents-and-automation/mandatelys-tools": "/agents",
-    "/agents-and-automation/roles/": "/roles/",
-    "/agents-and-automation/roles/builder": "/roles/builder",
-    "/agents-and-automation/roles/chief-of-staff": "/roles/chief-of-staff",
-    "/agents-and-automation/roles/conductor": "/roles/conductor",
-    "/agents-and-automation/roles/doctor": "/roles/doctor",
-    "/agents-and-automation/roles/integrator": "/roles/integrator",
-    "/agents-and-automation/roles/merge-check": "/roles/merge-check",
-    "/agents-and-automation/roles/minter": "/roles/minter",
-    "/agents-and-automation/roles/ops": "/roles/ops",
-    "/agents-and-automation/roles/planner": "/roles/planner",
-    "/agents-and-automation/roles/reviewer": "/roles/reviewer",
-    "/agents-and-automation/roles/shipper": "/roles/shipper",
-    "/agents-and-automation/seats": "/ledger",
-    "/agents-and-automation/skills": "/agents",
-    "/agents-and-automation/the-schedule": "/rules/",
-    "/agents-and-automation/zones-and-keys": "/rules/zones",
-    "/getting-started/on-a-multica-you-run": "/install",
-    "/getting-started/remove-it": "/install",
-    "/getting-started/start-from-nothing": "/install",
-    "/getting-started/turn-your-rules-on": "/install",
-    "/getting-started/your-teams-machines": "/install",
-    "/insights/how-reports-are-derived": "/reports",
-    "/insights/peoples-time": "/ledger",
-    "/insights/spend-and-budgets": "/rules/prices",
-    "/intake/asks": "/concepts/ask",
-    "/intake/consent": "/concepts/consent",
-    "/intake/impact-classes": "/concepts/impact-class",
-    "/integrations/alerts": "/rules/connections",
-    "/integrations/cloud-for-test-boxes": "/rules/connections",
-    "/integrations/github": "/rules/connections",
-    "/integrations/integrations": "/admin",
-    "/integrations/multica": "/rules/connections",
-    "/integrations/other-tools-formats": "/interoperate",
-    "/integrations/spend-sources": "/rules/connections",
-    "/integrations/team-chat": "/rules/connections",
-    "/integrations/write-a-connection": "/write-a-connection",
-    "/planning/kinds-of-work": "/playbooks",
-    "/planning/plans-and-items": "/agents",
-    "/planning/playbooks": "/playbooks",
-    "/planning/projects-and-outcome-lists": "/rules/playbooks",
-    "/planning/three-checks": "/checks",
-    "/reference/ledger-kinds": "/ledger",
-    "/reference/report-measures": "/reports",
-    "/reference/research": "/research",
-    "/reference/rules/": "/rules/",
-    "/reference/rules/classes": "/rules/classes",
-    "/reference/rules/connections": "/rules/connections",
-    "/reference/rules/heals": "/rules/heals",
-    "/reference/rules/keys": "/rules/keys",
-    "/reference/rules/lifecycle": "/rules/lifecycle",
-    "/reference/rules/people": "/rules/people",
-    "/reference/rules/playbooks": "/rules/playbooks",
-    "/reference/rules/prices": "/rules/prices",
-    "/reference/rules/zones": "/rules/zones",
-    "/reviews/rules-forming": "/rules/classes",
-    "/reviews/the-owners-paths": "/rules/paths",
-    "/reviews/the-reviewer": "/roles/reviewer",
-    "/reviews/the-steward": "/roles/merge-check",
-    "/work-and-ships/builders-and-the-runner": "/concepts/runner",
-    "/work-and-ships/incidents": "/roles/ops",
-    "/work-and-ships/landing": "/roles/integrator",
-    "/work-and-ships/ships-and-the-daily-departure": "/roles/shipper",
-    "/work-and-ships/steps-for-a-person": "/concepts/person-runner",
-    "/work-and-ships/test-boxes": "/roles/minter",
-    "/work-and-ships/the-shift": "/shift",
-    "/work-and-ships/who-starts-first": "/rules/",
-    "/workspace-management/how-rules-work": "/rules/",
-    "/workspace-management/keep-export-and-verify": "/ledger",
-    "/workspace-management/key-rotation-and-leaks": "/rules/keys",
-    "/workspace-management/people-and-rights": "/rules/people",
-    "/workspace-management/retention": "/ledger",
-    "/workspace-management/the-app": "/admin",
-    "/workspace-management/training-records": "/ledger",
-    "/workspace-management/upgrades": "/upgrade",
-}
+# The docs' 47 addresses before the move to the 83-page map (STK-4810, mandately main e075f219d4a7): each still
+# answers, as a page or through docs/_redirects, so a reader's bookmark and a search engine's result land where the page
+# went (design call 5). The parity table that held each of their 304 headings at its new home, read from git at that
+# commit, and the frames of each moved page beside the old one retired once the move was done (STK-3672 closed the
+# switch; STK-5449).
+OLD_ADDRESSES = (
+    "/404", "/admin", "/agents", "/checks", "/concepts/ask", "/concepts/consent", "/concepts/constitution",
+    "/concepts/impact-class", "/concepts/", "/concepts/ledger", "/concepts/mandate", "/concepts/pack",
+    "/concepts/person-runner", "/concepts/runner", "/", "/install", "/interoperate", "/ledger", "/playbooks",
+    "/reports", "/research", "/roles/builder", "/roles/chief-of-staff", "/roles/conductor", "/roles/doctor",
+    "/roles/", "/roles/integrator", "/roles/merge-check", "/roles/minter", "/roles/ops", "/roles/planner",
+    "/roles/reviewer", "/roles/shipper", "/rules/classes", "/rules/connections", "/rules/heals", "/rules/",
+    "/rules/keys", "/rules/lifecycle", "/rules/paths", "/rules/people", "/rules/playbooks", "/rules/prices",
+    "/rules/zones", "/shift", "/upgrade", "/write-a-connection",
+)
 
 
-def _parity_rows() -> list[tuple]:
-    return [(old, heading, home, *said) for old, rows in PARITY.items() for heading, home, *said in rows]
-
-
-def test_parity_holds_every_page_and_heading_of_the_docs_at_the_base():
-    """The table is whole: the 47 pages at PARITY_BASE and their 304 `##` headings, each once, each row in the one
-    shape; a row's third element is the heading's words now, so it differs from the heading."""
-    rows = _parity_rows()
-    assert len(PARITY) == 47 and len(rows) == 304
-    assert len({(old, h) for old, h, *_ in rows}) == 304
-    for old, heading, home, *said in rows:
-        assert re.fullmatch(r"/[a-z0-9/-]*(#[a-z0-9-]+)?", home), (old, heading, home)
-        assert len(said) <= 1 and (not said or said[0] != heading), (old, heading, said)
-
-
-# A fetch that fails because origin does not hold the commit (the published copy's history starts after it) or because
-# there is no origin, or a tree that is no git repository (the publish lane tests the published tree as files): the
-# parity cases skip, saying so. Any other failure (a lock, the network) fails the case.
-_NOT_AT_ORIGIN = re.compile(r"not our ref|couldn't find remote ref|unadvertised object|does not appear to be a git "
-                            r"repository|No such remote")
-
-
-def _git_at_base(args: list[str]) -> subprocess.CompletedProcess:
-    """A git read at PARITY_BASE. Where this clone lacks the commit (CI's checkout is shallow), one fetch of it at a
-    time, under a lock in the git dir, then the read again: the pages lane's four xdist workers would each start a
-    fetch, all but the first failed on `.git/shallow.lock`, and their frames skipped instead of running (the review of
-    91bb68c4). The case skips only where origin does not hold the commit; a fetch that fails on a lock or the network
-    fails it."""
-    import fcntl
-    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, timeout=120)
-    if done.returncode == 0:
-        return done
-    common = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True)
-    if common.returncode:
-        pytest.skip(f"no git history to read the docs at {PARITY_BASE[:12]} from: {common.stderr.strip()[:200]}")
-    common = common.stdout.strip()
-    with open(Path(ROOT, common) / "parity-fetch.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)                        # one worker fetches; the others find the commit after
-        if subprocess.run(["git", "cat-file", "-e", f"{PARITY_BASE}^{{commit}}"], cwd=ROOT,
-                          capture_output=True).returncode:
-            fetch = subprocess.run(["git", "fetch", "--depth", "1", "origin", PARITY_BASE], cwd=ROOT,
-                                   capture_output=True, text=True, timeout=300)
-            if fetch.returncode and _NOT_AT_ORIGIN.search(fetch.stderr):
-                pytest.skip(f"origin does not hold the docs at {PARITY_BASE[:12]}: {fetch.stderr.strip()[:200]}")
-            assert fetch.returncode == 0, f"git fetch of {PARITY_BASE[:12]} failed: {fetch.stderr.strip()}"
-    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, timeout=120)
-    assert done.returncode == 0, f"git {' '.join(args[:2])} at {PARITY_BASE[:12]}: {done.stderr.decode().strip()}"
-    return done
-
-
-def _old_page_path(address: str) -> str:
-    return "docs/" + ("index" if address == "/" else address.strip("/") + ("/index" if address.endswith("/") else ""))
-
-
-def test_parity_is_the_docs_at_the_base_as_git_holds_them():
-    """The table's pages are the base's `docs/*.md`, and each page's rows are its `##` headings in their order there,
-    outside its code blocks, so a heading left out of the table fails here, not in a reader's bookmark."""
-    listed = _git_at_base(["ls-tree", "-r", "--name-only", PARITY_BASE, "docs"]).stdout.decode().split()
-    pages = sorted(_old_page_path(a) + ".md" for a in PARITY)
-    assert pages == sorted(p for p in listed if p.endswith(".md"))
-    for old, rows in PARITY.items():
-        md = _git_at_base(["show", f"{PARITY_BASE}:{_old_page_path(old)}.md"]).stdout.decode()
-        assert [h for h, *_ in rows] == re.findall(r"^## (.+)$", FENCE.sub("", md), re.M), old
-
-
-def test_parity_every_old_address_answers():
-    """Each of the base's addresses is a page still, or one line of docs/_redirects to a page that is (design call 5):
-    a reader's bookmark and a search engine's result land where the page went."""
+def test_every_address_of_the_docs_before_the_move_answers():
     pages, moved = _addresses(), {old: new for old, new, _ in _redirects()}
-    gone = [old for old in PARITY if old not in pages and moved.get(old, "#").partition("#")[0] not in pages]
-    assert gone == []
-
-
-def _heading_at(html: str, anchor: str) -> str | None:
-    """The text of the heading with `anchor` on a built page, or its title for no anchor; None where there is none."""
-    import html as h
-    at = re.search(rf'<h([23]) id="{re.escape(anchor)}">(.*?)</h\1>', html, re.S) if anchor else \
-        re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
-    return h.unescape(re.sub(r"<[^>]+>", "", at.group(2 if anchor else 1))).strip() if at else None
-
-
-def test_parity_every_old_heading_is_at_its_new_home():
-    """Each heading's home is a page under docs/ with that anchor on it (or is the page itself), and the heading there
-    reads as the old one did, or as the row says it reads now: nothing of the 47 pages is lost in the move."""
-    pages = _addresses()
-    lost = []
-    for old, heading, home, *said in _parity_rows():
-        path, _, anchor = home.partition("#")
-        if path not in pages:
-            lost.append(f"{old} '{heading}': {home} is no page")
-            continue
-        text = _heading_at((DOCS / f"{pages[path]}.html").read_text(), anchor)
-        if text != (said[0] if said else heading):
-            lost.append(f"{old} '{heading}': {home} reads {text!r}")
-    assert lost == [], "\n".join(lost)
+    gone = [old for old in OLD_ADDRESSES if old not in pages and moved.get(old, "#").partition("#")[0] not in pages]
+    assert len(OLD_ADDRESSES) == 47 and gone == []
 
 
 def _answers(address: str) -> str | None:
@@ -2270,7 +1702,7 @@ def _answers(address: str) -> str | None:
     return path + (f"#{anchor}" if anchor else "")
 
 
-def test_parity_every_link_into_the_docs_from_the_app_and_the_site_answers():
+def test_every_link_into_the_docs_from_the_app_and_the_site_answers():
     """Every address the app holds into the docs (cli/admin.py `RULES_DOCS`, /api/session `rules_docs`, which the
     kit's DocsLink reads through `docsOf` in ui/src/kit/link.tsx, and each `mandately.dev/...` written in ui/src, the
     package and its built app) and every href into the docs on the site (site/*.html) answers with a page, and with its
@@ -2294,56 +1726,3 @@ def test_parity_every_link_into_the_docs_from_the_app_and_the_site_answers():
     redirected = sorted(where for where, address in links.items()
                         if not where.startswith("site/") and address.partition("#")[0] not in pages)
     assert redirected == [], "\n".join(redirected)
-
-
-@pytest.fixture(scope="session")
-def old_docs(tmp_path_factory) -> Path:
-    """The docs as served at PARITY_BASE: their committed pages, stylesheet and fonts, from git (`_git_at_base`: one
-    fetch where the clone is shallow), in a folder of the run."""
-    folder = tmp_path_factory.mktemp("docs-at-base")
-    archive = _git_at_base(["archive", PARITY_BASE, "docs"])
-    subprocess.run(["tar", "-x", "--strip-components=1", "-C", str(folder)], input=archive.stdout, check=True)
-    assert (folder / "index.html").is_file()
-    return folder
-
-
-@pytest.fixture(scope="session")
-def parity_side(tmp_path_factory) -> Path:
-    """One folder, served once, for the pages that put a frame of today's page beside a frame of the new one."""
-    return tmp_path_factory.mktemp("parity-side")
-
-
-def _frame_name(address: str) -> str:
-    """A page's name as test_the_page's frames use it: /intake/asks is intake-asks, / is index, /roles/ roles-index."""
-    return "index" if address == "/" else address.strip("/").replace("/", "-") + ("-index" if address.endswith("/") else "")
-
-
-@pytest.mark.parametrize("page", sorted(PARITY_FRAMES))
-def test_parity_frames_each_moved_page_beside_todays(browser, serve, old_docs, parity_side, page):
-    """Each moved page beside the page of today it comes from, both served as built, at 1280 px light: each renders
-    with its one title and nothing missing; with DOCS_SHOTS set, one frame `<page>-parity-1280-light.png`, today's on
-    the left and the new page on the right, for the parity table's look (STK-4810)."""
-    old, shots = PARITY_FRAMES[page], os.environ.get("DOCS_SHOTS")
-    cut = 12000                     # a page longer than this is cut there: a frame of the whole of lifecycle times out
-    frames = []
-    for base, path in ((serve(old_docs), old), (serve(DOCS), page)):
-        shown, ctx, _, bad, errors = visit(browser, base + path, "light", 1280)
-        assert bad == [] and errors == [] and shown.locator("h1").count() == 1, (path, bad, errors)
-        if shots:
-            height = min(cut, shown.evaluate("document.documentElement.scrollHeight"))
-            frames.append(shown.screenshot(full_page=True, clip={"x": 0, "y": 0, "width": 1280, "height": height}))
-        ctx.close()
-    if shots:
-        name = _frame_name(page)
-        for side, png in zip(("old", "new"), frames):
-            (parity_side / f"{name}-{side}.png").write_bytes(png)
-        (parity_side / f"{name}.html").write_text(
-            "<!doctype html><meta charset=utf-8><body style='margin:0;background:#fff;font:16px sans-serif'>"
-            "<div style='display:flex;gap:24px;align-items:flex-start;padding:12px'>"
-            f"<figure style='margin:0;max-height:{cut}px;overflow:hidden'><figcaption>today: {old} at {PARITY_BASE[:12]}"
-            f" (cut at {cut} px where longer)</figcaption><img src='{name}-old.png' width='1280'></figure>"
-            f"<figure style='margin:0;max-height:{cut}px;overflow:hidden'><figcaption>now: {page}</figcaption>"
-            f"<img src='{name}-new.png' width='1280'></figure></div>")
-        shown, ctx, *_ = visit(browser, serve(parity_side) + f"/{name}", "light", 2620)
-        shown.screenshot(path=str(Path(shots) / f"{name}-parity-1280-light.png"), full_page=True)
-        ctx.close()

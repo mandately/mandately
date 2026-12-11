@@ -50,7 +50,7 @@ one `export` row on the ledger that says who exported it and when (`record`).
 
 A setting a screen lets you change is one pattern (the app's `Setting`, STK-4063): `/api/where?file=&key=` gives the
 field from the file's schema at the key's path (its title, help and control, `control`) with where its value comes from
-(cli/page.py `origin`, UI30), and refuses a key the schema does not name; `/api/setting` makes the one change on the
+(core/origins.py `origin`, UI30), and refuses a key the schema does not name; `/api/setting` makes the one change on the
 file as it is (set where the key is, put where it is not; a file the folder lacks starts from the default pack's) and
 says the lines it changes and what the check says; the change then opens through `/api/pull-request` like any draft.
 Neither writes, so on a laptop signed in to the stack both are the stack's (cli/laptop.py `LOCAL` names neither).
@@ -94,7 +94,7 @@ import yaml
 from mandately.cli import goto as goto_cli
 from mandately.cli import laptop
 from mandately.cli import local
-from mandately.cli import overview as overview_cli          # the header's read (`bar`) and the words' names
+from mandately.cli import overview as overview_cli          # the header's read (`bar`)
 from mandately.cli import page
 from mandately.cli import ready as ready_cli
 from mandately.cli import signin
@@ -890,9 +890,6 @@ def summary(path: str, text: str) -> dict:
 
 # Each lifecycle block's states with their category (UI30, STK-3899), for Flows > Issues' Advanced: the kinds whose states
 # close work, as core/policy.py `load` categorises them (tests/test_admin.py holds the two the same).
-CLOSES = ("request", "build", "change", "run", "step")
-
-
 def categories(text: str | None, theirs: str | None) -> dict[str, dict[str, dict]]:
     """lifecycle.yml's states by block, each with its category and where it comes from: the team's block, else the
     default pack's, as the page reads the states, categorised by core.policy `categorised`, the one place the default is
@@ -914,7 +911,8 @@ def categories(text: str | None, theirs: str | None) -> dict[str, dict[str, dict
             continue
         status = block.get("board_status") if kind in ("request", "build") else None
         named = {str(k): v or {} for k, v in states.items()}
-        cats = core_policy.categorised(named, status if isinstance(status, dict) else None, kind in CLOSES)
+        cats = core_policy.categorised(named, status if isinstance(status, dict) else None,
+                                       kind in core_policy.CLOSES)
         out[str(kind)] = {}
         for name, spec in cats.items():
             key, given = f"{kind}.states.{name}.category", bool(named[name].get("category"))
@@ -1029,7 +1027,7 @@ def control(name: str, key: list[str], node: dict | None) -> dict | None:
 
 def _columns(name: str, key: list[str], node: dict, row: str | None = None, inner: bool = False) -> list[dict]:
     """The columns of a row at `key`: each of its keys a field draws, with Mandately's own default where the loader
-    fills the column the row leaves out (cli/page.py `column_default`, by its path with the row as `row`: `*` for an
+    fills the column the row leaves out (core/origins.py `column_default`, by its path with the row as `row`: `*` for an
     `x-map` table's, `[]` for a list's; a block has none). With `inner` (an `x-map` table's row), an object among them
     is its own columns, one level down (a zone's `match`, STK-4065); any other row inside a row is left to Files."""
     from mandately.core import schema as core_schema
@@ -1580,8 +1578,8 @@ class Admin:
 
     def _pack_blocks(self, name: str) -> dict[str, Any]:
         """The blocks of `name` the loader reads whole from the default pack because the team's file lacks them
-        (cli/page.py `PACK_KEYS`: lifecycle.yml's `change`, `incident`, `asks`), each as the pack writes it; none where
-        the folder has no such file (a change then starts from the pack's whole file)."""
+        (core/origins.py `PACK_KEYS`: lifecycle.yml's `change`, `incident`, `asks`), each as the pack writes it; none
+        where the folder has no such file (a change then starts from the pack's whole file)."""
         mine = self.folder / name
         if not mine.is_file():
             return {}
@@ -2096,8 +2094,8 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
         if found is None:
             found = {forming_of(policy)[0]: "/api/forming"}
             for kept in (k for s in page.found() for k in s.kept):
-                for k, _ in ([kept.read(pg, policy, p) for p in people_of(policy)] if kept.people
-                             else [kept.read(pg, policy)]):
+                for k, _ in ([kept.of(pg, policy, p) for p in people_of(policy)] if kept.people
+                             else [kept.of(pg, policy)]):
                     found[k] = kept.route
             routes_at.clear()
             routes_at[policy.version] = found
@@ -2649,7 +2647,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
                 snap = keeper.moved_on(led)[0]
                 said = core_words.trail(led, datetime.datetime.now(datetime.timezone.utc), history=snap.over(led))
                 return {"control": control_issue(admin.folder, led),
-                        "words": overview_cli.said(said, core_names.names(policy, led, team.names()))}
+                        "words": core_names.said(said, core_names.names(policy, led, team.names()))}
 
         def _watch(self) -> dict:
             """GET /api/watch: the bar's status, rules on or watch only and the watch's last pass (cli/overview.py)."""
@@ -2665,8 +2663,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             if team is None:
                 raise Refused("The control issue is made from your stack's page.", HTTPStatus.FORBIDDEN)
             policy = team.rules()
-            who = policy.person(self.session.email.strip().lower())
-            if who not in policy.owner and not policy.has_role(self.session.email.strip().lower(), "release"):
+            if not core_names.may_make_control(policy, self.session.email.strip().lower()):
                 raise Refused(MAY_MAKE_CONTROL, HTTPStatus.FORBIDDEN)
             conn, _, lock = board() if board else (None, None, threading.Lock())
             if conn is None:
@@ -2870,13 +2867,6 @@ def _team(root: Path, into: Path, env: dict, state: Path | None):
 
     refresh(force=True)
     return signin.team_from(lambda: policy[0], local.load_connections(into), env, state=state), refresh
-
-
-def options(verb, _rules_opts) -> None:
-    p = verb("admin")
-    p.add_argument("--port", type=int, default=8765, help="the port on 127.0.0.1 (default: 8765; 0 picks a free one)")
-    p.add_argument("--stack", help="your stack's page address (default: MANDATELY_UI_URL, else "
-                                   f"{laptop.DEFAULT}, the SSH tunnel mand up prints)")
 
 
 def cmd_admin(args) -> int:

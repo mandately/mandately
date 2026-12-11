@@ -764,10 +764,12 @@ def test_watch_auto_runs_a_failed_step_once_and_again_on_its_persons_run(tmp_pat
     monkeypatch.setattr(local, "load_connections", lambda rules: {"board": {}})
     monkeypatch.setattr(local, "connect", lambda conns, *a: (b, None))
     monkeypatch.setattr(person, "shell", lambda cmd, *_, **__: ran.append(cmd) or (1, "no key"))
-    idle = threading.active_count()
+    before = set(threading.enumerate())
 
     def sleep(_s):
-        while threading.active_count() > idle:          # the look's run ends first (it runs on a thread of its own)
+        deadline = time.monotonic() + 30                # the look's run ends first (it runs on a thread of its own)
+        while (going := [t.name for t in set(threading.enumerate()) - before if t.name.startswith("step ")]):
+            assert time.monotonic() < deadline, f"a Run still goes after 30 s: {going}"   # never a hang (STK-5232)
             threading.Event().wait(0.01)
         looks.append(1)
         if len(looks) == 3:

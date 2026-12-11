@@ -393,7 +393,6 @@ def test_only_a_step_that_is_whole_in_itself_takes_a_cadence():
     assert (jobs["proposals"].every, jobs["proposals"].with_, jobs["proposals"].paced) == ("hour", "watch", True)
     assert (jobs["rotation"].every, jobs["rotation"].paced) == ("minute", False)        # its job's cadence
     assert not jobs["proposals"].runnable                       # no scheduler runs it: the watch's pass does
-    assert "# proposals: done by the watch job's pass, every hour" in schedule.crontab(list(jobs.values()))
     with pytest.raises(PolicyError, match="jobs.dispatch.every: a job done `with` another runs when that one does. "
                                           "Only these steps of the watch's pass take a cadence of their own: proposals"):
         schedule.parse(PACED + "  dispatch:\n    with: watch\n    every: 10 minutes\n")

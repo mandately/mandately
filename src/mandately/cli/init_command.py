@@ -3,7 +3,6 @@
 (STK-3080); `mand start` runs it too (`run_init`)."""
 from __future__ import annotations
 
-import argparse
 import difflib
 from pathlib import Path
 
@@ -121,20 +120,6 @@ def run_init(args, show: bool = True, pack_suggestion: str = "default", agents_s
     if init.wrote_starter(answers):
         _out(init.STARTERS)
     return opened
-
-
-def options(verb, rules_opts) -> None:
-    p = verb("init", epilog=ANSWERS_EXAMPLE, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--pack", help="the pack your rules start from: default, solo, team or regulated (without it, "
-                                  "the first question asks)")
-    p.add_argument("--answers", metavar="FILE", help="take the answers from FILE instead of asking")
-    p.add_argument("--workspace", metavar="SLUG", help="the Multica workspace to read (default: the one the multica "
-                                                       "CLI is signed in to); none reads git only")
-    p.add_argument("--branch", default="mandately/init", help="the branch for the pull request")
-    p.add_argument("--no-push", action="store_true", help="make the branch here; push it yourself")
-    p.add_argument("--yes", action="store_true", help="open the pull request without asking first")
-    p.add_argument("--owner", metavar="EMAIL", help="who is accountable, suggested at the question (default: you, "
-                                                    "as the board or GitHub knows you)")
 
 
 COMMANDS = {"init": cmd_init}

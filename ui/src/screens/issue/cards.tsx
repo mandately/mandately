@@ -8,7 +8,7 @@
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { BarList } from "@/kit/figures";
-import { AppLink } from "@/kit/link";
+import { AppLink, OutLink } from "@/kit/link";
 import { NativeSelect } from "@/kit/controls";
 import { Badge, Card, ClassBadge, Hint, Label, Row, Said, type Tone } from "@/kit/parts";
 import { PathView } from "@/kit/path";
@@ -112,7 +112,7 @@ export function AskCard({ a }: { a: Ask }) {
       ? <p className="posted m-0 text-small text-accent">{a.word ? `${a.by} said ${a.word} at ${clockOrDay(a.said_at)}.` : `It closed as ${state(a.state)}.`}</p>
       : null);
   }
-  const mine = !!me && a.who.includes(me);
+  const mine = !!me && a.may.includes(me);       // who may answer it: an owner it was not given to among them
   // An answer given here waits for the next pass: the page says so, from the ledger, after it reads the issue again.
   const waits = d.words.waiting.find((w) => a.replies.some((r) => w.word.toLowerCase() === r.toLowerCase() || w.word.toLowerCase().startsWith(`${r.toLowerCase()} `)));
   const on = a.on || d.key;
@@ -353,8 +353,8 @@ function ClassWord() {
 export function Changes() {
   const { d } = useIssue();
   const link = (ref: string) => d.pr_link && ref.includes("#")
-    ? <a href={d.pr_link.replace("{repo}", ref.split("#")[0]).replace("{number}", ref.split("#")[1])} target="_blank" rel="noopener noreferrer"
-      className="mono font-code text-code text-accent">{ref}</a>
+    ? <OutLink href={d.pr_link.replace("{repo}", ref.split("#")[0]).replace("{number}", ref.split("#")[1])}
+      className="mono font-code text-code text-accent">{ref}</OutLink>
     : <span className="mono font-code text-code">{ref}</span>;
   const tone = (c: IssueRead["changes"][number]): Tone => (c.verdict && c.verdict.verdict === "ask" && !c.closed ? "warn" : c.outcome === "merged" ? "ok" : "neutral");
   return (

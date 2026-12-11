@@ -45,7 +45,7 @@ from mandately.cli import runner_page as runner_cli, stages as stages_cli, start
 from mandately.adapters.base import Alert, Bill, Reading
 from mandately.core import asks, dispatch, engine, incidents, issues, metrics, plans, projects, proposals, queue, reads
 from mandately.core import minter, review, roles, selection, shipper, spend, ship_reads, watch
-from mandately.core import flow_reads
+from mandately.core import flow_reads, overview_reads, starting_reads
 from mandately.core import schedule as core_schedule
 from mandately.core import words
 from mandately.core import policy as core_policy
@@ -1813,7 +1813,7 @@ def screens(pol, folder: Path, now: datetime, people: list[str]) -> dict:
            "typical": lambda led, now_: issues.typical(pol, issues._Index(led)),
            "goto": lambda led, now_: goto_cli.data(led, now_)}
     for kept in (k for s in page.found() for k in s.kept):
-        for key, compute in ([kept.read(pg, pol, p) for p in people] if kept.people else [kept.read(pg, pol)]):
+        for key, compute in ([kept.of(pg, pol, p) for p in people] if kept.people else [kept.of(pg, pol)]):
             out[key] = compute
     return out
 
@@ -1918,7 +1918,7 @@ def test_a_decision_is_placed_at_the_phase_it_was_made_in_and_the_one_that_ended
 
 def test_overview_reads_what_is_off_where_work_sits_and_the_numbers_as_the_core_counts_them(made, tmp_path):
     """Overview (cli/overview.py, STK-3713) on a made-up team's week, held to the core's own reads: every finding
-    with the one action `ACTIONS` gives its kind and its rule `health.<kind>`, the open requests by state with the late
+    with the one action core.overview_reads `ACTIONS` gives its kind and its rule `health.<kind>`, the open requests by state with the late
     ones marked where they sit, the three numbers as core.metrics measures this week, and in the watch week what the
     rules would have asked as core.metrics `verdicts` counts it since the week began."""
     from mandately.cli.common import _week
@@ -1930,7 +1930,7 @@ def test_overview_reads_what_is_off_where_work_sits_and_the_numbers_as_the_core_
     d = overview_cli.data(pol, reads.read(led), folder=rules, register=admin._register(rules), person="ann@wexby.test",
                           workspace="wexby", control_issue=None, state=None, now=end)
     for r in d["off"]["rows"]:
-        how, _, _ = overview_cli.ACTIONS[r["kind"]]
+        how, _, _ = overview_reads.ACTIONS[r["kind"]]
         assert r["how"] in (how, "out") and r["rule"] == {"file": "core/health.py", "key": f"health.{r['kind']}"}, r
     open_ = [r for r in led.rows(kind="request") if r.closed is None and not pol.is_ask(r.data)]
     assert sum(s["n"] for s in d["path"]) == len(open_)
@@ -2669,8 +2669,9 @@ def test_pull_requests_reads_each_open_change_as_the_merge_check_and_the_integra
         "Lands together with WX-35: WX-35 has no change open or merged.",
         {"file": "core/integrator.py", "key": "integrator.land_with"})
     asked = {a.data["change"]: a for a in led.rows(kind="ask") if a.closed is None}
-    assert [x["name"] for x in row(96)["clears"]] == asked["wexby/api#96"].data["who"] == ["ann@wexby.test",
-                                                                                          "bo@wexby.test"]
+    # the go was asked of Ann (`to`, STK-5443): she clears it, and Bo, who holds `go` too, may still answer it
+    assert [x["name"] for x in row(96)["clears"]] == [asked["wexby/api#96"].data["to"]] == ["ann@wexby.test"]
+    assert asked["wexby/api#96"].data["who"] == ["ann@wexby.test", "bo@wexby.test"]
     assert [x["name"] for x in row(95)["clears"]] == asked["wexby/api#95"].data["who"] == ["ann@wexby.test"]
     assert (row(96)["word"], row(95)["word"]["right"]) == (
         {"word": "go", "issue": "WX-21", "text": "go", "right": "go"}, "owner")
@@ -2795,7 +2796,7 @@ def test_starting_reads_each_scenario_as_dispatch_kept_it(tmp_path, upto):
             assert sel[table][int(n) - 1]["why"] == adm["why"] == r["rule"]["why"], r
     by_role = {s["role"]: s for s in out["slots"]}
     builder = by_role["Builder"]
-    agent = pol.person(next(iter(starting_cli._agents(led)["Builder"]), ""))
+    agent = pol.person(next(iter(starting_reads._agents(led)["Builder"]), ""))
     assert (builder["n"], builder["of"]) == (dispatch._used(agent, pol, led), 3)
     assert builder["rule"] == {"file": "roles/builder.md", "key": "capacity"}
     assert out["counts"]["all"] == len(out["rows"]) == sum(out["counts"][k] for k in ("person", "agent", "rule"))
@@ -2833,7 +2834,7 @@ def test_starting_shows_a_made_up_teams_week_without_admission_rows(made, tmp_pa
     led = copy(path, tmp_path / "made.db")
     out = starting_cli.data(pol, reads.read(led), admin._register(folder / ".mandately"), None, end)
     assert out["window"] is None and out["hold"] is None and out["rows"]
-    released = [r for r in led.rows(kind="request") if starting_cli.listed(r, pol, led, None)]
+    released = [r for r in led.rows(kind="request") if starting_reads.listed(r, pol, led, None)]
     assert sorted(r["key"] for r in out["rows"]) == sorted(r.id.removeprefix("board:") for r in released)
     assert all(r["rule"]["file"] and r["rule"]["key"] and r["why"] for r in out["rows"])
     assert {r["place"] for r in out["rows"]} <= {"next", "held", "waits"}
@@ -2859,9 +2860,9 @@ def test_a_time_in_a_starting_sentence_says_its_day_unless_it_is_today(tmp_path)
     slot taken two days ago reads so in its row."""
     pol = team_rules(tmp_path / "rules")
     now = datetime(2026, 11, 18, 15, 0, tzinfo=timezone.utc)
-    assert starting_cli._clock("2026-11-18T08:43:00+00:00", pol, now) == "08:43"
-    assert starting_cli._clock("2026-11-16T08:43:00+00:00", pol, now) == "08:43 on 16 November"
-    assert starting_cli._clock("2026-11-16T08:00:00+00:00", pol, now, day=True) == "08:00 Monday"
+    assert starting_reads._clock("2026-11-18T08:43:00+00:00", pol, now) == "08:43"
+    assert starting_reads._clock("2026-11-16T08:43:00+00:00", pol, now) == "08:43 on 16 November"
+    assert starting_reads._clock("2026-11-16T08:00:00+00:00", pol, now, day=True) == "08:00 Monday"
     led = SQLiteLedger(tmp_path / "starting.db")
     start = PINNED - timedelta(days=2)
     pol, last = make_starting(tmp_path, led, "Busy", start=start)

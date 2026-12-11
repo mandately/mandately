@@ -3,14 +3,15 @@
 AppSettings): four reads, each row with the rule and file that decide it (UI31) and each value with where it comes from
 (UI30). Nothing here writes but a person's own sign-out.
 
-- `setup_check`: the setup check's pieces in `mand ready`'s order (cli/ready.py `check`), each machine's newest
-  reading read as one, as Integrations reads them (core.setup_check `setup`): "N of M pieces" and the first one
-  missing with its fix. The page stores it by the rules' version (`KEY`), from the ledger's `ready:` marks, with how
-  much the ledger holds (`held`, counted on the snapshot as `mand ledger` counts its tables). The wake hook and
-  Mandately's tools say where they run and the command there (`RUNS_ON`). Under the pieces, `stack`: each service of
-  `mand up` up or stopped by the beat the stack keeps (core.reads `readings`) and the rule that decides it, read in the
-  request at the page's clock, with `mand up` and `mand up --stop` named, never run; and `ledger`, where the ledger is
-  (the SQLite file, or the Postgres ledger by host and database, never a password) and how much it holds (STK-4498).
+- setup check: the setup check's pieces in `mand ready`'s order (core.setup_check `listed`) (cli/ready.py `check`),
+  each machine's newest reading read as one, as Integrations reads them (core.setup_check `setup`): "N of M pieces"
+  and the first one missing with its fix. The page stores it by the rules' version (`KEY`), from the ledger's `ready:`
+  marks, with how much the ledger holds (`held`, counted on the snapshot as `mand ledger` counts its tables). The wake
+  hook and Mandately's tools say where they run and the command there (core/setup_check.py `RUNS_ON`). Under the pieces,
+  `stack` (core.stack_reads, which decides it): each service of `mand up` up or stopped by the beat the stack keeps
+  (core.reads `readings`) and the rule that decides it, read in the request at the page's clock, with `mand up` and
+  `mand up --stop` named, never run; and `ledger`, where the ledger is (the SQLite file, or the Postgres ledger by
+  host and database, never a password) and how much it holds (STK-4498).
 - `upgrade`: what this version of Mandately changes in the ledger and in the rules merged on main, as `mand upgrade`
   says it before --apply (cli/upgrade.py): the ledger's schema move (core.migrations) and each rules file it rewrites,
   with its diff, made on a copy of the folder by the same functions --apply runs, in the same order, and the notes it
@@ -33,11 +34,11 @@ own sessions, notices and settings; `/api/files/keys` is a file's own page under
 own settings (STK-3904).
 
 For a change here: Setup check is Integrations' readings (core.setup_check `setup`) in the newest whole check's order
-with each piece's rule (`PIECE_RULES`), stored by the rules' version; Run the check is `/api/ready` with `screen:
-setup-check` (cli/integrations.py `api_ready`), which answers that screen read fresh. Upgrade runs `mand upgrade`'s own
-rewrites (cli/upgrade.py) on a copy of the folder, in --apply's order, and changes nothing; a test of its diff patches
-`policy.RULES_FORMAT` and `RULES_STEPS` (and `migrations.STEPS` with `ledger.SCHEMA_VERSION`). Files is one screen and
-one menu item: the menu lists no file any more, so a browser test opens a file from that screen
+with each piece's rule (core/setup_check.py `PIECE_RULES`), stored by the rules' version; Run the check is `/api/ready`
+with `screen: setup-check` (cli/integrations.py `api_ready`), which answers that screen read fresh. Upgrade runs `mand
+upgrade`'s own rewrites (cli/upgrade.py) on a copy of the folder, in --apply's order, and changes nothing; a test of its
+diff patches `policy.RULES_FORMAT` and `RULES_STEPS` (and `migrations.STEPS` with `ledger.SCHEMA_VERSION`). Files is one
+screen and one menu item: the menu lists no file any more, so a browser test opens a file from that screen
 (`[data-open-file=<path>]`, tests/test_library.py `_file`), and an open file marks Files as current (settings.js fills
 shell.js `UNDER.file`). You lists a person's own sessions by a handle that is no cookie (signin `sessions_of`, `end`);
 their own settings are core.prefs' row for the email they signed in with (`Call.actor`): `/api/you` reads it,
@@ -54,161 +55,20 @@ from __future__ import annotations
 
 import shutil
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
 
 from mandately.cli import local, page
 from mandately.cli.local import CliError
 from mandately.core import setup_check as core_setup_check
+from mandately.core import stack_reads
 
 KEY = "setup-check"         # the stored screen's key (core.reads `Keeper`)
-HAVE = ("ok", "note")       # a piece in place: there and working, or there with a note
 APPLY = "mand upgrade --apply"
-# The rule each piece of the setup check is decided by (UI31): the rules file and key it reads, or where `mand ready`
-# decides it itself (cli/ready.py, the piece's key). A piece a later check adds and this table lacks reads as the latter.
-PIECE_RULES = {
-    "multica": ("connections.yml", "board"), "account": ("connections.yml", "board"),
-    "push": ("connections.yml", "git"), "rules": ("cli/local.py", "merged_rules"),
-    "github": ("connections.yml", "git.repos"), "permissions": ("connections.yml", "git"),
-    "fetch": ("connections.yml", "git"), "repos": ("connections.yml", "git.repos"),
-    "schedule": ("schedule.yml", "jobs"), "blocks": ("playbooks.yml", "projects"), "zones": ("zones.yml", "zones"),
-    "statuses": ("connections.yml", "git"), "protection": ("connections.yml", "git.repos"),
-    "wake": ("cli/wake.py", "install"), "keys": ("keys.yml", "keys"), "cloud": ("connections.yml", "cloud"),
-    "chat": ("connections.yml", "notify"),
-}
-# The pieces that run on another machine than the stack (STK-4498): where, and the command that puts each in place
-# there, as `mand ready` names it (cli/ready.py `_wake`, `_tools`). The wake hook runs on the machine that runs the
-# agents' daemon; Mandately's tools are `mand mcp`, which the agents' runtime starts for each run.
-RUNS_ON = {"wake": {"on": "daemon", "command": "mand wake install"},
-           "tools": {"on": "runtime", "command": "mand agents push", "runs": "mand mcp"}}
 
 
-def _rule(file: str, key: str) -> dict:
-    return {"file": file, "key": key}
-
-
-# --- Setup check ---------------------------------------------------------------------------------------------------
-def setup_check(readings: list[dict]) -> dict:
-    """The Setup check: each piece in the order of the newest whole check, with when and where it was read, its rule,
-    "N of M" in place and the first one missing, else the first it could not read where the machine could have
-    (`unread`, as `mand ready` ends, core.setup_check `unread`: A connection down's silent board reads "Nothing is
-    missing" no more). `readings` is `ready.readings` (a snapshot's marks on the stack)."""
-    s = core_setup_check.setup(readings)
-    whole = next((r for r in readings if not r.get("part")), None)
-    order = {p.get("key"): i for i, p in enumerate((whole or {}).get("pieces") or [])}
-    pieces = sorted(s["pieces"], key=lambda p: order.get(p["key"], len(order)))       # mand ready's order
-    out = [{"key": p["key"], "label": p["label"], "state": p["state"], "detail": p.get("detail") or "",
-            "fix": p.get("fix") or "", "command": p.get("command") or "", "at": p["at"], "where": p["where"],
-            "rule": _rule(*PIECE_RULES.get(p["key"], ("cli/ready.py", p["key"]))),
-            "runs_on": RUNS_ON.get(p["key"])} for p in pieces]
-    first = next((p for p in out if p["state"] == "missing"), None)
-    silent = {p["key"] for p in core_setup_check.unread(pieces)}
-    unread = None if first else next((p for p in out if p["key"] in silent), None)
-    return {"at": s["at"], "where": s["where"], "pieces": out, "have": sum(1 for p in out if p["state"] in HAVE),
-            "of": len(out), "missing": s["missing"], "first": first, "unread": unread, "says": s["says"],
-            "rules": {"order": _rule("cli/ready.py", "check"), "kept": _rule("cli/ready.py", "record")}}
-
-
-# --- the stack and the ledger (STK-4498) ----------------------------------------------------------------------------
-# Each service `mand up` starts (cli/up.py `SERVICES`), up or stopped by what the stack keeps on the ledger (core.reads
-# `readings`, STK-4492), never by asking docker: the page is served by the stack, so it starts and stops nothing.
-UP, STOPPED, WAITING, UNUSED, ADDRESS, UNNAMED = "up", "stopped", "waiting", "not used", "address", "not named"
-START, STOP = "mand up", "mand up --stop"
-
-
-def _at(raw) -> datetime | None:
-    try:
-        return datetime.fromisoformat(raw) if isinstance(raw, str) and raw else None
-    except ValueError:
-        return None
-
-
-def _minutes(d) -> int:
-    return round(d.total_seconds() / 60)
-
-
-def _limits(folder: Path) -> tuple:
-    """(schedule.yml `limits`, the watch's and the dashboards' cadence in seconds), from the page's rules, else the
-    default pack's, as the stack's own loops read them (core.schedule `every`)."""
-    from mandately.core import policy as core_policy
-    from mandately.core import schedule
-    try:
-        jobs = schedule.load(folder)
-        return schedule.limits_of(jobs), schedule.every("watch", folder)[0], schedule.every("dashboards", folder)[0]
-    except (core_policy.PolicyError, OSError, ValueError):
-        return schedule.Limits(), schedule.every("watch")[0], schedule.every("dashboards")[0]
-
-
-def stack(kept: dict | None, watched: datetime | None, links: dict, folder: Path, now: datetime,
-          down: bool = False) -> dict:
-    """Your stack: each service of `mand up` with its state, its last beat and the rule that decides it. `kept` is
-    core.reads `readings` (None when the ledger did not open: `down`), `watched` the watch's last whole pass (its
-    cursors, as core.health `silent_watch` reads them), `links` the stack's addresses (cli/signin.py `team_from`).
-    - Postgres is up when the ledger the page opened is the Postgres one; not used when the ledger is a SQLite file.
-    - Hatchet is the scheduler's beat (core.notify `beat`): stopped while a gap stands, as Integrations says.
-    - The watch is stopped once its last pass is older than schedule.yml `limits.watch` (core.health `silent_watch`).
-    - The dashboards writer is stopped once its last write is older than its cadence and `limits.silent`.
-    - Grafana is its address, which the page links to; the page cannot see it run."""
-    limits, _, dash_every = _limits(folder)
-    kept = kept or {}
-    store = kept.get("ledger")
-    pg = {"key": "postgres", "name": "Postgres", "beat": "Answered", "rule": _rule("cli/local.py", "open_ledger")}
-    if down:
-        pg.update(state=STOPPED, at=None, says="Your ledger did not answer this page.")
-    elif store == "postgres":
-        pg.update(state=UP, at=now.isoformat(), says="Your ledger answers from it.")
-    else:
-        pg.update(state=UNUSED, at=None, says="Your ledger is a SQLite file, so no Postgres holds it.")
-
-    hatchet = {"key": "hatchet", "name": "Hatchet", "beat": "A job started", "rule": _rule("core/notify.py", "beat"),
-               "address": links.get("hatchet") or None}
-    beat = kept.get("scheduler") or {}
-    gap = beat.get("gap") if isinstance(beat.get("gap"), dict) else None
-    if down or not beat.get("beat"):
-        hatchet.update(state=WAITING, at=None, says="No job of your schedule has started yet.")
-    elif gap and not gap.get("resumed"):
-        hatchet.update(state=STOPPED, at=beat["beat"], since=gap.get("since"),
-                       says="No job of your schedule has started since its last beat.")
-    else:
-        hatchet.update(state=UP, at=beat["beat"], says="It starts each job of your schedule on time.")
-
-    watch = {"key": "watch", "name": "The watch", "beat": "Passed", "rule": _rule("schedule.yml", "limits.watch")}
-    if down or watched is None:
-        watch.update(state=WAITING, at=None, says="It has not passed yet.")
-    elif now - watched > limits.watch:
-        watch.update(state=STOPPED, at=watched.isoformat(),
-                     says=f"Its last pass is more than {_minutes(limits.watch)} minutes old.")
-    else:
-        watch.update(state=UP, at=watched.isoformat(), says="It reads your board and git, and records what happened.")
-
-    dash = {"key": "dashboards", "name": "The dashboards writer", "beat": "Wrote",
-            "rule": _rule("schedule.yml", "limits.silent")}
-    wrote = kept.get("dashboards") or {}
-    last = _at(wrote.get("at"))
-    after = timedelta(seconds=dash_every) + limits.silent
-    if down or last is None:
-        dash.update(state=WAITING, at=None, says="No write is kept yet.")
-    elif now - last > after:
-        dash.update(state=STOPPED, at=last.isoformat(),
-                    says=f"Its last write is more than {_minutes(after)} minutes old.")
-    else:
-        n, h = int(wrote.get("numbers") or 0), int(wrote.get("health") or 0)
-        dash.update(state=UP, at=last.isoformat(),
-                    says=f"It wrote {n} {'number' if n == 1 else 'numbers'} and {h} health "
-                         f"{'line' if h == 1 else 'lines'} for Grafana.")
-
-    grafana = {"key": "grafana", "name": "Grafana", "beat": "", "at": None, "address": links.get("grafana") or None,
-               "rule": _rule("cli/signin.py", "team_from")}
-    if grafana["address"]:
-        grafana.update(state=ADDRESS, says="It draws your dashboards from what the writer wrote.")
-    else:
-        grafana.update(state=UNNAMED, says="GRAFANA_URL names no address for it, so this page links to none.")
-    services = [pg, hatchet, watch, dash, grafana]
-    return {"services": services, "up": sum(1 for x in services if x["state"] == UP),
-            "stopped": [x["key"] for x in services if x["state"] == STOPPED], "start": START, "stop": STOP,
-            "rules": {"services": _rule("cli/up.py", "SERVICES"), "start": _rule("cli/up.py", "cmd_up"),
-                      "stop": _rule("cli/up.py", "stop")}}
+_rule = page.rule
 
 
 def held(led) -> dict:
@@ -269,11 +129,7 @@ def ledger(state: Path | None, store: str | None, counts: dict) -> dict:
     return {**where, **counts, "rule": _rule("cli/report.py", "cmd_ledger"), "from": _rule("cli/local.py", "open_ledger")}
 
 
-def _watched(led) -> datetime | None:
-    """The watch's last whole pass: its cursors move only at the end of a pass that read every source (core.health
-    `_watch`, cli/up.py `watch_passed`)."""
-    seen = [c for c in (led.cursor("watch:board"), led.cursor("watch:git")) if c is not None]
-    return max(seen) if seen else None
+_watched = stack_reads.watch_passed     # the watch's last whole pass
 
 
 def now_reading(pg, out: dict, led=None, down: bool = False) -> dict:
@@ -284,7 +140,7 @@ def now_reading(pg, out: dict, led=None, down: bool = False) -> dict:
     links = pg.team.links if pg.team is not None else {}
     now = pg.keeper.clock() if pg.keeper is not None else datetime.now(timezone.utc)
     kept = None if down else reads.readings(led)
-    st = stack(kept, None if down else _watched(led), links, pg.folder, now, down=down)
+    st = stack_reads.stack(kept, None if down else _watched(led), links, pg.folder, now, down=down)
     counts = out.get("held") or {"rows": None, "transitions": None, "last": None}
     return {**out, "stack": st, "ledger": ledger(pg.state, None if down else kept.get("ledger"), counts)}
 
@@ -510,7 +366,7 @@ def _front_layers(folder: Path, name: str) -> dict:
 
 def file_keys(folder: Path, name: str) -> dict:
     """GET /api/files/keys: a rules file's keys as Files' form draws them (STK-4074): each top-level key of its schema
-    with its title, where its value comes from (cli/page.py `origin`, one line as the setting pattern says it, cli/admin.py
+    with its title, where its value comes from (core/origins.py `origin`, one line as the setting pattern says it, cli/admin.py
     `layer_line`), the screens that hold it or a key under it, and the keys under it changed in Files only; the keys the
     form shows no field for (`format`, mand upgrade's) the same; and the rule each part is read by."""
     from mandately.cli import admin
@@ -620,7 +476,7 @@ def kept(pg, policy):
     """Settings > Setup check as the page keeps it (core.reads), with the rules' version alone: the pieces and how much
     the ledger holds (`held`, counted on the snapshot)."""
     from mandately.cli import ready as ready_cli
-    return KEY, lambda snap, now: {**setup_check(ready_cli.readings(snap)), "held": held(snap)}
+    return KEY, lambda snap, now: {**core_setup_check.listed(ready_cli.readings(snap)), "held": held(snap)}
 
 
 def api_setup_check(call) -> dict:
@@ -646,7 +502,7 @@ def api_setup_check(call) -> dict:
 
 def down(pg, why: str) -> dict:
     """Setup check when the page could not open the ledger: no piece read, Postgres stopped, and why."""
-    out = {**setup_check([]), "held": None, "problem": why}
+    out = {**core_setup_check.listed([]), "held": None, "problem": why}
     return {**now_reading(pg, out, down=True), "as_of": datetime.now(timezone.utc).isoformat(), "reading": False}
 
 
@@ -654,7 +510,7 @@ def after_run(pg, led) -> dict:
     """Setup check as Run the check answers it (cli/integrations.py `api_ready`): read now from the ledger the check
     was kept on, its counts from the store (`held`)."""
     from mandately.cli import ready as ready_cli
-    return now_reading(pg, {**setup_check(ready_cli.readings(led)), "held": held(led)}, led)
+    return now_reading(pg, {**core_setup_check.listed(ready_cli.readings(led)), "held": held(led)}, led)
 
 
 def api_upgrade(call) -> dict:

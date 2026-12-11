@@ -58,7 +58,7 @@ A kind of finding that keeps coming back files one request on your board: `lifec
 ## The rules behind it
 
 - What is found: `core/health.py` `check`, each kind as `core/health.py` `health.<kind>`, such as `health.late`.
-- What clears each kind: `cli/overview.py` `ACTIONS`.
+- What clears each kind: `core/overview_reads.py` `ACTIONS`.
 - When work is late: `lifecycle.yml` `timeout_h` on each state.
 - When a job is late, failing or silent: `schedule.yml` `limits`.
 - When a budget is past its cap: `prices.yml` `caps`. Read [Spend and budgets](spend-and-budgets.md).

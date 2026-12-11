@@ -164,10 +164,11 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Sequence
 
 from mandately.adapters.base import NOTICE_KINDS, NoAnswer, Notice, WritesOff
-from mandately.core import (asks, checks, control, deputies, doctor, heals, health, incidents, mainline, passes, prefs, reactions,
+from mandately.core import (asks, control, deputies, doctor, heals, health, incidents, mainline, passes, prefs, reactions,
                             selection, spend)
 from mandately.core import said as job_said
 from mandately.core.ledger import Ledger
+from mandately.core.lines import NOTICES, _stamp, and_list, say
 from mandately.core.policy import PolicySet
 from mandately.core.queue import first_seen
 from mandately.core.queue import runs as job_runs
@@ -389,8 +390,7 @@ def _ends(quiet: tuple[time, time] | None, policy: PolicySet, now: datetime) -> 
 
 
 # --- what needs a person now ----------------------------------------------------------------------------------------
-def _at(d: datetime) -> str:
-    return f"{d.astimezone(timezone.utc):%d %B %Y %H:%M} UTC".lstrip("0")
+_at = _stamp                    # a time as a notice says it (core.lines `stamp`)
 
 
 def _link(conf: Settings, ref: str | None) -> str | None:
@@ -411,24 +411,20 @@ def notices(conf: Settings, policy: PolicySet, ledger: Ledger, now: datetime,
         what = asks.wanted(str(row.data.get("needs") or row.owner or ""), row.data.get("replies"))
         # the row id is enough: an ask leaves `open` only by closing (answered, held, moved, withdrawn), and a new ask
         # on the same issue is a new row (core.asks row_id)
-        add(f"ask:{row.id}", "ask", f"{ref or 'An issue'} waits for {what}.", ref,
+        add(f"ask:{row.id}", "ask", say(NOTICES["ask"], {"ref": ref or "An issue", "what": what}), ref,
             to=str(row.data["to"]) if row.data.get("to") else None)     # the one person it was given to
     for row in sorted(incidents.incidents(ledger), key=lambda r: (r.opened, r.id)):
         if row.closed is not None:
             continue
         d = row.data
-        said = ", ".join(x for x in (d.get("severity"), d.get("source")) if x)
-        text = f"Incident: {d.get('name') or d.get('key')} fired" + (f" ({said})" if said else "") + "."
-        if d.get("cleared"):
-            text += f" It stopped again at {_at(datetime.fromisoformat(d['cleared']))}."
-        if d.get("smoke"):
-            text += " A smoke test: its issue closes itself."
+        said = {"name": d.get("name") or d.get("key"), "said": ", ".join(x for x in (d.get("severity"), d.get("source"))
+                                                                         if x), "cleared": d.get("cleared"),
+                "smoke": d.get("smoke")}
         again = len(d.get("again") or [])     # a resolved incident that fires again keeps its row: one notice each
-        add(f"incident.opened:{row.id}:{again}", "incident.opened", text, d.get("issue"))
+        add(f"incident.opened:{row.id}:{again}", "incident.opened", say(NOTICES["incident.opened"], said), d.get("issue"))
         if row.state == "resolved":
-            add(f"incident.resolved:{row.id}:{again}", "incident.resolved",
-                f"Resolved: {d.get('name') or d.get('key')} stopped firing" + (f" ({said})" if said else "") +
-                ". Write the outcome on its issue, then close it.", d.get("issue"))
+            add(f"incident.resolved:{row.id}:{again}", "incident.resolved", say(NOTICES["incident.resolved"], said),
+                d.get("issue"))
     lever = control.at_issue(ledger)
     for row in mainline.standing(ledger):       # a red main's incident, and its green (core.mainline)
         if row.closed is None:
@@ -438,17 +434,14 @@ def notices(conf: Settings, policy: PolicySet, ledger: Ledger, now: datetime,
     limits = limits_of(jobs)                    # schedule.yml `limits`: when what is late or slow is told
     watch = health.silent_watch(ledger, now, limits.watch)
     if watch is not None:
-        text = (f"The watch last passed at {_at(watch.at)}. Check that `mand watch` is running." if watch.at else
-                "The watch has not passed yet. Start it with `mand watch`.")
-        add(f"watch.silent:{watch.at.isoformat() if watch.at else 'never'}", "watch.silent", text, lever)
+        add(f"watch.silent:{watch.at.isoformat() if watch.at else 'never'}", "watch.silent",
+            say(NOTICES["watch.silent" if watch.at else "watch.silent:never"], {"at": watch.at}), lever)
     failing = passes.failing(ledger, now, limits)
     if failing is not None:
         add(f"watch.failing:{failing['since']}", "watch.failing", failing_text(failing), lever)
     for left in passes.unconnected(ledger):
-        add(f"source.silent:{left['where']}:{left['since']}", "source.silent",
-            f"The watch runs without `{left['where']}` since {_at(datetime.fromisoformat(left['since']))}: "
-            f"{left.get('why') or 'it could not be connected.'} The rest of the watch runs, and each pass tries it "
-            "again.", lever)
+        add(f"source.silent:{left['where']}:{left['since']}", "source.silent", say(NOTICES["source.silent"], {
+            **left, "why": left.get("why") or NOTICES["source.silent:why"]}), lever)
     last = job_runs(ledger) if jobs else {}
     joined = first_seen(ledger) if jobs else {}
     newest = _newest(last, jobs)                # the scheduler's last start, and its last gap as `run` keeps it
@@ -461,39 +454,34 @@ def notices(conf: Settings, policy: PolicySet, ledger: Ledger, now: datetime,
         if not job.run or _is_watch(job):
             continue                            # not runnable, or the watch
         due = last_due(job, now - limits.silent, policy.tz)
-        check = ("Run `mand schedule install` again: a timer of its own runs it." if job.outside else
-                 "Check that `mand schedule` is running.")
+        said = {"job": job.name, "due": due, "check": NOTICES["schedule.silent:outside" if job.outside else
+                                                              "schedule.silent:check"]}
         if run is None:                         # never run: late once a due time passed since it joined the schedule
             if job.name in joined and due >= joined[job.name]:
-                add(f"schedule.silent:{job.name}:never", "schedule.silent",
-                    f"The scheduled job `{job.name}` has not run since it joined the schedule, and missed {_at(due)}. "
-                    + check, lever)
+                add(f"schedule.silent:{job.name}:never", "schedule.silent", say(NOTICES["schedule.silent:never"],
+                                                                                said), lever)
             continue
         begun = _silent_from(job, run.due, due, gap, limits.silent, policy.tz) if run.due < due else None
         if begun is not None:
             late.append((job, due, begun, f"schedule.silent:{job.name}:{run.due.isoformat()}",
-                         f"The scheduled job `{job.name}` last ran for {_at(run.due)}, and missed {_at(due)}. {check}"))
+                         say(NOTICES["schedule.silent"], said | {"ran": run.due})))
         if run.failing is None or run.state not in ("failed", "empty"):
             continue
-        runs = "1 run" if run.streak <= 1 else f"{run.streak} runs in a row"
-        told = f" It said: {run.said}" if run.said else ""
+        said |= {"runs": "1 run" if run.streak <= 1 else f"{run.streak} runs in a row", "failing": run.failing,
+                 "exit": run.exit, "said": run.said}
         if run.state == "empty":
-            add(f"job.empty:{job.name}:{run.failing.isoformat()}", "job.empty",
-                f"The scheduled job `{job.name}` ran and had nothing to do, though it should have: {runs} since "
-                f"{_at(run.failing)}.{told}", lever)
+            add(f"job.empty:{job.name}:{run.failing.isoformat()}", "job.empty", say(NOTICES["job.empty"], said), lever)
         elif now - run.failing >= limits.failing:
-            add(f"job.failed:{job.name}:{run.failing.isoformat()}", "job.failed",
-                f"The scheduled job `{job.name}` has failed since {_at(run.failing)}: {runs}, the last with exit "
-                f"{run.exit}.{told}", lever)
+            add(f"job.failed:{job.name}:{run.failing.isoformat()}", "job.failed", say(NOTICES["job.failed"], said),
+                lever)
     # the scheduler's stop: its jobs (an outside job's own timer is not the scheduler) with no due time between when
     # their silence counts from and its last start; one that missed a time before that start stopped on its own
     stopped = [x for x in late if not x[0].outside and newest is not None
                and last_due(x[0], newest, policy.tz) <= x[2]]
     if len(stopped) >= 2:
         names = ", ".join(f"`{j.name}`" for j, *_ in stopped[:5]) + (" and more" if len(stopped) > 5 else "")
-        add(f"schedule.silent:scheduler:{newest.isoformat()}", "schedule.silent",
-            f"The schedule has stopped: none of its jobs has started since {_at(newest)}, and {len(stopped)} missed "
-            f"their time ({names}). Check that `mand schedule` is running.", lever)
+        add(f"schedule.silent:scheduler:{newest.isoformat()}", "schedule.silent", say(
+            NOTICES["schedule.silent:scheduler"], {"newest": newest, "n": len(stopped), "names": names}), lever)
         late = [x for x in late if x not in stopped]
     for *_, key, text in late:
         add(key, "schedule.silent", text, lever)
@@ -501,21 +489,18 @@ def notices(conf: Settings, policy: PolicySet, ledger: Ledger, now: datetime,
         add(f"{d['kind']}:{d['key']}", d["kind"], d["text"] + (f"\n{d['detail']}" if d.get("detail") else ""), lever,
             datetime.fromisoformat(d["last"]))
     for source, ok, last in spend.silent(policy, ledger, now):
-        said = f"last read its bills at {_at(last)}" if ok else f"has read no bills since its first try at {_at(last)}"
         add(f"spend.silent:{source}:{last.isoformat()}", "spend.silent",
-            f"The {source} spend connection {said}. Check its key: the watch's log says why each read failed.", lever)
+            say(NOTICES["spend.silent" if ok else "spend.silent:never"], {"source": source, "last": last}), lever)
     slow = passes.slow(ledger)
     if slow is not None and now - datetime.fromisoformat(slow["since"]) >= limits.slow:
         add(f"pass.slow:{slow['since']}", "pass.slow", slow_text(slow), lever)
     for row in spend.current(policy, ledger, now):
         if row.state == "past_cap":         # the row is the budget's month; back under its cap, the mark goes
-            add(f"budget.over_cap:{row.id}", "budget.over_cap", f"Budget past its cap. {spend.reading(row)}",
-                row.data.get("ask_issue"))
+            add(f"budget.over_cap:{row.id}", "budget.over_cap", say(NOTICES["budget.over_cap"],
+                                                                    {"reading": spend.reading(row)}), row.data.get("ask_issue"))
     for t in reactions.trips(policy, ledger):
         add(f"run.loop:{t['issue']}:{t['row']}:{t['agent']}:{t['at'].isoformat()}", "run.loop",
-            f"{t['name']} was started {t['runs']} times on {t['issue']} within {t['window_min']} minutes, so "
-            f"`{t['row']}` stopped waking it there at {_at(t['at'])}. Runs going were not stopped: read what they did, "
-            f"then comment on {t['issue']} to let it wake again.", t["issue"])
+            say(NOTICES["run.loop"], t), t["issue"])
     got = digest(policy, ledger, now)
     if got is not None:
         add(got[0], "finding.digest", got[1], lever)
@@ -565,8 +550,8 @@ def digest(policy: PolicySet, ledger: Ledger, now: datetime) -> tuple[str, str] 
 
 
 def _digest_line(row, policy: PolicySet) -> str:
-    """One finding of the digest: what and since when, its heals, the roles woken, what the role that sorted it by hand
-    said a person must do, who it waits for and why."""
+    """One finding of the digest: what and since when, its heals, the roles woken and whether their wakes went
+    unsorted, what the role that sorted it by hand said a person must do, who it waits for and why."""
     d, e = row.data, row.data.get("escalated") or {}
     subject = str(d.get("subject") or "").removeprefix("board:")
     tried = int(d.get("attempts") or 0)
@@ -575,7 +560,11 @@ def _digest_line(row, policy: PolicySet) -> str:
         "No rule fixes it.")
     woke = [r for r in e.get("woke") or () if r in (e.get("roles") or ())]
     if woke:
-        line += f" Woke the {checks._and(woke)} role{'s' if len(woke) > 1 else ''} first."
+        line += f" Woke the {and_list(woke)} role{'s' if len(woke) > 1 else ''} first."
+    unsorted = [r for r in e.get("unsorted") or () if r in woke]
+    if unsorted and not e.get("sorted"):        # woken twice, and no sort came (core.heals UNSORTED)
+        line += f" Its wakes went unsorted: the {and_list(unsorted)} role{'s' if len(unsorted) > 1 else ''}, " \
+                "woken twice, recorded no sort."
     why = str((d.get("facts") or {}).get("why") or "").strip()
     if why:
         line += f" What holds it: {why.rstrip('.')}."
@@ -584,7 +573,7 @@ def _digest_line(row, policy: PolicySet) -> str:
         line += f" {s.get('role')} says" + (" it is a defect" if s["sort"] == "defect" else "") + \
             f": {str(s.get('says') or '').rstrip('.')}."
     rights = ["the owner" if r == "owner" else f"whoever holds `{r}`" for r in e.get("rights") or ()]
-    return line + f" For {checks._and(rights)}."
+    return line + f" For {and_list(rights)}."
 
 
 def _span(d: timedelta) -> str:
@@ -595,10 +584,8 @@ def _span(d: timedelta) -> str:
 def failing_text(got: dict) -> str:
     """What a person reads about the watch's failed passes (core.passes `failing`): how many within the window, since
     when, why the last one failed and where."""
-    since, last = _at(datetime.fromisoformat(got["since"])), _at(datetime.fromisoformat(got["last"]))
-    return (f"The watch's passes fail: {got['count']} failed within {_span(got['within'])}, the first at {since}, the "
-            f"last at {last}, and what they do does not happen. The last one said: {got.get('why') or 'nothing'}"
-            + (f"\nWhere it failed:\n{got['trace']}" if got.get("trace") else ""))
+    return say(NOTICES["watch.failing"], {**got, "within": _span(got["within"]), "why": got.get("why") or "nothing",
+                                          "trace": got.get("trace")})
 
 
 def main_text(row) -> str:
@@ -625,13 +612,10 @@ def main_text(row) -> str:
 
 def slow_text(slow: dict) -> str:
     """What a person reads about passes longer than the watch's cadence (core.passes `slow`)."""
-    since = _at(datetime.fromisoformat(slow["since"]))
-    took = f": the last took {round(slow['seconds'])} seconds" if slow.get("seconds") else ""
-    every = f" of {slow['every']} seconds" if slow.get("every") else ""
     steps = ", ".join(f"{name} {s:g} s" for name, s in slow.get("steps") or [])
-    return (f"The watch's passes have taken longer than their cadence{every} since {since}{took}."
-            + (f" Its slowest steps: {steps}." if steps else "")
-            + " Give a slow step a cadence of its own in schedule.yml, or lengthen the watch's.")
+    return say(NOTICES["pass.slow"], {"since": slow["since"], "steps": f" Its slowest steps: {steps}." if steps else "",
+                                      "took": f": the last took {round(slow['seconds'])} seconds" if slow.get("seconds")
+                                      else "", "every": f" of {slow['every']} seconds" if slow.get("every") else ""})
 
 
 # --- the scheduler's beat (the module docstring, schedule.silent) ---------------------------------------------------

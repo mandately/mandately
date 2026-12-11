@@ -266,6 +266,53 @@ def test_an_assignment_is_never_a_word(tmp_path):
     assert "woken_by" not in led.get("board:WX-1/runs/w1").data
 
 
+PLANNER = Actor("planner", "Planner", "agent")         # the default pack's planning role (core.dispatch `planning_role`)
+
+
+def run_by(agent: Actor, events: list[Event], told: bool = True) -> list[Event]:
+    """The run `events` as `agent`'s; without `told`, its start does not say what woke it, so the finish marks it."""
+    woke = ("trigger", "trigger_comment", "delivered")
+    return [Event(e.source, e.kind, e.at, e.ref, agent, {k: v for k, v in {**e.data, "agent": agent.id}.items()
+                                                         if told or e.kind != "run.started" or k not in woke}, id=e.id)
+            for e in events]
+
+
+def plan_of(minutes: float, cid: str = "c2") -> Event:
+    from mandately.core import plans
+    return said(plans.text("WX-1", [plans.Item("WX-2", "Mirror the export", "Builder", 1, (), None)]), minutes,
+                PLANNER, cid)
+
+
+def test_stk_5358_a_release_that_cues_the_planning_agent_is_work_not_a_word_run(tmp_path):
+    """STK-5294: the Conductor's run on a person's `release` filed the request's six items, and `word_runs` read it as a
+    run the wake hook failed to end, since the hook lets it go on (core.dispatch `cue`) and the mark had no such case.
+    Read as the request stood at the word: the plan its run filed, before its end, is not there yet."""
+    from mandately.core import health
+    window, big = (T0 + timedelta(days=1), T0 - timedelta(hours=1)), spent(health.WORD_RUN_OUTPUT + 1)
+    for told in (True, False):
+        start, end = run_by(PLANNER, woken(usage=big), told)
+        pol, led = ledger_of(tmp_path / str(told), [said("release"), start, plan_of(0.5), end])   # it plans, then ends
+        row = led.get("board:WX-1/runs/w1")
+        assert led.get("board:WX-1").data["plan"] and "woken_by" not in row.data
+        assert metrics.counted_runs(led) == [row] and row.closed is not None
+        assert "word_runs" not in {f.kind for f in health.check(pol, led, *window)}
+
+
+@pytest.mark.parametrize("case", ["planned", "a builder", "another word"])
+def test_stk_5358_the_same_word_on_planned_work_or_to_an_agent_that_does_not_plan_is_still_a_word_run(tmp_path,
+                                                                                                    case):
+    from mandately.core import health
+    window, big = (T0 + timedelta(days=1), T0 - timedelta(hours=1)), spent(health.WORD_RUN_OUTPUT + 1)
+    before = [plan_of(-5, "c0")] if case == "planned" else []
+    word = "go" if case == "another word" else "release"
+    agent = CLAUDE if case == "a builder" else PLANNER
+    pol, led = ledger_of(tmp_path, [*before, said(word), *run_by(agent, woken(usage=big))])
+    row = led.get("board:WX-1/runs/w1")
+    assert (row.data.get("woken_by"), row.data.get("word")) == ("word", word) and metrics.counted_runs(led) == []
+    (f,) = [f for f in health.check(pol, led, *window) if f.kind == "word_runs"]
+    assert f.units == ["board:WX-1/runs/w1"]
+
+
 def test_a_marked_run_keeps_its_cost_but_leaves_the_unpriced_count(tmp_path):
     pol, led = ledger_of(tmp_path, [said("go"), *woken(usage=[{"model": "gpt-x", "output_tokens": 9}]),
                                     *woken("w2", usage=spent(100_000))])

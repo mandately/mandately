@@ -130,10 +130,12 @@ export function Progress({ weeks, size = "row", className }: { weeks: readonly W
 
 /** The chart's key: done solid, on the list dashed. */
 export function ProgressKey() {
+  const key = (words: string, line: React.SVGProps<SVGLineElement>) => (
+    <span className="inline-flex items-center gap-gap"><svg viewBox="0 0 22 8" aria-hidden="true" className="h-gap w-[calc(var(--spacing-card)*1.4)]"><line x1="1" y1="4" x2="21" y2="4" strokeWidth="2" {...line} /></svg>{words}</span>
+  );
   return (
     <div className="flex flex-wrap gap-x-card-wide gap-y-inline text-small text-muted">
-      <span className="inline-flex items-center gap-gap"><svg viewBox="0 0 22 8" aria-hidden="true" className="h-gap w-[calc(var(--spacing-card)*1.4)]"><line x1="1" y1="4" x2="21" y2="4" strokeWidth="2" className="stroke-accent" /></svg>Done</span>
-      <span className="inline-flex items-center gap-gap"><svg viewBox="0 0 22 8" aria-hidden="true" className="h-gap w-[calc(var(--spacing-card)*1.4)]"><line x1="1" y1="4" x2="21" y2="4" strokeWidth="2" strokeDasharray="5 4" className="stroke-muted" /></svg>On the list</span>
+      {key("Done", { className: "stroke-accent" })}{key("On the list", { strokeDasharray: "5 4", className: "stroke-muted" })}
     </div>
   );
 }

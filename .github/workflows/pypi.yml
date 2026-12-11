@@ -1,0 +1,83 @@
+name: pypi
+# A release to PyPI, from a version's tag: each `v*` tag of this repository holds one release, its version in
+# pyproject.toml. The sdist and the wheel are built from the tag and uploaded by trusted publishing: PyPI trusts this
+# file, `pypi.yml`, in the environment `pypi`, through GitHub's OIDC token, so no PyPI token is stored anywhere. Then, on
+# a fresh runner, `pipx install mandately==X.Y.Z` as the install guide does, and `mand --version` must print it.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+concurrency:
+  group: pypi-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The tag and pyproject.toml name the same version
+        id: version
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$have" != "$want" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME and pyproject.toml's version $have differ: nothing is uploaded."
+            exit 1
+          fi
+          echo "version=$want" >> "$GITHUB_OUTPUT"
+      - name: The sdist and the wheel
+        run: |
+          python3 -m pip install --disable-pip-version-check -q build
+          python3 -m build
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+  upload:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mandately/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write     # trusted publishing: the OIDC token PyPI checks against this file and environment
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+  installs:
+    needs: [build, upload]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: pipx install mandately==${{ needs.build.outputs.version }}, then mand --version
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # PyPI's index can take a few minutes to show a new version: try for up to 10 minutes
+          for i in $(seq 1 20); do
+            if pipx install "mandately==$VERSION"; then break; fi
+            [ "$i" = 20 ] && { echo "::error::pipx could not install mandately==$VERSION from PyPI in 10 minutes."; exit 1; }
+            sleep 30
+          done
+          said=$(mand --version)
+          echo "mand --version: $said"
+          if [ "$said" != "mandately $VERSION" ]; then
+            echo "::error::mand --version printed '$said', not 'mandately $VERSION'."
+            exit 1
+          fi

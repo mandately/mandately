@@ -92,6 +92,10 @@ Mandately always keeps `people.yml`, `classes.yml`, `sensitive.yml`, `zones.yml`
 deputy: who holds what, and the zone, seat and credential names a deputy has. Name here what else sets a deputy's
 reach on your team, such as your limits or your sign-in code.
 
+An ask about work whose consent covers one of these goes to the person, never to the deputy. So a `scope:` line that
+covers one and reaches past it, such as `src/*` over `src/admin/app/*`, is named at
+[filing](../work-and-ships/who-starts-first.md#what-a-filing-names) until it is narrowed or the brief names that path.
+
 ```yaml title=".mandately/sensitive.yml"
 never_deputy:
   - "ceilings.yml"

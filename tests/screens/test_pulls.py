@@ -133,8 +133,9 @@ def test_pull_requests_draws_each_board_scenario_at_400_and_1280_px_light_and_da
                 assert p.locator("[data-main] [data-change] .from").count() == rows.count()
                 assert p.locator("[data-change='wexby/api#96'] [data-word=go] button").first.is_enabled()
                 assert _ids_shown(p, [OWNER, "bo@wexby.test", "builder@wexby.test"]) == []
+                # the go was asked of Ann (`to`, STK-5443); Bo may still give it: his Go above is enabled
                 assert p.locator("[data-main] [data-says]", has_text="Waits for a go from").first.inner_text() == (
-                    "Waits for a go from Ann Smith or Bo Lind.")
+                    "Waits for a go from Ann Smith.")
                 # an agent by its role (STK-3905: Clears it read builder@wexby.test beside "Reviewer")
                 clears = [p.locator(f"[data-change='wexby/api#{n}'] [data-clears] .who-n").all_inner_texts()
                           for n in (93, 98)]

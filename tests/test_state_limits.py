@@ -21,10 +21,11 @@ import pytest
 from conftest import format_4
 
 from mandately.core import dispatch, health, policy, reactions, starts, timeouts
+from mandately.core import lines as core_lines
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_afterlift import CONDUCTOR, Wakes
-from test_intake import AGENT, ANN, filed, ev, mins
+from test_intake import AGENT, ANN, BO, filed, ev, mins
 from test_reactions import CONTROL, LINE, SHA, SHA2, a_pass, control, held, move, passed, pol_with, ran, said, no_term
 from test_sendback import changes
 from test_runends import finished, started
@@ -69,7 +70,8 @@ def asked(board: Wakes) -> list[tuple[str, str, list[str]]]:
 def wake_text(ref: str, minutes: int, state: str, key: str, lifted: bool = False) -> str:
     since = ", since the wait that held it ended," if lifted else ""
     return (f"{ref} has been `{state}` for {minutes} minutes{since} and has not moved (lifecycle.yml {key}). Move it "
-            "on, ask a person, or park it with the reason; or say on it what it waits on.")
+            "on, ask a person, or park it with the reason. Or record what it waits on in your `note`'s `waits_on`, "
+            "naming the issue, day or person that ends it.")
 
 
 KEY = "request.states.in_review.limits.wake.60"
@@ -389,7 +391,7 @@ def test_a_ship_ask_is_an_ask_row_and_is_reminded_on_its_own_issue(tmp_path):
     for n in (1449, 1451, 1500):
         ship.run(pol, led, board, forge, n)
     reminders = [(r, m) for r, t, m in board.comments if t.startswith("Reminder")]
-    assert reminders == [(child["key"], ("ann", "cy"))]
+    assert child["assignee"] == "ann" and reminders == [(child["key"], ("ann",))]  # whom it was given to (STK-5443)
 
 
 # --- J. no clock ends in silence --------------------------------------------------------------------------------------
@@ -516,7 +518,8 @@ def test_a_resolved_incident_wakes_the_agent_holding_its_issue_once_per_incident
         return
     key = "incident.states.resolved.limits.wake.5"
     text = (f"The incident on WX-1 has been `resolved` for 6 minutes and has not moved (lifecycle.yml {key}). Move it "
-            "on, ask a person, or park it with the reason; or say on it what it waits on.")
+            "on, ask a person, or park it with the reason. Or record what it waits on in your `note`'s `waits_on`, "
+            "naming the issue, day or person that ends it.")
     assert board.woken == [("WX-1", AGENT.id, text)]
     found = {f.kind: f.units for f in health.check(pol, led, mins(70), mins(70) - timedelta(hours=24))}
     assert INC in found["alerts"] and INC not in found.get("late", [])     # left open: Ops', never the doctor's
@@ -637,7 +640,9 @@ def test_an_upgrade_wakes_nobody_for_work_that_sat_in_its_state_before_its_limit
     led.set_mark(reactions.ROWS, None)                      # as the code before this change left the ledger
     board.woken.clear()
     a_pass(after, led, board, 603)                          # 10 hours after WX-1 was handed in
-    assert board.woken == []
+    assert [w[:2] for w in board.woken] == [("WX-1", CONDUCTOR.id), ("WX-2", CONDUCTOR.id)] and \
+        all("would stay open even if every wait it names ended" in w[2] for w in board.woken)
+    board.woken.clear()         # the `stuck` heal of what the pass at 599 found under rules with no limit (STK-5240)
     assert said(led, "WX-1", "state.entered")[-1] == ("WX-1 entered `in_review` before this rule first ran on this "
                                                       "ledger, so it wakes nobody.")
     board.said(finished("WX-3", "t-3", 640, "ok"))
@@ -880,7 +885,7 @@ def test_stk_3230_a_limit_that_recorded_it_wakes_nobody_still_asks_after_min_aft
     assert asked(board) == [] and board.woken == []
     a_pass(after, led, board, INSTALL + 101)
     ((ref, text, _),) = asked(board)
-    waited = timeouts._hours((INSTALL + 99) / 60)
+    waited = core_lines.said_hours((INSTALL + 99) / 60)
     assert ref == "WX-2" and text.startswith(
         f"ASK (decide): WX-2 has waited {waited} in `todo`, and a wake did not move it. Decide how it goes on.\nIts time "
         f"limit ran at 15:00 UTC on 17 November (lifecycle.yml request.states.todo.limits.wake.100): {gone} It has not "
@@ -1011,6 +1016,105 @@ def test_an_issue_above_the_request_counts_only_as_dispatch_reads_it_so_an_umbre
         a_pass(pol, led, board, n)
     assert timeouts.waits_above(led.get("board:WX-2"), pol, led, mins(204)) is None
     assert [a[0] for a in asked(board)] == ["WX-2"]
+
+
+# --- P. a wake's answer is a wait the agent records (STK-5309) --------------------------------------------------------
+def answered(tmp_path: Path, words: str):
+    """WX-2, an item under WX-4, woken at 103 in `todo` (ADMITTED); at 105 the woken agent records what it waits on,
+    `words`, as its `note`'s `waits_on` writes it (the waits_on mark). WX-7 is an open issue."""
+    pol = limited(tmp_path, todo=ADMITTED)
+    led, board = SQLiteLedger(), Wakes([*held("WX-4"), *held("WX-7", 0.1), *held("WX-2", 0.2, parent="WX-4")])
+    a_pass(pol, led, board, 1, first=True)
+    board.said(move("WX-2", 2, "todo", "backlog"))
+    a_pass(pol, led, board, 103)
+    assert [w[0] for w in board.woken] == ["WX-2"]
+    board.said(edit("WX-2", 105, first_line=LINE, metadata={"waiting_on": words}))
+    return pol, led, board
+
+
+def stalls(board: Wakes) -> list[tuple[str, list[str]]]:
+    """The `stalled` asks: (issue, whom), other asks left out."""
+    return [(a[0], a[2]) for a in asked(board) if a[1].startswith("ASK (decide)")]
+
+
+def limit_woke(board: Wakes, ref: str = "WX-2") -> int:
+    """How many times a time limit woke the Conductor on `ref`, a heal's wake left out."""
+    return sum(1 for w in board.woken if w[0] == ref and w[2].startswith(f"{ref} has been `"))
+
+
+@pytest.mark.parametrize("words, held_, ends", [
+    ("WX-7's merge, then the copy", "it waits on WX-7's merge, then the copy", 410),
+    ("2026-11-17: the 2026-11-17 ledger export", "it waits until 2026-11-17", 900)])
+def test_stk_5309_a_wait_the_woken_agent_records_asks_nobody_while_it_stands_and_its_end_wakes_the_limit_again(
+        tmp_path, words, held_, ends):
+    """19 of the 20 `stalled` asks of 2026-11-25 to 12-08 came after the Conductor had answered the wake in a comment
+    with what the work waits on, which recorded nothing, so the owner was asked `continue`, `park` or `cancel` anyway
+    (STK-5243). The answer is a wait it records now: on an open issue or a day to come it holds WX-2's state
+    (`waits_elsewhere`), so `wake_spent` never holds and nobody is asked. Once it ends (WX-7 closes at 410, or
+    2026-11-17 comes at minute 900), the limit counts again from the lift and wakes the Conductor again, and only a
+    wake the work did not move after that asks a person."""
+    pol, led, board = answered(tmp_path, words)
+    for n in (106, 204, 300, 400):
+        a_pass(pol, led, board, n)
+    assert stalls(board) == [] and limit_woke(board) == 1
+    assert said(led, "WX-2", timeouts.HELD) == [f"Its time limit in `todo` waits: {held_}."]
+    assert timeouts.wait(led.get("board:WX-2"), pol, led, mins(400)) is None
+    if ends == 410:
+        board.said(move("WX-7", ends, "done", "backlog"))
+    for n in (ends + 1, ends + 100):
+        a_pass(pol, led, board, n)
+    assert limit_woke(board) == 1 and stalls(board) == []                         # counted again from the lift
+    a_pass(pol, led, board, ends + 102)
+    assert limit_woke(board) == 2 and stalls(board) == []
+    for n in (ends + 202, ends + 203):
+        a_pass(pol, led, board, n)
+    assert stalls(board) == [("WX-2", [ANN])]
+
+
+def test_stk_5309_a_wait_that_names_a_person_asks_that_person_once_not_the_owner(tmp_path):
+    """A wait on a person of people.yml is theirs to end: one that opens with them holds none of WX-2's limits
+    (core.timeouts `named`), and the `stalled` ask goes to Bo when it would have gone to the owner, Ann: 100 minutes
+    after the wake, once. The owner is asked only when the wait names her, or when nobody answered the wake."""
+    pol, led, board = answered(tmp_path, "bo: the copy for the new page")
+    for n in (106, 202):
+        a_pass(pol, led, board, n)
+    assert timeouts.named(led.get("board:WX-2"), pol, led, "2026-11-16") == [BO]
+    assert stalls(board) == [] and said(led, "WX-2", timeouts.HELD) == []
+    for n in (204, 300, 500):
+        a_pass(pol, led, board, n)
+    assert stalls(board) == [("WX-2", [BO])] and limit_woke(board) == 1
+    assert said(led, "WX-2", pol.rule("timeout.request.todo"))[0].endswith(f"It is on {BO} (`team`).")
+
+
+def test_stk_5309_a_person_named_after_the_waits_first_colon_is_its_context_and_it_holds(tmp_path):
+    """STK-4541 waited on "Mandately's merge check: CI at 4c6c07f7 on mandately#594 (both looks answered ok by
+    the owner)": the owner is its evidence, not whom it waits on, so the wait holds WX-2 and nobody is asked."""
+    pol, led, board = answered(tmp_path, "the merge check: CI on wexby/app#4 (both looks answered ok by bo)")
+    for n in (106, 204, 400):
+        a_pass(pol, led, board, n)
+    assert timeouts.named(led.get("board:WX-2"), pol, led, "2026-11-16") == []
+    assert stalls(board) == [] and said(led, "WX-2", timeouts.HELD) != []
+
+
+def test_stk_5309_an_item_whose_after_names_its_own_requests_code_is_not_asked_about_while_it_waits_for_it(tmp_path):
+    """STK-4878's `after` named its own request STK-4782 with `after_kind: code`, and the Conductor answered the wake
+    that it waits on STK-4782's change reaching main: dispatch would not give it out until then (core.dispatch
+    `_after_met`), but core.waits `after_left` leaves the work's own lineage out, so nothing held `wake_spent` and the
+    owner was asked (2026-12-04, as STK-4261 on 11-25). `waits_above` reads that `after` as dispatch does: WX-2 is not
+    asked about while it stands, and is asked once it is taken off."""
+    pol = limited(tmp_path, todo=ADMITTED)
+    marks = {"after": "WX-4", "after_kind": "code"}
+    led, board = SQLiteLedger(), Wakes([*held("WX-4"), *held("WX-2", 0.2, parent="WX-4", metadata=marks)])
+    a_pass(pol, led, board, 1, first=True)
+    board.said(move("WX-2", 2, "todo", "backlog"))
+    for n in (103, 204, 300):
+        a_pass(pol, led, board, n)
+    assert limit_woke(board) == 1 and stalls(board) == []
+    assert timeouts.waits_above(led.get("board:WX-2"), pol, led, mins(300)) == "WX-4"
+    board.said(edit("WX-2", 310, first_line=LINE, metadata={}))
+    a_pass(pol, led, board, 311)
+    assert timeouts.waits_above(led.get("board:WX-2"), pol, led, mins(311)) is None
+    assert stalls(board) == [("WX-2", [ANN])]
 
 
 def test_a_stalled_table_of_its_last_row_asks_nobody_and_a_mistake_in_it_names_its_key(tmp_path):

@@ -1,0 +1,20 @@
+{
+  "name": "mandately",
+  "owner": {
+    "name": "Mandately",
+    "email": "hello@mandately.ai"
+  },
+  "metadata": {
+    "description": "Mandately's plugin for the sessions people start by hand."
+  },
+  "plugins": [
+    {
+      "name": "mandately",
+      "source": "./plugin",
+      "version": "0.1.1",
+      "description": "Work inside your team's mandate: the brief for the issue you work on, Mandately's tools, and a skill that says when to ask a person.",
+      "homepage": "https://mandately.dev",
+      "category": "productivity"
+    }
+  ]
+}

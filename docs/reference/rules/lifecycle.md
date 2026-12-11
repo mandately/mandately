@@ -241,6 +241,36 @@ a re-run the forge turns away because its run is still going: it runs on a later
 `0`, a red goes to the agent after its update, or at once.
 Read [A required check that is red](../../work-and-ships/landing.md#a-required-check-that-is-red).
 
+Optional: `stands`, why each open change stands where it does on Work > Pull requests. Each row has `when` (facts that
+must all hold, each optionally `not`), `then` (whom the change waits on: `person`, `agent`, `rule` or `none`) and
+`why`. It may have `say` (the sentence), `rule` (the file and key that decide it, such as `classes.yml review_rounds`;
+without it, the merge check's own), `clears` (who clears it) and `word` (the word a person may give on its issue). The first row that holds decides, and
+the last row, with `when: []`, catches all. Each names values in braces, filled in when the row decides; a value
+alone, such as `{builder}`, is given whole. Left out, the default pack's rows decide.
+
+| facts | what holds |
+|---|---|
+| the merge check's reason | `passed`, `go`, `review`, `changes` (changes asked), `rounds` (past the review rounds), `consent`, `hold`, `steward` (waits for the Steward), `parked`, `cancelled`, `land_after`, `box` (its test box check), `unjudged` |
+| its required checks, once the merge check passed | `ci_red`, `ci_main` (red only where main is red too), `ci_unstarted`, `ci_with` (green, waiting for the changes it lands with), `ci_refused` (the forge did not merge it), `ci_own` (a person's own change), `ci_running` |
+| besides | `steward_passed`, `steward_changes` (the Steward asked for changes on an owner's path), `owner_paths` (a path waits for the owner's go), `consent_keys` (only credential names are outside the consent) |
+
+The values a row fills in: `sha`, `issue`, `class`, `ci_names`, `ci_names_or`, `lands_with`, `with_said`,
+`forge_said`, `review_passed`, `stewards`, `changes_by`, `owners`, `go_from`, `reviewers_or`, `round`, `round_n`,
+`rounds_of`, `rounds_set`, `consent_lines`, `held_by`, `steward_name` and `day`. Given whole: `ci_rule`, the rule
+the checks' mark names; `builder`, `reviewers`, `steward_agent`, `go_people`, `release_people` and `go_holders`, who
+clears it; `go_word` and `widen_word`, the word.
+
+```yaml title=".mandately/lifecycle.yml"
+change:
+  stands:
+    - {when: [ci_red], then: agent, rule: "{ci_rule}", clears: "{builder}",
+       say: "A required check is red at {sha}: {ci_names_or}. Its builder was told what failed.",
+       why: its builder fixes a red check}
+    # ...
+    - {when: [], then: none, rule: core/gate.py gate.merge_check, say: "The watch has not judged this head yet.",
+       why: the watch has not judged it}
+```
+
 ## Agent runs
 
 A run is one agent working on one issue, from its start to its finish. Your board reports the runs of the agents it
@@ -701,6 +731,9 @@ can tell it from a colleague's comment made from the same account. The default i
 nothing after `signature:`, signs nothing. What an agent posts through Mandately's `ask` tool is the agent's own, so it
 carries no signature.
 
+Mandately takes no word from its own posts. A comment that ends with this line, or one its watch posted, counts as no
+`release`, `go`, `up` or reply.
+
 ```yaml title=".mandately/lifecycle.yml"
 signature: '- posted by Mandately'
 ```
@@ -736,7 +769,10 @@ hosts:
 With `ask: blocking`, host-session work that released work waits on asks the owner for a session, at once and once.
 It asks when the work's request is released and not on hold, nobody has taken the work, no person holds it, it is not
 parked, what its `after` names is closed, and no other open work of the request comes before it in the plan. The
-owner's `go` or `hold` answers it, and a session's take closes it. Your Inbox lists all host-session work either way.
+owner's `go` or `hold` answers it, and a session's take closes it. The owner's Inbox lists host-session work nobody
+took, with the ask or without it. Where people.yml [`ask_to`](../../workspace-management/people-and-rights.md#ask-to)
+names `filer`, the ask and the Inbox row go where an ask for `go` goes: the work's person when they hold `go`, else the
+next `ask_to` match, then the owner. Whoever it goes to answers it with `go` or `hold`.
 It is the row `{when: [host_blocks], then: ask owner}` of [Reactions](#reactions). Three more keys shape that ask, each off
 without it:
 
@@ -783,7 +819,14 @@ Without `words`, only `release`, `go`, `hold` and `ship` decide anything.
 
 The words that end a `hold` on an issue. A `hold` stops new work on the issue and the issues below it: no item goes to
 an agent, and no run starts there. It stands until a person says one of the words in `lifted_by` on the issue or on an
-issue above it. Any other word leaves it standing: a `go` or a `ship` said after a `hold` lifts nothing.
+issue above it. Any other word leaves it standing: a `go` or a `ship` said after a `hold` lifts nothing, except as
+below.
+
+A `hold` given as the reply to an ask for a `go` or a `ship` holds what that ask asked: on the merge check's ask, that
+merge; on a ship ask, that deploy. The ask's own word lifts it too: a person's later `go` lifts the `hold` they gave a
+`go` ask. Such a `hold` stops no tree: its work's runs go on and nothing moves to backlog. Mandately reads which ask a
+reply answered from the ask's row on the ledger, never from the comment's words. A `hold` said on the issue itself, or
+given to a release ask, stands until a word in `lifted_by`.
 
 - `lifted_by`: the commands whose word lifts a hold, such as `release` and `appetite`. Any of `release`, `go`, `ship`,
   `rollback`, `rollforward`, `appetite` and `draft`, never `hold` itself. A team's own word (`words`) counts as the
@@ -833,7 +876,7 @@ The facts, each with the words a person reads when its row decides:
 | `above_waits` | open work above it waits, as the `holds` rows asked for but `after` and `above` read that work. A closed issue above it holds nothing | WX-3 above it parked |
 | `released_since_park` | a release said on the work itself after the park was written: a person's `release`, a release by delegation, or a host session's take. A release of the work above it, or work that starts alone, does not count, and neither does a move into the start state. A wait Mandately found standing when it first dated it is not answered by a release from before | |
 | `released_since_wait` | the same, after the person's wait was written | |
-| `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. New: a team's previous system read such a wait as no wait at all | |
+| `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. The work itself and an issue above it count as closed, since they stay open while it is: such a wait never ends, so Mandately reads it as nothing, and the doctor's `heal` tool refuses to write one. New: a team's previous system read such a wait as no wait at all | |
 | `ended_undone` | its issue ended in a state that is final and not done, such as cancelled | |
 | `land_after_to_come` | the day its `land_after` mark names is still to come | 2026-11-19 |
 
@@ -1051,7 +1094,8 @@ A review that waits an hour wakes the Reviewer, and one that still waits at 3 ho
 neither woken nor asked about while it waits for its merge; a new head the pass does not cover counts from where it
 came. The woken agent is
 told the issue, its state, how long it has been there, the rule, and what is expected: move it on, ask a person, or
-park it with the reason, or say what it waits on. A limit on a change, an incident, a deploy or a budget's month acts
+park it with the reason. Or it records what the work waits on in its `note`'s `waits_on`, naming the issue, day or
+person that ends it: read [Work that waits on something else](#work-that-waits-on-something-else). A limit on a change, an incident, a deploy or a budget's month acts
 on the issue it names, and `assignee` is the agent that issue is given to; one that names no issue the ledger holds
 wakes nobody, and says why. Each row is a `state.entered` row of [Reactions](#reactions), named
 by its state, its action and its minutes (`in_review.wake.60`), so moving rows around the list changes nothing. Two
@@ -1262,28 +1306,30 @@ set none of these: each reads the marks, asks and states your rules already name
 | `stale_waits` | A person's wait on a request, an item or host-session work whose reason ended. Every issue it names closed and its words give no reason of their own (a person, an agent, or a day still to come, written as 2026-12-10 or as 10 Dec), a person it names acted on the work since, or it names an issue filed after the wait. An ask's own issue waits on the person asked until they answer. | The wait is cleared or written again. |
 | `dated_waits` | A person's wait whose words hold a day still to come, written as 2026-12-10 or as 10 Dec, that no open work holds. It waits on a person, not on that day. Open work holds it when an issue it names or its `after` names is open, or an ask on the work is open: then the day is context, such as when an ask expires. | The wait opens with the day, the day comes, or open work holds it. Mandately's [`set date` heal](heals.md#work-that-does-not-flow) opens a wait with its one day. |
 | `freed_waits` | A request that gave its place in progress up for a wait, for 15 minutes after that wait ended with work an agent can take, and that has no place back though no row of your `admit` table holds it back. A full WIP, a higher class waiting, a closed window or the harness share is your rules' own wait, so it is not named. A request whose wait ended with no work for an agent, such as one whose close waits for a note, holds no place and is not named either. | It takes a place back, a row of your `admit` table holds it back, a new wait holds it, or the agent's work goes. |
-| `after_ancestor` | Work whose `after` names work above it. That work stays open while this is open, so that part holds nothing. | The `after` names no work above it. |
+| `stuck` | An open request or item that would stay open even if every wait it names ended, with what blocks it. Its wait or `after` names the work itself or work above it, which stays open while it is, so Mandately reads that wait as nothing. An item's `after` on its own request planned onto itself is a real wait: the item starts once that request's own change lands, or once that change is live when its `after_kind` is `code`. Or its work landed, nothing holds its close and no rule of [Close on landing](#close-on-landing) closes it, counted from the end of its `quiet` time. Its finding names a missing pass from the reviewer only when no merged change of it carries one. Or it is work `machine_held` would count 6 hours past its limit with nothing it names holding it, and no time limit of its state reads it. A request [`repeats`](#repeats) holds open until its class is quiet is never `stuck`: Mandately closes it then. Its [heal](heals.md#work-that-does-not-flow) wakes your Conductor in the pass that finds it. | What blocks it goes, or it closes. |
 | `unreleased_work` | A request or an item that nobody released. An agent or a squad holds it, or nobody holds it in the state your board's `todo` means. A `draft` that gave it to the Planner and a standing issue are left out. | It is released, or a person holds it. |
 | `twins` | Two open requests that read alike, as the note at an admission said, and that nothing tells apart now. | One of them closes, or they are told apart, such as by a different `signature` mark. |
 | `standing_closed` | A standing issue that closed. It is named in `selection.yml` `params.standing`, or by its key in a `standing` row of [classes.yml](classes.md). | It opens again, or leaves those lists. |
 | `blocked_unasked` | Work an agent or a squad holds in the state your board's `blocked` means, for 2 hours. No ask is open anywhere in its lineage, or in the lineage of an issue its `after` names. No day, park or person's wait holds it. Its [heal](heals.md#blocked-work-with-no-open-ask) wakes the agent that holds it. | An ask opens, or it moves on. |
-| `machine_held` | Work in a state no person moves that stood still for 6 hours, counted past its `timeout_h` when it has one. Such a state's `owner` is `assignee` while an agent holds the work, or `reviewer`. A state whose `owner` is a person (`owner`, or a role a person holds) counts too while no person's Inbox lists the work, such as released work moved back to backlog. Merged work in the state [`merged`](#merged) moves it to counts too, as does a deploy still `riding`. Work in review that an agent holds counts after [`cracks.after_min`](#cracks) when no open change names it. When no change names it at all, and its reviewer's run since the hand-in ended without passing it with nothing to land ([Close on landing](#close-on-landing)) or sending it back, that is named as its hold, `unpassed`, and the `machine_held` heal tells your Conductor to pass it so or send it back. Work counts only with nothing open under it, a person's step included, no run on it and nothing named holding it. Once its change merged, it is read for what holds its close ([`landing`](#landing)): a person's open step or ask leaves it out, and with only its `quiet` time holding it, it counts from when that time ends. Any other hold, such as a phase's `exit_check`, is named on it, and the `machine_held` heal tells your Conductor. | It moves on, or a wait names what holds it. |
+| `machine_held` | Work in a state no person moves that stood still for 6 hours, counted past its `timeout_h` when it has one. Such a state's `owner` is `assignee` while an agent holds the work, or `reviewer`. A state whose `owner` is a person (`owner`, or a role a person holds) counts too while no person's Inbox lists the work, such as released work moved back to backlog. Merged work in the state [`merged`](#merged) moves it to counts too, as does a deploy still `riding`. Work in review that an agent holds counts after [`cracks.after_min`](#cracks) when no open change names it, counted from the last time it moved. Mandately waking someone on it or moving it counts, such as its review on the hand-in or a send-back. When no change names it at all, and its reviewer's run since the hand-in ended without passing it with nothing to land ([Close on landing](#close-on-landing)) or sending it back, that is named as its hold, `unpassed`, and the `machine_held` heal tells your Conductor to pass it so or send it back. When its review is still to come, with no reviewer's run since the hand-in and no send-back, its hold is `review`. The same heal then tells your Conductor to review it or send it back. A time limit of its state that reads it wakes whom it names instead, and a head that carries files outside the work waits for its worker first. Work counts only with nothing open under it, a person's step included, no run on it and nothing named holding it, and never a request [`repeats`](#repeats) holds open until its class is quiet. Once its change merged, it is read for what holds its close ([`landing`](#landing)): a person's open step or ask leaves it out, and with only its `quiet` time holding it, it counts from when that time ends. Any other hold, such as a phase's `exit_check`, is named on it, and the `machine_held` heal tells your Conductor. Such work 6 hours past its limit with nothing named holding it is `stuck`'s, unless a time limit of its state reads it. | It moves on, or a wait names what holds it. |
 | `asked_again` | An open ask whose question a person answered before on the same issue, or that is open on another issue too. A time limit's and an incident's asks ask again by design. | The ask is answered or closed. |
 | `ask_issues` | An ask and its own issue out of step for 15 minutes: the ask is over and its issue is open, or the issue closed and the ask is open. | Both are over, or both are open. |
+| `stale_asks` | An open ask to a person, 15 minutes after its reason ended. The work it is about closed after it was asked, the change it waits on merged or closed, a change carries the commit it asks a person to land, or a departure's `ship` ask names nothing left to ship. Each place is read alone: a request its train names has nothing left there once each of its merged changes was reverted or shipped by that place's deploy, so an ask over two trains (cd-prod and eas-release) stands until both shipped. An ask over several trains that name no requests is left alone. An ask whose own issue closed is `ask_issues`. Its [heal](heals.md#work-that-does-not-flow) closes it with a note saying why. | The ask closes. |
 | `stale_steps` | A person's step filed while its work was open, and open for 15 minutes after that work closed. A step filed later is a later check. | The step is closed or cancelled. |
 | `failed_steps` | An open step whose last run on its person's machine did not work: its command exited other than 0, or its output lacked the text `expect` names. It counts while the step's command is the one that ran. It names the step's request, the exit code and when, never the output, which stays on the person's machine. Its [heal](heals.md#a-step-that-did-not-work) wakes the agent that filed it. It outlives the runner's 24-hour note on the step. | A run of it works, its command changes, or it closes. |
 | `idle_wakes` | A reaction that woke an agent again on one thing, where nothing but Mandately recorded anything on the work since the first wake. The note that a hold keeps a wake is no wake. | Anything else is recorded on the work, or it closes. |
 | `unfound_passes` | A passed commit the Lander found on none of its issue's agent branches. Each pass looks for it again. | An agent branch holds it, or a newer review replaces it. |
 | `untaken_words` | A word given on your stack's page that a pass since has not taken. A word its pass refused is a refusal, as on the board. | A pass takes it. |
-| `unpushed_lands` | A passed commit of open work that your git connection may not push, such as a change to a workflow file. A person was asked to land it, and your doctor may land it under its [grant](heals.md#the-doctor-s-grants). | It lands, or its work closes. |
+| `unpushed_lands` | A passed commit of open work that your git connection may not push, such as a change to a workflow file. A person was asked to land it, and your doctor may land it under its [grant](heals.md#the-doctor-s-grants). It is never also a `refused` finding. | It lands, or its work closes. |
 | `agents_differ` | The agents on your board that differ from their files on main, as your `agents_differ` [reaction](#reactions) last read them. Without that reaction, nothing reads them. | The agents on the board match their files. |
-| `unclear` | Open work that names no mover, read after every other kind, so work another kind names is left to it. Work is clear while an agent runs on it, someone holds it, an ask is open on it or above it, a person's step is open on it, dispatch gives it out, it waits for a person's `release`, it is host-session work nobody took yet (the owner's), an open change names it, it waits on a day, an open issue or a person its marks name, or it is standing. Host-session work a session took is clear for [`cracks.session_min`](#cracks) after its last event, as a session can run for hours with nothing on your board. Anything else quiet for [`cracks.after_min`](#cracks) is unclear, such as host-session work a session took and left. The default pack's heal puts such host work back on your Inbox to take again, and wakes your Conductor about other work. | It names what it waits on, someone takes it, or it closes. |
+| `unclear` | Open work that names no mover, read after every other kind, so work another kind names is left to it. Work is clear while an agent runs on it, someone holds it, an ask is open on it or above it, a person's step is open on it, dispatch gives it out, it waits for a person's `release`, it is host-session work nobody took yet (the owner's, or the person its ask goes to), an open change names it, it waits on a day, an open issue or a person its marks name, or it is standing. Host-session work a session took is clear for [`cracks.session_min`](#cracks) after its last event, as a session can run for hours with nothing on your board. Anything else quiet for [`cracks.after_min`](#cracks) is unclear, such as host-session work a session took and left. The default pack's heal puts such host work back on your Inbox to take again, and wakes your Conductor about other work. | It names what it waits on, someone takes it, or it closes. |
 
 Each kind goes to a row of [heals.yml](heals.md#work-that-does-not-flow), which fixes it or sends it on to your doctor
 and the owner's daily digest.
 
 Other kinds name the rest. A request that holds its place with nothing moving is `slots` (selection.yml
-`params.slot_limit_h`), and an ask asked again while it still stands is `repeated_asks`.
+`params.slot_limit_h`), and an ask asked again while it still stands is `repeated_asks`. A request
+[`repeats`](#repeats) holds open until its class is quiet gives its place up, so it is never `slots`.
 
 ### Agents idle with work
 
@@ -1334,15 +1380,26 @@ cracks:
 
 ### `repeats`
 
-Optional. When a kind of finding keeps coming back for one cause, Mandately files one request for it on your board. A
-kind is what [`mand health`](../../getting-started/on-a-multica-you-run.md#see-what-needs-you) names, such as `late` or `failed_runs`. Where a kind names its
-cause, each cause counts on its own: for `refused`, the rule that refused, such as the filing check; for `late`, the
-wait's state and its limit. Any other kind is one cause.
+Optional. When a class keeps coming back, Mandately files one request for it on your board and keeps that one
+request for it. A class is its cause: the part that failed. A kind is what
+[`mand health`](../../getting-started/on-a-multica-you-run.md#see-what-needs-you) names, such as `late` or `failed_runs`.
+Where a kind names its cause, each cause is a class of its own: for `refused`, the rule that refused, such as the filing
+check; for `late`, the wait's state and its limit; for `main`, the repository and its check. For `machine_held` it is
+the row of your `lifecycle.yml` that holds the work: the `landing.holds` row that holds its close, `landing.holds.none`
+for work that landed with nothing holding it, else its state's row, such as `request.states.built`. Any other kind is
+one class.
+A cause that names a file, with its rule key after it, is the same class as an escape line naming that part. So a
+finding, a fix by hand and an escape line about `.mandately/lifecycle.yml: request.states.built` count together, on one
+request. The doctor's sort can name the class too, and a `defect` sort must
+([The doctor sorts it](heals.md#the-doctor-sorts-it)).
 It counts each time the watch found it: the first time, and each time again after it cleared. Two late issues count
 as 2 times. Things one pass finds together count once, and so do the times one thing is found again: one issue
 blocked twice is 1 time.
-A time that something cleared on its own does not count. That is a time a heal cleared, or one that cleared within
-its kind's normal time: a heal, a timer or a retry did its work. A time still open counts.
+A time a heals.yml row cleared by rule does not count: that is a heal working. A time that cleared on its own within
+its kind's normal time does not count either: a timer or a retry did its work. A time fixed by hand counts, though it
+cleared at once: a role, an agent or a person had to step in. The one exception is a `wait` the doctor recorded on a
+day, a person or open work elsewhere: that is a real wait. A time still open counts toward a new request once it
+outlasts its kind's normal time, so a finding minutes old waits.
 Each kind's normal time comes from its own history over the last `days` days. Of its times that cleared on their own,
 with no heal and nothing sent on, it is the `percentile`th, once there are `spells` of them. It is at least
 `min_open_min` minutes, and a kind with fewer such times has just that. Each pass works it out again for every kind
@@ -1351,9 +1408,9 @@ sends a finding on.
 A word that stands on your control issue, such as a `hold` or a shift, never counts: you or your rules chose it. A
 product alert (`alerts`) stays with Ops, whose [alerts connection](../../integrations/alerts.md) files its issue. It
 counts by the alert, and its request waits while an incident of that alert is open.
-The request carries your `kind` mark as `defect` and your `signature` mark as `repeat:` and the kind, with the cause
-after it where there is one, such as `repeat:refused:command.release`. So two of these requests for different kinds
-or causes are never [likely duplicates](../../intake/likely-duplicates.md).
+The request carries your `kind` mark as `defect` and your `signature` mark as `repeat:` and its class, such as
+`repeat:refused:command.release` or `repeat:.mandately/lifecycle.yml: request.states.built`. So two of these requests
+for different classes are never [likely duplicates](../../intake/likely-duplicates.md).
 
 - `times`: how many times it must come back within `days` before the request is filed, such as 2. 0 files nothing.
 - `days`: the days counted back from now, such as 14.
@@ -1361,6 +1418,8 @@ or causes are never [likely duplicates](../../intake/likely-duplicates.md).
   comment, with all the times since the last one.
 - `min_open_min`: optional, the fewest minutes a time must stay open to count, such as 30, under a normal time too.
   Without it, 30, as in the default.
+- `quiet_days`: optional, the days nothing of a class must be found before its request closes, such as 7. They count
+  from the day its work last closed done. Without it, 7, as in the default.
 - `normal`: optional, how a kind's normal time is read: `spells`, the fewest times that cleared on their own before a
   kind has one, such as 5, and `percentile`, which of those times it is, such as 90. Without it, the 90th percentile
   of at least 5 times, as in the default.
@@ -1373,7 +1432,7 @@ or causes are never [likely duplicates](../../intake/likely-duplicates.md).
 - `skip`: optional, the kinds that never file a request, such as `late`. Name a kind your board finds again by design:
   a wait you set, or work you hold open on purpose. Each time it is found is about that work, and the finding stays in
   `mand health`; a request about your rules would only be cancelled. A request already open for a kind you then skip
-  gets no more comments, and Mandately stops tracking it once it closes. Without it, every kind counts.
+  gets no more comments, and its close stands. Without it, every kind counts.
 
 ```yaml title=".mandately/lifecycle.yml"
 repeats:
@@ -1382,6 +1441,7 @@ repeats:
   update_h: 24
   min_open_min: 30
   normal: {spells: 5, percentile: 90}
+  quiet_days: 7
   skip: [late]
 ```
 
@@ -1392,8 +1452,8 @@ often enough becomes a request for a rule or a tool:
 
 | Source | Each time is | Counted by | It files |
 |---|---|---|---|
-| `findings` | a time the watch found a kind of finding | its kind and cause | a request for a heal row or a fix |
-| `hand_fixes` | a `wait` or an `upkeep` the doctor did by hand, a heal on the finding | the finding's kind and the act | a request for a heals.yml row that does it by rule |
+| `findings` | a time the watch found a kind of finding | its class | a request for a fix of its cause |
+| `hand_fixes` | a `wait` or an `upkeep` the doctor did by hand, a heal on the finding | the finding's class | the same request as `findings`: the time counts there |
 | `answers` | an ask answered the same way on another issue | the rule line and the word | a one-line rule change, as a pull request |
 | `escapes` | a comment line that opens `Escape class:` | the part it names | a request for a rule row |
 | `learnings` | a comment on the issue the row names | the issue | a request to write them back |
@@ -1402,7 +1462,8 @@ Each row takes `times` and `days`, else the block's, or `open`: how many must st
 closed, in no window. `files` says what it files: `request`, `drain` (a request to write back what is open) or `rule`,
 which only `answers` files. `issue` names the issue whose comments are your learnings. A row of yours replaces the
 default pack's of its name, and `times: 0` turns it off. The default pack counts `findings` and `hand_fixes` at the
-block's times and days, and `answers` at 3; `escapes` and `learnings` count only once you add their rows.
+block's times and days, and `answers` at 3; `escapes` and `learnings` count only once you add their rows. With
+`hand_fixes` off, a time fixed by hand counts as a heal working, as before.
 
 An escape is a line of a comment that opens `Escape class:`, written by a person or an agent. It counts by the part of
 your rules or of Mandately it names: the file its `->` points at, with the rule key after it, if any. Write it so:
@@ -1440,8 +1501,18 @@ The request is a defect, in your playbooks' `kind` mark. It is filed where a req
 board's `backlog` status, as `request.board_status` maps it. Your rules route it as any request a
 person files: its filing check, its class and its release. It lists each time the kind was found for that cause: what
 it was about, when it was found and when it cleared, the heals tried and the finding's row on the ledger. It also
-lists the times left out, each with why. While it is open, Mandately files no other request for that kind and cause.
-Once it closes, the cause counts again from the close, and a new request is filed when it comes back often enough.
+lists the times left out, each with why. It is the one request for its class: Mandately files no other.
+
+Its work closing is no proof the class is gone. Once its work closes done, the request waits until nothing of its
+class is found for `quiet_days`. A done before then, by anyone, is moved back to the status it had, once for each
+close, with a comment saying how long the class has been quiet. Mandately closes the request itself once the class has
+been quiet for `quiet_days`. A cancel stands. When the class comes back after the request closed, Mandately opens the
+same request again, where a request waits for its release, with each time since as a comment. Only a time that ended
+and counts opens it: a time still open opens nothing, however long it stays, since a heal may still be working on it.
+Once a fix by hand clears it, it counts and opens the request; once a heal clears it, it never counts.
+
+A request filed before the class rules closes as it did. If its kind comes back, it opens again. A drain of learnings
+and a kind you `skip` close as before.
 With your board's writes off, the request is recorded on the ledger as one Mandately would file.
 
 Without the block, a kind found 2 times in 14 days for one cause files its request, as in the default.
@@ -1484,7 +1555,8 @@ reactions:
   - `after_closed`: every issue an item's `after` names has closed. An entry that names the item or an issue above it
     is left out. A key your ledger does not hold keeps the wait. A date in `after` waits on nothing.
   - `wait_replied`: a person's comment on open work that waits on a person: work not released yet, released by no
-    person on its own issue, or host-session work. Once for each comment.
+    person on its own issue, or host-session work. Once for each comment. A comment that mentions the agent of a role
+    a `wait_replied` row wakes is none: its mention woke that agent already.
   - `request_unplanned`: a released request that nobody planned, that [`holders`](#holders) leaves to Mandately and
     that waits on nothing.
   - `request_adoptable`: a released request with no plan, with open sub-issues filed before Mandately first ran these
@@ -1539,9 +1611,12 @@ reactions:
     nobody, and its record says so. `wake` alone acts on it.
   - `hold_stands`: a `hold` stands on an open issue, said on it: a person's, an agent's, or the one Mandately puts on
     a request past its appetite. A second `hold` on held work is no new fact, and a `hold` on an issue above it is that
-    issue's own. `stop` alone acts on it.
+    issue's own. A `hold` given as the reply to an ask for a `go` or a `ship` is none: it holds that merge or that
+    deploy alone ([`hold`](#hold)). `stop` alone acts on it.
   - `hold_lifted`: the hold whose tree a `stop` row stopped was lifted, by a word `hold.lifted_by` names on the issue
-    or above it, or by Mandately's own lift of its appetite hold. Once for each hold.
+    or above it, or by Mandately's own lift of its appetite hold. A tree stopped for a `hold` given as the reply to an
+    ask for a `go` or a `ship` is restored by the word that ask asked too, once no other hold stands. Once for each
+    hold.
   - A train's facts, each about one deploy of a train or of a daily ask that waits for its release candidates' pass,
     once for each time it happens: `train_passed`, `train_failed` and `train_stalled`, its release candidate passed,
     failed or has no verdict in time; `train_after_shipped`, `train_after_failed` and `train_after_stopped`, the deploy
@@ -1845,6 +1920,8 @@ The work stays open while something under it is open:
   them, closed less than `quiet_min` ago. A plan made after an item closed files its items later, and the request is
   still open when they arrive. On a request planned onto itself, or work with no item to close by, its own change
   merged less than `quiet_min` ago too: a word on it, such as a person's look at what it shows, still finds it open.
+  On either, a person's answer to an ask on it, less than `quiet_min` ago: the answer closes the ask at once, and the
+  agent it wakes has no run on the work yet, so the work is still open when that agent sorts what the answer says.
 - A phase of its playbook that has not ended and whose own rows wait, such as an epic's follow-ups without its close
   note: a close ends every phase. Read [When what a phase produces is its exit](playbooks.md#when-what-a-phase-produces-is-its-exit).
 
@@ -1972,7 +2049,7 @@ landing:
     - {when: [step_open], then: step, why: a person's step on it is open}
     - {when: [ask_open], then: ask, why: an ask on a request with sub-issues is open}
     - {when: [run_live], then: run, why: an agent's run on work that closes by its items is live}
-    - {when: [quiet_time], then: quiet, why: a sub-issue of it closed less than quiet_min ago}
+    - {when: [quiet_time], then: quiet, why: 'a sub-issue of it closed, an ask on it was answered or its own change merged less than quiet_min ago'}
     - {when: [exit_waits], then: exit_check, why: a phase's exit rows say it waits}
     - {when: [], then: none, why: nothing holds its close}
   quiet_min: 120
@@ -2001,7 +2078,7 @@ nothing.
 | `step` | `step_open` | a person's open step |
 | `ask` | `ask_open` | on a request, an open ask on its issue |
 | `run` | `run_live` | on work that closes by its items, an agent's run on it that has not ended |
-| `quiet` | `quiet_time` | on work that closes by its items, a sub-issue (a step too) that closed less than `quiet_min` ago; on a request planned onto itself, or work with no item to close by, its own change that merged less than `quiet_min` ago |
+| `quiet` | `quiet_time` | on work that closes by its items, a sub-issue (a step too) that closed less than `quiet_min` ago; on a request planned onto itself, or work with no item to close by, its own change that merged less than `quiet_min` ago; on either, an ask on it that a person answered less than `quiet_min` ago |
 | `exit_check` | `exit_waits` | a phase of its playbook not ended whose own rows say it waits, named by what it lacks |
 
 `quiet_min` is how long `quiet` holds, in minutes. 0, or no `quiet` row, holds nothing.
@@ -2030,10 +2107,12 @@ in the list's order, and `mand upgrade --apply` writes them.
 `refused` is optional. The Lander refuses a passed commit it cannot land: one that is on none of the issue's
 branches, one that main has already (in its history, or with its tree), or one a person wrote. The issue's row on the ledger says why, and the reason
 goes on the issue as one comment. Name a role and the reason wakes that role's agent on the issue instead, so someone
-acts on it. A commit that main has already wakes nobody: there is nothing left to land. A commit your git connection
+acts on it. A commit that main has already wakes nobody: there is nothing left to land. When nothing else of the issue
+lands either, its reason says to pass the work with `lands: none`, which closes it. A commit your git connection
 may not push, such as a change to `.github/workflows/*` from a GitHub App without `workflows`, is a person's to land.
 Its reason and the commands go on the issue once, a person is asked once, and it is never pushed again. No role is
-woken for it.
+woken for it. [`mand health`](../../getting-started/on-a-multica-you-run.md#see-what-needs-you) names it as
+`unpushed_lands` until it lands, never also as `refused`.
 
 ### `plans`
 

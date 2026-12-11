@@ -942,18 +942,35 @@ def test_stk_4486_a_pass_at_a_commit_main_has_stays_refused_and_is_not_looked_up
     assert refusals(ledger) == [f"{lander.MARK}WX-12:{world.main}:refused"]
 
 
-def test_a_pass_at_a_commit_main_has_already_is_refused_with_its_reason(pol, tmp_path):
-    """The agent's branch holds main's history too: a commit already on main has nothing to land."""
+ON_MAIN_RUN = Row(id="board:WX-12/runs/r1", kind="run", state="completed", opened=T0, updated=T0, closed=T0,
+                  data={"request": "WX-12", "agent": "multica-agent:a-claude",
+                        "heads": {"wexby/api": {"agent/lander-claude-opus-5-5/wx-12": "b" * 40}}})
+ON_MAIN_CHANGE = Row(id="git:wexby/api#7", kind="land", state="open", opened=T0, updated=T0,
+                     data={"issue": "WX-12", "repo": "wexby/api", "head": "c" * 40})
+
+
+@pytest.mark.parametrize("held, then", [
+    (None, "Nothing else of WX-12 lands either: pass it with `lands: none`, which closes it."),
+    (ON_MAIN_RUN, "Review the commit its branch holds."),
+    (ON_MAIN_CHANGE, "Review the commit its branch holds."),
+], ids=["nothing-lands", "a-branch-head-main-lacks", "an-open-change"])
+def test_a_pass_at_a_commit_main_has_already_is_refused_with_its_reason(pol, tmp_path, held, then):
+    """The agent's branch holds main's history too: a commit already on main has nothing to land. With nothing else of
+    the issue to land (core.review `pending`), the refusal says to pass it with `lands: none`: on 2026-12-10 read-only
+    STK-5027, passed at its base 0e08bfe5, stood in `built` 26 minutes on "Review the commit its branch holds", which no
+    branch held. A branch head main lacks or an open change keeps today's words."""
     world, ledger = World(tmp_path), SQLiteLedger()
     engine.apply(filed(), pol, ledger)
     zone = ZoneClones(world, tmp_path)
     zone.commit()
+    if held is not None:
+        ledger.put(held)
     review(ledger, pol, passed(world.main, 200))
     got = lander.run_clones(world.forge(), zone_lands(zone, tmp_path), pol, ledger, T1)
     assert (got.opened, got.refused) == (0, 1) and world.sent == []
     [t] = [t for t in ledger.transitions("board:WX-12") if t.rule == "lander.refused"]
     assert t.reason == (f"Reviewer passed {world.main[:7]}, which main has already, so there is nothing to land. "
-                        "Review the commit its branch holds.")
+                        f"{then}")
 
 
 def test_an_issue_with_no_agent_branch_in_any_zone_is_left_alone(pol, tmp_path):

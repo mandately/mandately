@@ -6,9 +6,9 @@
 // pull request, and Delete its file. Each keeps today's hooks and words.
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Confirm } from "@/kit/confirm";
+import { Confirm, useAsk } from "@/kit/confirm";
 import { Button, Textarea } from "@/kit/controls";
-import { AppLink } from "@/kit/link";
+import { AppLink, OutLink } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { Dialog, toasts } from "@/kit/overlays";
 import { Banner, Diff, Hint, Label, Row, Said, Status, type Rule } from "@/kit/parts";
@@ -20,9 +20,8 @@ import { cn } from "@/lib/cn";
 import { isObj } from "@/lib/obj";
 import { pathOf } from "@/lib/paths";
 import { useRights } from "@/lib/rights";
-import { andList } from "@/lib/words";
+import { andList, clockOf } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
-
 
 // --- the read ------------------------------------------------------------------------------------------------------
 export type Runtime = { id?: string; name: string; status: string; provider?: string; version?: string };
@@ -147,7 +146,7 @@ export function OpenedLine({ pr, hooks }: { pr: Opened | undefined; hooks: Hooks
   return (
     <p className="posted m-0 text-small text-accent" role="status" {...hooks}>
       {`Opened ${pr.pull_request || "a pull request"}. The owner's go merges it. `}
-      {pr.url ? <a href={pr.url} target="_blank" rel="noopener noreferrer">Open the pull request</a> : null}
+      {pr.url ? <OutLink href={pr.url}>Open the pull request</OutLink> : null}
     </p>
   );
 }
@@ -197,25 +196,28 @@ export const identityOps = (v: unknown): Op[] => [v === null ? { op: "remove", k
 // --- a new file, a change of several lines --------------------------------------------------------------------------
 type Line = { lines: string[]; ok: boolean; problem: string | null; missing?: string | null; entry: Entry };
 
-/** A new file (Write its file, New agent, New role, New skill): the lines it adds and what the check says (/api/setting
- *  with `create`), then Open as a pull request as any setting does. */
-export function NewFile({ file, text, what, onOpened }: { file: string; text: string; what: string; onOpened?: (pr: Opened) => void }) {
-  const check = useQuery<Line, Error>({ queryKey: ["/api/setting", { file, create: text }], gcTime: 0,
-    queryFn: () => api<Line>("/api/setting", { file, create: text }) });
+/** A change the check reads first (/api/setting with `body`): the lines it makes and what the check says, then Open as a
+ *  pull request as any setting does (`title` its title, `empty` while the check refuses it), and after it what opened. */
+function Checked({ body, file, at, what, title, reading, empty, missing, hooks, onOpened, children }: {
+  body: object; file: string; at: string; what: string; title: string; reading: string; empty: string; missing?: boolean;
+  hooks: Record<`data-${string}`, string>; onOpened?: (pr: Opened) => void; children?: React.ReactNode;
+}) {
+  const check = useQuery<Line, Error>({ queryKey: ["/api/setting", body], gcTime: 0, queryFn: () => api<Line>("/api/setting", body) });
   const [opened, setOpened] = React.useState<Opened | null>(null);
   const r = check.data;
   return (
-    <div className="setting ag-new grid min-w-0 gap-gap" data-new-file={file}>
-      {opened ? <SettingOpened file={file} at="a new file" pr={opened} said={null} change={`${what}.`} />
+    <div className="setting ag-new grid min-w-0 gap-gap" {...hooks}>
+      {opened ? <SettingOpened file={file} at={at} pr={opened} said={null} change={`${what}.`} />
         : check.isError ? <Status tone="bad" data-setting-refused=""><Said text={check.error.message} /></Status>
-        : !r ? <Hint data-setting-reading="">Checking the new file…</Hint> : (
+        : !r ? <Hint data-setting-reading="">{reading}</Hint> : (
           <>
-            {r.missing ? <p className="note m-0 text-muted" data-setting-missing=""><Said text={r.missing} /></p> : null}
+            {missing && r.missing ? <p className="note m-0 text-muted" data-setting-missing=""><Said text={r.missing} /></p> : null}
             <Diff lines={r.lines} wrap />
             {r.ok ? null : <Status tone="bad" data-setting-problem=""><Said text={`The check refuses it: ${r.problem}`} /></Status>}
             <Row>
-              <FilePr entry={() => r.entry} what={what} from="setting" notes={[what]} ready={r.ok} empty="Change the name until the check passes."
+              <FilePr entry={() => r.entry} what={title} from="setting" notes={[what]} ready={r.ok} empty={empty}
                 hooks={{ "data-setting-open": "" }} done={(pr) => { setOpened(pr); opening(pr); onOpened?.(pr); }} />
+              {children}
             </Row>
           </>
         )}
@@ -223,30 +225,17 @@ export function NewFile({ file, text, what, onOpened }: { file: string; text: st
   );
 }
 
-/** A change of several lines (a row taken out): its lines and what the check says (/api/setting), then Open as a pull
- *  request as any setting does, or Cancel. */
-export function ChangeOf({ k, body, what, onCancel }: { k: string; body: { file: string; hash: string; ops: Op[] }; what: string; onCancel: () => void }) {
-  const check = useQuery<Line, Error>({ queryKey: ["/api/setting", body], gcTime: 0, queryFn: () => api<Line>("/api/setting", body) });
-  const [opened, setOpened] = React.useState<Opened | null>(null);
-  const r = check.data;
-  return (
-    <div className="setting ag-new grid min-w-0 gap-gap" data-ag-change-of={k}>
-      {opened ? <SettingOpened file={body.file} at={what} pr={opened} said={null} change={`${what}.`} />
-        : check.isError ? <Status tone="bad" data-setting-refused=""><Said text={check.error.message} /></Status>
-        : !r ? <Hint data-setting-reading="">Checking the change…</Hint> : (
-          <>
-            <Diff lines={r.lines} wrap />
-            {r.ok ? null : <Status tone="bad" data-setting-problem=""><Said text={`The check refuses it: ${r.problem}`} /></Status>}
-            <Row>
-              <FilePr entry={() => r.entry} what={`${body.file} ${what}`} from="setting" notes={[what]} ready={r.ok} empty="The check refuses it."
-                hooks={{ "data-setting-open": "" }} done={(pr) => { setOpened(pr); opening(pr); }} />
-              <Button tone="ghost" onClick={onCancel}>Cancel</Button>
-            </Row>
-          </>
-        )}
-    </div>
-  );
-}
+/** A new file (Write its file, New agent, New role, New skill): the lines it adds and what the check says (`create`). */
+export const NewFile = ({ file, text, what, onOpened }: { file: string; text: string; what: string; onOpened?: (pr: Opened) => void }) => (
+  <Checked body={{ file, create: text }} file={file} at="a new file" what={what} title={what} reading="Checking the new file…"
+    empty="Change the name until the check passes." missing hooks={{ "data-new-file": file }} onOpened={onOpened} />
+);
+
+/** A change of several lines (a row taken out): its lines and what the check says, or Cancel. */
+export const ChangeOf = ({ k, body, what, onCancel }: { k: string; body: { file: string; hash: string; ops: Op[] }; what: string; onCancel: () => void }) => (
+  <Checked body={body} file={body.file} at={what} what={what} title={`${body.file} ${what}`} reading="Checking the change…"
+    empty="The check refuses it." hooks={{ "data-ag-change-of": k }}><Button tone="ghost" onClick={onCancel}>Cancel</Button></Checked>
+);
 
 /** Name a new file: the name typed, then Use this name shows the file it adds (`then(name)`), or why the name is taken. */
 export function Naming({ kind, then, ...rest }: {
@@ -338,7 +327,6 @@ function TextBox({ kind, name, path, holders, files, onClose, onOpened }: {
   const key = skill ? name : path;
   const [now, setNow] = React.useState<Record<string, string>>(() => Object.fromEntries(files.map((f) => [f.path, f.text])));
   const [cur, setCur] = React.useState(files[0]?.path ?? "");
-  const [asking, setAsking] = React.useState(false);
   const area = React.useRef<HTMLTextAreaElement>(null);
   React.useEffect(() => {                               // the caret at the text's end, as today's page set its value
     const el = area.current;
@@ -348,16 +336,11 @@ function TextBox({ kind, name, path, holders, files, onClose, onOpened }: {
   const f = files.find((x) => x.path === cur) || files[0];
   const holds = readers(kind, name, holders);
   const paths = skill ? changed.map((x) => `${folder}/${x.path}`) : changed.length ? [`.mandately/${path}`] : [];
-  const open = useMutation({
-    mutationFn: () => (skill
-      ? api<Opened>("/api/pull-request", { skill: name, title: `the ${name} skill's text changes`,
-        files: changed.map((x) => ({ path: x.path, hash: x.hash, text: now[x.path] })) })
-      : api<Opened>("/api/pull-request", { files: [{ path, hash: changed[0].hash, body: now[changed[0].path] }],
-        title: `${path} text`, from: "setting", notes: [`The text of ${name} changes.`] })),
-    meta: { inPlace: true },
-    onSuccess: (pr) => { setAsking(false); opening(pr); onOpened(pr); },
-    onError: () => setAsking(false),
-  });
+  const { m: open, ask } = useAsk(() => (skill
+    ? api<Opened>("/api/pull-request", { skill: name, title: `the ${name} skill's text changes`,
+      files: changed.map((x) => ({ path: x.path, hash: x.hash, text: now[x.path] })) })
+    : api<Opened>("/api/pull-request", { files: [{ path, hash: changed[0].hash, body: now[changed[0].path] }],
+      title: `${path} text`, from: "setting", notes: [`The text of ${name} changes.`] })), (pr) => { opening(pr); onOpened(pr); });
   const label = skill ? `The text of ${folder}/${f.path}` : f.label || "";
   const off = rights.starts(!changed.length);
   return (
@@ -389,9 +372,8 @@ function TextBox({ kind, name, path, holders, files, onClose, onOpened }: {
         <Row>
           <Confirm label="Open as a pull request" tone="primary" title="Open the change as a pull request"
             question={`Open this as a pull request? It changes ${andList(paths)}. ${holds} Nothing is saved here; the owner's go merges it.`}
-            yes="Open the pull request" busy={open.isPending} disabled={off.disabled} open={asking && !!changed.length}
-            onOpenChange={(o) => { setAsking(o); if (o) open.reset(); }} onYes={() => open.mutate()}
-            buttonHooks={{ "data-starts-change": "" }} />
+            yes="Open the pull request" disabled={off.disabled} buttonHooks={{ "data-starts-change": "" }} {...ask}
+            open={ask.open && !!changed.length} />
           {rights.may(null) && !changed.length ? <Hint as="span">Change its text first: nothing differs from main yet.</Hint> : null}
         </Row>
         {open.isError ? <Status tone="bad" data-pr-refused="">{open.error.message}</Status> : null}
@@ -399,10 +381,38 @@ function TextBox({ kind, name, path, holders, files, onClose, onOpened }: {
       {skill || changed.length ? (
         <Row>
           <Button tone="ghost" data-stop-skill="" onClick={skill ? onClose
-            : () => { setNow(Object.fromEntries(files.map((x) => [x.path, x.text]))); setAsking(false); open.reset(); }}>
+            : () => { setNow(Object.fromEntries(files.map((x) => [x.path, x.text]))); ask.onOpenChange(false); open.reset(); }}>
             {changed.length ? "Discard the change" : "Close"}</Button>
         </Row>
       ) : null}
     </section>
+  );
+}
+
+/** Push to the board, behind the kit's confirm: what mand agents push does for one agent (STK-3122) and mand skills
+ *  push for one skill (STK-4501). POST /api/<kind>s/push sends it through the watch's board connection, and the ledger
+ *  keeps the push as yours; then what it did, or the stack's refusal. `sends` says what it sends. */
+export function BoardPush({ kind, name, sends, waits, className }: { kind: "agent" | "skill"; name: string; sends: string; waits: boolean; className?: string }) {
+  const rights = useRights();
+  const [done, setDone] = React.useState<{ at: string; said: string[] } | null>(null);
+  const { m, ask } = useAsk(() => api<{ said?: string[]; at?: string }>("/api/" + kind + "s/push", { [kind]: name }), (r) => {
+    const at = clockOf(r.at || new Date().toISOString());
+    setDone({ at, said: r.said || [] });
+    toasts.add({ title: `You pushed ${name} to the board at ${at}.` });
+  }, ["/api/agents"]);                                               // the board as the push left it
+  const h = kind === "skill" ? "data-skill-" : "data-";
+  return (
+    <div className={cn("word ag-push grid min-w-0 justify-items-start gap-inline", className)} {...{ [`${h}push`]: name }}>
+      <Confirm label="Push to the board" tone={waits ? "primary" : "quiet"} title={`Push ${name} to the board`}
+        question={`Push ${name} to the board? ${sends}. Mandately records the push as yours.`} yes="Push to the board"
+        disabled={rights.starts().disabled} buttonHooks={{ "data-starts-change": "" }} {...ask} />
+      {done ? (
+        <div className="ag-pushed-now grid gap-inline" role="status" {...{ [`${h}pushed-now`]: name }}>
+          <p className="posted m-0 text-small text-accent">{`You pushed ${name} to the board at ${done.at}.`}</p>
+          {done.said.map((line, i) => <Hint key={i}>{line}</Hint>)}
+        </div>
+      ) : null}
+      {m.isError ? <Status tone="bad" {...{ [`${h}push-refused`]: "" }}>{m.error.message}</Status> : null}
+    </div>
   );
 }

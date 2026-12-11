@@ -17,7 +17,7 @@ import json
 import pytest
 
 from mandately.adapters.base import WritesOff
-from mandately.core import minter, policy, selection, shipper
+from mandately.core import minter, policy, selection, ship_summary, shipper
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
 from mandately.core import lines as core_lines
@@ -597,7 +597,7 @@ def test_a_visual_changes_look_is_named_on_its_train_issue_and_its_frames_attach
     comment with images before that ask go on the train issue once, under the control plane's caps
     (tools/shipper.py:1031, :1064-1095)."""
     pol, board, forge, led = look_train(rules, FRAMES, on=on)
-    said = f"`ok` by ann on WX-950, {shipper._on_day(at(5))}"
+    said = f"`ok` by ann on WX-950, {ship_summary.at_time(at(5))}"
     assert f"- WX-21 (wx/api#21), class C: WX-21 work. Review: none on record. Box: none on record. Look: {said}. " \
            "Boards: every request boards." in board.filed["WX-901"]["description"]
     assert board.attached == [("WX-901", f"The look of WX-21 (wx/api#21): {said}. Its frames, as they were looked at, "
@@ -644,7 +644,7 @@ def test_a_frame_that_cannot_be_read_is_named_as_missing_and_the_train_issue_is_
                                                                                              line):
     _, board, _, _ = look_train(rules, frames)
     assert "Look: `ok` by ann on WX-950" in board.filed["WX-901"]["description"]
-    text = f"The look of WX-21 (wx/api#21): `ok` by ann on WX-950, {shipper._on_day(at(5))}. {line}"
+    text = f"The look of WX-21 (wx/api#21): `ok` by ann on WX-950, {ship_summary.at_time(at(5))}. {line}"
     assert board.attached == ([("WX-901", text, attached)] if attached else [])
     assert [t for t in board.on("WX-901") if t.startswith("The look of")] == ([] if attached else [text])
 
