@@ -126,6 +126,53 @@ def test_a_hook_or_a_hooks_path_left_in_a_workspace_is_named(tmp_path):
         ("hooks-path", f"{ws}/wx-13-task/workdir/web/.git/config")]
 
 
+def test_a_git_setting_that_runs_a_program_or_pulls_in_another_config_is_named(tmp_path):
+    # Each of these can have a later `git status`, `diff`, `fetch` or `checkout` in the clone, on the host, run what
+    # the agent wrote, as the host's user; an include can also hide a hooksPath where the check does not read.
+    ws = tmp_path / "ws"
+    planted = {"fsmonitor": ("[core]\n\tfsmonitor = /home/agent/repos/x/.git/evil.sh\n", "core.fsmonitor"),
+               "sshcommand": ("[core] sshCommand = /tmp/evil.sh\n", "core.sshcommand"),
+               "pager": ("[core]\n\tpager = /tmp/evil.sh\n", "core.pager"),
+               "external": ("[diff]\n\texternal = /tmp/evil.sh\n", "diff.external"),
+               "filter": ('[filter "x"]\n\trequired = true\n\tsmudge = /tmp/evil.sh\n', "filter.x.smudge"),
+               "pagerlog": ("[pager]\n\tlog = /tmp/evil.sh\n", "pager.log"),    # not a switch: the pager for git log
+               "diffcommand": ('[diff "x"]\n\tcommand = /tmp/evil.sh\n', "diff.x.command"),
+               "include": ("[include]\n\tpath = ../evil.config\n", "include.path"),
+               # git ends a line only at a newline, so a form feed must not end the include's section early
+               "formfeed": ("[include]\n\t# x\f[core]\n\tpath = /tmp/evil.config\n", "include.path"),
+               "includeif": ('[includeIf "gitdir:/"]\n\tpath = /tmp/evil.config\n', "includeif.gitdir:/.path"),
+               # git reads the whole file, so padding must not push a setting past what the check reads
+               "padded": ("#\n" * 130_000 + "[core]\n\tfsmonitor = /tmp/evil.sh\n", "longer than")}
+    for repo, (config, _) in planted.items():
+        git_dir(ws, repo, config=config)
+    found = {f"{ws}/{repo}/.git/config": setting for repo, (_, setting) in planted.items()}
+    # a host `git status` in the superproject runs status in each submodule, with that submodule's own settings
+    sub = git_dir(ws, "super") / "modules" / "lib"
+    sub.mkdir(parents=True)
+    (sub / "config").write_text("[core]\n\tfsmonitor = /tmp/evil.sh\n")
+    worktree = git_dir(ws, "worktree") / "worktrees" / "w"
+    worktree.mkdir(parents=True)
+    (worktree / "config.worktree").write_text("[core]\n\tfsmonitor = /tmp/evil.sh\n")
+    found |= {f"{ws}/super/.git/modules/lib/config": "core.fsmonitor",
+              f"{ws}/worktree/.git/worktrees/w/config.worktree": "core.fsmonitor",
+              f"{ws}/bom/.git/config": "filter.x.smudge"}
+    # git skips a byte order mark at the start of a file, so it must not hide the first section
+    (git_dir(ws, "bom") / "config").write_bytes(b'\xef\xbb\xbf[filter "x"]\n\tsmudge = /tmp/evil.sh\n')
+    # a file git never reads as settings is not read either
+    (git_dir(ws, "backup") / "backup").mkdir()
+    (ws / "backup" / ".git" / "backup" / "config").write_text("[core]\n\tfsmonitor = /tmp/evil.sh\n")
+    # switches, a header alone and git lfs's own filter name no program of the agent's: these alert nobody
+    git_dir(ws, "plain", config='[remote "origin"]\n\turl = git@example.org:x.git\n\t# pager = less\n'
+                                "[color]\n\tpager = false\n[pager]\n\tlog = off\n[include]\n"
+                                '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n'
+                                "\tprocess = git-lfs filter-process\n\trequired = true\n")
+    git_dir(ws, "builtin", config="[core]\n\tfsmonitor = true # git's own\n")    # an inline comment is not the value
+    got = isolation.planted("daemon", str(ws))
+    assert sorted((f.kind, f.what) for f in got) == sorted(("hook", what) for what in found)
+    assert all(found[f.what] in f.text for f in got)                    # each names the setting it found
+    assert all("/tmp/evil" not in f.text and "evil.sh" not in f.text for f in got)     # a name, never a value
+
+
 # --- reading the machine ----------------------------------------------------------------------------------------------
 class Docker:
     def __init__(self, running: list[dict]):

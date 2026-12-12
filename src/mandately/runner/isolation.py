@@ -10,7 +10,11 @@ For every container of a zone it reads `docker inspect` and reports, by name and
     secret              a credential the zone does not list under `keys`
     write               a place it may write that the zone does not list under `writes`
 And in each workspace it can write (a bind mount, read from the host as plain files; no git command runs there):
-    hook                a git hook that is not a sample, which a later git command in that clone would run
+    hook                a git hook that is not a sample, which a later git command in that clone would run, or a git
+                        setting that can have one run a program (`core.fsmonitor`, `core.sshCommand`, a pager, an
+                        editor, `diff.external`, a diff driver's command, a textconv, a filter but Git LFS's own) or
+                        read another config file (`include.path`); in the clone's .git/config, a config.worktree, or a
+                        submodule's config under .git/modules (its hooks are not read)
     hooks-path          `core.hooksPath` pointing anywhere but the repository's own `.githooks` or nowhere
 Values never leave `docker inspect`'s output in memory: an environment entry is split at its first `=` and only the
 name is kept, and a container's command line is never read.
@@ -18,6 +22,7 @@ name is kept, and a container's command line is never read.
 from __future__ import annotations
 
 import fnmatch
+import glob
 import json
 import os
 import re
@@ -35,6 +40,14 @@ PUSH_NAME = re.compile(r"^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITLAB_TO
                        r"|BITBUCKET_\w*TOKEN|\w*_PAT|\w*DEPLOY_KEY\w*|GIT_\w*(?:TOKEN|PASSWORD))$", re.I)
 WIDE_CAPS = {"SYS_ADMIN", "NET_ADMIN", "SYS_PTRACE", "ALL", "CAP_SYS_ADMIN", "CAP_NET_ADMIN", "CAP_SYS_PTRACE"}
 SCAN_DEPTH, SCAN_LIMIT = 6, 50_000      # how far into a workspace to look for clones, and how many folders at most
+CONFIG_LIMIT = 256_000                  # how much of a git config file the check reads; a longer one is a finding
+BOOLEAN = ("", "true", "false", "yes", "no", "on", "off", "1", "0")     # a value git reads as a switch
+RUNS = ("fsmonitor", "sshcommand", "pager", "editor", "askpass", "external", "textconv")   # a key naming a program
+NAMES = {"filter": ("clean", "smudge", "process"), "diff": ("command",), "include": ("path",),   # ... in a section
+         "includeif": ("path",)}
+GIT_LFS = ("git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process")     # what `git lfs install` sets
+HEADER = re.compile(r'\s*\[\s*([\w.-]+)\s*(?:"((?:[^"\\]|\\.)*)"\s*)?\]')
+SETTING = re.compile(r"\s*([a-z][\w-]*)\s*(?:=(.*)|[#;].*)?$", re.I)
 
 
 @dataclass(frozen=True)
@@ -116,8 +129,33 @@ def _clones(root: str) -> Iterable[str]:
                 stack.append((e.path, depth + 1))
 
 
+def _configs(gitdir: str) -> Iterable[str]:
+    """The config files git reads in a `.git` folder: its own, a worktree's, and each submodule's under `modules`."""
+    yield from (os.path.join(gitdir, name) for name in ("config", "config.worktree"))
+    yield from sorted(glob.glob(os.path.join(glob.escape(gitdir), "worktrees", "*", "config.worktree")))
+    for top, dirs, files in os.walk(os.path.join(gitdir, "modules")):
+        if "config" in files:       # a submodule's own .git folder: only its own submodules lie further down
+            yield os.path.join(top, "config")
+            dirs[:] = ["modules"] if "modules" in dirs else []
+
+
+def _settings(config: str) -> Iterable[tuple[str, str]]:
+    """Each setting in a git config file, as `section.key` the way `git config -l` names it, with its value unquoted
+    and without an inline comment."""
+    section = ""
+    for line in config.split("\n"):          # git ends a line at a newline only, not at a form feed
+        head = HEADER.match(line)
+        if head:
+            name, sub = head.groups()
+            section, line = name.lower() + ("" if sub is None else f".{sub}"), line[head.end():]
+        setting = SETTING.match(line)
+        if setting:
+            value = re.sub(r'"((?:[^"\\]|\\.)*)"|[#;].*', lambda m: m.group(1) or "", setting.group(2) or "")
+            yield f"{section}.{setting.group(1).lower()}", value.strip()
+
+
 def planted(container: str, workspace: str) -> list[Finding]:
-    """Git hooks a later command in a clone of `workspace` would run: read as files, never through git."""
+    """Git hooks and settings a later command in a clone of `workspace` would run: read as files, never through git."""
     out = []
     for gitdir in _clones(workspace):
         repo = os.path.dirname(gitdir)
@@ -129,15 +167,28 @@ def planted(container: str, workspace: str) -> list[Finding]:
         for h in sorted(hooks):
             out.append(Finding("hook", container, f"{repo}/.git/hooks/{h}", f"A git hook, {h}, sits in {repo}: the "
                                "next git command there runs it. Remove it unless your team put it there."))
-        try:
-            with open(os.path.join(gitdir, "config"), "rb") as f:
-                config = f.read(256_000).decode("utf-8", "replace")
-        except OSError:
-            config = ""
-        for value in re.findall(r"(?im)^\s*hookspath\s*=\s*(.+?)\s*$", config):
-            if value.strip("\"'") not in (".githooks", "/dev/null"):
-                out.append(Finding("hooks-path", container, f"{repo}/.git/config", f"{repo} runs its git hooks from "
-                                   f"{value}, outside the repository's own .githooks. Check who set it."))
+        for path in _configs(gitdir):
+            name = os.path.relpath(path, repo)
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read(CONFIG_LIMIT + 1)
+            except OSError:
+                continue
+            config = raw.decode("utf-8-sig", "replace")     # git skips a byte order mark at the start
+            if len(raw) > CONFIG_LIMIT:
+                out.append(Finding("hook", container, f"{repo}/{name}", f"{repo}'s {name} is longer than the check "
+                                   "reads, and git reads all of it. Check what is in it."))
+            for setting, value in _settings(config):
+                group, key = setting.partition(".")[0], setting.rpartition(".")[2]
+                if key == "hookspath":
+                    if value.strip("'") not in (".githooks", "/dev/null"):
+                        out.append(Finding("hooks-path", container, f"{repo}/{name}", f"{repo} runs its git hooks "
+                                           f"from {value}, outside the repository's own .githooks. Check who set it."))
+                elif ((key in RUNS or group == "pager") and value.lower() not in BOOLEAN   # a switch, as pager.log
+                      or key in NAMES.get(group, ()) and value and value not in GIT_LFS):
+                    out.append(Finding("hook", container, f"{repo}/{name}", f"{repo} sets {setting} in its {name}: a "
+                                       "later git command there may run a program or read another file it names. "
+                                       "Check who set it."))
     return out
 
 

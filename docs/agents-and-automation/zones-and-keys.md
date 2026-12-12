@@ -51,7 +51,7 @@ and never by value:
 | `push` | a push credential, in a zone that may not push |
 | `secret` | a credential the zone does not list under `keys` |
 | `write` | a place it may write that the zone does not list under `writes` |
-| `hook` | a git hook in a workspace it can write, which a later git command there would run |
+| `hook` | a git hook in a workspace it can write, which a later git command there would run, or a git setting there that can have one run a program, such as `core.fsmonitor`, `core.sshCommand` or a filter other than Git LFS's own, or read another file of git settings. The check reads each clone's `.git/config`, a `config.worktree` and each submodule's settings, but not a submodule's hooks |
 | `hooks-path` | `core.hooksPath` pointing anywhere but the repository's own `.githooks` |
 
 It exits with 1 when it finds anything. Run it on each machine where your agents run, every 10 minutes from a
