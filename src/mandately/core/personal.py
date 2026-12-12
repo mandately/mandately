@@ -251,11 +251,21 @@ def _working(box: Box, day) -> bool:
     return DAYS[day.weekday()] in box.days
 
 
+def _overnight(box: Box) -> timedelta:
+    """One day when the hours run past midnight, else none."""
+    return timedelta(days=1 if box.stop < box.start else 0)
+
+
+def _stop(box: Box, day) -> datetime:
+    """The `stop` that ends the hours starting on `day`: the next morning's when the hours run past midnight."""
+    return _at(box, day + _overnight(box), box.stop)
+
+
 def newest_edge(box: Box, now: datetime) -> tuple[str, datetime] | None:
     """("start" or "stop", when) of the newest hour edge at or before `now`, or None in the last 8 days."""
     today = now.astimezone(box.tz).date()
-    edges = [(kind, _at(box, today - timedelta(days=n), getattr(box, kind))) for n in range(8) for kind in
-             ("start", "stop") if _working(box, today - timedelta(days=n))]
+    edges = [e for n in range(8) if _working(box, d := today - timedelta(days=n))
+             for e in (("start", _at(box, d, box.start)), ("stop", _stop(box, d)))]
     edges = [e for e in edges if e[1] <= now]
     return max(edges, key=lambda e: e[1]) if edges else None
 
@@ -269,17 +279,18 @@ def in_hours(box: Box, at: datetime) -> bool:
 def next_stop(box: Box, at: datetime) -> datetime:
     """The first `stop` edge after `at`."""
     day = at.astimezone(box.tz).date()
-    for n in range(9):
+    for n in range(-1, 9):                  # from yesterday: hours past midnight end this morning
         d = day + timedelta(days=n)
-        if _working(box, d) and _at(box, d, box.stop) > at:
-            return _at(box, d, box.stop)
+        if _working(box, d) and _stop(box, d) > at:
+            return _stop(box, d)
     return at + timedelta(days=7)
 
 
 def day_stop(box: Box, at: datetime) -> datetime | None:
-    """Today's `stop` when today is a working day and it is still ahead of `at`, else None."""
-    day = at.astimezone(box.tz).date()
-    s = _at(box, day, box.stop)
+    """Today's `stop` when the hours it ends started on a working day (yesterday, for hours past midnight) and it is
+    still ahead of `at`, else None."""
+    day = at.astimezone(box.tz).date() - _overnight(box)
+    s = _stop(box, day)
     return s if _working(box, day) and at < s else None
 
 
