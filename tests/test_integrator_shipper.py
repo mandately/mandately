@@ -33,6 +33,7 @@ from mandately.adapters.base import RUN_GOING, NotStarted, Refused, Unpermitted,
 from mandately.core import engine, metrics, policy, shipper, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
+from mandately.core.waits import change_live
 from fake_http import T0
 
 PACKS = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs"
@@ -2034,6 +2035,57 @@ def test_a_rollback_with_no_train_behind_it_gets_one_reply(pol):
                                         "back.", ())]
 
 
+@pytest.mark.parametrize("state", ["success", "failure"])
+def test_a_rollback_that_comes_back_leaves_the_changes_it_took_out_unshipped(with_ship, monkeypatch, state):
+    """The team's rollback, after a deploy whose smoke check failed or that failed itself, comes back as an ordinary
+    success at the commit it put back, begun after every merge it took out. It shipped only what that commit holds:
+    WX-21's change is no longer live, so the departure names it again, as the `ship` said before the rollback shipped
+    nothing that runs, and the next `ship` carries it."""
+    pol = with_ship("smoke:\n  - {url: 'https://api.example.com/health', status: 200}\n")
+    monkeypatch.setattr(shipper, "fetch", lambda url: 503)
+    board, forge, led = Board(), RollingForge(), SQLiteLedger()
+    forge.deployed(0, 0.5, P, began=0)                      # what ran before the train
+    merged_c(forge)
+    board.say(6, "ship")
+    run(pol, led, board, forge, 10)
+    forge.deployed(1, 13, M, state=state, began=11)
+    run(pol, led, board, forge, 15)
+    assert len(shipper.unshipped("wx/api", led, forge)) == (state == "failure")    # a success at M shipped it
+    board.say(19, "rollback")
+    run(pol, led, board, forge, 20)
+    assert forge.rolled == [("wx/api", P)]
+    forge.deployed(2, 25, P, began=24)                      # the rollback comes back: a success at P
+    run(pol, led, board, forge, 26)
+    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, forge)] == [M]
+    assert change_live(led.get("git:wx/api#21"), led) == (at(13) if state == "success" else None)    # never live at P
+    assert [r["key"] for r in shipper.waiting(pol, led, forge)] == ["WX-21"]
+    board.say(27, "ship")
+    run(pol, led, board, forge, 30)
+    assert forge.deploys == ["wx/api", "wx/api"]
+
+
+@pytest.mark.parametrize("before", ["deployed", "merged"])
+def test_a_deploy_of_an_earlier_commit_ships_only_what_that_commit_holds(pol, before):
+    """A deploy at an earlier commit begins after every merge that commit does not hold: P deployed again after M (a
+    rollback, then the same rollback run again), or P put back though it was merged and never deployed. WX-21's
+    change is not live, so it stays unshipped and the departure names it, whatever the ledger held before at P."""
+    board, forge, led = Board(), Forge(), SQLiteLedger()
+    if before == "deployed":
+        forge.deployed(0, 0.5, P, began=0)
+    else:
+        forge.landed(20, 0.5, P, "WX-22")                   # P merged; no deploy row holds it
+    merged_c(forge)
+    forge.deployed(1, 13, M, began=11)                      # M deployed by hand
+    run(pol, led, board, forge, 15)
+    assert shipper.unshipped("wx/api", led, forge) == []
+    forge.deployed(2, 25, P, began=24)                      # P put back
+    if before == "deployed":
+        forge.deployed(3, 31, P, began=30)                  # and deployed again
+    run(pol, led, board, forge, 32)
+    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, forge)] == [M]
+    assert [r["key"] for r in shipper.waiting(pol, led, forge)] == ["WX-21"]
+
+
 @pytest.mark.parametrize("text, message", [
     ("planes: [migrations]", "ship.yml: `planes` maps a plane's name to its `paths` and `needs`"),
     ("planes:\n  migrations: {paths: []}", "ship.yml: planes.migrations.paths is a list of path patterns"),
@@ -2581,6 +2633,29 @@ class HubForge(Forge):
 
 def dispatched(fake) -> list[tuple[str, dict]]:
     return [(path.split("/")[-2], body) for method, path, _, body in fake.sent if path.endswith("/dispatches")]
+
+
+def test_an_app_rollback_keeps_its_change_waiting_after_the_web_deploys_a_newer_commit(pol):
+    """Each deploy workflow ships its own changes: the app's rollback to P takes WX-21's change out of the app, and the
+    web's later deploy of a newer commit ships none of the app's. WX-21 waits for a `ship` again, though the `ship`
+    said before the rollback came after its merge and the repository's newest success holds its commit."""
+    fake, gh = hub(flows=APP_AND_WEB)
+    board, forge, led = Board(), HubForge(gh), SQLiteLedger()
+    forge.came_back(0, 0.5, P, "app-store", began=0)
+    forge.came_back(1, 0.6, P, "production", began=0.1)
+    forge.pr(21, 1, A, issue="WX-21")
+    forge.landed(21, 5, M, "WX-21", paths=("app/screens/home.tsx",))
+    board.say(6, "ship")
+    run(pol, led, board, forge, 10)
+    forge.came_back(2, 13, M, "app-store", began=11)
+    run(pol, led, board, forge, 15)
+    assert shipper.unshipped("wx/api", led, forge) == []
+    forge.came_back(3, 25, P, "app-store", began=24)        # the app rolled back to P
+    forge.landed(22, 27, B, "WX-22", paths=("web/x.py",))
+    forge.came_back(4, 31, B, "production", began=30)       # the web deploys a newer commit
+    run(pol, led, board, forge, 32)
+    assert [r.data["merged_sha"] for r in shipper.unshipped("wx/api", led, forge)] == [M]
+    assert [r["key"] for r in shipper.waiting(pol, led, forge)] == ["WX-21"]
 
 
 def test_a_ship_of_a_change_under_app_dispatches_the_app_workflow_with_its_inputs(pol, tmp_path, monkeypatch):

@@ -78,10 +78,12 @@ which a workflow job with `environment: production` makes, or with `deploys: wor
 Mandately links a deploy to the word that started it by its commit, so a deploy at another commit, such as one started
 by hand, stays unlinked. With several workflows for one repository, it also matches the `environment` each one names.
 
-With one workflow, a successful deploy ships every change that merged before it began. With several, each workflow
-ships on its own. A change has shipped once every workflow its paths choose has a successful deploy that began after it
-merged. So when the app's deploy fails and the web's succeeds, your next `ship` carries the app's changes again and
-starts only the app's workflow.
+With one workflow, a successful deploy ships every change that merged by the time the commit it built merged, or, when
+Mandately did not see that commit merge, before the first deploy of it began. So a rollback, or a deploy of an older
+commit, ships nothing that commit does not hold: those changes wait for your next `ship` again, and a `ship` said before
+that deploy no longer counts for them. With several workflows, each ships on its own. A change has shipped once every
+workflow its paths choose has a successful deploy whose commit holds it. So when the app's deploy fails and the web's
+succeeds, your next `ship` carries the app's changes again and starts only the app's workflow.
 
 One `ship` starts a deploy once. When Mandately stops while starting it, or GitHub gives no answer or a server error,
 the deploy may have started: the next pass records that, and starts nothing. Say `ship` again if no deploy comes. When

@@ -17,8 +17,9 @@ the merges, each pass works through the noted words:
 
 - The requests' changes that merged before the word was said and are not shipped give the repositories to deploy. A
   change is shipped once it merged before its repository's last successful deploy began, or its merge commit is among
-  that deploy's commits (where the repository has several deploy workflows, each one's: below). Nothing merged and
-  unshipped: one comment on the issue says so, and nothing is dispatched.
+  that deploy's commits (where the repository has several deploy workflows, each one's: below). Where the ledger holds
+  when the commit that deploy built merged, it shipped only what merged by then (`_cuts`), so a rollback ships nothing
+  it took out. Nothing merged and unshipped: one comment on the issue says so, and nothing is dispatched.
 - Only a repository the git connection deploys (`deploys`, the one reading of it, as the departure's) is asked about,
   rides the train, is checked and is started. One the connection names no deploy workflow for gets one line on the
   word's issue and its train (`shipper.undeployed`), and nothing else: a word whose changes merged only there gets
@@ -259,7 +260,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Sequence
 
@@ -1031,8 +1032,9 @@ def owed(change: Row, forge, lasts: dict[str | None, Row | None]) -> list[str | 
 
 def _lasts(repo: str, ledger: Ledger, forge) -> dict[str | None, Row | None]:
     """The last successful deploy of `repo` (keyed None) and, where the forge names more than one deploy workflow
-    there, each one's: the last success that came back to its environment (`Forge.environment`), or was linked to it."""
-    wins = [r for r in ledger.rows(kind="ship") if r.data.get("repo") == repo and r.data.get("state") == "success"]
+    there, each one's: the last success that came back to its environment (`Forge.environment`), or was linked to it.
+    Each reads with the cut of the commit it built (`_cuts`)."""
+    wins = _wins(repo, ledger)
     out: dict[str | None, Row | None] = {None: max(wins, key=lambda r: r.opened, default=None)}
     every = _every(forge, repo)
     if len(every) <= 1:
@@ -1041,6 +1043,40 @@ def _lasts(repo: str, ledger: Ledger, forge) -> dict[str | None, Row | None]:
         env = str(forge.environment(repo, w) or "").lower()
         out[w] = max((r for r in wins if (env and str(r.data.get("environment") or "").lower() == env)
                       or (r.data.get("shipped") or {}).get("workflow") == w), key=lambda r: r.opened, default=None)
+    return out
+
+
+def _wins(repo: str, ledger: Ledger) -> list[Row]:
+    """The successful deploys of `repo`, each read with the cut of the commit it built (`_cuts`). From an index kept
+    once a snapshot (core.reads `index`), as `_merged_time`'s, not a read of every deploy on each call (STK-4742)."""
+    return reads.index(ledger, "shipper.wins", lambda: _all_wins(ledger)).get(repo, [])
+
+
+def _all_wins(ledger: Ledger) -> dict:
+    out: dict = {}
+    for r in reads.peek(ledger, "ship"):
+        if r.data.get("state") == "success":
+            out.setdefault(r.data.get("repo"), []).append(r)
+    return {repo: _cuts(ds, ledger) for repo, ds in out.items()}
+
+
+def _cuts(wins: list[Row], ledger: Ledger) -> list[Row]:
+    """The successful deploys `wins` of one repository, each that keeps no cut read with the cut of the commit it
+    built (`built`, `_covers`): when that commit merged, as the ledger holds it, else the cut, or the start, of the
+    first of them that built it. A deploy of an earlier commit (a rollback, or a deploy of it again) begins after
+    merges that commit does not hold, and ships none of them. A commit the ledger holds neither way keeps its start."""
+    out: list[Row] = []
+    first: dict[str, str] = {}                  # each commit built: the cut of the first success that built it
+    for r in sorted(wins, key=lambda r: r.opened):
+        sha, cut = built(r), (r.data.get("shipped") or {}).get("cut")
+        if sha and not cut:
+            at = _merged_time(str(r.data.get("repo")), sha, ledger)
+            cut = at.isoformat() if at is not None else first.get(sha)
+            if cut:
+                r = replace(r, data={**r.data, "shipped": {**(r.data.get("shipped") or {}), "cut": cut}})
+        if sha:
+            first.setdefault(sha, cut or r.opened.isoformat())
+        out.append(r)
     return out
 
 
@@ -1097,14 +1133,16 @@ def _repos(requests: list[str], said: datetime, ledger: Ledger, forge=None) -> d
 
 def _requests(carried: list[Row], policy: PolicySet, ledger: Ledger) -> list[dict]:
     """The requests the changes `carried` belong to, each with its class, the role its `ship` needs, the holder whose
-    word, given after its last change merged, lets it go, and whether it waits for one. A class the control issue's
-    `autoship` does not cover needs a `ship` as if its row said `ship: ship` (core.control); `rule` cites what asks."""
+    word, given after its last change merged and after each successful deploy that left it out began (a rollback,
+    `_cuts`), lets it go, and whether it waits for one. A class the control issue's `autoship` does not cover needs a
+    `ship` as if its row said `ship: ship` (core.control); `rule` cites what asks."""
     lv = control.levers(control.at_issue(ledger), ledger)
     last: dict[tuple[str, str], datetime] = {}
     ids: dict[tuple[str, str], list[str]] = {}
-    for r in carried:
+    for r in carried:                           # a word before a success that left a change out counts for nothing
         key = request(r)
-        last[key] = max(last.get(key, _merged_at(r)), _merged_at(r))
+        at = max([_merged_at(r), *(d.opened for d in _wins(str(r.data.get("repo")), ledger) if not _covers(d, r))])
+        last[key] = max(last.get(key, at), at)
         ids.setdefault(key, []).append(r.id)
     out = []
     for (key, rid), merged in sorted(last.items()):
