@@ -2128,6 +2128,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
         server_version = "mand-admin"
         sys_version = ""
         session = person = None             # the signed-in person's, on the stack's page
+        timeout = 30                        # seconds a client may leave its connection silent before it is closed
 
         def log_message(self, *_):           # quiet: the terminal shows the address and the stop line only
             pass
@@ -2342,7 +2343,10 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             signing_in = team is not None and url.path == "/api/sign-in"
             if not signing_in and not self._api_allowed():
                 return
-            size = int(self.headers.get("Content-Length") or 0)
+            size = (self.headers.get("Content-Length") or "0").strip()
+            if not size.isdecimal():            # a negative size would read until the client hangs up
+                return self._json(HTTPStatus.BAD_REQUEST, {"error": "Send JSON."})
+            size = int(size)
             if size > MAX_BODY:
                 return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "A rules file is under 1 MB."})
             try:

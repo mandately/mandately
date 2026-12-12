@@ -1724,6 +1724,18 @@ def test_each_sign_in_scenario_says_its_own_line_and_the_session_names_who_may_g
     assert call(frame, "GET", "/api/session", headers=h)[2]["rights"]["go"]["who"] == ["Ann Smith", "Bo Lind"]
 
 
+def test_a_post_whose_length_is_negative_or_no_number_is_refused_at_once_before_any_sign_in(frame):
+    # a negative length read until the client hung up, so each such request held a thread of the page for good, and
+    # one that was no number dropped the connection unanswered; /api/sign-in reads its body before any session check
+    for length in ("-1", "ten"):
+        status, _, data = call(frame, "POST", "/api/sign-in",
+                               headers={"Content-Type": "application/json", "Content-Length": length})
+        assert (status, data) == (400, {"error": "Send JSON."}), length
+    # a good length with the trailing space the header parser keeps still reads its body
+    status, _, data = call(frame, "POST", "/api/sign-in", {}, headers={"Content-Length": "2 "})
+    assert (status, data.get("scenario")) == (401, "empty")
+
+
 def urlsplit_host(url: str) -> str:
     return url.split("://", 1)[1]
 
