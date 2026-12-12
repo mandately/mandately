@@ -787,4 +787,32 @@ def test_the_cost_per_merged_change_leaves_out_a_bill_in_another_currency_and_na
     assert m["spend_other_currency"] == {"EUR": 300.0}
     from mandately.cli import overview
     [tile] = [t for t in overview.numbers(pol, led, None, day(5)) if t["key"] == "cost_per_merged_change"]
-    assert "left out: 300 EUR in another currency" in tile["sub"]
+    assert "left out: 200 EUR in another currency" in tile["sub"]   # the week from Monday 2 November: the 1st is before
+
+
+class MonthSoFar(Days):
+    """A month source (OpenRouter's shape): one bill per key for the month so far, `amount` a day, read again each
+    day."""
+    period = "month"
+
+    def usage(self, since, until):
+        return [Bill(k, since, until, amount * (until - since).total_seconds() / 86400, cur)
+                for k, (amount, cur) in self.keys.items()]
+
+
+@pytest.mark.parametrize("source", [Days, MonthSoFar])
+def test_the_cost_per_merged_change_counts_a_bill_in_the_days_it_covers_not_when_it_was_last_read(pol, source):
+    """A month's bills are read again each day, and closed when it ends. A week's cost is the bills for its own days:
+    counted when last read, every week but the latest has no cost and the latest holds the month's."""
+    from mandately.core import engine, metrics
+    from mandately.core.events import Actor, Event
+    led = SQLiteLedger()
+    bot = Actor(MANDATELY.id, "Mandately")
+    for n in (2, 9, 16, 23):                                                  # one change merged a week
+        engine.apply(Event("git", "pr.merged", day(n), f"o/api#{n}", bot,
+                           {"paths": ["src/a.py"], "sha": f"{n:040d}"}), pol, led)
+    src = source("tools", {}, {"acme": (2.0, "USD")})
+    for n in range(1, 32):                                                    # every day of November, then 1 December
+        spend.run(None, pol, led, day(n), None, False, sources=[src])
+    weeks = [metrics.measure(pol, led, day(n, 0), day(n + 7, 0))["cost_per_merged_change"] for n in (1, 8, 15, 22)]
+    assert weeks == [14.0] * 4                                                # seven days at 2 USD, one change

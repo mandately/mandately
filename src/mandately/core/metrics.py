@@ -17,13 +17,13 @@ The operating team's own baseline (scripts/era_baseline.py) where one exists.
 - touches: every transition in the window made by a person (after aliases); owner touches are the owner's own;
   decisions are the subset that are a person's word (a command that stood, or a review approval). A word said for
   other rows (`release STK-2 STK-3`) is one touch, where it was said: its copies on those rows are not counted.
-- cost per merged change: the window's spend rows over its merged changes: the bills read in it, and each seat's
-  monthly list price (prices.yml `subscriptions`, core.spend) for the days of the window it covers; when the window
-  has none, the cost of the agent runs that finished in it (usage times prices.yml) instead, never both, so nothing
-  is counted twice (a seat's runs priced at the API's prices are what the seat already pays for). None until either
-  exists. Only rows in prices.yml's currency count (a row that names none counts too): a bill in another currency
-  is left out, and `spend_other_currency` gives the window's total of each such currency. `unpriced_runs` counts the
-  finished runs with no price: while it is above 0, the cost is a lower bound.
+- cost per merged change: the window's spend rows over its merged changes: each bill for the part of its period in it (a
+  month so far up to its last read), and each seat's monthly list price (prices.yml `subscriptions`, core.spend) for the
+  days of the window it covers; when the window has none, the cost of the agent runs that finished in it (usage times
+  prices.yml) instead, never both, so nothing is counted twice (a seat's runs priced at the API's prices are what the
+  seat already pays for). None until either exists. Only rows in prices.yml's currency count (a row that names none
+  counts too): a bill in another currency is left out, and `spend_other_currency` gives the window's total of each such
+  currency. `unpriced_runs` counts the finished runs with no price: while it is above 0, the cost is a lower bound.
 - counted runs (`counted_runs`): agents' runs, without those woken only by a person's word (`woken_by: word`, marked
   by the engine): such a run has nothing to do, so no count of runs includes it. Its cost, if it spent anything, is
   still in the cost per merged change.
@@ -318,13 +318,13 @@ def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
     deploy_rows = _deploys(ledger, whole)
     spend, other = [], {}
     for r in ledger.rows(kind="spend"):
-        if r.cost is None or r.data.get("seat") or not _in(r.updated, since, until) or not _kept(keep, r):
+        if r.cost is None or r.data.get("seat") or not _kept(keep, r) or (cost := _bill_cost(r, since, until)) is None:
             continue
         cur = r.data.get("currency")
         if cur and cur != policy.currency:      # never two currencies in one sum: kept apart, by currency
-            other[cur] = round(other.get(cur, 0.0) + r.cost, 6)
+            other[cur] = round(other.get(cur, 0.0) + cost, 6)
         else:
-            spend.append(r.cost)
+            spend.append(cost)
     spend += [c for c in (_seat_cost(r, since, until) for r in ledger.rows(kind="spend")
                           if r.data.get("seat") and _kept(keep, r)) if c]
     runs = [r for r in ledger.rows(kind="run") if r.closed and _in(r.closed, since, until) and _kept(keep, r)]
@@ -458,9 +458,24 @@ def _lands(policy: PolicySet, by_row: dict[str, list[Transition]], rows: dict[st
 def _seat_cost(row: Row, since: datetime, until: datetime) -> float:
     """The part of a seat's month (a `spend` row core.spend writes) that falls in [since, until): its list price
     spread evenly over the days of the month it covers."""
-    lo, hi = row.opened, datetime.fromisoformat(row.data["until"])
+    part = None if row.cost is None else _spread(row.cost, row.opened, datetime.fromisoformat(row.data["until"]),
+                                                 since, until)
+    return part or 0.0
+
+
+def _bill_cost(row: Row, since: datetime, until: datetime) -> float | None:
+    """The part of a bill (a `spend` row core.spend writes) that falls in [since, until), None when none does: its cost
+    spread evenly over the period it covers, up to its last read (a month so far is read again each day). A row with no
+    period counts whole in the window it was last written in."""
+    if "until" not in row.data:
+        return row.cost if _in(row.updated, since, until) else None
+    return _spread(row.cost, row.opened, min(datetime.fromisoformat(row.data["until"]), row.updated), since, until)
+
+
+def _spread(cost: float, lo: datetime, hi: datetime, since: datetime, until: datetime) -> float | None:
+    """The part of `cost`, spread evenly over [lo, hi), that falls in [since, until); None when none does."""
     span, inside = (hi - lo).total_seconds(), (min(hi, until) - max(lo, since)).total_seconds()
-    return 0.0 if row.cost is None or span <= 0 or inside <= 0 else row.cost * inside / span
+    return None if span <= 0 or inside <= 0 else cost if inside >= span else cost * inside / span
 
 
 def verdicts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None) -> dict:
