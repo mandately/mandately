@@ -10,7 +10,8 @@ so does a person's deputy, as that person (`rights_of`).
 
 A session sits behind a random cookie the page cannot read, for at most people.yml's `session_hours` (the default
 pack's 12 unless it says). Its token is asked about again every people.yml `session_recheck_min` (the default pack's
-10): a token revoked in Multica ends the session within that time.
+10): a token revoked in Multica ends the session within that time. A Multica that does not answer ends none: the
+token is asked about again a minute later (`RETRY`).
 The issue page reads an issue's description with the same token (`multica_describe`, STK-3105), so a person sees only
 what their board shows them.
 
@@ -47,6 +48,7 @@ MAX_SESSIONS = 1000         # the oldest go first beyond this: a page that signs
 MAX_FAILS = 10              # failed sign-ins a minute, from anywhere, before the page waits: no guessing tokens through it
 SHOWN = 3                   # the rights the header names beside a person's name; their menu names every one (STK-4017)
 HANDLE = 12                 # a session's handle on Settings > You: the start of its hash, never a cookie that works
+RETRY = 60                  # seconds a session waits to ask Multica again, after a recheck it did not answer
 
 
 SCENARIOS = ("wrong_token", "not_in_workspace", "agent", "down", "signed_out", "empty", "too_many")
@@ -181,6 +183,7 @@ class _Session:
     csrf: str               # what the page sends back on every call, as X-Mand-Token
     started: float
     checked: float
+    retry: float = 0.0      # no recheck before this: none while one runs, none for RETRY after Multica did not answer
 
 
 @dataclass
@@ -315,7 +318,8 @@ class Team:
 
     def session(self, sid: str | None) -> tuple[_Session, Person] | None:
         """The session and its person for a cookie, or None when there is none, it is past its life (`ttl`), or its
-        token no longer passes Multica's check (asked again every `recheck`)."""
+        token no longer passes Multica's check (asked again every `recheck`, one call at a time, and `RETRY` seconds
+        later when Multica does not answer)."""
         if not sid:
             return None
         with self._lock:
@@ -327,15 +331,25 @@ class Team:
         if now - s.started > self.ttl():
             self.sign_out(sid)
             return None
-        if now - s.checked > self.recheck():
+        with self._lock:
+            due = now - s.checked > self.recheck() and now >= s.retry
+            if due:
+                s.retry = float("inf")              # this call asks; the page's others go on as the session was
+        if due:
+            retry = 0.0
             try:
                 s.email, s.name = self.check(s.token)
-            except SignInRefused:
-                self.sign_out(sid)
-                return None
-            s.checked = now
-            with self._lock:
-                self._save()
+            except SignInRefused as e:
+                if e.scenario != "down":            # a Multica that did not answer refused nothing
+                    self.sign_out(sid)
+                    return None
+                retry = self.clock() + RETRY        # counted from its answer, however long Multica took to give it
+            else:
+                s.checked = now
+                with self._lock:
+                    self._save()
+            finally:
+                s.retry = retry
         person = rights_of(self.rules(), s.email, s.name)
         if person.agent:
             self.sign_out(sid)

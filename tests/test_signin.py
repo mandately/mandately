@@ -338,6 +338,40 @@ def test_a_session_ends_when_its_token_is_revoked_or_its_day_is_over(tmp_path):
     assert team.sign_in("tok-ann")[1].owner
 
 
+def test_a_multica_that_does_not_answer_the_recheck_signs_nobody_out(tmp_path):
+    d = tmp_path / ".mandately"
+    d.mkdir()
+    for name in ("classes.yml", "sensitive.yml", "lifecycle.yml"):
+        shutil.copy(policy.DEFAULT_PACK / name, d / name)
+    (d / "people.yml").write_text(PEOPLE)
+    pol, now, down, calls, meanwhile = policy.load(d), [1000.0], [False], [], []
+
+    def check(token):
+        calls.append(token)
+        if down[0]:
+            now[0] += signin.RETRY + 1             # a Multica that hangs answers 503 only after the HTTP timeouts
+            if len(calls) == 2:
+                meanwhile.append(team.session(sid))  # the page's other calls while this recheck waits
+            raise signin.SignInRefused("Multica answered 503, so your token was not checked.", "down")
+        return "ann@wexby.test", "Ann Smith"
+    team = signin.Team(rules=lambda: pol, check=check, clock=lambda: now[0])
+    sid, person = team.sign_in("tok-ann")
+    signed_in = now[0]
+    now[0] += team.recheck() + 1
+    down[0] = True                                 # Multica restarts or answers 503: the token was not refused
+    assert team.session(sid)[1] == person
+    assert meanwhile[0][1] == person               # kept, and not asked a second time while the first runs
+    now[0] += signin.RETRY - 1
+    assert team.session(sid)[1] == person          # RETRY counts from Multica's answer, not from when it was asked
+    assert calls == ["tok-ann"] * 2                # sign-in, then the one recheck
+    assert team.sessions_of("ann@wexby.test", sid)[0]["checked"] == signin._iso(signed_in)  # no yes was heard
+    down[0] = False
+    now[0] += 1
+    assert team.session(sid)[1] == person          # still signed in once Multica is back, and asked again then
+    assert len(calls) == 3
+    assert team.sessions_of("ann@wexby.test", sid)[0]["checked"] == signin._iso(now[0])
+
+
 # --- sessions that outlive a restart (STK-3042) ---------------------------------------------------------------------
 def rules_with(tmp_path, hours=None) -> policy.PolicySet:
     d = tmp_path / ".mandately"
