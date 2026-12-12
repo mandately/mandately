@@ -12,6 +12,7 @@ import json
 import os
 import random
 import shutil
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -140,6 +141,23 @@ def test_a_finding_names_the_kind_and_place_never_the_value():
     _, found = redact.data({"text": f"EXPO_TOKEN={EXPO} and {GITHUB}"})
     assert {f.kind for f in found} == {"setting", "github-token"}
     assert all(EXPO not in repr(f) and GITHUB not in repr(f) for f in found)
+
+
+# Anyone who can comment writes the text, and every event is redacted before it is recorded: a long run of name
+# characters must not stall the watch pass, and a secret after it is still found.
+FLOODS = [
+    ("hyphenated words", "x-" * 16000),
+    ("a secret name over and over", "xsecret" * 4600),
+    ("dotted words", "a." * 16000),
+]
+
+
+@pytest.mark.parametrize("what,flood", FLOODS, ids=[w for w, _ in FLOODS])
+def test_a_long_run_of_name_characters_is_redacted_at_once_and_a_secret_after_it_still_is(what, flood):
+    start = time.monotonic()
+    clean, kinds = redact.text(f"{flood} password: {OPAQUE} postgresql://reader:{DB_PW}@db:5432/x")
+    assert time.monotonic() - start < 1.0
+    assert OPAQUE not in clean and DB_PW not in clean and kinds == ["url-password", "setting"]
 
 
 
