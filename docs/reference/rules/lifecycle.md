@@ -878,7 +878,7 @@ The facts, each with the words a person reads when its row decides:
 | `released_since_wait` | the same, after the person's wait was written | |
 | `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. The work itself and an issue above it count as closed, since they stay open while it is: such a wait never ends, so Mandately reads it as nothing, and the doctor's `heal` tool refuses to write one. New: a team's previous system read such a wait as no wait at all | |
 | `ended_undone` | its issue ended in a state that is final and not done, such as cancelled | |
-| `land_after_to_come` | the day its `land_after` mark names is still to come | 2026-11-19 |
+| `land_after_to_come` | the day its `land_after` mark names is still to come. The mark is a day written `YYYY-MM-DD`, alone or as the date of a date-time. Any other mark, such as `Dec 20` or `12/20/2026`, holds the merge until it is written as a day, and the check says so | 2026-11-19 |
 
 ```yaml title=".mandately/lifecycle.yml"
 waits:

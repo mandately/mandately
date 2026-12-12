@@ -18,9 +18,10 @@ from pathlib import Path
 import pytest
 
 from conftest import OWN, no_filing
-from mandately.core import asks, checks, control, dispatch, gate, old_rules, policy, roles, selection, watch
+from mandately.core import (asks, checks, control, dispatch, gate, old_rules, open_changes, policy, roles, selection,
+                            watch)
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger
 from test_afterlift import CONDUCTOR, Wakes
 from test_intake import ANN, BO, C_BLOCK, PACKS, T0, Board, ev, filed, mins, run
 from test_intake import rules as intake_rules
@@ -567,6 +568,31 @@ def test_a_parked_cancelled_or_land_after_issues_change_does_not_merge(tmp_path,
     assert check.conclusion == conclusion
     if title:
         assert check.title == title
+
+
+@pytest.mark.parametrize("day, title", [
+    ("2099-02-30", 'Holds the merge until "2099-02-30" is written as a day'),
+    ("12/20/2099", 'Holds the merge until "12/20/2099" is written as a day'),
+    ("20 December 2099", 'Holds the merge until "20 December 2099" is written as a day'),
+    ("next sprint", 'Holds the merge until "next sprint" is written as a day'),
+    ("2099-12-20t10:00:00z", "Holds the merge until 2099-12-20"),
+], ids=["not on the calendar", "US style", "in prose", "no day", "date-time"])
+def test_a_land_after_mark_that_is_no_iso_day_holds_the_merge_until_it_is_one(tmp_path, day, title):
+    """A `land_after` mark is read as an ISO day on the calendar, alone or a date-time's date, and any other mark holds
+    the merge and says it must be written as one: compared as text, "12/20/2099" and "20 December 2099" sorted before
+    today and the change merged before its day, "next sprint" sorted after every day and held the merge for good as
+    "until next sprin", and "2099-02-30" held it until a day that never comes. The open change's words read the same
+    day as the check (core.open_changes `day`)."""
+    pol = intake_rules(tmp_path, "default")
+    led = ledger_of(pol, [filed("WX-21", 0, "f", impact="D", metadata={"land_after": day})], 1)
+    check = gate.merge_check("wx/api#21", ["src/search.py"], pol, led, "WX-21", Actor("dev", "Dev"), "title",
+                             "a" * 40)
+    assert (check.conclusion, check.title) == ("pending", title)
+    pr = Row(id="git:wx/api#21", kind="land", state="open", opened=T0, updated=T0,
+             data={"number": 21, "issue": "WX-21", "head_sha": "a" * 40,
+                   "judged": {"sha": "a" * 40, "why": "land_after"}})
+    says = open_changes.change(pr, pol, led, open_changes.marks_of(led), {}, {})["says"]
+    assert says == f"WX-21 {title[0].lower()}{title[1:]}."
 
 
 # --- the rows -------------------------------------------------------------------------------------------------------

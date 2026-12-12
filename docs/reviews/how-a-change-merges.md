@@ -177,7 +177,9 @@ The check reads more than the words given. In this order, the first two only for
 5. **A `hold`** keeps it waiting until a later `go`, or a word that lifts the hold: `release` or `appetite` by default
    (read [`hold`](../reference/rules/lifecycle.md#hold)). The `go` merges the change and starts no work.
 6. **A parked issue, or a day to come** keeps it waiting: the issue is parked, or its `land_after` mark names a day
-   still to come. Read [`waits`](../reference/rules/lifecycle.md#waits), whose `merge` row lists them.
+   still to come. The mark is a day written `YYYY-MM-DD`, alone or as the date of a date-time. Any other mark, such as
+   `Dec 20` or `12/20/2026`, holds the merge until it is written as a day, and the check says so. Read
+   [`waits`](../reference/rules/lifecycle.md#waits), whose `merge` row lists them.
 7. **The owner's files** wait for the owner's go, as the owner's paths do: generated output, a file over `max_blob_mb`,
    and, on an issue with a `keys:` line, a file whose added lines GitHub does not show. Read
    [The owner's paths](the-owners-paths.md). A held workflow whose diff changes no secret, trigger or permission is

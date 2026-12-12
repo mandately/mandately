@@ -890,8 +890,9 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
     forge's `pending` while the checks run), and every open change of the issue (a `land` row whose first board ref is
     it, as core.reactions `_issue_row` reads one) waits at its head for one of them, read as a `change.waits` row reads
     it (core.reactions `waits_why`: the forge's reason in place of `passed`). A change held for its issue's `land_after`
-    day waits on no agent with or without the key, while that day is still to come on `today` (lifecycle.yml
-    `waits.merge`, core.waits `merge`): a day is nobody's, as a start date is (`row_wait`), and the control plane read
+    day waits on no agent with or without the key, while that day is still to come on `today`, or while the mark names
+    no day (core.waits `land_after_day`), until a person writes it as one (lifecycle.yml `waits.merge`, core.waits
+    `merge`): a day is nobody's, as a start date is (`row_wait`), and the control plane read
     such work as waiting while the gate held its merge (cp/steps/timeouts.py:330, cp/projection.py:493; STK-4407 kept
     a `freed_waits` finding from 2026-12-01 while STK-4462's change waited for 2026-12-07, STK-4745). None with no
     open change, or with one judged at an older head or for a reason not named (a review, a red check: an agent's), or
