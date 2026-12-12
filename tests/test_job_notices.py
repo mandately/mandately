@@ -99,6 +99,14 @@ def test_a_secret_a_run_printed_is_not_kept():
     assert "[redacted:" in queue.runs(led)["agent-data"].said
 
 
+def test_a_secret_the_kept_output_cuts_in_two_is_not_kept_in_part():
+    led = SQLiteLedger()
+    token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    fire(led, "agent-data", T, 1, f"auth {token} " + "x" * 570 + "\n")     # the last 600 characters start mid-token
+    assert token[-12:] not in led.marks("schedule:")["schedule:agent-data"]
+    assert queue.runs(led)["agent-data"].said.endswith("x" * 570)
+
+
 def test_a_command_that_cannot_start_is_a_failed_run_that_says_why():
     led = SQLiteLedger()
 

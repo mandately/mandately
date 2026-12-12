@@ -44,6 +44,7 @@ STK-4595).
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -60,13 +61,17 @@ SESSION = "mandately"                   # the tmux session `install` starts
 WORKER = "mandately-hatchet-worker.service"     # the user service `install --with hatchet` writes
 HATCHET = "hatchet"
 OUTSIDE_AFTER = 30                      # seconds after a due time an `outside` job's own timer runs it
+KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")   # a private key block a command prints (evidence.redact)
+KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 
 
 def job_runner(root: Path):
     """A job's command, run in `root` as a process of its own: a `mand` command with this Mandately, any other as
     written, both with this process's environment (the tokens of `local.load_env_file` included). It returns the exit
-    code and the last lines the command printed, which go on to this process's output as they come. A command of the
-    team's own gets MANDATELY_MAND, this Mandately as a command line, so its script can say `$MANDATELY_MAND notice
+    code and the last lines the command printed, which go on to this process's output as they come; a private key block
+    among them comes back as the one mark redact gives a key (evidence.redact), none of its lines kept, so a cut to the
+    last lines never keeps part of a key, and a block with no END line keeps nothing after it. A command of the team's
+    own gets MANDATELY_MAND, this Mandately as a command line, so its script can say `$MANDATELY_MAND notice
     "<summary>"` whatever its PATH, and MANDATELY_JOB, the job's name, when the runner was made for one (`for_job`).
     `run.stop(job)` ends that job's command, as a person's Stop this run asks (core.queue `fire`): each command runs in a
     session of its own, so SIGTERM, then SIGKILL after core.queue STOP_GRACE seconds, reach its whole process group, the
@@ -76,6 +81,8 @@ def job_runner(root: Path):
     only the first process left the step under it running, holding its locks (cp-train, 2026-10-17)."""
     from collections import deque
     from mandately.core import queue, schedule
+    from mandately.evidence import redact
+    mark = redact.MARK.format("private-key")     # what a private key block a command prints is kept as
     mand = shlex.join([sys.executable, "-m", "mandately.cli", "-C", str(root)])
     going: dict[str, subprocess.Popen] = {}     # each job's command running now, by job, which `stop` ends
 
@@ -84,12 +91,18 @@ def job_runner(root: Path):
             argv = [sys.executable, "-m", "mandately.cli", "-C", str(root), *argv[1:]]
         env = {**os.environ, "MANDATELY_MAND": mand, **({"MANDATELY_JOB": job} if job else {})}
         last: deque[str] = deque(maxlen=queue.SAID_LINES * 4)
+        key = False                 # printing a private key block now: none of its lines are kept, only its mark
         with subprocess.Popen(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               errors="replace", start_new_session=True) as p:
             going[job] = p
             try:
                 for line in p.stdout:
                     sys.stdout.write(line)
+                    if key or KEY_BEGIN.search(line):
+                        key = not KEY_END.search(line)
+                        if key:
+                            continue
+                        line = mark + "\n"
                     last.append(line)
                 sys.stdout.flush()
             except BaseException:
@@ -98,7 +111,7 @@ def job_runner(root: Path):
             finally:
                 if going.get(job) is p:
                     del going[job]
-        return p.returncode, "".join(last)
+        return p.returncode, "".join(last) + (mark if key else "")
 
     def stop(job: str) -> None:
         end(going.get(job))

@@ -379,6 +379,23 @@ def test_the_runner_starts_mand_with_this_mandately_and_any_other_command_as_wri
     assert capfd.readouterr().out == "ok\nline 1\nnothing to check\n"
 
 
+def test_a_private_key_longer_than_the_lines_the_runner_keeps_is_not_kept_in_part(tmp_path):
+    """The runner keeps only the last lines a command printed, and the mark keeps only the last of those: a private key
+    block longer than that would lose its BEGIN line, and with it what redact matches, leaving raw key lines in the
+    schedule mark. The runner keeps none of the block's lines, only redact's mark for it, and holds nothing more for a
+    block whose END never comes, so a command that then prints on and on still costs only the last lines."""
+    body = [f"MIIEow{i:02d}AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEfGhIjKlMnOp" for i in range(26)]
+    pem = ["-----BEGIN RSA PRIVATE KEY-----", *body, "-----END RSA PRIVATE KEY-----", "done"]
+    run = schedule_cli.job_runner(tmp_path)
+    code, said = run([sys.executable, "-c", f"print({chr(10).join(pem)!r})"])
+    assert code == 0
+    kept = queue.tail(said)
+    assert not any(b in said for b in body) and not any(b in kept for b in body)
+    assert kept.endswith("[redacted:private-key]\ndone")
+    code, said = run([sys.executable, "-c", f"print({chr(10).join(pem[:-2] + ['log line'] * 5000)!r})"])
+    assert code == 0 and said == "[redacted:private-key]"
+
+
 def test_one_queue_per_ledger(merged, capsys):
     args = cli.parser().parse_args(["-C", str(merged), "schedule"])
     _, state = common._ledger(args, merged)
