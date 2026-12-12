@@ -2,8 +2,11 @@
 """The isolation check: does each zone hold only what `zones.yml` says it may?
 
 For every container of a zone it reads `docker inspect` and reports, by name and never by value:
-    docker-socket       the Docker socket mounted: the whole machine, in any zone
-    credentials-folder  a folder of credentials mounted (~/.ssh, ~/.aws, ~/.config/gh, ...)
+    docker-socket       the Docker socket mounted, or a folder above it (/, /run, /var/run): the whole machine, in
+                        any zone
+    credentials-folder  a folder of credentials mounted (~/.ssh, ~/.aws, ~/.config/gh, the runner's keys, ...), a file
+                        MANDATELY_SEAT_TOKENS or MANDATELY_DEPUTY_TOKENS names, or a folder above one (/, /home, a
+                        home folder), even read-only
     privileged          run privileged, on the host's network or process space, or with a capability that reaches
                         past the container (SYS_ADMIN, NET_ADMIN, SYS_PTRACE, ALL)
     push                a push credential (GITHUB_TOKEN, a deploy key, ...) in a zone that may not push
@@ -27,10 +30,14 @@ from pathlib import PurePosixPath
 from typing import Callable, Iterable
 
 from mandately.evidence.redact import SECRET_KEY
+from mandately.runner import keys as key_files
 from mandately.runner.zones import Zone
 
 CREDENTIAL_FOLDERS = (".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config/gh", ".config/gcloud",
-                      ".netrc", ".git-credentials", ".multica")
+                      ".netrc", ".git-credentials", ".multica", ".config/mandately")
+HOMES = ("/home", "/Users")             # each folder in one is a person's home, with its folders of credentials
+SOCKETS = ("/run/docker.sock", "/var/run/docker.sock")
+TOKEN_FILES = ("MANDATELY_SEAT_TOKENS", "MANDATELY_DEPUTY_TOKENS")  # core.seats, core.deputies: `:`-separated key files
 PUSH_NAME = re.compile(r"^(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITLAB_TOKEN|GL_TOKEN|CI_JOB_TOKEN"
                        r"|BITBUCKET_\w*TOKEN|\w*_PAT|\w*DEPLOY_KEY\w*|GIT_\w*(?:TOKEN|PASSWORD))$", re.I)
 WIDE_CAPS = {"SYS_ADMIN", "NET_ADMIN", "SYS_PTRACE", "ALL", "CAP_SYS_ADMIN", "CAP_NET_ADMIN", "CAP_SYS_PTRACE"}
@@ -65,6 +72,19 @@ def _credentials_folder(source: str) -> str | None:
     return None
 
 
+def _holds_credentials(source: str) -> bool:
+    """A home folder, the runner's keys folder or anything in it, a key file TOKEN_FILES names, or a folder above one,
+    such as `/`, `/home` or `/home/runner`. Only a host path counts: a tmpfs has no source. /Users/Shared and a
+    file that sits in /home or /Users are no one's home."""
+    if not PurePosixPath(source).is_absolute():
+        return False
+    tokens = [p.strip() for name in TOKEN_FILES for p in os.environ.get(name, "").split(":") if p.strip()]
+    home = str(PurePosixPath(source).parent) in HOMES and source != "/Users/Shared" and not os.path.isfile(source)
+    keys = str(key_files.folder())
+    return home or _under(source, [keys]) or any(_under(str(place), [source]) for place in (
+        *HOMES, "/root", os.path.expanduser("~"), keys, *tokens))
+
+
 def findings(inspect: dict, zone: Zone) -> list[Finding]:
     """What one container of `zone` holds that the zone does not allow."""
     c = str(inspect.get("Name") or inspect.get("Id", "?")[:12]).lstrip("/")
@@ -75,7 +95,10 @@ def findings(inspect: dict, zone: Zone) -> list[Finding]:
         if src.endswith("docker.sock") or dst.endswith("docker.sock"):
             out.append(Finding("docker-socket", c, dst, f"{c} can reach the Docker socket at {dst}, and with it the "
                                "whole machine. Remove the mount."))
-        elif _credentials_folder(src):
+        elif any(_under(s, [src]) for s in SOCKETS):
+            out.append(Finding("docker-socket", c, src, f"{c} mounts {src}, which holds the Docker socket, and with it "
+                               "reaches the whole machine. Remove the mount."))
+        elif _credentials_folder(src) or _holds_credentials(src):
             out.append(Finding("credentials-folder", c, src, f"{c} mounts {src}, a folder of credentials. Remove the "
                                "mount; give the zone the one key it needs under `keys`."))
         elif rw and not _under(dst, zone.writes):

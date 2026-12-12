@@ -45,8 +45,8 @@ and never by value:
 
 | finding | what it means |
 |---|---|
-| `docker-socket` | the Docker socket is mounted, which reaches the whole machine |
-| `credentials-folder` | a folder of credentials is mounted, such as `~/.ssh` or `~/.aws` |
+| `docker-socket` | the Docker socket is mounted, or a folder that holds it such as `/var/run`, which reaches the whole machine |
+| `credentials-folder` | a folder of credentials is mounted, such as `~/.ssh`, `~/.aws` or the runner's keys folder, or a key file that `MANDATELY_SEAT_TOKENS` or `MANDATELY_DEPUTY_TOKENS` names, or a folder that holds one, such as a home folder or `/`, even read-only |
 | `privileged` | the container runs privileged, on the host's network or process space, or with a wide capability |
 | `push` | a push credential, in a zone that may not push |
 | `secret` | a credential the zone does not list under `keys` |

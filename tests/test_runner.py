@@ -95,6 +95,31 @@ def test_each_thing_a_zone_may_not_hold_is_named_and_no_value_ever_is(tmp_path):
                          "Remove it, or add it to zones.yml by pull request." for f in found)
 
 
+@pytest.mark.parametrize("source,kind", [
+    ("/", "docker-socket"), ("/run", "docker-socket"), ("/var/run", "docker-socket"),
+    ("/home", "credentials-folder"), ("/home/runner", "credentials-folder"), ("/root", "credentials-folder"),
+    ("/home/runner/.config/mandately/keys", "credentials-folder"), ("/srv/runner", "credentials-folder"),
+    ("/srv/runner/keys/ops.env", "credentials-folder"),
+    ("/srv/deputies", "credentials-folder"), ("/srv/seats/ops.token", "credentials-folder")])
+def test_a_read_only_mount_of_a_folder_that_holds_credentials_or_the_docker_socket_is_named(monkeypatch, source, kind):
+    # Read-only is no shelter: a container that reads /home/runner reads its ~/.ssh and every zone's key file, and one
+    # that reads /var/run reaches the Docker socket. The runner's keys folder and the deputies' and seats' key files
+    # may sit outside its home. The text names the folder mounted, not /host, where the socket is not.
+    monkeypatch.setenv("MANDATELY_KEYS_DIR", "/srv/runner/keys")
+    monkeypatch.setenv("MANDATELY_DEPUTY_TOKENS", "/srv/deputies/ann.board:/srv/deputies/ann.ssh")
+    monkeypatch.setenv("MANDATELY_SEAT_TOKENS", "/srv/seats/ops.token")
+    c = container(mounts=[("bind", source, "/host", False)])
+    assert [(f.kind, f.what) for f in isolation.findings(c, WORKER)] == [(kind, source)]
+    assert all("/host" not in f.text for f in isolation.findings(c, WORKER))
+
+
+def test_a_tmpfs_or_the_shared_folder_is_not_taken_for_a_folder_of_credentials(monkeypatch):
+    # A tmpfs has no source, and a relative keys folder must not match it; /Users/Shared is no one's home.
+    monkeypatch.setenv("MANDATELY_KEYS_DIR", "keys")
+    c = container(mounts=[("tmpfs", "", "/home/agent/workspaces", True), ("bind", "/Users/Shared", "/shared", False)])
+    assert isolation.findings(c, WORKER) == []
+
+
 def test_a_zone_that_may_push_holds_its_listed_push_credential():
     pusher = zones.Zone("outbox", pattern="outbox*", keys=("GITHUB_TOKEN",), push=True)
     assert isolation.findings(container("outbox-1", env=("GITHUB_TOKEN",)), pusher) == []
