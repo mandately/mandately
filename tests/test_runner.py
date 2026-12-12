@@ -768,6 +768,105 @@ def test_launch_passes_the_agents_output_on_without_a_value_it_was_handed():
     assert jobs.launch([sys.executable, "-c", "import time; time.sleep(30)"], env, 0.5, out=out) == 124
 
 
+def test_an_agent_past_its_timeout_is_stopped_with_every_process_it_started(tmp_path):
+    """A run past its timeout is recorded `timed_out` and the runner takes the next job. A process the agent started (a
+    shell's child, the container of a `docker run` client) must stop with it: left running, it still holds the job's
+    keys and could push work after the ledger says the run ended, and it holds the output open, so the runner waited
+    on it too. It gets the same grace as the agent to clean up, though the agent itself ended at once."""
+    import io
+    import signal
+    import sys
+    out, cleaned = io.StringIO(), tmp_path / "cleaned"
+    child = (f"import signal, sys, time; signal.signal(signal.SIGTERM, lambda *a: (time.sleep(0.5), "
+             f"open({str(cleaned)!r}, 'w').close(), sys.exit(0))); time.sleep(30)")
+    agent = (f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {child!r}]); "
+             "print(p.pid, flush=True); p.wait()")
+    began = time.monotonic()
+    assert jobs.launch([sys.executable, "-c", agent], loader({"PATH": os.environ["PATH"]}), 2, out=out) == 124
+    took = time.monotonic() - began
+    child = int(out.getvalue().split()[0])
+    try:
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail(f"the agent's child {child} still runs after its timeout")
+        assert cleaned.exists() and took < 5
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_a_runner_interrupted_while_its_timed_out_agent_has_its_grace_still_kills_the_agent():
+    """Ctrl-C (or `Ended`) during the grace after a timeout cuts the wait short. An agent that ignores SIGTERM must not
+    outlive the runner then: in its own session, nothing else would ever stop it."""
+    import io
+    import signal
+    import sys
+    out = io.StringIO()
+
+    def ctrl_c(*a):
+        raise KeyboardInterrupt
+    before = signal.signal(signal.SIGALRM, ctrl_c)
+    signal.setitimer(signal.ITIMER_REAL, 1.5)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            jobs.launch(["sh", "-c", "trap '' TERM; echo $$; sleep 30"], loader({"PATH": os.environ["PATH"]}), 0.5,
+                        out=out)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+    group = int(out.getvalue().split()[0])
+    for _ in range(20):
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.killpg(group, signal.SIGKILL)
+        pytest.fail(f"the agent's group {group} outlived the interrupted runner")
+
+
+@pytest.mark.parametrize("sig", ["HUP", "TERM"])
+def test_mand_runner_start_ended_by_a_closed_terminal_or_a_kill_ends_its_agent(repo, monkeypatch, tmp_path, sig):
+    """The agent runs in a session of its own, so a closed terminal (SIGHUP) or a `kill` (SIGTERM) reaches only the
+    runner. Left running, the agent still holds the job's keys and its folder after the runner that answers for it is
+    gone: `mand runner start` takes both signals as Ctrl-C and ends the agent's whole group first. Here the agent
+    signals the runner itself; a no-op handler stands in for a runner that never takes the signal, so the agent would
+    sleep on and leave its mark."""
+    import signal
+    board = Board(filed(consent="scope: api:src/*\nkeys: none"))
+    monkeypatch.setattr(local, "connect", lambda conns, *a: (board, None))
+    for k, v in ENV.items():
+        monkeypatch.setenv(k, v)
+    base = ["-C", str(repo), "runner"]
+    assert cli.main([*base, "queue", "--issue", "WX-12", "--agent", "claude", "--scope", "api:src/a.py"]) == 0
+    pid, left = tmp_path / "agent.pid", tmp_path / "left"
+    agent = f"echo $$ > {pid}; kill -{sig} $PPID; sleep 3; touch {left}"
+    before = signal.signal(getattr(signal, f"SIG{sig}"), lambda *a: None)
+    try:
+        code = cli.main([*base, "start", "--once", "--run", f"sh -c '{agent}'"])
+    finally:
+        signal.signal(getattr(signal, f"SIG{sig}"), before)
+    group = int(pid.read_text())
+    for _ in range(50):
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.killpg(group, signal.SIGKILL)
+        pytest.fail(f"the agent's group {group} outlived its runner's SIG{sig}")
+    assert code == 130 and not left.exists()
+
+
 def test_the_queue_gives_each_job_once_oldest_first_and_drops_a_mark_that_is_no_job():
     ledger = SQLiteLedger()
     times = iter(T0 + timedelta(minutes=m) for m in range(10))

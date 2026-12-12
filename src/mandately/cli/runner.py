@@ -333,7 +333,7 @@ def _runner_start(args, root: Path, policy, rules: Path) -> int:
     import shlex
     import socket
 
-    from mandately.core import lander
+    from mandately.core import lander, queue
     from mandately.core.policy import PolicyError
     from mandately.runner import jobs, zones
     try:
@@ -368,7 +368,8 @@ def _runner_start(args, root: Path, policy, rules: Path) -> int:
         _out(job_line(o))
 
     if args.once:
-        done = runner.drain()
+        with queue.ending():                # SIGHUP and SIGTERM as Ctrl-C: the agent, in its own session, ends too
+            done = runner.drain()
         for o in done:
             said(o)
         if not done:
@@ -382,7 +383,8 @@ def _runner_start(args, root: Path, policy, rules: Path) -> int:
         for f in landed.failed:
             _err(f"{f}. The next pass tries again.")
         return 1 if any(o.result != "ok" for o in done) or landed.refused or landed.failed else 0
-    runner.serve(_seconds(args.every, least=5), said=said)
+    with queue.ending():
+        runner.serve(_seconds(args.every, least=5), said=said)
     return 0
 
 
