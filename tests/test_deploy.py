@@ -188,6 +188,15 @@ def test_the_backup_encrypts_before_upload_and_the_restore_checks_before_it_writ
     assert "--no-owner --no-acl" in restore
 
 
+def test_the_restore_stops_the_whole_stack_so_no_service_writes_while_it_replaces_the_data():
+    """A service left running reconnects to the recreated database (the page makes the ledger's tables) and writes to
+    /state, so pg_restore --exit-on-error fails after --replace already dropped the old data. The restore stops every
+    service rather than a list of names, which would miss the next service added to compose.yml."""
+    restore = (DEPLOY / "restore.sh").read_text()
+    stop = "dc stop >/dev/null 2>&1 || true\ndc up -d --wait postgres\n"
+    assert stop in restore and restore.index(stop) < restore.index("DROP DATABASE")
+
+
 def test_the_backup_counts_tables_in_the_dumps_snapshot_and_the_restore_checks_that_count():
     lib = (DEPLOY / "lib.sh").read_text()
     counted = lib.split("dump_counted() {", 1)[1].split("\n}\n", 1)[0]

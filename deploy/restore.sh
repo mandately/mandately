@@ -56,7 +56,7 @@ done
 say "Every file matches the manifest."
 
 say "Starting Postgres alone."
-dc stop dashboards grafana mandately hatchet >/dev/null 2>&1 || true
+dc stop >/dev/null 2>&1 || true
 dc up -d --wait postgres
 
 holds=()
