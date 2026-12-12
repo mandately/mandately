@@ -827,10 +827,12 @@ class MainChecks(Protocol):
 
     def main_checks(self, repo: str) -> dict:
         """What the checks the default branch requires say at its head, the merge check left out: {sha, checks: {name:
-        {state, run, url, jobs}}}. `state` is `success`, `running`, `expected` (never reported there) or the word the
-        check ended with; for one that ended without passing, `run` is the forge's run behind it (None: nothing to run
-        again) and `jobs` that run's jobs that did not pass. A run someone started by hand says nothing. core.mainline
-        keeps each red on the ledger from it (lifecycle.yml `main`). "sha" None for a branch with no commit."""
+        {state, run, url, jobs}}, required}. `state` is `success`, `running`, `expected` (never reported there) or
+        the word the check ended with; for one that ended without passing, `run` is the forge's run behind it (None:
+        nothing to run again) and `jobs` that run's jobs that did not pass. A run someone started by hand says nothing.
+        core.mainline keeps each red on the ledger from it (lifecycle.yml `main`). "sha" None for a branch with no
+        commit. With "required" True, `checks` are all the branch requires, so the open row of a check not among them
+        closes; without it, they may be only the checks that reported."""
         ...
 
 

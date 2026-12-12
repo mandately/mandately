@@ -824,9 +824,9 @@ def fixed(repo: str, ref: str, tests: list[str], since: datetime, policy: Policy
     the first to come since: (the change or main's row that shows it, why in a few words), else None. Only a merge
     that shows the fix spends the one run after it (`again_due`, core.minter `again`): a merged change that changed the
     file of one of them (`tests/x.py::test_y`, `e2e/j4.spec.ts:12`), a merged change that failed one of them itself, or
-    the tests stopped failing elsewhere (main's red row naming one closed, or another change that failed one passes
-    since). Any other merge is not it: on 2026-11-23 the product's #1678 would have run again on an unrelated merge and
-    stayed red, its one run spent before the library's pin merged (STK-4129's review)."""
+    the tests stopped failing elsewhere (main's red row naming one closed by a pass, or another change that failed one
+    passes since). Any other merge is not it: on 2026-11-23 the product's #1678 would have run again on an unrelated
+    merge and stayed red, its one run spent before the library's pin merged (STK-4129's review)."""
     want, files = set(tests), test_files(tests)
     if not want:
         return None
@@ -853,6 +853,7 @@ def fixed(repo: str, ref: str, tests: list[str], since: datetime, policy: Policy
             found.append((min(green), row.id, f"{name} failed them too, and passes since"))
     for row in ledger.rows(kind="main"):
         if row.data.get("repo") == repo and row.closed is not None and row.closed > since and \
+                not row.data.get("no_pass") and \
                 want & {t for f in (row.data.get("failed") or {}).values() for t in f.get("tests") or ()}:
             found.append((row.closed, row.id, f"main's red in them closed ({row.data.get('check')})"))
     return min(found)[1:] if found else None

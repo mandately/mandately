@@ -453,7 +453,8 @@ close it; with `counts: work`, once per incident. Without the block, the default
 ## Main's checks
 
 A check your main branch requires can end red on main itself. Each such red is a row on the ledger until the check is
-green there again. Read [When main is red](../../work-and-ships/landing.md#when-main-is-red).
+green there again, main no longer requires it, `sensitive.yml` lists it as known red, or `git.repos` no longer lists
+its repository. Read [When main is red](../../work-and-ships/landing.md#when-main-is-red).
 
 ### The `main` block
 
@@ -493,7 +494,9 @@ The states:
 - `rerun`: the check ended red or with no verdict, and its failed jobs are running again.
 - `red`: still not green after that, or nothing could run it again. Someone has to look.
 - `flaky`: it passed when run again at the same commit. This state is `terminal`.
-- `green`: it passed at a later commit, or after an end with no verdict. This state is `terminal`.
+- `green`: it passed at a later commit, or after an end with no verdict. A row also closes as `green` without a pass
+  once main no longer requires its check, `sensitive.yml` lists the check as known red, or `git.repos` no longer lists
+  its repository. This state is `terminal`.
 
 ```yaml title=".mandately/lifecycle.yml"
 main:

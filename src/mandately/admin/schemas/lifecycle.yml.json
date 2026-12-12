@@ -2010,7 +2010,7 @@
               "title": "Green",
               "required": [],
               "x-says": "{at} takes owner, timeout_h, repeat_h, escalate_to, terminal, category, unless, limits, ask",
-              "description": "It passed at a later commit, or after an end with no verdict. It ends the red."
+              "description": "It passed at a later commit, or after an end with no verdict. With no pass, it also closes once main no longer requires the check, sensitive.yml lists it as known red, or git.repos no longer lists the repository. It ends the red."
             }
           },
           "required": [

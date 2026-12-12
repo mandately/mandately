@@ -280,7 +280,10 @@ main:
     red: {owner: owner, category: started}          # still not green after that, or it could not be run again:
     #                                                 someone has to look
     flaky: {terminal: true, category: completed}    # it passed when run again at the same commit
-    green: {terminal: true, category: completed}    # it passed at a later commit, or after an end with no verdict
+    green: {terminal: true, category: completed}    # it passed at a later commit, or after an end with no verdict;
+    #                                                 also, with no pass, once main no longer requires the check,
+    #                                                 sensitive.yml lists it as known red, or git.repos no longer
+    #                                                 lists the repository
 
 # How your board or forge marks a fix for something a deploy broke. A change that carries any of these marks, on
 # itself or on the issue it names, means the deploy before it failed. Any one match counts.
