@@ -65,16 +65,18 @@ def _long(s: str) -> bool:
     return len(s) >= 8 and s.strip(".") != "" and not s.startswith("<")
 
 
+# A scheme or a name starts only where its run of characters starts, and a name is matched once (an atomic group): a
+# match tried again inside a long run (`x-x-x-...` in a 32 KB comment) took seconds to minutes.
 PLACES: list[tuple[str, re.Pattern, object]] = [
-    ("url-password", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@]*:(?P<s>[^\s@/]+)@", re.I), _any),
+    ("url-password", re.compile(r"(?<![a-z0-9+.-])[a-z0-9+.-]*://[^\s:/@]*:(?P<s>[^\s@/]+)@", re.I), _any),
     ("url-secret", re.compile(r"[?&](?:key|token|secret|password|passwd|sig|signature|access_token|api_key|apikey|"
                               r"auth|code)=(?P<s>[^&#\s\"'<>]+)", re.I), _long),
     ("authorization", re.compile(r"\b(?:bearer|basic|token)(?:\s+|%20)(?P<s>[A-Za-z0-9._~+/=-]{12,})", re.I),
      _tokenish),
     ("redis-password", re.compile(r"\b(?:requirepass|masterauth)\b[\"']?(?:\s*[,=:]\s*|\s+)[\"']?"
                                   r"(?P<s>[^\s\"',]{4,})", re.I), _any),
-    ("setting", re.compile(rf"\b{SECRET_NAME}[\"']?\s*[:=]\s*[\"']?{NOT_A_VALUE}(?P<s>[^\s\"',;)]{{6,}})", re.I),
-     _any),
+    ("setting", re.compile(rf"(?<![A-Za-z0-9_-])(?>{SECRET_NAME})[\"']?\s*[:=]\s*[\"']?{NOT_A_VALUE}"
+                           rf"(?P<s>[^\s\"',;)]{{6,}})", re.I), _any),
 ]
 SECRET_KEY = re.compile(rf"^{SECRET_NAME}$", re.I)
 
