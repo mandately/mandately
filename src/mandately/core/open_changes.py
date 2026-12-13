@@ -13,7 +13,7 @@ import json
 from datetime import datetime, timedelta
 from functools import cache
 
-from mandately.core import engine, integrator, mainline, metrics, proposals, reads, review, selection, steward
+from mandately.core import engine, integrator, mainline, metrics, proposals, reads, review, selection, steward, waits
 from mandately.core.asks import holders, whom
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.lines import and_list
@@ -221,8 +221,7 @@ def _why(c: dict, head: str, why: str | None, ci: dict, ask: Row | None, klass, 
         "held_by": lambda: engine.held([f"git:{c['ref']}"] + ([f"board:{issue}"] if issue else []), ledger, policy,
                                        also=("go",)) or "someone",
         "steward_name": lambda: agent()["name"],
-        "day": lambda: str(((work.data.get("metadata") or {}) if work else {}).get(
-            selection.marks_of(policy)["land_after"]) or "")[:10] or "its day",
+        "day": lambda: (waits.land_after_day(work, policy) if work else "") or "its day",
         "builder": lambda: _builder(work, policy, roles), "reviewers": by, "steward_agent": lambda: [agent()],
         "go_people": lambda: _people(who or holders(policy, needs or right), policy),
         "release_people": lambda: _people(who or holders(policy, "release"), policy),

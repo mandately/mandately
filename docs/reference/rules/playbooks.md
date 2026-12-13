@@ -88,7 +88,7 @@ The board metadata keys Mandately reads from each item. Each one is optional and
 | `parked` | `parked` | why it is parked |
 | `until` | `start_date` | the day the item may start. It dates a park, or a wait with nothing else to wait on |
 | `more_lands` | `more_lands` | another change of the item lands later, so its first merge does not close it: `true`, its land branch (`land/wx-12`), or that branch after the repository it lands in (`wexby/api:land/wx-12`). Read [`more_lands`](lifecycle.md#more-lands) |
-| `land_after` | `land_after` | the day before which its change does not merge. Read [`waits`](lifecycle.md#waits) |
+| `land_after` | `land_after` | the day before which its change does not merge, written `YYYY-MM-DD`. Any other mark holds the merge until it is written as a day. Read [`waits`](lifecycle.md#waits) |
 | `after_kind` | `after_kind` | what the item waits for of the issues its `after` names: `code` for their code, live where it runs, else their close. A [`waits`](lifecycle.md#waits) row reads it as `mark.after_kind is code`, beside `after_live` |
 | `zoom` | `zoom` | a request's zoom when its project has no outcome list: a class, such as `C`, or phases, such as `plan` |
 | `type` | `type` | `product` or `harness`: which share of `wip` a request takes under selection.yml's `split`. It wins over `harness_projects`. Read [Starting work by the rows](../../work-and-ships/who-starts-first.md#starting-work-by-the-rows) |

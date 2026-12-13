@@ -39,7 +39,8 @@ some waits reads the rows whose verdict it names (selection `only`). The facts (
                         whose `Waits on:` names its own item holds nothing for that item (core.timeouts `waits_above`).
                         So does the work itself and every issue above it, which stay open while it is (`on_itself`).
     ended_undone        (merge) its issue ended in a terminal state that is not done.
-    land_after_to_come  (merge) its `land_after` mark's day is still to come.
+    land_after_to_come  (merge) its `land_after` mark's day is still to come (an ISO day on the calendar, alone or
+                        a date-time's date), or the mark is no such day, so it holds until it is written as one.
 
 Ported from a team's previous system: an `after` held work from admission, dispatch and its test box (the control
 plane's cp/lineage.py:735 `after_holds`, :726 `after_issues`, cp/intake.py:657 `dependencies`, tools/boxminter.py:752
@@ -73,7 +74,8 @@ a mark's are one wait, answered one way.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timezone
 
 from mandately.core import checks, engine, plans, reads, selection
 from mandately.core.ledger import Ledger, Row
@@ -293,6 +295,21 @@ def reason(words: str, policy: PolicySet, today: str = "") -> str:
     return max((d for d in checks.days_in(words, today) if d > today), default="")
 
 
+def land_after_day(row: Row, policy: PolicySet) -> str:
+    """The day `row`'s `land_after` mark names, YYYY-MM-DD: an ISO day on the calendar, alone or as a date-time's
+    date (`T`, `t` or a space after it); '"<mark>" is written as a day' for any other mark (prose, a US-style date, a
+    day not on the calendar), so the hold says what to change; "" with no mark. The merge check (`facts`) and the
+    open change's words (core.open_changes `day`) read the mark here, so the two say the same day."""
+    mark = _words(row, "land_after", policy)
+    day = re.match(r"\d{4}-\d{2}-\d{2}(?=[Tt ]|$)", mark)
+    if day:
+        try:
+            return date.fromisoformat(day.group(0)).isoformat()
+        except ValueError:
+            pass
+    return f'"{mark}" is written as a day' if mark else ""
+
+
 def _ended(words: str, policy: PolicySet, ledger: Ledger, mine: frozenset = frozenset(), today: str = "") -> bool:
     """`closed`: the words name issues and no reason of their own (`reason`: a person, an agent, a day to come), and
     every one of them closed or one of `mine` (upper case keys), the work the wait is read for: a wait on that work
@@ -307,7 +324,6 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
     """The facts lifecycle.yml's `waits` rows read on `row` (module docstring), each a reader of its words or a yes:
     `names`, the waits a reader asks for (`above_waits` reads those of them the work above has); `mine`, upper-case
     keys an `after` naming them holds nothing for, nor a person's wait that names only them and closed ones."""
-    marks = _marks(policy)
 
     def parked() -> str | None:
         if not checks.is_parked(row, policy):
@@ -321,8 +337,8 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
         return f"`{row.state}`"
 
     def land_after() -> str | None:
-        day = str((row.data.get("metadata") or {}).get(marks["land_after"]) or "").strip()[:10]
-        return day if day > today else None
+        day = land_after_day(row, policy)
+        return day if day > today or day.startswith('"') else None
     return {selection.READ: lambda m: selection.holds(m, row.data, {}, selection.marks_of(policy)),
             "after_open": lambda: _after(row, policy, ledger, mine),
             "after_live": lambda: all(live_at(k, ledger) is not None for k in after_left(row, policy, ledger, mine)),
