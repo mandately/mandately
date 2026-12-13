@@ -309,8 +309,8 @@ def tail(text: str) -> str:
     """The last lines of a run's output, as the mark keeps them: SAID_LINES lines, SAID_MOST characters, with anything
     shaped like a secret taken out (evidence.redact)."""
     from mandately.evidence import redact
-    lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()][-SAID_LINES:]
-    return redact.text("\n".join(lines)[-SAID_MOST:])[0]
+    lines = [ln.rstrip() for ln in redact.text(text)[0].splitlines() if ln.strip()][-SAID_LINES:]
+    return "\n".join(lines)[-SAID_MOST:]
 
 
 def shape(job: Job) -> str:
