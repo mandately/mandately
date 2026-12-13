@@ -529,7 +529,7 @@ def test_main_is_read_for_no_check_run_when_its_statuses_or_the_merge_check_alon
         "contexts": ["mandately/merge-check"]}
     repo.fake.routes[f"/repos/wx/api/commits/{M}/status"] = lambda q: read.append("statuses") or {"statuses": []}
     forge._required.clear()                                      # the next pass: what main requires is read again
-    assert forge.main_checks("wx/api") == {"sha": M, "checks": {}} and read == []
+    assert forge.main_checks("wx/api") == {"sha": M, "checks": {}, "required": True} and read == []
 
 
 def test_a_check_listed_as_known_red_on_main_holds_no_change_and_names_its_issue(tmp_path):

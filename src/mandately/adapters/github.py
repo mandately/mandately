@@ -656,7 +656,7 @@ class GitHubForge(Forge):
         self._branches: dict[str, str] = {}
         self._required: dict[tuple[str, str], set[str] | None] = {}    # (repo, branch) -> its required checks, a pass
         self._facts: dict[tuple[str, int, str], tuple[list[str], str, list[dict]]] = {}  # -> paths, maker, files
-        self._main: dict[str, tuple[str, dict]] = {}        # repo -> (its default branch's head, its checks) once green
+        self._main: dict[str, tuple[str, dict, bool]] = {}  # repo -> (its default branch's head, its checks, required)
         self._same: dict[tuple[str, str, str], dict] = {}   # (repo, head, base tip) -> the base's files since they parted
         self._sizes: dict[tuple[str, str], dict[str, int | None]] = {}     # (repo, commit) -> {path: bytes or None}
         self._patches: dict[tuple[str, str], dict[str, str]] = {}     # (repo, head) -> {path: its diff from the base}
@@ -1108,13 +1108,15 @@ class GitHubForge(Forge):
 
     def main_checks(self, repo: str) -> dict:
         """What the checks `repo`'s default branch requires (each one reported, when the requirements cannot be read)
-        say at its head, the merge check left out: {"sha", "checks": {name: {"state", "run", "url", "jobs"}}}. `state`
-        is `success`, `running` while the check runs or waits, `expected` when it never reported there, else the word
-        it ended with (`failure`, `error`, `timed_out`, `cancelled`, ...). For a GitHub Actions job that ended without
-        passing, `run` is its workflow run and `jobs` that run's jobs that did not pass, the names a re-run of the
-        failed jobs runs again. A run someone dispatched by hand is a trial and says nothing (the control plane's
-        MAIN_TRIAL_EVENTS, gate/gatekeeper.py:1763). Read again on each call until every check is green at the head,
-        then kept for it. A default branch with no commit (GitHub answers 404 or 409) has no head: "sha" is None."""
+        say at its head, the merge check left out: {"sha", "checks": {name: {"state", "run", "url", "jobs"}},
+        "required"}. `state` is `success`, `running` while the check runs or waits, `expected` when it never reported
+        there, else the word it ended with (`failure`, `error`, `timed_out`, `cancelled`, ...). For a GitHub Actions
+        job that ended without passing, `run` is its workflow run and `jobs` that run's jobs that did not pass, the
+        names a re-run of the failed jobs runs again. A run someone dispatched by hand is a trial and says nothing (the
+        control plane's MAIN_TRIAL_EVENTS, gate/gatekeeper.py:1763). Read again on each call until every check is green
+        at the head, then kept for it. "required" is True when `checks` are the checks the branch requires, False when
+        the requirements could not be read and they are the checks that reported. A default branch with no commit
+        (GitHub answers 404 or 409) has no head: "sha" is None."""
         branch = self._branch(repo)
         try:
             head = self._keep(repo, None, f"/repos/{repo}/commits/{urllib.parse.quote(branch, safe='')}") or {}
@@ -1126,12 +1128,12 @@ class GitHubForge(Forge):
         if not sha:
             return {"sha": None, "checks": {}}
         if repo in self._main and self._main[repo][0] == sha:
-            return {"sha": sha, "checks": dict(self._main[repo][1])}
+            return {"sha": sha, "checks": dict(self._main[repo][1]), "required": self._main[repo][2]}
         required = self._required_once(repo, branch)
         wanted = None if required is None else set(required) - {self.check_context}
         if wanted is not None and not wanted:   # only the merge check: nothing more to read (STK-3019: a fine-grained
-            self._main[repo] = (sha, {})        # token's 403 on check runs kept every merge check from posting)
-            return {"sha": sha, "checks": {}}
+            self._main[repo] = (sha, {}, True)  # token's 403 on check runs kept every merge check from posting)
+            return {"sha": sha, "checks": {}, "required": True}
         agents = {a.lower() for a in self.agents}
         out: dict[str, dict] = {c: {"state": "running" if state == "pending" else state, "run": None, "url": None,
                                     "jobs": []}
@@ -1154,8 +1156,8 @@ class GitHubForge(Forge):
         names = set(out) - {self.check_context} if wanted is None else wanted
         checks = {n: out.get(n) or {"state": "expected", "run": None, "url": None, "jobs": []} for n in sorted(names)}
         if all(c["state"] == "success" for c in checks.values()):
-            self._main[repo] = (sha, checks)
-        return {"sha": sha, "checks": checks}
+            self._main[repo] = (sha, checks, wanted is not None)
+        return {"sha": sha, "checks": checks, "required": wanted is not None}
 
     def _trials(self, repo: str, sha: str) -> set[int]:
         """The workflow runs at commit `sha` that someone dispatched by hand: a trial, never main's verdict. Empty when

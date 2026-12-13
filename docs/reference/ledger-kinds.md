@@ -60,7 +60,9 @@ still says where the ledger is and how much it holds.
 A `main` row is one red of a check your main branch requires, as it ended on main itself: the repository, the check,
 the commit, how it ended, its run, the jobs that did not pass, and the steps and tests that failed. It opens when the
 check ends red or with no verdict, and moves through the [main states](rules/lifecycle.md#the-main-block): run again, then
-closed as a flake or as green, or kept as `red` until a later commit passes. It also keeps who was woken about it, and
+closed as a flake or as green, or kept as `red` until a later commit passes. It also closes as green once main no longer
+requires the check, `sensitive.yml` lists it as known red, or `git.repos` no longer lists the repository; the row says
+it closed with no pass, so no change takes it as a fix of its failed tests on main. It keeps who was woken about it, and
 where a repeated flake was said. A change that waits for main names the row on its own row, once for each commit.
 
 ## Findings

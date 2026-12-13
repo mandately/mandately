@@ -31,9 +31,11 @@ Every decision is a row of lifecycle.yml `main` (core.policy `Main`; off in a pa
 - `flaky` and `flaky_days`: from a check's second flake in that many days, each is one comment on the issue the rows
   name for it, never an issue per test; without a row for the check it is counted on `mand health` alone.
 
-A check sensitive.yml lists as known red is never a row. `run` moves the rows in the watch's pass, before the merge
-checks; `tell` says what a pass moved, after the Integrator recorded which changes wait on main. Nothing here reads
-the forge beyond `main_checks`, which keeps a green head, and, for a check that just ended, `failures` once.
+A check sensitive.yml lists as known red is never a row: the open row of a check listed after it went red, of one
+main no longer requires (the forge's `required`), or of a repository the forge's `repos` no longer lists, closes as
+`green`. `run` moves the rows in the watch's pass, before the merge checks; `tell` says what a pass moved, after the
+Integrator recorded which changes wait on main. Nothing here reads the forge beyond `main_checks`, which keeps a green
+head, and, for a check that just ended, `failures` once.
 
 A red main is an incident (STK-3765; on 2026-11-16 mandately's main was red 5.5 hours and no person was told). Each
 pass, once the rows moved, lifecycle.yml `main.incident` (rows read by core.selection `decide`, the first that holds
@@ -120,8 +122,12 @@ def run(forge, changes: list[dict], policy: PolicySet, ledger: Ledger, now: date
     if not offers(forge, "main_checks"):
         return res
     rows = open_rows(ledger)
-    repos = sorted({str(c["repo"]) for c in changes} | {k[0] for k in rows} | set(forge.repos))
-    for repo in repos:
+    watched = {str(c["repo"]) for c in changes} | set(forge.repos)
+    gone = sorted({rp for rp, _ in rows} - watched)
+    for (rp, name), row in rows.items():       # nothing reads main of a repository the forge no longer lists
+        if rp in gone:
+            _drop(row, f"`{name}` is no longer red on main: git.repos no longer lists {rp}.", ledger, now)
+    for repo in sorted(watched):
         try:
             got = forge.main_checks(repo)
         except Exception as err:  # noqa: BLE001 - a failed read must not stop the pass: read again on the next one
@@ -135,9 +141,16 @@ def run(forge, changes: list[dict], policy: PolicySet, ledger: Ledger, now: date
         for name, c in got["checks"].items():
             if not policy.known_red(repo, name):
                 _step(repo, sha, name, c, rows.get((repo, name)), forge, policy, ledger, now, res)
+        for (rp, name), row in rows.items():    # a check main no longer requires, or now known red, never passes here
+            if rp != repo:
+                continue
+            why = ("sensitive.yml lists it as known red." if policy.known_red(repo, name)
+                   else "main no longer requires it." if got.get("required") and name not in got["checks"] else None)
+            if why:
+                _drop(row, f"`{name}` is no longer red on main at {sha[:7]}: {why}", ledger, now)
     if policy.main.incident:
         moved = open_rows(ledger)
-        for repo in res.heads:
+        for repo in [*res.heads, *gone]:
             _incident(repo, [r for (rp, _), r in sorted(moved.items()) if rp == repo], policy, ledger, now, res)
     return res
 
@@ -373,6 +386,13 @@ def _move(row: Row, to: str, rule: str, reason: str, ledger: Ledger, now: dateti
     ledger.record(Transition(row.id, now, to, BOT.id, BOT.type, from_state=before,
                              event=f"{row.id}#{to}.{row.data.get('reruns', 0)}", verdict="record", rule=rule,
                              reason=reason))
+
+
+def _drop(row: Row, reason: str, ledger: Ledger, now: datetime) -> None:
+    """Close `row` as `green` with no pass: its check can no longer pass on main. `no_pass` keeps core.integrator
+    `fixed` from reading it as the fix of the check's failed tests on main."""
+    row.data["no_pass"] = True
+    _move(row, "green", GREEN, reason, ledger, now, close=True)
 
 
 def _refs(repo: str, sha: str, ledger: Ledger) -> list[str]:

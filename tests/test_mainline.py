@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from mandately.adapters.base import NotStarted, Unpermitted
-from mandately.core import health, mainline, notify, policy, roles, selection, timeouts, watch
+from mandately.core import health, integrator, mainline, notify, policy, roles, selection, timeouts, watch
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger
 from fake_http import T0
@@ -68,9 +68,10 @@ class Main(Logs):
         self.jobs: dict[str, list[str]] = {}
         self.reruns: list[int] = []
         self.no_rerun: str | None = None
+        self.required = True
 
     def main_checks(self, repo):
-        return {"sha": self.head, "checks": {
+        return {"sha": self.head, "required": self.required, "checks": {
             n: {"state": s, "run": 77 if s not in ("success", "running") else None,
                 "url": "https://git.example/runs/77", "jobs": list(self.failed_jobs) if s != "success" else []}
             for n, s in self.main.items()}}
@@ -371,6 +372,46 @@ def test_a_check_listed_as_known_red_is_never_a_row(tmp_path):
     assert rows(led) == [] and forge.reruns == []
 
 
+def test_a_red_main_row_whose_check_can_no_longer_pass_there_closes_with_the_incident(tmp_path):
+    """A row closes when its check passes on main. A check taken out of main's required checks (renamed in branch
+    protection, or the last one but the merge check), listed as known red after it went red, or of a repository no
+    longer watched never passes there again: its row stayed red, so main stayed red for every change that waits, the
+    incident never closed and its minutes kept growing. While what main requires cannot be read, the checks are those
+    that reported, and one that has not reported yet at a new head may still: its row stays. Such a close is no pass:
+    a change red in the check's failed tests must not spend its one run after a fix on it (core.integrator `fixed`)."""
+    rid = f"main:wx/api/check@{N[:12]}"
+    for gone in ("renamed", "emptied", "known_red", "unwatched"):
+        pol = rules(tmp_path / gone)
+        board, forge, led = People(), Main(), SQLiteLedger()
+        red_main(forge)
+        run(pol, led, board, forge, 10)
+        run(pol, led, board, forge, 12)                         # red after its re-run: a row and an incident
+        assert rows(led) == [(rid, "red")] and mainline.incidents(led)[0].closed is None
+        forge.landed(23, 40, F, "WX-22")
+        if gone == "renamed":                                   # main now requires `build`, but while that cannot be
+            forge.main, forge.required = {"build": "success"}, False    # read, `check` may yet report at the head
+            run(pol, led, board, forge, 30)
+            assert rows(led) == [(rid, "red")]
+            forge.required = True
+        elif gone == "emptied":                                 # main requires the merge check alone
+            forge.main = {}
+        elif gone == "known_red":                               # `check` stays red, and the team lists it
+            d = tmp_path / gone / ".mandately"
+            (d / "sensitive.yml").write_text((d / "sensitive.yml").read_text() +
+                                             "\nknown_red:\n  - {repo: api, check: check, issue: wx-9}\n")
+            pol = policy.load(d)
+        else:                                                   # wx/api is no longer one of the watched repositories
+            forge.repos = []
+        run(pol, led, board, forge, 40)
+        row = led.get(rid)
+        assert (row.state, row.closed) == ("green", at(40)) and mainline.red("wx/api", led) == {}, gone
+        [inc] = mainline.incidents(led)
+        assert (inc.closed, inc.data["red_min"]) == (at(40), 30), gone
+        assert mainline.red_minutes(led, at(0), at(60)) == {"wx/api": 30}, gone
+        assert PAGES in {t for f in row.data["failed"].values() for t in f["tests"]}, gone
+        assert integrator.fixed("wx/api", "wx/api#9", [PAGES], at(20), pol, led) is None, gone
+
+
 SAME_CHECK = "    - {when: [not own_change], then: same_check, why: an agent's change red only where main is red}\n"
 
 
@@ -566,7 +607,8 @@ def test_github_reads_what_main_requires_its_run_and_the_jobs_that_did_not_pass(
     repo, forge = github(runs)
     got = forge.main_checks("wx/api")
     assert got == {"sha": M, "checks": {"check": {"state": "failure", "run": 77, "jobs": ["check", "lint"],
-                                                  "url": "https://github.com/wx/api/actions/runs/77/job/3"}}}
+                                                  "url": "https://github.com/wx/api/actions/runs/77/job/3"}},
+                   "required": True}
     forge.rerun_failed("wx/api", 77)
     assert repo.fake.sent[-1][:2] == ("POST", "/repos/wx/api/actions/runs/77/rerun-failed-jobs")
     assert forge.red_jobs("wx/api", M) == ["check", "lint"]
@@ -578,6 +620,15 @@ def test_github_reads_what_main_requires_its_run_and_the_jobs_that_did_not_pass(
     n = len(repo.fake.calls)
     assert forge.main_checks("wx/api")["checks"]["check"]["state"] == "success"     # green: kept for the head
     assert len(repo.fake.calls) == n + 1
+
+
+def test_github_says_main_checks_are_only_those_that_reported_while_what_main_requires_cannot_be_read():
+    """Branch protection is an admin's to read. Without it, main's checks are those that reported at its head, so a
+    required check that has not started yet is missing from them, not gone: core.mainline closes no row for it."""
+    repo, forge = github([job(1, "build", "success")])
+    del repo.fake.routes["/repos/wx/api/branches/main/protection/required_status_checks"]
+    got = forge.main_checks("wx/api")
+    assert (list(got["checks"]), got["required"]) == (["build"], False)
 
 
 def test_github_names_the_runs_behind_a_changes_red_checks_each_once():
