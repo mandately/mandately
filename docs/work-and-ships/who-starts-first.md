@@ -103,7 +103,11 @@ that `order.admission` gives. The role's own capacity still applies, so an item 
 
 An admitted request holds its slot while an agent has some of its work or could start on it. It gives the slot up when
 all its open work waits on something no agent does. That is an open ask to a person, a hold, a date to come or other
-open work. A request [`repeats`](../reference/rules/lifecycle.md#repeats) holds open until its class is quiet waits on
+open work. While a request has open items, an ask to a person on the request counts only through them. On a board that
+files ask issues, the ask's own issue is one of them. An ask whose question names one item, and only that one, is that
+item's wait. So the request keeps its slot while an agent can start on another item. A hold, a park or a date to come
+on the request holds all its work. A request with no open items waits on its ask. A request
+[`repeats`](../reference/rules/lifecycle.md#repeats) holds open until its class is quiet waits on
 Mandately, even when it is planned onto itself: its work closed, and Mandately closes it. An ask that one of the [three checks on every plan change](../reference/rules/playbooks.md#three-checks-on-every-plan-change)
 raises is not a wait: the work goes on while it waits for an answer. So a request with such an ask is still admitted,
 and keeps its slot. The one exception is the ask on a planned item that names no outcome item. No agent gets that item

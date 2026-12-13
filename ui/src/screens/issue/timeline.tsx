@@ -4,7 +4,7 @@
 // time, which opens to show each: a ledger written before the engine recorded such a reason once holds one
 // `close.held` row per watch pass (STK-3667: every minute for 30 hours, an 85,236 px page, STK-3997). A long timeline
 // keeps its first lines and its newest (core/issues.py `_cut`): the lines between are left out, and said so where
-// they would be. Hooks kept: `.ip-tl`, `.tl[data-unit]`, `[data-fold]`, `.tl-each[data-fold-each]`, `.tl-gap[data-gap]`.
+// they would be. It is a read of its own (/api/issue-history, STK-5472), drawn as it lands. Hooks kept: `.ip-tl`, `.tl[data-unit]`, `[data-fold]`, `.tl-each[data-fold-each]`, `.tl-gap[data-gap]`.
 import * as React from "react";
 import { Segmented } from "@/kit/controls";
 import { ShowAll } from "@/kit/first-rows";
@@ -12,7 +12,7 @@ import { Badge, Card, Hint, Label, Row, Said } from "@/kit/parts";
 import { cn } from "@/lib/cn";
 import { useSearchParam } from "@/lib/search";
 import { clockOrDay } from "@/lib/words";
-import { useIssue, type Line } from "./data";
+import { useIssue, type History, type Line } from "./data";
 import { IpRule } from "./rule";
 
 const IP_CLOCK = /\b\d+(?= (?:min|minutes?|h|hours?|days?)\b)/g;
@@ -30,11 +30,11 @@ function folds(list: Line[]): Fold[] {
 const ROW = "tl grid min-w-0 grid-cols-1 gap-px border-0 border-t border-solid border-border px-card py-gap text-small [overflow-wrap:anywhere] first:border-t-0 "
   + "roomy:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,8fr)] roomy:gap-stack";
 
-export function Timeline() {
+export function Timeline({ h }: { h: History }) {
   const { d, unfolded, toggle } = useIssue();
   const [picked, setScope] = useSearchParam("scope");
   const scope = picked === "lineage" ? "lineage" : "here";
-  const list = d.timeline[scope] || [], gap = (d.timeline_gap || {})[scope];
+  const list = h.timeline[scope] || [], gap = h.timeline_gap?.[scope];
   const [first, newer] = gap ? [list.slice(0, gap.at), list.slice(gap.at)] : [[], list];
   const line = (t: Line, i: number, extra?: React.ReactNode) => (
     <div key={`${t.at} ${i}`} className={ROW} data-unit={t.unit}>

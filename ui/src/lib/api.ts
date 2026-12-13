@@ -3,13 +3,13 @@
 // that shows the sign-in (session.ts), whichever call met it.
 import { callToken, sessionStore } from "./session";
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly data: Record<string, unknown> = {}) { super(message); }
 }
 /** The session ended under this call: the sign-in is showing; the caller draws nothing more. */
 export class SignedOut extends ApiError {}
 
-export function lostWords(): string {
+function lostWords(): string {
   const s = sessionStore.get().session;
   return s?.mode === "team" && !s.laptop ? "The page lost Mandately's stack. Reload it in a minute."
     : "The page lost mand admin. Start it again in your terminal, then open the address it prints.";
@@ -57,6 +57,16 @@ async function send<T>(path: string, body: unknown, signal: AbortSignal | undefi
 
 export async function api<T = Record<string, unknown>>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   return send(path, body, signal, async (r) => await r.json().catch(() => ({})) as T);
+}
+
+/** `blob` saved as a file named `name`, as a download the browser saves (the signed record, an issue's trail). */
+export function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /** A call that answers a file (the signed record's zip, POST /api/record): its bytes and the name it gives them. */

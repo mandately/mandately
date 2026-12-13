@@ -11,6 +11,7 @@ import json
 import shutil
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -213,7 +214,7 @@ def test_a_red_that_stays_wakes_the_conductor_once_with_what_waits_on_it(pol):
     assert (ref, who) == ("WX-21", CONDUCTOR.id)
     assert note.startswith(f"Main of wx/api is red in `check` at `{N}` (`failure`) after 1 re-run(s) of its failed "
                            "jobs: https://git.example/runs/77\n- `pages [1/2]` at step `Run the browser tests`; "
-                           f"failed: {PAGES}\n")
+                           f"failed: {PAGES}\n  - FAILED {PAGES} - TimeoutError\n")
     assert "Waiting for main, red only in what is red there: wx/api#22." in note
     assert "Make sure main's red has an open issue." in note and "The match is by job, not by test" in note
     run(pol, led, board, forge, 13)
@@ -236,17 +237,61 @@ def test_a_red_check_on_main_that_only_collects_other_jobs_names_each_red_job_an
     forge.failures = gh.failures
     run(pol, led, board, forge, 10)
     (_, _, note), = board.woken
-    assert note.split("\n")[1:4] == [
+    assert note.split("\n")[1:5] == [
         "- `check` at step `test`; log tail: Run test | CHANGES: success | LINT: cancelled | TESTS: failure",
         "- `lint` cancelled (time limit) at step `Run lint`; log tail: Run scripts/check.sh lint | ok "
         "tests/publish_test.sh step 11 | error: The job running on runner GitHub Actions 3 has exceeded the maximum "
         "execution time of 15 minutes. | error: The operation was canceled.",
-        "- `tests (2/2)` failure at step `Run tests`; failed: tests/test_gate.py::test_z"]
+        "- `tests (2/2)` failure at step `Run tests`; failed: tests/test_gate.py::test_z",
+        "  - FAILED tests/test_gate.py::test_z - AssertionError"]
     (rid, _), = rows(led)
     assert led.get(rid).data["failed"]["tests (2/2)"]["tests"] == ["tests/test_gate.py::test_z"]   # STK-4129: the
     #                                     forge's tail is one line joined by ` | `, whose `FAILED` lines were never read
     assert {j: f.get("ended") for j, f in led.get(rid).data["failed"].items()} == {
         "check": None, "lint": "cancelled (time limit)", "tests (2/2)": "failure"}
+
+
+def test_stk_5557_a_red_that_stays_names_each_failed_test_with_its_failure_line(pol):
+    """STK-5509 and STK-5555: main's red named `test_loops_edit_states...[tok-ann]` under `pages (4/6)` with no
+    assertion, so an agent without CI's logs could not work a red that did not reproduce. The pytest line that names
+    the test is kept and said under it, and the job's tail is not said again."""
+    board, forge, led = People(), Main(), SQLiteLedger()
+    forge.no_rerun = "no"
+    loops = "tests/screens/test_loops.py::test_loops_edit_states_at_400_and_1280_px_light_and_dark[tok-ann]"
+    forge.landed(21, 2, N, "WX-21")
+    forge.main, forge.failed_jobs = {"check": "failure"}, ["pages (4/6)", "check"]
+    forge.logs["pages (4/6)"] = (["Run pages"], f"Run scripts/check.sh pages 4/6 | FAILED {loops} - AssertionError: "
+                                                "wrong[...] | 1 failed, 88 passed")
+    run(pol, led, board, forge, 10)
+    (_, _, note), = board.woken
+    assert f"- `pages (4/6)` at step `Run pages`; failed: {loops}\n  - FAILED {loops} - AssertionError: wrong[...]\n" \
+        in note and "log tail: Run scripts/check.sh pages" not in note
+    (rid, _), = rows(led)
+    assert led.get(rid).data["failed"]["pages (4/6)"]["failures"] == {loops: f"FAILED {loops} - AssertionError: "
+                                                                             "wrong[...]"}
+
+
+def test_stk_5557_a_job_record_without_failure_lines_shows_its_log_tail():
+    """A row written before STK-5557 keeps `tests` and `tail` but no failure lines: its tail is said, as a job's that
+    names no test; a record of neither stays a line of its own."""
+    assert mainline._lines({"pages": {"steps": ["Run pages"], "tail": "FAILED a::b[x] - AssertionError: wrong",
+                                      "tests": ["a::b[x]"]},
+                            "lint": {"steps": ["Run lint"]}}) == [
+        "- `lint` at step `Run lint`",
+        "- `pages` at step `Run pages`; failed: a::b[x]; log tail: FAILED a::b[x] - AssertionError: wrong"]
+
+
+def test_stk_5557_failure_lines_are_cut_and_kept_for_the_tests_a_report_names(pol):
+    """Each line is kept once, its first, cut to WHY characters, for the first SHOWN tests in order; a log split by
+    newlines or by the forge's ` | ` reads the same; without `test_line` nothing is kept."""
+    long = "x" * 400
+    text = " | ".join(f"FAILED t{i:02}::c - AssertionError: {long}" for i in range(12)) + "\nFAILED t00::c - again"
+    got = mainline.failures_in(text, pol)
+    assert list(got) == [f"t{i:02}::c" for i in range(mainline.SHOWN)]
+    assert got["t00::c"] == f"FAILED t00::c - AssertionError: {long}"[:mainline.WHY]
+    assert mainline.failures_in("FAILED a::b - E\nFAILED c::d - F", pol) == {"a::b": "FAILED a::b - E",
+                                                                             "c::d": "FAILED c::d - F"}
+    assert mainline.failures_in(text, SimpleNamespace(main=SimpleNamespace(test_line=None))) == {} and mainline.failures_in(None, pol) == {}
 
 
 def test_a_forge_that_may_not_run_it_again_says_why_and_the_red_is_real_at_once(pol):
@@ -341,7 +386,7 @@ def test_a_second_flake_is_said_on_the_issue_the_rows_name_and_health_counts_bot
     flake(pol, led, board, forge, F, 20)
     (issue, text, _), = [c for c in board.comments if c[0] == "WX-9"]
     assert issue == "WX-9" and text.startswith(f"`check` flaked on main of wx/api at `{F}`") and PAGES in text
-    assert "That is 2 times in 14 days." in text
+    assert "That is 2 times in 14 days." in text and f"\n  - FAILED {PAGES} - TimeoutError" in text
     run(pol, led, board, forge, 30)
     assert len([c for c in board.comments if c[0] == "WX-9"]) == 1 and board.woken == []
     f, = [x for x in health.check(pol, led, at(31), at(0)) if x.kind == "main"]

@@ -6,8 +6,8 @@
 // secrets by name and where their values are set, Test, a team chat's notices with the rule that decided each and its
 // notice rules in the order they are read (STK-4503), and its settings in place (STK-4072), each key of its
 // connections.yml entry a setting whose change opens as a pull request; a card your rules leave out connects the same
-// way. Everything comes from /api/integrations (cli/integrations.py), with its "as of"; no secret's value reaches the
-// page. Use its own token (STK-3116) and Require it on main are an owner's choices behind a confirm. Today's
+// way. The list comes from /api/integrations (cli/integrations.py), with its "as of", and a card's panel from its own
+// read as its drawer opens, /api/connection?key= (STK-5474); no secret's value reaches the page. Use its own token (STK-3116) and Require it on main are an owner's choices behind a confirm. Today's
 // admin/integrations.js is the spec: its words and hooks are kept.
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -23,14 +23,17 @@ import { ReadOnlySays } from "@/kit/people";
 import { FirstRows } from "@/kit/first-rows";
 import { Badge, Card, Hint, IssueRef, Label, Row, RuleRef, Said, Status, type Rule, type Tone } from "@/kit/parts";
 import { Setting, SettingNew, type Control, type Op, type Where } from "@/kit/setting";
+import { Part } from "@/kit/section";
+import { FactsSkeleton, RowsSkeleton } from "@/kit/shapes";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { Obj } from "@/lib/obj";
 import { useInPlace } from "@/lib/query";
+import { useRead } from "@/lib/reads";
 import { useRights, useShownSession } from "@/lib/rights";
 import { settingSaid } from "@/lib/setting-words";
 import { pieceState, readAt, type Piece } from "@/lib/setup";
-import { ago, clockOrDay, pluralOf } from "@/lib/words";
+import { ago, capital, clockOrDay, pluralOf } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
 
 type Item = {
@@ -38,7 +41,7 @@ type Item = {
   rules: Rule[]; pieces: Piece[]; secrets: { name: string; found: boolean; held: string[] }[]; test?: boolean; section?: string;
   named?: boolean; where?: string; error?: { by: string; why: string; unread?: boolean; passed?: string; since?: string } | null;
   notice_rules?: { rows: NoticeRule[]; error?: string | null };
-  poster?: Poster;
+  poster?: Poster; at?: string[] | null;
 };
 type NoticeRule = { id: string; when: string[]; match?: string | null; then: string; why: string; quiet: boolean; every_h?: number | null; rule: Rule };
 type Notice = { key: string; kind: string; text?: string | null; state: string; rule?: string | null; why?: string | null;
@@ -56,15 +59,18 @@ type IG = {
   permissions: { key: string; name: string; needs: string }[];
   own: { waiting: boolean; may: boolean; why?: string; finish: string; chosen?: { state: string; name: string; at: string; why?: string } | null };
   protect: { may: boolean; why?: string };
-  facts: { beat?: { beat: string } | null; spend: Record<string, { ok?: string }>; alerts?: Record<string, string>; notices?: Record<string, Notice[]> };
   links: { hatchet?: string | null };
-  edits?: { settings: Record<string, Where>; kinds: Record<string, string[]>; secrets: string[]; connect: Record<string, Where>;
+} & Partial<Omit<Opened, "item">>;
+/** A card's panel, read as its drawer opens (/api/connection?key=): the card, what the watch keeps, what it changes. */
+type Opened = { reading?: boolean; as_of?: string; item: Item;
+  facts: { beat?: { beat: string } | null; spend: Record<string, { ok?: string }>; alerts?: Record<string, string>; notices?: Record<string, Notice[]> };
+  edits: { settings: Record<string, Where>; kinds: Record<string, string[]>; secrets: string[]; connect: Record<string, Where>;
     cards: Record<string, { at: string[] | null; own: Shape[]; core: Shape[]; connect?: { at: string[]; kind: string; replaces?: string; drops: string[]; rows: Obj[] } }> };
 };
 type Token = { error?: string; rows: { key: string; state: string; text: string }[]; login?: string; text?: string; found?: boolean; waiting?: boolean };
 
 const LEAD = "What Mandately connects to, by what it does. Each card says whether it works: proven by a real check where Mandately has one, else what your rules name.";
-const sentence = (t?: string) => (t ? `${t[0].toUpperCase()}${t.slice(1)}`.replace(/[.\s]*$/, ".") : "");
+const sentence = (t?: string) => (t ? capital(t).replace(/[.\s]*$/, ".") : "");
 const FILE = "connections.yml";
 const igKey = (key: readonly string[]) => JSON.stringify([FILE, ...key]);
 const CORE: Record<string, string> = { board: "Its control issue, and whether its writes wait for the owner's adopt.",
@@ -84,7 +90,7 @@ const useIg = () => React.useContext(Ctx)!;
 /** A change the stack answers with the whole read again (Run the check, Require it on main, Use its own token). */
 function useAgain() {
   const client = useQueryClient();
-  return (d: IG) => client.setQueryData(["/api/integrations", {}], d);
+  return (d: IG) => { client.setQueryData(["/api/integrations", {}], d); void client.invalidateQueries({ queryKey: ["/api/connection"] }); };
 }
 
 // --- the setup check, as the banner ------------------------------------------------------------------------------------
@@ -196,7 +202,7 @@ function claudeProof(i: Item) {
   return <Proof head={p ? `${i.status}, read ${readAt(p.at, p.where)}` : i.status} text={[p && p.detail ? `${p.detail}.` : "", ON_DAEMON].filter(Boolean).join(" ")} />;
 }
 function connectedBy(i: Item, d: IG) {
-  const f = d.facts, then = "Test builds it now as the watch does.";
+  const f = d.facts!, then = "Test builds it now as the watch does.";
   const bills = i.section === "spend" && (f.spend[i.key] || (i.where ? f.spend[i.where] : undefined));
   if (bills && bills.ok) return `Bills read ${ago(bills.ok)}. ${then}`;
   const read = i.section === "alerts" && f.alerts && f.alerts[i.key];
@@ -389,7 +395,7 @@ function Panel({ i }: { i: Item }) {
       );
       case "stack": return (
         <>
-          {watchError(i) || <Proof head={i.status} text={d.facts.beat ? `The last job of your schedule started ${ago(d.facts.beat.beat)}.`
+          {watchError(i) || <Proof head={i.status} text={d.facts?.beat ? `The last job of your schedule started ${ago(d.facts.beat.beat)}.`
             : "Mandately reads the scheduler's beat from its jobs' runs on your ledger: none has run yet."} />}
           {i.sub ? <Hint>{sentence(i.sub)}</Hint> : null}
           {d.links.hatchet ? <Row><LinkButton href={d.links.hatchet} data-open-hatchet="">Open the runs</LinkButton></Row>
@@ -434,7 +440,7 @@ function noticeSaid(n: Notice, chat: string): string {
 const ruleSaid = (r: NoticeRule) => `${r.id}: ${r.then} ${r.when.length ? `when ${r.when.join(", ")}` : "every notice"}${r.match ? `, its text matching ${r.match}` : ""}. ${sentence(r.why)}`;
 function Notices({ i }: { i: Item }) {
   const { d } = useIg();
-  const list = (d.facts.notices || {})[i.key] || [];
+  const list = (d.facts?.notices || {})[i.key] || [];
   const rules = i.notice_rules?.rows || [];
   const refOf = (id?: string | null) => rules.find((r) => r.id === id)?.rule || { file: FILE, key: "notify.rules" };
   const counts = Object.keys(NOTICE_STATE).map((st) => [st, list.filter((n) => n.state === st).length] as const).filter(([, n]) => n);
@@ -618,6 +624,18 @@ function Connect({ i, how }: { i: Item; how: string }) {
   );
 }
 
+/** A card's panel, its own read as its drawer opens (/api/connection?key=), drawn in the screen's read with the card's
+ *  facts and edits; its skeleton says it reads, so Go to waits for its settings (lib/reveal.ts). */
+function PanelRead({ k }: { k: string }) {
+  const ig = useIg();
+  const read = useRead<Opened>("/api/connection", { key: k });
+  return (
+    <Part name="connection" read={read} shape={<FactsSkeleton n={4} label={false} />}>
+      {(p) => <Ctx.Provider value={{ ...ig, d: { ...ig.d, facts: p.facts, edits: p.edits } }}><Panel i={p.item} /></Ctx.Provider>}
+    </Part>
+  );
+}
+
 // --- the gallery --------------------------------------------------------------------------------------------------------
 function Gallery({ drawer }: { drawer: ReturnType<typeof useDrawer> }) {
   const { d } = useIg();
@@ -629,7 +647,7 @@ function Gallery({ drawer }: { drawer: ReturnType<typeof useDrawer> }) {
           <div className="ig-cards grid min-w-0 grid-cols-1 gap-gap wide:grid-cols-2 roomy:grid-cols-3">
             {c.items.map((i) => (
               <LinkCard key={i.key} drawer={drawer} item={i.key} on={drawer.item === i.key} quiet={!i.used} className="ig-card"
-                data-card={i.key} data-tone={i.tone || "none"} data-opens={d.edits?.cards[i.key]?.at?.join(".").replace(/^/, `${FILE} `)}>
+                data-card={i.key} data-tone={i.tone || "none"} data-opens={i.at ? `${FILE} ${i.at.join(".")}` : undefined}>
                 <span className="ig-card-n font-semibold">{i.name}</span>
                 <Badge tone={i.tone || "neutral"} data-status="" className="justify-self-start">{i.status}</Badge>
                 <span className="ig-card-s text-small text-muted">{i.sub || " "}</span>
@@ -646,7 +664,7 @@ export default function Integrations(_: ScreenProps) {
   const drawer = useDrawer(PATHS["area:integrations:<key>"]);
   const [ui, set] = React.useState<Ui>({ tests: {}, token: null, adding: {}, connecting: {} });
   return (
-    <ReadScreen<IG> route="/api/integrations" kicker="Settings" title="Integrations" lead={LEAD} run="mand ready" skeleton={8}
+    <ReadScreen<IG> route="/api/integrations" kicker="Settings" title="Integrations" lead={LEAD} run="mand ready" shape={<Card><RowsSkeleton n={6} /></Card>}
       localLead="What Mandately connects to, by what it does.">
       {(d) => {
         const items = d.cats.flatMap((c) => c.items);
@@ -662,10 +680,7 @@ export default function Integrations(_: ScreenProps) {
               kicker={(k) => items.find((x) => x.key === k)?.cat || ""}
               title={(k) => items.find((x) => x.key === k)?.name || k}
               about={(k) => items.find((x) => x.key === k)?.about || ""}>
-              {(k) => {
-                const i = items.find((x) => x.key === k);
-                return i ? <Panel i={i} /> : null;
-              }}
+              {(k) => <PanelRead k={k} />}
             </DetailDrawer>
           </Ctx.Provider>
         );

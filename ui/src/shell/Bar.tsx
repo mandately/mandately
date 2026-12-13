@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { Word } from "@/kit/word";
 import { useRights } from "@/lib/rights";
 import { space } from "@/lib/theme";
-import { andList, clockOf } from "@/lib/words";
+import { andList, capital, clockOf } from "@/lib/words";
 import type { Session } from "@/lib/session";
 import type { Missing } from "./FirstRun";
 
@@ -118,7 +118,7 @@ export function StatePill({ watch, states, problems = [], say }: { watch?: Watch
   ) : null;
   if (!parts.length) return null;
   const label = parts.join(" · ");
-  const words = label.charAt(0).toUpperCase() + label.slice(1);
+  const words = capital(label);
   const pill = (
     <Badge tone={tone} data-watch-badge="" data-state={watch?.state}>
       <i aria-hidden="true" className="dot mr-inline inline-block size-gap rounded-full bg-current align-middle" />{words}

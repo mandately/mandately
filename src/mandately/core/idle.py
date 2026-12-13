@@ -42,8 +42,8 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from mandately.core import (agents, appetite, control, dispatch, engine, intake, metrics, plans, seats, selection, spend,
-                            waits)
+from mandately.core import (agents, appetite, checks, control, dispatch, engine, intake, metrics, plans, seats, selection,
+                            spend, waits)
 from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row
 from mandately.core.policy import PolicySet
@@ -94,7 +94,7 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
     who = _agents(policy, ledger, register or [])
     sel = policy.selection
     params = (sel or {}).get("params") or {}
-    today, got, used, memo = now.date().isoformat(), {}, {}, {}
+    today, got, used, memo = checks.instant(now), {}, {}, {}     # as dispatch reads a wait (STK-5555)
 
     def slots() -> tuple[bool, list[dict], bool]:          # read once, and only for work that waits for a place
         if not memo:

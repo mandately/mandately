@@ -198,9 +198,13 @@ OVERVIEW_SEEN = {  # the board's scenario -> (the headless check's scenario, the
 
 
 def ov_tab(ov, tab: str) -> None:
-    """One of Overview's tabs (STK-5114), chosen by its `data-tab`, and its panel drawn."""
+    """One of Overview's tabs (STK-5114), chosen by its `data-tab`, and its panel drawn with its reads in, as `open_view`
+    waits for a view's: a tab's part reads on its own, and under load it is still reading when the panel draws."""
     ov.locator(f"[data-tab={tab}]").click()
-    ov.locator(f"[data-panel={tab}]").wait_for()
+    panel = ov.locator(f"[data-panel={tab}]")
+    panel.wait_for()
+    panel.locator("[data-skeleton]").first.wait_for(state="detached")
+    panel.locator("[aria-busy=true]").first.wait_for(state="detached")
 
 
 def ov_control(ov, key: str):
@@ -213,9 +217,14 @@ def ov_control(ov, key: str):
 
 
 def _overview(srv, token="tok-ann") -> dict:
-    status, _, data = current(srv, "/api/overview", headers=sign_in(srv, token)[0])
-    assert status == 200, data
-    return data
+    """Overview's reads as one: its own and each section's (STK-5472), What is off once built behind the page."""
+    h, out = sign_in(srv, token)[0], {}
+    for route in ("/api/overview-off", "/api/overview-numbers", "/api/overview-sits", "/api/overview-controls",
+                  "/api/overview"):
+        status, _, data = current(srv, route, headers=h)
+        assert status == 200 and data["as_of"], data
+        out.update(data)
+    return out
 
 
 def _overview_rules(d: dict) -> list[dict]:
@@ -556,7 +565,7 @@ def test_a_ship_failed_heads_overview_and_its_word_is_kept_as_the_person_shown_a
     h = sign_in(ships, "tok-ann")[0]
     status, _, said = call(ships, "POST", "/api/word", {"issue": card["issue"], "text": "rollback"}, headers=h)
     assert status == 200, said
-    status, _, after = call(ships, "GET", "/api/overview", headers=h)       # read at the ask, as of the word
+    status, _, after = current(ships, "/api/overview-off", headers=h)     # read again behind it, as of the word
     assert status == 200 and after["as_of"] != d["as_of"]
     assert {w["text"]: bool(w.get("said_at")) for w in after["failed"][0]["words"]}["rollback"] is True
     led = SQLiteLedger(ships.ledger)
@@ -728,7 +737,7 @@ def test_overview_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(sc
                 p = frames.page
                 head = p.locator(f"[data-overview] [data-headline={key}] [data-headline-title]")
                 assert re.fullmatch(title, head.inner_text()), head.inner_text()
-                panel = p.locator("[data-overview] [role=tabpanel]:not([hidden])").first
+                panel = p.locator("[data-overview] [data-panel]").first
                 off = p.locator("[data-overview] [data-tab=off] .count").count()      # a count only above 0
                 assert panel.get_attribute("data-panel") == ("off" if off else "sits")   # What is off first, if any
                 if key == "clear":                    # nothing off and the Inbox empty: no button, Where work sits first
@@ -807,16 +816,16 @@ def _the_owners_look(p, d: dict) -> None:
     assert outs.locator("a[data-record]").get_attribute("href") == "/record"
     assert main.get_by_role("button", name="Export the signed record").count() == 0
     # the look after (STK-5114): each link's one short fact on one line, whole; no "0 open issues" in the status card;
-    # and the tab bar wraps, so no tab is cut at the window's edge
+    # and the sections' links keep to the window: on a phone their row scrolls sideways, the current one in view
     facts = outs.locator("[data-holds]").evaluate_all(
         "els => els.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return [e.innerText, "
         "new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, e.scrollWidth <= e.clientWidth]; })")
     assert len(facts) == 4 and all(lines == 1 and whole and "…" not in t and "·" not in t for t, lines, whole in facts), facts
     assert "0 open" not in main.locator("[data-headline]").inner_text()
-    tabs = main.locator("[data-overview] .tabs[role=tablist]")
-    assert tabs.get_attribute("data-wrap") == "" and tabs.evaluate("e => e.scrollWidth <= e.clientWidth")
-    assert tabs.evaluate("e => [...e.querySelectorAll('[data-tab]')].every((t) => t.getBoundingClientRect().right "
-                         "<= e.getBoundingClientRect().right + 0.5)")
+    links = main.locator("[data-overview] [data-sections] ul")
+    assert links.evaluate("e => getComputedStyle(e).overflowX") == "auto"
+    assert links.evaluate("e => { const c = e.querySelector('[aria-current=page]').getBoundingClientRect(), "
+                          "r = e.getBoundingClientRect(); return c.left >= r.left - 0.5 && c.right <= r.right + 0.5; }")
 
 
 def _where_work_sits(panel, d: dict) -> None:
@@ -1081,7 +1090,7 @@ def test_each_lever_word_said_on_the_control_issue_reads_back_on_overviews_contr
     h = sign_in(scenario, "tok-ann")[0]
     for text, key, value in LEVER_TRIP:
         _word(scenario, h, text)
-        status, _, d = current(scenario, "/api/overview", headers=h)
+        status, _, d = current(scenario, "/api/overview-controls", headers=h)
         assert status == 200, d
         row = next(r for r in d["levers"]["rows"] if r["key"] == key)
         assert re.search(value, row["value"]), (text, row["value"])

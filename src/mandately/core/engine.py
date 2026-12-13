@@ -269,10 +269,11 @@ def released(row_id: str, parent: str | None, policy: PolicySet, ledger: Ledger,
         policy.released_with_parent and any(_standing(rid, ledger) for rid in rows[1:])
 
 
-def _standing(rid: str, ledger: Ledger) -> bool:
-    """Is the work on row `rid` standing work, as intake routed it (its route starts `standing`)?"""
+def _standing(rid: str, ledger: Ledger, starts: tuple[str, ...] = ("standing",)) -> bool:
+    """Is the work on row `rid` standing work, as intake routed it (its route starts `standing`), or with `starts`, does
+    its route start in one of those ways?"""
     row = ledger.get(rid)
-    return row is not None and (row.data.get("route") or {}).get("start") == "standing"
+    return row is not None and (row.data.get("route") or {}).get("start") in starts
 
 
 def released_at(row_id: str, parent: str | None, policy: PolicySet, ledger: Ledger) -> datetime | None:
@@ -536,7 +537,9 @@ def _verdict_facts(event: Event, policy: PolicySet, ledger: Ledger) -> selection
         "start_state": lambda: policy.state_for(str(event.data.get("to", ""))) == policy.start_state,
         "draft_run": lambda: (a := _asked_to_draft(history(rid, ledger), policy)) is not None and event.at >= a and
         not person and not released(rid, parent_of(event), policy, ledger),
-        "host_take": lambda: _host(event, policy, ledger), "starts_alone": lambda: klass().start == ALONE,
+        "host_take": lambda: _host(event, policy, ledger),
+        # its class starts alone, or its route does (core.intake `released`, which dispatch reads; STK-5599)
+        "starts_alone": lambda: klass().start == ALONE or _standing(rid, ledger, ("standing", "alone")),
         "awaits_review": lambda: _awaits_review(event, policy, ledger),
         "released": lambda: released(rid, parent_of(event), policy, ledger), "start_right": start_right,
         "holds_start": lambda: person and policy.has_role(actor, start_right()),
@@ -711,9 +714,10 @@ RUN_DATA = ("job_id", "request", "agent", "runner", "trigger", "attempt", "zone"
 # taken (runner.outbox, STK-3029)
 RUN_FINISH = ("outcome", "minutes", "usage", "error", "head", "repo", "bundle")
 # A person's step (a `step` row) keeps whose it is, what it asks, who filed it, what waits on it (`blocks`, its board
-# metadata: core.reactions `step.blocks`) and, once closed, how it ended.
+# metadata: core.reactions `step.blocks`), whether it does its work's action (`action`, core.steps `does_action`) and,
+# once closed, how it ended.
 STEP_DATA = ("step_id", "request", "person", "what", "command", "expected", "returns", "reply", "filed_by", "title",
-             "blocks")
+             "blocks", "action")
 
 
 def _refs(event: Event) -> list[str]:

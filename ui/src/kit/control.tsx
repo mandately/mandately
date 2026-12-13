@@ -7,7 +7,7 @@ import { useRights } from "@/lib/rights";
 import { Confirm, useAsk } from "./confirm";
 import { Status } from "./parts";
 
-export const MAKE_CONTROL = "Mandately files one issue on your board, Mandately control, and finds it again by its tag. Hold, pause, capacity and shifts are said there.";
+const MAKE_CONTROL = "Mandately files one issue on your board, Mandately control, and finds it again by its tag. Hold, pause, capacity and shifts are said there.";
 
 export function MakeControl({ onMade, make }: {
   onMade?: () => void;

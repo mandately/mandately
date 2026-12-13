@@ -1,7 +1,9 @@
 // Agents > Agents, Roles and Skills (STK-3077, STK-3727; decisions UI2, UI4, UI19 and UI31 in the operating company's
-// docs/operating-company-runbook/11_ui_gaps.md, the canvas's AppAgents), on the kit: three tabs beside Runner, each at
-// its own address (/agents, /agents/roles, /agents/skills), all drawn from one read, GET /api/agents (cli/agents.py
-// `data`), whose board part is read with the signed-in person's own Multica sign-in. Agents: every agent of the team,
+// docs/operating-company-runbook/11_ui_gaps.md, the canvas's AppAgents), on the kit: three menu items beside Runner, each
+// a list at its own address (/agents, /agents/roles, /agents/skills) with its own read (STK-5473: /api/agents,
+// /api/roles, /api/skills, cli/agents.py `VIEWS`), then an item's page, then its sections, each an address (`?tab=`) and
+// its own read, the item's header filled from its list's row at once; the board part is what the watch last read with
+// its own sign-in (`keep_board`). Agents: every agent of the team,
 // once, by name, a card each, which opens the agent's own page (/agents/<file>: Overview, Work, Capabilities and
 // Settings). Roles: the register, the control issue's capacity word where one stands, routing.yml, and what each word a
 // role may hold lets its agent do; a role's name opens its own page (/agents/roles/<file>: Overview and Settings).
@@ -12,22 +14,28 @@
 // is the spec: its words and hooks are kept.
 import { Button } from "@/kit/controls";
 import { OutLink, useGo } from "@/kit/link";
-import { ItemPage, Page, Read } from "@/kit/page";
+import { Again, Page } from "@/kit/page";
 import { ReadOnlySays } from "@/kit/people";
-import { Card, Hint, NotRead, Row, Tabs } from "@/kit/parts";
-import { useRead } from "@/lib/reads";
+import { AsOf, Card, Hint, NotRead, Row } from "@/kit/parts";
+import { Part, SectionLinks, sectionsAt } from "@/kit/section";
+import { FactsSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
+import { useRead, useRow } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useStateFiles } from "@/lib/rules";
+import { useSearchParam } from "@/lib/search";
+import { capital } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 import { AgentActions, AgentCapabilities, AgentOverview, AgentSettings, AgentStatus, AgentWork, AgentsTab, agentMeta } from "./agent";
-import { useUi, type AgentsRead } from "./parts";
+import { useUi, type Agent, type AgentsRead, type RoleRow } from "./parts";
 import { RoleActions, RoleLocal, RoleOverview, RoleSettings, RoleStatus, RolesLocal, RolesTab, roleMeta, useRoleName } from "./roles";
 import { SkillsTab } from "./skills";
 
 type Tab = "area:agents" | "area:roles" | "area:skills" | "area:runner";
-// The tabs of the area (the canvas's AppAgents): the three drawn here, then Runner.
-const TABS: { value: Tab; label: string }[] = [{ value: "area:agents", label: "Agents" }, { value: "area:roles", label: "Roles" },
-  { value: "area:skills", label: "Skills" }, { value: "area:runner", label: "Runner" }];
+// The area's lists (the canvas's AppAgents), each a link to its address: the three drawn here, then Runner; each list
+// reads /api/<its last part>.
+const TABS: { value: Tab; label: string; to: string }[] = [{ value: "area:agents", label: "Agents", to: "/agents" },
+  { value: "area:roles", label: "Roles", to: "/agents/roles" }, { value: "area:skills", label: "Skills", to: "/agents/skills" },
+  { value: "area:runner", label: "Runner", to: "/agents/runner" }];
 const DOCS = "https://mandately.dev/agents-and-automation/agents-as-files";
 const LEAD: Record<string, string> = {
   "area:agents": "Each agent your board runs: its definition, the roles it acts in, where it runs and what it did in the last 14 days. A change to an agent is a pull request.",
@@ -36,7 +44,7 @@ const LEAD: Record<string, string> = {
 };
 const LOCAL_LEAD = "Each agent your board runs: its definition, the roles it acts in, where it runs and its skills.";
 /** A file's name as a name, before the read says the agent's or the role's own (`chief-of-staff.md`: "Chief of staff"). */
-const fromFile = (path: string) => { const s = path.split("/").pop()!.replace(/\.md$/, "").replace(/-/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const fromFile = (path: string) => capital(path.split("/").pop()!.replace(/\.md$/, "").replace(/-/g, " "));
 
 /** mand admin on a laptop with no stack: the board and the ledger are on the stack; the agent files are here. */
 function AgentsLocal() {
@@ -66,86 +74,88 @@ function AgentsLocal() {
   );
 }
 
-/** The area's lists: Agents, Roles or Skills, under today's tab row. */
+/** A read's "As of" and the page's Read again, on the right of its heading. */
+const Head = ({ as_of }: { as_of?: string }) => <>{as_of ? <AsOf iso={as_of} /> : null}<Again hook="agents-read" /></>;
+
+/** The area's lists: Agents, Roles or Skills, each its own read, under the area's links. */
 function Lists({ tab }: { tab: Tab }) {
   const rights = useRights();
-  const go = useGo();
   const ui = useUi();
-  const read = useRead<AgentsRead>("/api/agents", {}, rights.team);
-  const title = TABS.find((t) => t.value === tab)?.label || "Agents";
+  const at = TABS.find((t) => t.value === tab) || TABS[0];
+  const read = useRead<AgentsRead>(`/api/${at.to.split("/").pop()}`, {}, rights.team);
   const lead = !rights.team && tab === "area:agents" ? LOCAL_LEAD : LEAD[tab];
   return (
-    <Page kicker="Agents" title={title} lead={lead}>
-      <Tabs tabs={TABS} value={tab} onValueChange={(v) => { if (v !== tab) go(v); }} label="Agents, roles, skills and the runner" className="ag-tabs" />
+    <Page kicker="Agents" title={at.label} lead={lead} actions={rights.team ? <Head as_of={read.data?.as_of} /> : undefined}>
+      <SectionLinks label="Agents, roles, skills and the runner" current={at.to}
+        links={TABS.map((t) => ({ ...t, hooks: { "data-tab": t.value } }))} />
       {!rights.team ? (
         tab === "area:agents" ? <AgentsLocal /> : tab === "area:roles" ? <RolesLocal ui={ui} /> : <NotRead card run="mand skills check" />
       ) : (
-        <Read query={read} empty={null} isEmpty={() => false} skeleton={8}>
+        <Part name={tab} read={read} className="agents gap-card" hooks={{ "data-agents": "" }}
+          shape={tab === "area:agents" ? <TilesSkeleton n={6} /> : <Card><RowsSkeleton n={6} /></Card>}>
           {(d) => (
-            <div className="agents grid min-w-0 gap-card" data-agents="">
+            <>
               <ReadOnlySays />
               {tab === "area:roles" ? <RolesTab d={d} ui={ui} /> : tab === "area:skills" ? <SkillsTab d={d} ui={ui} /> : <AgentsTab d={d} ui={ui} />}
-            </div>
+            </>
           )}
-        </Read>
+        </Part>
       )}
     </Page>
   );
 }
 
-const AGENT_TABS = [{ value: "overview", label: "Overview" }, { value: "work", label: "Work" },
-  { value: "capabilities", label: "Capabilities" }, { value: "settings", label: "Settings" }] as const;
-const ROLE_TABS = [{ value: "overview", label: "Overview" }, { value: "settings", label: "Settings" }] as const;
+const AGENT_TABS = { overview: "Overview", work: "Work", capabilities: "Capabilities", settings: "Settings" };
+const ROLE_TABS = { overview: "Overview", settings: "Settings" };
+const SHAPES: Record<string, React.ReactNode> = { overview: <FactsSkeleton n={6} />, work: <TilesSkeleton n={5} />,
+  capabilities: <Card><RowsSkeleton /></Card>, settings: <FactsSkeleton n={4} /> };
 
-/** An agent's own page (/agents/<file>, today's agents.js `agDetail`), divided by tabs. */
-function AgentPage({ path }: { path: string }) {
-  const ui = useUi();
-  const of = (d: AgentsRead) => d.agents.find((x) => x.path === path);
+/** An item's page (an agent's, a role's): its header from its list's row at once, then from its own read (`kind`'s route,
+ *  `?path=`), then its sections, each an address (`?tab=`, the plain address its first) and each its own read
+ *  (`/api/<kind>-<tab>`, its first the item's own); Settings names its file, so Go to opens it (`data-opens`). */
+function ItemOf<T extends string, I extends Agent | RoleRow>({ kind, path, tabs, list, head, name, lead, local, children }: {
+  kind: "agent" | "role"; path: string; tabs: Record<T, string>; list: (d: AgentsRead) => I[]; name?: string | null; lead: string;
+  head: (x: I) => Omit<React.ComponentProps<typeof Page>, "children" | "kicker">; local: React.ReactNode; children: (tab: T, d: AgentsRead, x: I) => React.ReactNode;
+}) {
+  const team = useRights().team, query = { path };
+  const route = (t: string) => (t === "overview" ? `/api/${kind}` : `/api/${kind}-${t}`), on = (d?: AgentsRead) => d && list(d).find((x) => x.path === path);
+  const [tab, links] = sectionsAt(useSearchParam("tab")[0], capital(kind), location.pathname, tabs, undefined,
+    (t) => ({ ahead: [[route(t), query]], hooks: { "data-opens": t === "settings" ? path : undefined } }));
+  const read = useRead<AgentsRead>(route("overview"), query, team), part = useRead<AgentsRead>(route(tab), query, team);
+  const row = useRow<I>(`/api/${kind}s`, (d: AgentsRead) => on(d)), x = on(read.data) ?? row;
+  const h = { kicker: "Agents", ...(x ? head(x) : { title: name || fromFile(path), lead }) };
   return (
-    <ItemPage<AgentsRead> route="/api/agents" kicker="Agents" name={fromFile(path)} nameOf={(d) => of(d)?.name || fromFile(path)}
-      tabs={AGENT_TABS} skeleton={8}
-      status={(d) => { const a = of(d); return a ? <AgentStatus a={a} /> : null; }}
-      meta={(d) => { const a = of(d); return a ? agentMeta(a) : null; }}
-      actions={(d) => { const a = of(d); return a ? <AgentActions a={a} /> : null; }}
-      localLead={LOCAL_LEAD} notRead={<NotRead card run="mand agents check" />}>
-      {(tab, d) => {
-        const a = of(d);
-        if (!a) return null;
-        return (
-          <>
-            <ReadOnlySays />
-            {tab === "work" ? <AgentWork a={a} d={d} /> : tab === "capabilities" ? <AgentCapabilities a={a} d={d} />
-              : tab === "settings" ? <AgentSettings a={a} d={d} ui={ui} /> : <AgentOverview a={a} d={d} ui={ui} />}
-          </>
-        );
-      }}
-    </ItemPage>
+    <Page {...h} actions={team ? <>{h.actions}<Head as_of={read.data?.as_of} /></> : undefined}>
+      {!team ? local : (
+        <div className="grid min-w-0 gap-card">
+          {links}
+          <Part name={tab} read={part} className="gap-card" shape={SHAPES[tab]}>{(d) => { const y = on(d); return y ? <><ReadOnlySays />{children(tab, d, y)}</> : null; }}</Part>
+        </div>
+      )}
+    </Page>
   );
 }
 
-/** A role's own page (/agents/roles/<file>, today's agents.js `agRoleEditor`), divided by tabs. */
+/** An agent's own page (/agents/<file>, today's agents.js `agDetail`): Overview, Work, Capabilities and Settings. */
+function AgentPage({ path }: { path: string }) {
+  const ui = useUi();
+  return (
+    <ItemOf kind="agent" path={path} tabs={AGENT_TABS} list={(d) => d.agents} local={<NotRead card run="mand agents check" />} lead={LOCAL_LEAD}
+      head={(a) => ({ title: a.name, status: <AgentStatus a={a} />, lead: agentMeta(a), actions: <AgentActions a={a} /> })}>
+      {(tab, d, a) => tab === "work" ? <AgentWork a={a} d={d} /> : tab === "capabilities" ? <AgentCapabilities a={a} d={d} />
+        : tab === "settings" ? <AgentSettings a={a} d={d} ui={ui} /> : <AgentOverview a={a} d={d} ui={ui} />}
+    </ItemOf>
+  );
+}
+
+/** A role's own page (/agents/roles/<file>, today's agents.js `agRoleEditor`): Overview and Settings. */
 function RolePage({ path }: { path: string }) {
   const ui = useUi();
-  const local = useRoleName(path);
-  const of = (d: AgentsRead) => d.roles.find((x) => x.path === path);
   return (
-    <ItemPage<AgentsRead> route="/api/agents" kicker="Agents" name={local || fromFile(path)}
-      nameOf={(d) => of(d)?.name || local || fromFile(path)} tabs={ROLE_TABS} skeleton={8}
-      status={(d) => { const r = of(d); return r ? <RoleStatus r={r} /> : null; }}
-      meta={(d) => { const r = of(d); return r ? roleMeta(r) : null; }}
-      actions={(d) => { const r = of(d); return r ? <RoleActions r={r} /> : null; }}
-      localLead={LEAD["area:roles"]} notRead={<RoleLocal path={path} />}>
-      {(tab, d) => {
-        const r = of(d);
-        if (!r) return null;
-        return (
-          <>
-            <ReadOnlySays />
-            {tab === "settings" ? <RoleSettings r={r} d={d} ui={ui} /> : <RoleOverview r={r} d={d} />}
-          </>
-        );
-      }}
-    </ItemPage>
+    <ItemOf kind="role" path={path} tabs={ROLE_TABS} list={(d) => d.roles} local={<RoleLocal path={path} />} name={useRoleName(path)}
+      lead={LEAD["area:roles"]} head={(r) => ({ title: r.name, status: <RoleStatus r={r} />, lead: roleMeta(r), actions: <RoleActions r={r} /> })}>
+      {(tab, d, r) => tab === "settings" ? <RoleSettings r={r} d={d} ui={ui} /> : <RoleOverview r={r} d={d} />}
+    </ItemOf>
   );
 }
 

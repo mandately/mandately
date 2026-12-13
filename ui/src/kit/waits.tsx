@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { useSearchParam } from "@/lib/search";
 import type { Figure } from "./groups";
 import { Hint } from "./parts";
+import { minutesShort } from "@/lib/words";
 
 /** The group the address names (`?waits=`), null when it names none the page draws; and its setter (null: none). */
 export function useWaits(keys: readonly string[]): [string | null, (f: string | null) => void] {
@@ -33,12 +34,11 @@ export function ClassLetter({ letter, name, className }: { letter?: string | nul
 export function since(iso?: string | null): string {
   if (!iso) return "";
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (isNaN(min)) return "";
-  return min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
+  return isNaN(min) ? "" : minutesShort(min);
 }
 
 /** A column of the list: its head, and the classes that size it on the head and on every row's line alike. */
-export type Column = { head: string; className: string };
+type Column = { head: string; className: string };
 
 /** The heads of a list's columns, for the kit's Groups `head`: over the chevron nothing, over the rows' leads the
  *  list's own head, and each column's over its column of the rows' meta, sized by the same classes. */
@@ -68,10 +68,16 @@ export function Opened({ why, whyClass, children }: { why: React.ReactNode; whyC
   return (
     <div className="flex min-w-0 flex-wrap gap-x-section gap-y-stack">
       <div className={cn(whyClass, "grid min-w-0 grow basis-panel content-start gap-gap")}>{why}</div>
-      <dl className="m-0 grid min-w-0 grow basis-tile grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-card gap-y-inline text-small">{children}</dl>
+      <Facts className="grow basis-tile">{children}</Facts>
     </div>
   );
 }
+
+/** Facts, each a term and its value (`Fact`) on a line: an open row's, a detail section's (kit/shapes.tsx has its
+ *  skeleton). */
+export const Facts = ({ className, children }: { className?: string; children: React.ReactNode }) => (
+  <dl className={cn("m-0 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-card gap-y-inline text-small", className)}>{children}</dl>
+);
 
 /** One fact of an open row: its term, then its value. */
 export const Fact = ({ term, termClass = "text-muted", children }: { term: React.ReactNode; termClass?: string; children: React.ReactNode }) => (

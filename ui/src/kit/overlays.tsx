@@ -128,7 +128,7 @@ function ToastList() {
   return list.map((t) => <ToastCard key={t.id} toast={t} />);
 }
 
-export function ToastCard({ toast, className }: { toast: Toast.Root.ToastObject; className?: string }) {
+function ToastCard({ toast, className }: { toast: Toast.Root.ToastObject; className?: string }) {
   const tone = toast.type === "error" ? "border-danger" : toast.type === "warning" ? "border-warning" : "border-border";
   return (
     <Toast.Root toast={toast} className={cn(STACKED, "toast rounded-card border border-solid bg-card text-text shadow-overlay", tone, className)}>

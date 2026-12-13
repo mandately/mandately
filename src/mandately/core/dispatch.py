@@ -169,7 +169,7 @@ def ready(row: Row, parent: str | None, policy: PolicySet, ledger: Ledger, now: 
     """May work on `row` start now (at `now`, the clock's without it): released, waiting on nothing lifecycle.yml
     `waits.holds` names (core.waits) and not on hold? `mine`: the keys of the work a reader asks for, whose own wait it
     would be (core.waits `own`): core.timeouts `waits_above` reads an item's request so."""
-    today = (now or datetime.now(timezone.utc)).date().isoformat()
+    today = checks.instant(now or datetime.now(timezone.utc))     # a wait on a time holds until it (STK-5555)
     return intake.released(row, policy, ledger) and waits.held(row, policy, ledger, today, mine=mine) is None and \
         not engine.held(engine.lineage(row.id, parent, ledger), ledger, policy)
 

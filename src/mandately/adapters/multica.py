@@ -1742,6 +1742,7 @@ class MulticaBoard(Board):
                 "title": issue.get("title", ""), "what": step.what if step else issue.get("title", ""),
                 "command": step.command if step else None, "expected": step.expected if step else None,
                 **({"returns": step.returns} if step and step.returns else {}),
+                **({"action": step.action} if step and step.action else {}),
                 "reply": step.reply if step else "done", **({"blocks": blocks} if blocks else {})}
 
     def _step_events(self, issue: dict, entries: list[dict], since: datetime, until: datetime) -> list[Event]:

@@ -19,12 +19,19 @@ python3 -m venv .venv
 .venv/bin/python -m pytest
 ```
 
-Python 3.11 or newer. Before you open a pull request, run the tests and the copy lint:
+Python 3.11 or newer, on Linux: GitHub runs the tests there, and on macOS many of them fail before you change
+anything. Before you open a pull request, run the tests and the copy lint:
 
 ```bash
 .venv/bin/python -m pytest
 python3 scripts/copy_lint.py
 ```
+
+On GitHub, each pull request runs the same tests on Python 3.11 and 3.15, and the copy lint. Two more checks read
+its commits. Each commit is signed off by its author, with the commit's address or your GitHub noreply address. No
+commit carries a co-author line or changes an agent's file (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mandately/`,
+`.mcp.json`) or a workflow. Each check's log names the commit and what to change. The generated pages
+(`docs/**/*.html`, `site/*.html`) can stay as they are: we rebuild them when we carry your change into a version.
 
 ## Where things are
 
@@ -50,9 +57,10 @@ internals: each meets the other through `src/mandately/adapters/base.py` and `sr
 
 ## How a change lands
 
-Each release is published as one commit. A pull request we accept is carried into the next release: its author is
-named in that release's notes, and the release commit's message keeps the pull request's `Signed-off-by` lines. Each
-release's notes also give the date it was first published, from which its Change Date counts.
+We merge a pull request with a squash, so the commit on main is yours, with your sign-off. Each version is built on
+top of main. Its notes in the [changelog](docs/reference/changelog.md) name each pull request it carries and its author,
+and each of those pull requests gets a comment with a link to the notes. Each version's Change Date (`LICENSE`) is
+three years from the day that version is first published.
 
 Sign off each commit with `git commit -s`. The sign-off certifies the Developer Certificate of Origin
 (https://developercertificate.org): you wrote the change, or have the right to submit it. By contributing, you license

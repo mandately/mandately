@@ -132,7 +132,13 @@ and [Files](#files) say how.
 Each screen that reads your ledger says when it read it: "As of 14:05." The page keeps what it read of
 <!-- read again --> and the rules forming, for each person `people.yml` names, beside the ledger, so a screen opens from
 what was kept without reading the whole ledger again. The watch reads none of them. After each pass that changed the
-ledger, it tells the page, and the screen you have open is read again; any other is read again when you open it. The
+ledger, it tells the page, and the screen you have open is read again; any other is read again when you open it. A
+clock moving is no change: the scheduler's and your runner's beats, a job's run, the minutes idle and the dashboards'
+write are read each time a screen asks, so a screen you leave open with nothing on it changing reads nothing. The page
+reads again at most once a second, and nothing while its tab is hidden: it catches up as you come back to it. A change
+you make reads at once. Another week or slice on Reports, a search on Record and another ask's frames on a look keep
+what you see, marked "Updating…", until the new read arrives. The page reads your ledger as it starts, so the first
+screen after a restart does not wait for it, and after your first screen it reads ahead the screens opened most. The
 numbers in the menu are counted on their own, from what changed, never from a kept screen. Inbox's number is what the
 watch's last pass wrote on each piece of open work: whom it waits on. A step you set to Not now leaves it at once.
 When the ledger has changed since, a screen is read as you open it, so it shows the ledger as it is now. A screen

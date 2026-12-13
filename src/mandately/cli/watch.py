@@ -22,8 +22,7 @@ from pathlib import Path
 
 from mandately.adapters.base import offers
 from mandately.adapters.http import NotConnected
-from mandately.cli import admin as admin_cli
-from mandately.cli import local
+from mandately.cli import admin as admin_cli, agents as agents_cli, local
 from mandately.cli import inbox as inbox_cli
 from mandately.cli.common import _Pace, _err, _ledger, _out, _root, _rules, _when
 from mandately.cli.local import CliError
@@ -126,7 +125,8 @@ def _watch(args, held: dict) -> int:
     fetch_failing = [False]
     woken, polled = False, None                      # word of a change started this pass; when the cadence's last did
     lock = _PassLock(state)                         # a Propose or a Try again now on the page waits for the pass's end
-    moved = _Moved() if args.page_reads else None   # the page apart from the watch, told the pass moved the ledger
+    # the page apart from the watch, told the pass moved the ledger; when the board's agents were last kept for it
+    moved, board_kept = _Moved() if args.page_reads else None, float("-inf")
     if not args.once:                                # the stack's healthcheck counts from it until the first pass
         state.mkdir(parents=True, exist_ok=True)
         (state / local.WATCH_STARTED).write_text(f"{datetime.now(timezone.utc).isoformat()}\n")
@@ -209,7 +209,8 @@ def _watch(args, held: dict) -> int:
             _out(f"{now:%H:%M} {said(res)}" + _done(res) + "".join(f" {line}" for line in (*res.levers, *res.shift)))
             for line in _not_done(res):
                 _err(f"{now:%H:%M} {line}")
-            if moved is not None:
+            if moved is not None:                        # the board's agents for the page, then the word it moved
+                board_kept = agents_cli.keep_board(board, ledger, board_kept, lambda e: _err(f"{now:%H:%M} {e}"))
                 moved.passed(ledger, policy.version)     # the page asks again for what it shows: no screen read here
             reads.prune(ledger)                          # the read side's change feed, read up to here
             b = res.boxes
@@ -490,20 +491,22 @@ def cmd_page(args) -> int:
 
 def _follow(keeper, opened, failed) -> None:
     """Tell the page's streams each time the watch said its pass moved the ledger (core.reads `Keeper.follow`), every
-    POLL seconds, on one ledger connection of its own, opened again after a failure."""
+    POLL seconds, on one ledger connection of its own, opened again after a failure. First the page's snapshot is read
+    whole (`Keeper.advance`), as it starts, so the first person after a restart does not wait for it (STK-5468: 5.4 s on
+    a working team's ledger of 38,500 rows)."""
     from mandately.core import reads
     led = None
     while True:
         try:
             led = led or opened()
+            if keeper.snap is None:
+                keeper.advance(led)
             keeper.follow(led)
             failed(None)
         except Exception as e:  # noqa: BLE001 - the page serves each screen as stored meanwhile
             failed(str(e) or type(e).__name__)
-            close = getattr(led, "close", None) or getattr(getattr(led, "db", None), "close", None)
-            with contextlib.suppress(Exception):
-                if close is not None:
-                    close()
+            with contextlib.suppress(Exception):     # its own close, else its database's; none, nothing to close
+                (getattr(led, "close", None) or led.db.close)()
             led = None
         time.sleep(reads.POLL)
 

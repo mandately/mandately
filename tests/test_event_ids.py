@@ -4,7 +4,9 @@ it was raised under. The ids of a ledger recorded before schema 4 are read once,
 (core/migrations.py, the one place the old shapes stay).
 
 The check reads every module's syntax: a split, a prefix or substring test, a slice or a regex over an expression that
-holds an event id (a `.event`, a `["event"]`, a `.get("event")`), and any use of `FORWARDED` but building an id."""
+holds an event id (a `.event`, a `["event"]`, a `.get("event")`), and any use of `FORWARDED` but building an id. An
+`in` over a tuple that holds an id (`x not in (None, word["event"])`) reads as a parse too: compare with `!=` (STK-5630).
+To match an id, build it whole and compare with `==`."""
 from __future__ import annotations
 
 import ast

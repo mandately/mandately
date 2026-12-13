@@ -38,7 +38,7 @@ state on the ledger), for the lifecycle editor under Advanced.
 What it changes (STK-4066, outcome 2's item 4): playbooks.yml and lifecycle.yml's `request`, `build`, `run` and `step`
 blocks, each value one setting in place (shell.js `setting`, STK-4063), whose change opens as a pull request. `FIELDS`
 names each key it draws, a row's part as `[]` and a key under a mapping of named entries as `*` (cli/goto.py's walk),
-and `FILES_ONLY` each key of those files it draws as no field, with why. Flows > Projects holds the stages
+and each key of those files it draws as no field is in its schema's `x-files-only`, with why. Flows > Projects holds the stages
 (cli/stages.py). The Flows > Issues before it (`flow:request-today`, whose edits went into the one draft) has no
 address since mandately d65db2f9 (STK-4288, after outcome 2's parity read, STK-4077): Settings > Files is each file's
 page, and a setting here is how a key changes.
@@ -53,7 +53,9 @@ today's page at mandately d65db2f9 (STK-4288): a table's change is its setting h
 Settings > Files'.
 
 Its calls (cli/page.py): `/api/flows` reads each playbook phase's last 14 days from the ledger for Flows > Issues, and
-in the watch week what the rules would have decided at each phase.
+in the watch week what the rules would have decided at each phase. It is built behind the page (`Kept.behind`, STK-5474):
+its first read answers at once with nothing kept, and the screen draws its header, its switches and the phases' path
+from playbooks.yml, classes.yml and people.yml while the queue builds it, each phase's evidence filling in once kept.
 
 For a change here: Flows > Issues (reworked to the canvas's AppFlowsIssues by STK-3722) is stored per control issue: it
 reads the watch week's decisions per phase while the control issue's `watch` stands (core.flow_reads `judged`), and each
@@ -191,9 +193,6 @@ def in_states(ledger: Ledger) -> dict[str, dict[str, int]]:
 PB, LC, ROW, NAMED = "playbooks.yml", "lifecycle.yml", "[]", "*"
 BLOCKS = ("request", "build", "run", "step")    # lifecycle.yml's blocks the lifecycle editor edits
 PHASE = ("playbooks", ROW, "phases", ROW)
-# Each state's keys it draws as a field, a block's own and the events each moves to a state.
-STATE = ("owner", "terminal", "category", "timeout_h", "repeat_h", "escalate_to", "close_after_h", "close_to", "ask",
-         "ask_routes", "ask_held", "ask_replies", "unless", ("review", "by"), ("review", "rounds"))
 OWN_KEYS = {"request": ("start", "done", ("board_status", ROW), "changes", "passed"),
             "build": (("board_status", ROW), "changes", "passed"),
             "run": (("starts", "within_min"), ("starts", "retries"), ("starts", "every_min")), "step": ()}
@@ -233,31 +232,21 @@ FIELDS = (                       # a phase's, a table's and the lifecycle editor
     *(page.Field(PB, _keys(PHASE, k), "flow:request", part="phase") for k in ("produces", "appetite", "exit", ("who", ROW), "optional")),
     page.Field(PB, ("mix", "intent", ROW), "flow:request"),
     *(page.Field(PB, ("zoom", *k), "flow:request") for k in (("sensitive_d",), ("rework", "window"), ("rework", NAMED))),
-    *(page.Field(LC, _keys(b, "states", ROW, k), "flow:request", part="phase") for b in BLOCKS for k in STATE),
+    *(page.Field(LC, (b, "states", ROW, *k), "flow:request", part="phase") for b in BLOCKS
+      for k in page.keys_at(LC, (b, "states", ROW))),
     *(page.Field(LC, _keys(b, k), "flow:request", part="phase") for b in BLOCKS for k in OWN_KEYS[b]),
     *(page.Field(LC, _keys(b, "events", e), "flow:request", part="phase") for b in EVENTS for e in EVENTS[b]),
     *(page.Field(SEL, k, "flow:request", part="phase") for k in SEL_KEYS),
 )
-TABLE = "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)"
-FILES_ONLY = {
-    (PB, "kinds"): "Mandately's own four kinds of work: a pack names all four or none, and never adds or removes one",
-    (PB, "playbooks.[].phases.[].name"): "a phase's name, which the ledger's items name: a new name is a new phase",
-    (PB, "playbooks.[].phases.[].exit_check"): TABLE, (PB, "playbooks.[].phases.[].again"): TABLE,
-    (PB, "projects.stages.[].name"): "a stage's name, which each project's `## Outcomes` block names",
-    **{(LC, f"{b}.states.[].limits"): "a state's time limits, each a row of its own" for b in BLOCKS},
-    **{(LC, f"{b}.merged"): "a state, or the states a merge moves work from and to" for b in ("request", "build")},
-    (LC, "run.wakes"): "who a run's end wakes: a table of rows, each with its own, read on Flows > Loops",
-    (LC, "step.refuse"): "the commands the step tool refuses to file, each a pattern and why, which no screen holds yet",
-    (LC, "holders"): TABLE, (LC, "adoption"): TABLE,
-}
 
 # /api/flows: each playbook phase's last 14 days, read from the ledger (`data`), with what the rules would have decided
-# while the control issue's `watch` stands, so it is read with the control issue.
+# while the control issue's `watch` stands, so it is read with the control issue; built behind the page, its slowest.
 SCREEN = page.Screen("flows", paths={"flow:request": "/flows/issues", "flow:request:advanced": "/flows/issues/advanced"},
                      views=("flow:request", "flow:request-today"),
-                     kept=(page.Kept(route="/api/flows", key="flows", control=True,
+                     kept=(page.Kept(route="/api/flows", key="flows", control=True, behind=True,
                                      refused="Each phase's last 14 days are on your stack's page, which reads your "
                                              "ledger. Here, mand admin shows your rules only.",
                                      compute=lambda pg, policy, snap, now: data(policy, snap, pg.register(), now,
-                                                                                pg.control(snap))),),
-                     fields=FIELDS, files_only=FILES_ONLY)
+                                                                                pg.control(snap)),
+                                     reads=("*", "mark:adoption:", "mark:project:stage:")),),
+                     fields=FIELDS)

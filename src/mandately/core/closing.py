@@ -58,8 +58,10 @@ STK-4101, STK-4048, 2026-11-24). Once only, so a person who moves it back keeps 
 Nothing closes while something on it is still open (`holding`), each a row of lifecycle.yml `landing.holds` (`HOLDS`):
 a change that names it and is not merged or closed (a reverted change holds nothing and counts as no merge); a commit
 the Reviewer passed that nothing carries yet, in any repository (`owed`); its `more_lands` mark, the word that another
-change of it lands later (`_more_lands`); a sub-issue; a person's step; or, on a request (an issue with sub-issues), an
-ask on its issue. An ask's own sub-issue (core.asks `is_issue`) is none of these: it is no work, so merged work with an
+change of it lands later (`_more_lands`); a sub-issue; a person's step; an `action:` line of its own consent, never a
+copy an item carries, until a person's step that says it carries out the action is done (`action`, `_action`: STK-5370
+and STK-5373 closed at their merges with the act their done-when named still to come, STK-5512); or, on a request (an
+issue with sub-issues), an ask on its issue. An ask's own sub-issue (core.asks `is_issue`) is none of these: it is no work, so merged work with an
 open ask closes, the ask closes with it (core.asks `closed_with_work`), and core.inboxes closes its issue; nor is it
 closed here. Work that closes by its items (`by_items`) is also held by an agent's run on it that has not ended (`run`,
 the control plane's cp/closing.py:114 `run_active`), and for lifecycle.yml `landing.quiet_min` after a sub-issue of it
@@ -129,8 +131,8 @@ import hashlib
 import re
 
 from mandately.adapters.base import offers
-from mandately.core import (adoption, asks, dispatch, intake, lander, metrics, playbooks, plans, reads, review,
-                            selection, timeouts, waits)
+from mandately.core import (adoption, asks, consent, dispatch, engine, intake, lander, metrics, playbooks, plans,
+                            reads, review, selection, steps, timeouts, waits)
 from mandately.core.checks import ISSUE
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import PolicySet
@@ -151,6 +153,7 @@ RECENT = timedelta(days=1)                      # a close older than this resolv
 BOARD = ("request", "build")                    # the rows that are issues on the board
 STEP = "close.step"                             # a person's step cancelled once its work closed (`_steps`)
 STEP_DONE = "close.step_done"                   # a step its person closed, closed on the board once (`_answered`)
+UNDONE_STEP = ("failed", "cancelled")           # a step closed so was not done: it does no action (`_action`)
 
 
 @dataclass
@@ -191,6 +194,7 @@ class _Index:
         self.since: dict[str, datetime | None] = {}     # by row: when its work was released (`released_at`)
         self.lands: dict[str, list[Row]] = {}
         self.steps: dict[str, list[Row]] = {}
+        self.blocked: dict[str, list[Row]] = {}     # by issue: the steps whose `blocks` names it (core.steps)
         self.asked: set[str] = set()
         self.answered: dict[str, list[Row]] = {}   # by issue: the asks on it a person answered, the quiet time's
         self.gone: set[str] = set()             # the issues that closed other than done: they left their plans
@@ -219,6 +223,8 @@ class _Index:
             for ref in r.refs:
                 if ref.startswith("board:"):
                     self.steps.setdefault(ref.split(":", 1)[1].upper(), []).append(r)
+            for key in dict.fromkeys(k.upper() for k in ISSUE.findall(str(r.data.get("blocks") or ""))):
+                self.blocked.setdefault(key, []).append(r)
         for r in ledger.rows(kind="ask"):
             on = {ref.split(":", 1)[1].upper() for ref in r.refs if ref.startswith("board:")}
             if r.closed is None:
@@ -449,6 +455,36 @@ def quiet_from(row: Row, ix: _Index) -> tuple[datetime, str] | None:
     return max(ended) if ended else None
 
 
+def _action(row: Row, ix: _Index) -> list[str]:
+    """The `action:` lines of the row's own consent (core.consent `of_row`) that no person's step has carried out yet:
+    none once a step on it or on work under it (its `board:` ref or its `blocks` names one) that says it carries out the
+    action (core.steps `does_action`) is done, closed with neither `failed` nor `cancelled` (`UNDONE_STEP`, the results
+    the step's connection gives). An action is a person's act, so the work whose consent names one is not finished at
+    its merge, nor at its last item's close, until that step says it was done. A line an issue above it names too is
+    a copy, as the `plan` tool gives each item its request's consent: it holds the request, never the item.
+
+    Why: STK-5370 and STK-5373 each closed at their merge (`close.landed`, "nothing on it is open") while part of their
+    done-when came after it: a hand-started rehearsal run on a hosted runner, and the owner's start of the release run
+    their consent's `action:` line names, with its tag, PyPI upload and smoke install (2026-12-10 and 2026-12-11,
+    STK-5512). Not every step done carries it out: STK-5494, the dry run that blocked STK-5373, was done 19 s before it closed,
+    and STK-5515, the trusted publisher's setup that blocked STK-5369, before the publish (STK-5511). New: the control
+    plane had no answer; it closed a build at its landing (its policy/lifecycle.yml:572) with nothing open under it
+    (cp/closing.py:263-305 `anything_open`) and read no consent line there."""
+    said = lambda line: " ".join(line.split()).rstrip(".").lower()        # noqa: E731
+    lines = [b for kind, b in consent.of_row(row.consent).other if kind == "action" and b]
+    above = {said(b) for rid in engine.lineage(row.id, row.data.get("parent"), ix.ledger)[1:]
+             for kind, b in consent.of_row(getattr(ix.ledger.get(rid), "consent", {})).other if kind == "action"} \
+        if lines else set()
+    lines = [b for b in lines if said(b) not in above]
+    work = [_key(row), *selection.below(ix.under, _key(row), _key)] if lines else []
+    if not lines or any(s.closed is not None and steps.does_action(s) and
+                        str(s.data.get("result") or s.state) not in UNDONE_STEP
+                        for k in work for s in (*ix.steps.get(k, ()), *ix.blocked.get(k, ()))):
+        return []
+    return [f"its consent names an action, {x.rstrip('.')}, and no person's step that carries it out is done"
+            for x in lines]
+
+
 QUIET = "quiet_time"                            # the fact of the quiet time (`_quiet`, `only_quiet`)
 # What may hold the close of work whose change merged: the facts lifecycle.yml's `landing.holds` rows read
 # (policy LANDING_FACTS), each its reasons in words, none when it does not hold.
@@ -459,6 +495,7 @@ HOLDS = {
     "more_lands": _more_lands,
     "sub_issue_open": lambda row, ix: _open(ix.kids.get(_key(row), [])),
     "step_open": lambda row, ix: _open(ix.steps.get(_key(row), [])),
+    "action_unstepped": _action,
     "ask_open": lambda row, ix: ["an ask on it is open"] if ix.kids.get(_key(row)) and _key(row) in ix.asked else [],
     "run_live": lambda row, ix: live(row, ix) if by_items(row, ix) else [],
     "quiet_time": _quiet,

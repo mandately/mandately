@@ -39,7 +39,9 @@ baseline, read from the ledger the watch writes and counted by core.metrics alon
   baseline's numbers are not shown beside the slice's;
 - idle: the minutes idle with work waiting, and held by each reason a person set, per day of the week and per agent
   (core.idle, `idle_week`, STK-4545), never sliced;
-- issue_age: drawn switched off (cli/admin.py NOT_BUILT): issue age and burn-up are the parity table's gap.
+- issue_age: drawn switched off (cli/admin.py NOT_BUILT): issue age and burn-up are the parity table's gap;
+- seen: each screen's time to content in the week shown, as the browsers said it (`seen_week`, STK-5468): how often it
+  opened, the share that showed content within 200 ms and the time 95 in 100 opens kept under.
 
 Every number names its definition, core/metrics.py and its key, as its rule (UI31; tests/test_docs.py DEFINITIONS pins
 the docstring the names come from).
@@ -65,15 +67,17 @@ sliced".
 """
 from __future__ import annotations
 
+import functools
 import re
+import threading
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 
-from mandately.cli import dashboards, page
+from mandately.cli import dashboards, overview, page
 from mandately.cli.common import (DELIVERY, _fmt, _span, _unit, _week, _window, delivery_notes, flow_cell,
                                   times_on, training_state)
-from mandately.core import control, metrics, overview_reads, report_reads
+from mandately.core import control, metrics, overview_reads, passes, reads, report_reads
 from mandately.core.ledger import Ledger
 from mandately.core.policy import PolicySet
 from mandately.core import lines as core_lines
@@ -206,10 +210,11 @@ def based(state: Path | None, raw: dict | None, bw: tuple[datetime, datetime] | 
 
 
 def again_now(out: dict, ledger) -> dict:
-    """Reports with Measure again's state read from marks alone (core.queue), on top of the stored read, so a person's
-    Run now and the run it makes show at once: the Run now that waits for the scheduler's next beat (`asked`: who by
-    name, when), the baseline job's run going (`running`: when it started) and the last run a Run now made (`last`: who
-    asked by name, when it finished, how it ended, its last line). Never a write: a mark that does not read is left."""
+    """Reports' head with Measure again's state read from marks alone (core.queue), on top of the stored read, so a
+    person's Run now and the run it makes show at once: the Run now that waits for the scheduler's next beat (`asked`:
+    who by name, when), the baseline job's run going (`running`: when it started) and the last run a Run now made
+    (`last`: who asked by name, when it finished, how it ended, its last line). Never a write: a mark that does not
+    read is left."""
     from mandately.core import queue
     b = out.get("baseline") or {}
     job = (b.get("again") or {}).get("job")
@@ -237,48 +242,64 @@ def again_now(out: dict, ledger) -> dict:
     return {**out, "baseline": {**b, "again": {**b["again"], "asked": asked, "running": running, "last": last}}}
 
 
-def data(policy: PolicySet, ledger: Ledger, state: Path | None, now: datetime, week: str | None = None,
+# Reports' sections, each its own read (STK-5473): the page's head (the week, the picker and the filters, the baseline
+# and Measure again, the watch week), then each card or table on its own, so the head and the quick parts draw at once.
+# The slowest, the numbers (core.metrics `measure` twice and the baseline's `rebase`) and the outcome layer's lines
+# (core.outcomes `lines`), are built behind the page (cli/page.py `Kept.behind`), the numbers first, so the sections
+# after them on a snapshot read the week's measures they kept (`_measure`).
+PARTS = {"head": "/api/reports", "numbers": "/api/reports-numbers", "merged": "/api/reports-merged",
+         "flow": "/api/reports-flow", "verdicts": "/api/reports-verdicts", "delivery": "/api/reports-delivery",
+         "sections": "/api/reports-sections", "outcomes": "/api/reports-outcomes"}
+BEHIND = ("numbers", "outcomes")
+
+
+def _measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: metrics.Slice | None) -> dict:
+    """core.metrics `measure`, once per snapshot for every section that reads the same week (core.reads `memo`): by
+    its start, as this week so far ends at each read's own time, over the same rows."""
+    return reads.memo(ledger, ("reports.measure", since, by_key(by)),
+                      lambda: metrics.measure(policy, ledger, since, until, by))
+
+
+def part(name: str, policy: PolicySet, ledger: Ledger, state: Path | None, now: datetime, week: str | None = None,
          control_issue: str | None = None, by: metrics.Slice | None = None, job: str | None = None) -> dict:
-    """Everything Reports shows (above) for the ISO week `week` (None: this week so far), from the snapshot `ledger`;
-    `state` the watch's state folder, where the baseline is, `control_issue` where `watch` is said, `by` the slice
-    every core.metrics read counts (None: the whole team, as before the filters) and `job` the schedule's baseline job
-    (core.report_reads `baseline_job`), which Measure again asks to run now."""
-    since, until, label = _week(week, False, now)
-    ps, pu = since - timedelta(days=7), since
-    seen, seen_last = metrics.recorded(ledger, since, until), metrics.recorded(ledger, ps, pu)
-    raw = report_reads.baseline(state)
-    bw = _window(raw)
-    this = metrics.measure(policy, ledger, since, until, by)
-    last = metrics.measure(policy, ledger, ps, pu, by) if seen_last else None
+    """One section of Reports (`PARTS`, above) for the ISO week `week` (None: this week so far), from the snapshot
+    `ledger`; `state` the watch's state folder, where the baseline is, `control_issue` where `watch` is said, `by` the
+    slice every core.metrics read counts (None: the whole team, as before the filters) and `job` the schedule's
+    baseline job (core.report_reads `baseline_job`), which Measure again asks to run now."""
+    (since, until, label), raw = _week(week, False, now), report_reads.baseline(state)
+    ps, pu, bw = since - timedelta(days=7), since, _window(raw)
+    seen_last = metrics.recorded(ledger, ps, pu)
+    previous = (ps, pu) if seen_last else None      # the week before, where the ledger recorded anything then
+    if name == "head":
+        return {"read": True, "currency": policy.currency, "weeks": weeks(now), "baseline": based(state, raw, bw, job),
+                "week": {"iso": iso(since), "label": label, "since": since.isoformat(), "until": until.isoformat(),
+                         "so_far": until < since + timedelta(days=7), "recorded": metrics.recorded(ledger, since, until),
+                         "last_recorded": seen_last},
+                "watch": watching(policy, ledger, control.levers(control_issue, ledger) if control_issue else None,
+                                  now, by),
+                "grafana": {k: {"uid": uid, "title": title} for k, (uid, title) in GRAFANA.items()},
+                "dashboards": {"rows": [{"name": n, "uid": uid, "title": title, "screen": screen, "tab": tab,
+                                         "part": part_} for n, uid, title, screen, tab, part_ in DASHBOARDS],
+                               "rule": GRAFANA_RULE},
+                "slicing": slicing(policy, ledger, since, until, by, raw is not None), "issue_age": {"key": "issue-age"},
+                "rules": {"baseline": rule(METRICS, "rebase"), "recorded": rule(METRICS, "recorded"),
+                          "week": rule("cli/common.py", "_week")}}
+    if name in ("flow", "verdicts", "sections", "outcomes"):
+        return {name: {"flow": lambda: flow(policy, ledger, since, until, by, previous, bw if by is None else None),
+                       "verdicts": lambda: verdicts(policy, ledger, since, until, by),
+                       "sections": lambda: sections(policy, ledger, since, until, previous, bw, by),
+                       "outcomes": lambda: outcome_layer(policy, ledger, since, until, now, by)}[name]()}
     deploys = overview_reads.ships_measured(ledger)          # the ledger holds a deploy, in the slice or not
-    base, base_delivery = metrics.rebase(policy, ledger, raw, bw, deploys)
-    if by is not None:                                     # the baseline is the whole team's: never beside a slice
-        base, base_delivery = None, None
-    cur = policy.currency
-    return {"read": True, "currency": cur,
-            "week": {"iso": iso(since), "label": label, "since": since.isoformat(), "until": until.isoformat(),
-                     "so_far": until < since + timedelta(days=7), "recorded": seen, "last_recorded": seen_last},
-            "weeks": weeks(now),
-            "baseline": based(state, raw, bw, job),
-            "measures": measures(this, last, base, cur),
-            "merged": merged(policy, ledger, since, this, last, base, by),
-            "flow": flow(policy, ledger, since, until, by, (ps, pu) if seen_last else None,
-                         bw if by is None else None),
-            "verdicts": verdicts(policy, ledger, since, until, by),
-            "delivery": delivery(policy, ledger, since, until, ps, pu, seen_last, base_delivery, by) if deploys
-            else None,
-            "outcomes": outcome_layer(policy, ledger, since, until, now, by),
-            "reports": sections(policy, ledger, since, until, (ps, pu) if seen_last else None, bw, by),
-            "watch": watching(policy, ledger, control.levers(control_issue, ledger) if control_issue else None, now,
-                              by),
-            "grafana": {k: {"uid": uid, "title": title} for k, (uid, title) in GRAFANA.items()},
-            "dashboards": {"rows": [{"name": n, "uid": uid, "title": title, "screen": screen, "tab": tab, "part": part}
-                                    for n, uid, title, screen, tab, part in DASHBOARDS], "rule": GRAFANA_RULE},
-            "slicing": slicing(policy, ledger, since, until, by, raw is not None),
-            "idle": idle_week(ledger, since, until),
-            "issue_age": {"key": "issue-age"},
-            "rules": {"baseline": rule(METRICS, "rebase"), "recorded": rule(METRICS, "recorded"),
-                      "week": rule("cli/common.py", "_week")}}
+    # the baseline is the whole team's: never beside a slice
+    base, base_delivery = (None, None) if by is not None else reads.memo(
+        ledger, ("reports.rebase", repr(raw), deploys), lambda: metrics.rebase(policy, ledger, raw, bw, deploys))
+    if name == "delivery":
+        return {"delivery": delivery(policy, ledger, since, until, ps, pu, seen_last, base_delivery, by) if deploys
+                else None}
+    this, last = _measure(policy, ledger, since, until, by), _measure(policy, ledger, ps, pu, by) if seen_last else None
+    return {"merged": merged(policy, ledger, since, this, last, base, by)} if name == "merged" else \
+        {"measures": measures(this, last, base, policy.currency), "window": {"since": since.isoformat(),
+                                                                              "until": until.isoformat()}}
 
 
 def idle_week(ledger: Ledger, since: datetime, until: datetime) -> dict:
@@ -370,7 +391,7 @@ def merged(policy: PolicySet, ledger: Ledger, since: datetime, this: dict, last:
     for k in range(CHART - 1, -1, -1):
         s = since - timedelta(days=7 * k)
         if k not in got:
-            got[k] = metrics.measure(policy, ledger, s, s + timedelta(days=7), by)["merged_changes"] \
+            got[k] = _measure(policy, ledger, s, s + timedelta(days=7), by)["merged_changes"] \
                 if metrics.recorded(ledger, s, s + timedelta(days=7)) else None
         out.append({"week": iso(s), "label": f"W{s.isocalendar()[1]:02d}", "n": got[k]})
     return {"weeks": out, "baseline": (base or {}).get("merged_per_week"), "rule": rule(METRICS, "merged_changes")}
@@ -505,23 +526,80 @@ def watching(policy: PolicySet, ledger: Ledger, lv: control.Levers | None, now: 
 
 
 def renamed(found: dict, names: dict[str, str]) -> dict:
-    """Reports as stored, with each person of the training records (its rows and its records) named as Multica names
-    them where `names` (people.yml's id -> the name the board gives, at a sign-in) has them, as Incidents does."""
-    return {**found, "reports": [{**s, "rows": [{**r, "who": [names.get(i) or w for i, w in zip(r["ids"], r["who"])]}
-                                                if r.get("ids") else r for r in s["rows"]],
-                                  **({"records": [{**e, "who": names.get(e["id"]) or e["who"]} for e in s["records"]]}
-                                     if "records" in s else {})}
-                                 for s in found.get("reports") or []]}
+    """A part of Reports as stored, with each person of the training records (its rows and its records) named as Multica
+    names them where `names` (people.yml's id -> the name the board gives, at a sign-in) has them, as Incidents does:
+    the report sections' part, and any other as it is."""
+    return {**found, **({"sections": [{**s, "rows": [{**r, "who": [names.get(i) or w for i, w in zip(r["ids"], r["who"])]}
+                                                    if r.get("ids") else r for r in s["rows"]],
+                                      **({"records": [{**e, "who": names.get(e["id"]) or e["who"]} for e in s["records"]]}
+                                         if "records" in s else {})}
+                                     for s in found["sections"]]} if "sections" in found else {})}
+
+
+# --- the page's own speed (STK-5468): each browser's time to content per screen, kept aside by the hour ---------------
+SEEN = "seen:hour:"             # aside (core.reads `set_aside`, which moves no screen): seen:hour:<YYYY-MM-DDTHH> ->
+#                                 {view: the opens in each bin of SEEN_MS}, kept back to the oldest week of WEEKS
+SEEN_MS = (100, 200, 300, 500, 1000, 2000, 5000)   # each bin's top in milliseconds, the last bin open
+SEEN_MOST = 120_000             # a time to content longer than this is a tab left behind: not kept
+WITHIN = 200                    # the time a screen's content should show within (STK-5450: 80 in 100 opens)
+WARM = 5                        # the views opened most whose reads a page reads ahead (`api_warm`)
+_seen = threading.Lock()
+
+
+def api_seen(call, body: dict) -> dict:
+    """POST /api/seen {view, ms}: a browser's time from opening `view` (its name as screen.json declares it) to its
+    first content, kept aside for the hour as Reports reads it (`seen_week`)."""
+    pg, view, ms = call.page, body.get("view"), body.get("ms")
+    if pg.team is None or view not in page.paths() or not isinstance(ms, (int, float)) or not 0 <= ms <= SEEN_MOST:
+        raise page.Refused("Send a view of the page and its milliseconds to content.")
+    now = pg.keeper.clock()
+    key = f"{SEEN}{now:%Y-%m-%dT%H}"
+    with _seen, pg.opened() as led:
+        hour = reads.aside(led, key).get(key) or {}
+        oldest = f"{SEEN}{now.date() - timedelta(days=now.weekday() + 7 * (WEEKS - 1)):%Y-%m-%d}"
+        for old in [k for k in (reads.aside(led, SEEN) if not hour else ()) if k < oldest]:
+            reads.set_aside(led, old, None)     # the hour's first: the hours before the oldest week offered (`weeks`)
+        reads.set_aside(led, key, {**hour, view: passes._binned(hour.get(view), [ms], SEEN_MS)})
+    return {"kept": True}
+
+
+def seen_week(ledger, since: datetime, until: datetime) -> dict:
+    """Each view's time to content from `since` to `until` (`api_seen`), most opened first: {view, opens, within (the
+    share of opens that showed content within WITHIN ms), p95 (the top of the bin that holds the 95th in 100, None past
+    the last)}, and the rule. `ledger` may be a screen's snapshot: what is kept aside is its store's. Each day's hours
+    are read by their day alone, never every hour kept."""
+    ledger = ledger if getattr(ledger, "db", None) is not None else getattr(ledger, "live", ledger)
+    end = until - timedelta(microseconds=1)
+    first, last = since.strftime("%Y-%m-%dT%H"), end.strftime("%Y-%m-%dT%H")
+    days = (since.date() + timedelta(days=n) for n in range((end.date() - since.date()).days + 1))
+    hours = [h for d in days for k, h in reads.aside(ledger, f"{SEEN}{d:%Y-%m-%d}").items()
+             if first <= k.removeprefix(SEEN) <= last]
+    found = {v: [sum(c) for c in zip(*(h[v] for h in hours if v in h))] for v in {v for h in hours for v in h}}
+    rows = [{"view": view, "opens": sum(bins), "within": round(sum(bins[:SEEN_MS.index(WITHIN) + 1]) / sum(bins), 3),
+             "p95": passes._bound(bins, 0.95, SEEN_MS)}
+            for view, bins in sorted(found.items(), key=lambda kv: (-sum(kv[1]), kv[0]))]
+    return {"rows": rows, "within_ms": WITHIN, "rule": page.rule("cli/reports.py", "seen_week")}
+
+
+def api_warm(call) -> dict:
+    """GET /api/seen: the reads of the WARM views opened most in the last week (`seen_week`), which the page reads ahead
+    after its first content (ui/src/lib/speed.ts): each view's screen's first kept read."""
+    pg = call.page
+    now = pg.keeper.clock()
+    with pg.opened() as led:                            # with no stack, refused: the page asks on its stack alone
+        rows = seen_week(led, now - timedelta(days=7), now + timedelta(hours=1))["rows"]
+    first = {v: s.kept[0].route for s in page.found() if s.kept for v in s.paths}
+    return {"warm": list(dict.fromkeys(first[r["view"]] for r in rows if r["view"] in first))[:WARM]}
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet, week: str | None = None, by: metrics.Slice | None = None):
-    """Reports as the page keeps it (core.reads), with the control issue: this week unsliced is read again after each
-    pass; another week or a slice is kept once asked for."""
+def kept(pg, policy: PolicySet, week: str | None = None, by: metrics.Slice | None = None, name: str = "head"):
+    """A section of Reports as the page keeps it (core.reads), with the control issue: this week unsliced is read
+    again after each pass; another week or a slice is kept once asked for, by its route and query, so a part built
+    behind names its route on the push once kept (cli/admin.py `route_of`)."""
     def compute(snap, now):
-        return data(policy, snap, pg.state, now, week, pg.control(snap), by, report_reads.baseline_job(pg.folder))
-    key = "reports" + (f":{week}" if week else "") + (f"|by={by_key(by)}" if by else "")
-    return key, compute
+        return part(name, policy, snap, pg.state, now, week, pg.control(snap), by, report_reads.baseline_job(pg.folder))
+    return PARTS[name] + (f"|{week or ''}|{by_key(by) or ''}" if week or by else ""), compute
 
 
 def kept_with(pg, policy: PolicySet, led) -> str:
@@ -540,30 +618,38 @@ def kept_with(pg, policy: PolicySet, led) -> str:
     return f"{page.read_with(policy, pg.control(led))} {stamp} {hashlib.sha256(text.encode()).hexdigest()[:16]}"
 
 
-def api_reports(call) -> dict:
-    """GET /api/reports?week=&by=: Reports, the ISO week `week` (this week so far without it) beside the week before and
-    the baseline (`data`), every number over the slice `by` (`<fact>:<value>`, core.metrics `Slice`; the whole team
-    without it). Each week and slice is kept once asked for, and read again when it is asked for after the ledger
-    moved (STK-4782). This week is the page's (`keeper.clock`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Reports reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
+def api_reports(call, name: str = "head") -> dict:
+    """GET /api/reports?week=&by= and each section's route (`PARTS`): a section of Reports, the ISO week `week` (this
+    week so far without it) beside the week before and the baseline (`part`), every number over the slice `by`
+    (`<fact>:<value>`, core.metrics `Slice`; the whole team without it). Each week and slice is kept once asked for,
+    and read again when it is asked for after the ledger moved (STK-4782); a past week once it settled is kept once and
+    never read again (STK-5472). This week is the page's (`keeper.clock`). On top of the stored read: the head's
+    Measure again (`again_now`), and the numbers' minutes idle and time to content (`idle_week`, `seen_week`), whose
+    marks move no screen (core.reads `BEATS`)."""
+    pg = call.stack("Reports reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
+                    "admin shows your rules only.")
     try:
         week = week_of(call.query.get("week"), pg.keeper.clock())
         sliced = parse_by(call.query.get("by"))
     except ValueError as e:
         raise page.Refused(str(e)) from e
-    policy = pg.team.rules()
-    mine = kept(pg, policy, week, sliced)
+    policy, behind, (since, until, _) = pg.team.rules(), name in BEHIND, _week(week, False, pg.keeper.clock())
     with pg.opened() as led:
-        out, at = call.screen(led, mine, kept_with(pg, policy, led), said=lambda v, led_, _: again_now(v, led_))
-    return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
+        past = week is not None and overview.settled(led, until)
+        out = call.served(led, kept(pg, policy, week, sliced, name), kept_with(pg, policy, led), said={
+            "head": lambda v, led_, _: again_now(v, led_), "numbers": lambda v, led_, _: {
+                **v, "idle": idle_week(led_, since, until), "seen": seen_week(led_, since, until)}}.get(name),
+                          moved=not (past or behind), again=not past, wait=not behind)
+    return renamed(out, pg.names(policy))
 
 
 SCREEN = page.Screen("reports", paths={"area:reports": "/reports"},
-                     views=("area:reports",), get={"/api/reports": api_reports},
-                     kept=(page.Kept(kept, "/api/reports", version=kept_with),),
+                     views=("area:reports",), get={"/api/seen": api_warm, **{
+                         r: functools.partial(api_reports, name=n) for n, r in PARTS.items()}},
+                     post={"/api/seen": api_seen},
+                     kept=tuple(page.Kept(functools.partial(kept, name=n), r, version=kept_with, behind=n in BEHIND, reads=(
+                         "*", "mark:checks:", "mark:initiative:", "mark:project:stage:", "mark:ran-now:", "mark:run-now:",
+                         "mark:schedule:", "mark:ui:word:")) for n, r in PARTS.items()),
                      # Reports' issue age and burn-up: the parity table's gap, with no issue yet
                      not_built={"issue-age": {"what": "how long open work has waited, and a project's outcome items "
                                                       "over time", "issue": "STK-3667"}},

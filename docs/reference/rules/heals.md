@@ -28,7 +28,7 @@ heals:
     text: "{issue} has held its slot with no agent's run on it or under it. Move it on, park it with why, or give its slot back."
     verify_min: 60
   machine_held:
-    when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, run, exit_check, unpassed, review]', not paused, not on_hold]
+    when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, action, run, exit_check, unpassed, review]', not paused, not on_hold]
     then: wake Conductor
     why: work that landed, or work in review no change names, has stood still in a state no person moves, and what holds its close is nothing a person must do
     text: "{work} has stood still in `{state}`. {holds} Do what it names, or record what it waits on with your `note`'s `waits_on`."
@@ -369,9 +369,11 @@ The doctor is the default role that may `heal`: name your agent for it in your r
 Woken on a finding, it sorts it with Mandately's `heal` tool, and the record shows each sort:
 
 - `wait`: a real wait. It writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words
-  name what ends it, as the watch reads a wait: an issue by its key (its merge or its ask), a day still to come, or a
-  person or agent of `people.yml`. A wait on a day (its words name one, such as 10 Dec, and no person and no open
-  issue) is written with the day first, as `2026-12-10: ...`, so the work waits until that day and goes on it.
+  name what ends it, as the watch reads a wait: an issue by its key (its merge or its ask), a day or a time in UTC
+  still to come, or a person or agent of `people.yml`. A wait on a day (its words name one, such as 10 Dec, and no
+  person and no open issue) is written with the day first, as `2026-12-10: ...`, so the work waits until that day and
+  goes on it. A time in UTC is written the same way, as `2026-12-10T07:30Z: ...`, so a wait on a wakeup later in the
+  day ends at that minute, not at midnight.
 - `upkeep`: one act the row's [`by_hand`](#by-hand) names, such as `clear wait` or `wake Conductor`.
 - `person`: what a person must do. The next digest names the finding with the doctor's words.
 - `defect`: its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then the class
@@ -379,6 +381,8 @@ Woken on a finding, it sorts it with Mandately's `heal` tool, and the record sho
   `repeated (WX-3, WX-9) -> .mandately/lifecycle.yml: reactions.red`. The next digest names it too.
 
 Any sort may name its class after `->`, and the finding then counts in that class. A `defect` without one is refused.
+A code or rules file needs its key ([`keyed`](lifecycle.md#repeats)): a `defect` that names a whole file is refused,
+saying what to add, and another sort that names one counts in its finding's own class.
 
 Its wake says what raised the finding: a refusal's own words, the time limit a late work passed, or what holds a
 close. It ends with the finding's id, which the doctor names in the `heal` tool's `finding`, what the row lets the doctor
@@ -440,6 +444,8 @@ The terms that must all hold, in a list:
   review run ended without [passing it with nothing to land](../../reviews/the-reviewer.md#pass-work-with-nothing-to-land)
   or sending it back. The default
   pack's `machine_held` row reads it too, and its `{holds}` asks your Conductor to pass the work so or send it back.
+  The row also reads `action`: landed work whose consent names an action no person's step has carried out, so your
+  Conductor files that step.
   Work in review whose review is still to come holds `review`: no reviewer's run since the hand-in, no send-back and
   no open change. The same row wakes your Conductor to review it or send it back. A time limit of its state that reads
   it wakes whom it names instead, and a head that carries files outside the work waits for its worker first.

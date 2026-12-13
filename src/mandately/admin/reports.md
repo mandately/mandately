@@ -8,6 +8,14 @@ your stack, on its page or through `mand admin`, and says when it was read, with
 done). Nothing on it is typed by hand: every line `mand report` and `mand headline` print is on it with the same value,
 and the Grafana pages show the same numbers.
 
+Under the week, the filters and the baseline come 4 sections, each at its own address behind a row of links: The week
+(`/reports`), Every number (`?tab=numbers`), More reports (`?tab=reports`) and By outcome (`?tab=outcomes`). Each keeps
+the week and the filter in its address, such as `/reports?week=2026-W46&tab=numbers`, so Back, a new tab and a link you
+send all open it. Each card and table reads on its own, so the page draws what is ready first. The three numbers, Every
+number and the outcome layer's lines take longest, so they show their shape in grey until they land. Another week or
+filter keeps what was shown, marked Updating, until its own numbers land. A past week is read once and kept, from
+Mandately's first pass an hour or more after the week ended.
+
 From the top:
 
 | part | what it shows | the rule |
@@ -22,7 +30,7 @@ From the top:
 | Time in each state | the median hours of the spells that ended in the week, in the order of `lifecycle.yml`, and the work in progress at its end. | `core/metrics.py` `flow`, `lifecycle.yml` `request.states` |
 | What the rules said | went ahead without a person, needed a person's word, refused and recorded only, then "35 of the 38 asks agreed with what happened." | `core/metrics.py` `verdicts` |
 | Delivery | deploys, deploys per week, change lead time, change fail rate and time to recover, once your ledger holds a deploy, and what lies behind them, as `mand report` says it. | `core/metrics.py` `dora` |
-| Every number | each number `core/metrics.py` counts, one row each, with this week, last week and the baseline; oversight hours with their caps, as in the three numbers. Then the minutes idle with work waiting, for each day of the week and each agent, beside the minutes a reason a person set held it, such as a `hold` or the admission windows: the whole team, never sliced. | `core/metrics.py` and the number's key; `core/idle.py record` |
+| Every number | each number `core/metrics.py` counts, one row each, with this week, last week and the baseline; oversight hours with their caps, as in the three numbers. Then the minutes idle with work waiting, for each day of the week and each agent, beside the minutes a reason a person set held it, such as a `hold` or the admission windows: the whole team, never sliced. Then the time to content: for each screen opened in the week, how often it opened, the share of opens that showed its content within 200 ms, and the time 95 opens in 100 showed it within, as the browsers that opened it measured it. | `core/metrics.py` and the number's key; `core/idle.py record`; `cli/reports.py seen_week` |
 | Flow | the work in progress at the end and each state's median hours with the times measured, this week, last week and the baseline. | `core/metrics.py` `flow` |
 | Changes that came back, Learning, Scripts and agents | the report sections of `mand report`, with what lies behind this week's numbers. | `core/metrics.py` `escapes`, `learning`, `scripts` |
 | Training records | who is current, who is due and who has no record, then each record with its topic and until when it holds. | `core/metrics.py` `literacy` |

@@ -3,6 +3,14 @@
   "type": "object",
   "title": "Playbooks",
   "description": "How each kind of item gets to done. Each playbook's phases, what each leaves behind and the words that end it, a project's stages and the board metadata Mandately reads.",
+  "x-files-only": {
+    "kinds": "Mandately's own four kinds of work: a pack names all four or none, and never adds or removes one",
+    "playbooks.[].name": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "playbooks.[].phases.[].again": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
+    "playbooks.[].phases.[].exit_check": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
+    "playbooks.[].phases.[].name": "a phase's name, which the ledger's items name: a new name is a new phase",
+    "projects.stages.[].name": "a stage's name, which each project's `## Outcomes` block names"
+  },
   "additionalProperties": false,
   "x-says": {
     "additionalProperties": "`{key}` is not a key here (marks, kinds, checks, default, playbooks, projects, mix, zoom)",
@@ -709,6 +717,11 @@
                 "type": "string",
                 "title": "Name",
                 "description": "The stage's name, one word in lower case letters, such as business_as_usual.",
+                "x-words": {
+                  "new_development": "New work: its outcome items are built, each by its playbook.",
+                  "business_as_usual": "The work runs as usual: each change follows its playbook, with the phases below on.",
+                  "retire": "The project ends: its last work follows its playbook, with the phases below on."
+                },
                 "pattern": "^[a-z][a-z_]*$",
                 "x-says": "{path}: each stage has a name, one word in lower case letters, such as business_as_usual"
               },

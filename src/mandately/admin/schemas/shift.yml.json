@@ -3,6 +3,10 @@
   "type": "object",
   "title": "Shift",
   "description": "Optional: which kinds of work start first while something agreed beforehand is wrong, and when that ends. A trigger raises it, its exit ends it, and a person can say shift or shift end on your control issue.",
+  "x-files-only": {
+    "triggers.[]": "a new trigger, its rows written whole; each trigger's rows and what starts first are changed here",
+    "triggers.[].trigger": "a row's name, which other rules and the ledger know it by: a new name is a new row"
+  },
   "additionalProperties": false,
   "x-says": "`{key}` is not a key here (services, triggers, starts_first, keeps, quiet)",
   "properties": {

@@ -204,6 +204,13 @@ def read(srv, token="tok-ann") -> dict:
     return data
 
 
+def panel(srv, key: str, token="tok-ann") -> dict:
+    """A card's panel, read as its drawer opens (/api/connection?key=, STK-5474): what the watch keeps, what it changes."""
+    status, _, data = call(srv, "GET", f"/api/connection?key={key}", headers=sign_in(srv, token)[0])
+    assert status == 200, data
+    return data
+
+
 def card(data: dict, key: str) -> dict:
     return next(i for c in data["cats"] for i in c["items"] if i["key"] == key)
 
@@ -416,7 +423,11 @@ def test_each_card_says_its_status_from_the_check_or_from_the_rules(stack):
         "openrouter": ("Not used by your rules", "", ""),
         "aws": ("Not used by your rules", "", "")}
     assert said["hatchet"][2].endswith("jobs · the clock")
-    grafana = data["edits"]["settings"]['["connections.yml","alerts","url"]']       # a setting of the one source (STK-4072)
+    assert "edits" not in data and "facts" not in data and card(data, "grafana")["at"] == ["alerts"]   # the list alone
+    opened = panel(stack, "grafana")
+    assert opened["item"] == {k: v for k, v in card(data, "grafana").items() if k != "at"}
+    grafana = opened["edits"]["settings"]['["connections.yml","alerts","url"]']     # a setting of the one source (STK-4072)
+    assert all(json.loads(k)[1] == "alerts" for k in opened["edits"]["settings"])   # its own keys alone
     assert (grafana["value"], grafana["line"]) == ("http://grafana.example", "team · connections.yml · alerts.url · this "
                                                                              "one counts")
     assert card(data, "grafana")["secrets"] == [{"name": "GRAFANA_TOKEN", "found": False, "held": []}]
@@ -434,6 +445,22 @@ def test_each_card_says_its_status_from_the_check_or_from_the_rules(stack):
     host_check(stack, now(), signin="missing")
     claude = read(stack)["cats"][2]["items"][0]
     assert (claude["status"], claude["sub"]) == ("To fix", "Claude refused the sign-in")
+
+
+def test_a_beat_moves_no_screen_yet_the_scheduler_card_reads_it_on_top_of_the_stored_read(stack):
+    """STK-5468: the scheduler's beat is a beat (core.reads BEATS), so it adds nothing to the feed and the stored read
+    stays; `said_on` reads it on top, so the Hatchet card says the newest beat at the same feed position."""
+    from mandately.core import notify, reads
+    assert panel(stack, "hatchet")["facts"]["beat"] is None
+    led = SQLiteLedger(stack.ledger)
+    try:
+        mark = reads.position(led)
+        beat = {"beat": (now() - timedelta(minutes=2)).isoformat()}
+        led.set_mark(notify.BEAT, json.dumps(beat))
+        assert reads.position(led) == mark
+    finally:
+        led.db.close()
+    assert panel(stack, "hatchet")["facts"]["beat"] == beat and card(read(stack), "hatchet")["status"] == "Online"
 
 
 def test_no_secret_value_reaches_the_page(stack, monkeypatch):

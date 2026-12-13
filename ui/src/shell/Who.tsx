@@ -4,14 +4,10 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Hint } from "@/kit/parts";
+import { initialsOf } from "@/kit/people";
 import { Button } from "@/kit/controls";
 import { stopCalls } from "@/lib/api";
 import { sessionStore, type Person } from "@/lib/session";
-
-export function initials(name: string): string {
-  const parts = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
-  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || "?").slice(0, 2)).toUpperCase();
-}
 
 export function Who({ me }: { me: Person }) {
   const [open, setOpen] = React.useState(false);
@@ -47,7 +43,7 @@ export function Who({ me }: { me: Person }) {
       <button ref={opener} type="button" className="who-open flex cursor-pointer items-center gap-gap rounded-button border-0 bg-transparent p-inline text-left text-text hovered:bg-page"
         aria-expanded={open} aria-controls="who-menu" aria-describedby={line !== all ? "who-all" : undefined}
         data-who-open="" onClick={() => setOpen(!open)}>
-        <span aria-hidden="true" className="grid size-control shrink-0 place-content-center rounded-full bg-accent text-label font-semibold text-on-accent">{initials(name)}</span>
+        <span aria-hidden="true" className="grid size-control shrink-0 place-content-center rounded-full bg-accent text-label font-semibold text-on-accent">{initialsOf(name)}</span>
         <span className="who-t sr-only min-w-0 roomy:not-sr-only roomy:grid" data-person="">
           <span className="who-n truncate text-small font-medium">{name}</span>{" "}
           <Hint as="span" className="truncate text-label">{line}</Hint>

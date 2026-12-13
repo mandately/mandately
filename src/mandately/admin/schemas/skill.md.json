@@ -3,6 +3,9 @@
   "type": "object",
   "title": "Skill",
   "description": "One of your team's skills, in the open Agent Skills format: skills/<name>/SKILL.md. Its text follows this block, and mand skills push sends both to the board.",
+  "x-files-only": {
+    "name": "the skill's folder name, which `name` repeats: New skill makes one"
+  },
   "properties": {
     "name": {
       "type": "string",

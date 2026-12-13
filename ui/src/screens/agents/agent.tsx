@@ -25,7 +25,7 @@ import {
 
 const FEW = 5;                       // the issues an agent shows before Show all: its latest (STK-3180)
 /** An agent's page (`lib:agents:agents/<file>`), with a tab of it (`?tab=settings`). */
-export const agentPage = (a: Pick<Agent, "path">, tab?: string) =>
+const agentPage = (a: Pick<Agent, "path">, tab?: string) =>
   `${pathOf(`lib:agents:${a.path}`, PATHS) || ""}${tab ? `?tab=${tab}` : ""}`;
 
 // --- the list ------------------------------------------------------------------------------------------------------

@@ -69,6 +69,7 @@ CHANGE = "projects:change:"         # a change given on the page that waits for 
 SAID = "projects:said:"             # the last change a pass wrote or dropped, per project: <project> -> its JSON
 EVENT = "ui:project:"               # the event id of a change given on the page: ui:project:<id>
 TO_WRITE = "projects:write:"        # a stage a move recorded that the block on the board does not say yet: <project>
+SERVES = "projects:serves:"         # an issue's `serves` a changed list moved, not on the board yet: <key> -> its JSON
 MOVED = "projects.moved"            # a project's move between stages: a transition on its row
 STAYED = "projects.stay"            # a project past its stage's `stay`: a transition on its row, verdict `ask`
 STAY = "stay"                       # its row's data: the stay it asked about, {stage, since, issue, ask}
@@ -472,10 +473,6 @@ class Written:
     failed: list[str]                   # what the board did not take, each tried again: "<project>: <why>"
 
 
-def _numbered(items) -> str:
-    return "; ".join(f"{n}. {i}" for n, i in enumerate(items, 1))
-
-
 def _zoom_says(z: tuple[str, ...], policy: PolicySet) -> str:
     return "no zoom" if not z else f"class {z[0]}" if zoom.is_class(z, policy) else ", ".join(z)
 
@@ -525,14 +522,10 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, writing: bool
         if not can:
             continue
         try:
-            text = board.project_block(c.project)
+            now_block = _read(board, c.project)
         except Exception as err:  # noqa: BLE001 - the board's own words; the change waits for the next pass
             res.failed.append(f"{c.project}: the outcome list from the page, {err}")
             continue
-        try:
-            now_block = block(text, c.project) if text else None
-        except BlockError:
-            now_block = None                    # a block with a mistake: the page's change writes it whole again
         stage = checks.stage(c.project, ledger) or (now_block.stage if now_block else None)
         if stage is None:
             _drop(mark, c, f"{c.project} has no `## Outcomes` block on the board now", now, ledger)
@@ -555,10 +548,7 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, writing: bool
     for name, to in sorted(ledger.marks(TO_WRITE).items()) if can else ():
         project = name.removeprefix(TO_WRITE)
         try:
-            text = board.project_block(project)
-            now_block = block(text, project) if text else None
-        except BlockError:
-            now_block = None
+            now_block = _read(board, project)
         except Exception as err:  # noqa: BLE001 - the board's own words; the stage waits for the next pass
             res.failed.append(f"{project}: the stage from a move, {err}")
             continue
@@ -577,7 +567,26 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, writing: bool
                           id=f"{TO_WRITE}{project}@{now.isoformat()}"), ledger)
         ledger.set_mark(name, None)
         res.written.append(project)
+    for name, raw in sorted(ledger.marks(SERVES).items()) if can and offers(board, "issues") else ():
+        key, said = name.removeprefix(SERVES), json.loads(raw)
+        try:
+            board.set_metadata(key, {said["mark"]: said["to"]})
+            board.comment(key, said["say"])
+        except Exception as err:  # noqa: BLE001 - WritesOff, a refusal or a server error: it waits for the next pass
+            res.failed.append(f"{key}: its `{said['mark']}` from a change to the outcome list, {err}")
+            continue
+        ledger.set_mark(name, None)
     return res
+
+
+def _read(board, project: str) -> Block | None:
+    """The project's block as the board holds it now; None for none, or one with a mistake, which a write makes whole
+    again."""
+    text = board.project_block(project)
+    try:
+        return block(text, project) if text else None
+    except BlockError:
+        return None
 
 
 def _move(mark: str, c: Change, policy: PolicySet, ledger: Ledger, now: datetime) -> None:
@@ -614,8 +623,9 @@ def _move(mark: str, c: Change, policy: PolicySet, ledger: Ledger, now: datetime
 
 
 def _keep(c: Change, new: Block, text: str, listed: tuple[str, ...], policy: PolicySet, ledger: Ledger) -> None:
-    """The ledger takes what the board now holds: the project's marks, each open request's agreed list, and the
-    records naming the person."""
+    """The ledger takes what the board now holds: the project's marks, each request's agreed list, open or closed,
+    with each plan line read by its number kept by its item's words first (core.checks `resolve`), each issue's
+    `serves` the change moved (`_renumber`), and the records naming the person on each open request."""
     zname = f"{zoom.PROJECT_ZOOM}{c.project}"
     was_zoom = tuple(z for z in (ledger.marks(zname).get(zname) or "").split(",") if z)
     e = Event("board", "project.changed", c.at, c.project, Actor(c.actor, c.name, "person"),
@@ -624,22 +634,29 @@ def _keep(c: Change, new: Block, text: str, listed: tuple[str, ...], policy: Pol
     zoom.note(e, ledger)
     list_moved = c.outcomes is not None and c.outcomes != listed
     zoom_moved = c.zoom is not None and c.zoom != was_zoom
+    moved = _moved(listed, new.outcomes) if list_moved else {}
     reqs = []
     for req in list(ledger.rows(kind="request")):
         oc = req.data.get("outcomes")
-        if req.closed is not None or req.data.get("project") != c.project or not oc:
+        if req.data.get("project") != c.project or not oc:
             continue
-        key = req.id.removeprefix("board:")
-        reqs.append(key)
-        if list_moved and list(new.outcomes) != oc.get("agreed"):
+        key, agrees = req.id.removeprefix("board:"), list_moved and list(new.outcomes) != oc.get("agreed")
+        if agrees:
+            checks.resolve(req, policy, ledger)     # words reworded in place: the plan line keeps its item
+            oc["served"] = {k: (moved.get(listed.index(w) + 1) or (0, w))[1] if w in listed else w
+                            for k, w in (oc.get("served") or {}).items()}
             oc["agreed"] = list(new.outcomes)
             oc["dropped"] = [d for d in oc.get("dropped") or [] if d in oc["agreed"]]
             ledger.put(req)
+        if req.closed is not None:
+            continue
+        reqs.append(key)
+        if agrees:
             ledger.record(Transition(req.id, c.at, req.state, c.actor, "person", from_state=req.state,
                                      event=f"{EVENT}{c.id}#outcomes:{key}", verdict="record", rule="outcomes.changed",
                                      data={VIA: words.SAID_IN, BASE: f"{EVENT}{c.id}"},
                                      reason=f"{c.name} changed the outcome list of {c.project} on the page: "
-                                            f"{_numbered(new.outcomes)}."))
+                                            f"{checks._numbered(new.outcomes)}."))
         if zoom_moved:
             ledger.record(Transition(req.id, c.at, req.state, c.actor, "person", from_state=req.state,
                                      event=f"{EVENT}{c.id}#zoom:{key}", verdict="record", rule="zoom.set",
@@ -649,13 +666,47 @@ def _keep(c: Change, new: Block, text: str, listed: tuple[str, ...], policy: Pol
     ledger.set_mark(f"{SAID}{c.project}", json.dumps({**c.view(), "state": "written", "requests": reqs,
                                                       "outcomes": list(new.outcomes), "zoom": list(new.zoom),
                                                       "list": list_moved, "zoomed": zoom_moved}))
+    _renumber(c, moved, listed, policy, ledger)
+
+
+def _moved(was: tuple[str, ...], now: tuple[str, ...]) -> dict[int, tuple[int, str] | None]:
+    """Each item of the list `was` a change moved, removed or reworded, by its number: (its number in `now`, its words
+    there), or None once removed. Words gone from the list are reworded when new words stand at their place, else
+    removed."""
+    out = {}
+    for n, o in enumerate(was, 1):
+        k = now.index(o) + 1 if o in now else n if n <= len(now) and now[n - 1] not in was else 0
+        if (k, now[k - 1] if k else o) != (n, o):
+            out[n] = (k, now[k - 1]) if k else None
+    return out
+
+
+def _renumber(c: Change, moved: dict, listed: tuple[str, ...], policy: PolicySet, ledger: Ledger) -> None:
+    """Each issue of the project, open or closed, whose `serves` names an item the change moved: its new number, or
+    none once its item was removed, on its row at once and on the board by the next pass that writes (`SERVES`), with
+    one line on the issue naming the person's change."""
+    mark = intake._serves_mark(policy)
+    for row in [*ledger.rows(kind="request"), *ledger.rows(kind="build")]:
+        n = str((row.data.get("metadata") or {}).get(mark) or "").strip()
+        if not n.isdigit() or row.data.get("project") != c.project or int(n) not in moved \
+                or (moved[int(n)] or (0,))[0] == int(n):     # reworded in place: its number stands
+            continue
+        to = moved[int(n)]
+        said = str(to[0]) if to else ""
+        row.data.setdefault("metadata", {})[mark] = said
+        ledger.put(row)
+        ledger.set_mark(f"{SERVES}{row.id.removeprefix('board:')}", json.dumps({"mark": mark, "to": said, "say": (
+            f"{c.name} changed the outcome list of {c.project} on the page. \"{to[1]}\" is item {to[0]} now, so this "
+            f"issue's `{mark}` is {to[0]}." if to else
+            f"{c.name} removed \"{listed[int(n) - 1]}\" from the outcome list of {c.project} on the page. This issue "
+            f"serves no item now: set its `{mark}` to the number of the item it serves.")}))
 
 
 def _said_reason(last: dict, policy: PolicySet) -> str:
     """The last change from the page, as the page's list of changes says it."""
     if last["state"] == "dropped":
         return f"{last['name']}'s change from the page was not written, as {last['why']}."
-    said = ([f"{last['name']} changed the outcome list on the page: {_numbered(last['outcomes'])}."]
+    said = ([f"{last['name']} changed the outcome list on the page: {checks._numbered(last['outcomes'])}."]
             if last.get("list") else [])
     return " ".join(said + ([f"{last['name']} set the zoom on the page: {_zoom_says(tuple(last['zoom']), policy)}."]
                             if last.get("zoomed") else []))

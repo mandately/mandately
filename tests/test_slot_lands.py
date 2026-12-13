@@ -21,7 +21,7 @@ import pytest
 from fake_http import T0
 from mandately.core import dispatch, health, selection
 from mandately.core.ledger import Row, SQLiteLedger
-from test_plan_dispatch import (ASK, ITEMS, assigned, pass_, planner_call, pol, released, request,  # noqa: F401
+from test_plan_dispatch import (ASK_ITEM, ITEMS, assigned, pass_, planner_call, pol, released, request,  # noqa: F401
                                 rules, selecting, slot_moves)
 
 CHANGES = {"changes": ["look", "go", "box", "pending"]}
@@ -200,7 +200,7 @@ def test_a_freed_request_whose_wait_ended_while_every_slot_is_held_waits_unnamed
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
     second = request(pol, reg, b, "Signup page")
     pass_(pol, reg, b, led, first=True)
-    b.say("WX-7", ASK, by=("agent", "a-builder"))
+    b.say("WX-7", ASK_ITEM, by=("agent", "a-builder"))    # about its one item, WX-31
     pass_(pol, reg, b, led)
     assert slot_moves(led, "WX-7") == ["admit", "freed"] and freed_found(pol, led, b) == []
     b.say("WX-7", "widen")                                # answered: its Builder has work, and the slot is taken

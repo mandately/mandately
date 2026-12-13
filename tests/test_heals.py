@@ -458,6 +458,19 @@ def test_stk_4936_work_that_has_not_landed_is_left_to_its_states_own_rules(tmp_p
     assert heal(pol, led, board, 1).done == {} and board.woken == []
 
 
+def test_stk_5512_landed_work_held_only_by_its_consents_action_wakes_the_conductor_to_file_the_step(tmp_path):
+    """Work whose consent names an action stays open after its merge until a person's step carries it out (core.closing
+    `_action`). Nobody can close it and no person is asked, so the default pack's `machine_held` row names `action` in
+    its `held in [...]`, and the Conductor is woken to file that step: the class STK-5240 removed (STK-5512)."""
+    pol, led, board = team(tmp_path, None), ledger(), Healing()
+    issue(led, "WX-43", state="built", held=["action"])         # as the close records what holds it (core.closing)
+    line = "its consent names an action, publish 1.2.0, and no person's step that carries it out is done"
+    rid = found(led, "machine_held", "board:WX-43", work="WX-43", state="built", holds=f"Its close waits on this: {line}.")
+    assert heal(pol, led, board, 1).done == {"finding.open": 1}
+    assert [(w[0], w[1]) for w in board.woken] == [("WX-43", CONDUCTOR.id)] and line in board.woken[0][2]
+    assert led.get(rid).state == "verifying"
+
+
 def test_stk_5124_a_read_in_review_nobody_passed_wakes_the_conductor_once_to_pass_it_or_send_it_back(tmp_path):
     """STK-5010 and STK-5121 (2026-12-07): reads in review that no change names, which nothing closed and no heal
     acted on ("Heals tried: 0"). The finding holds `unpassed` in its own facts (core.health `_machine_held`), as no merge

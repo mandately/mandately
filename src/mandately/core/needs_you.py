@@ -316,7 +316,7 @@ def listed(items: list[dict], policy: PolicySet, ledger: Ledger, person: str, no
     an ask is listed once (STK-3994, a train's issue given to the owner with its `ship` ask on 21 November 2026).
     `asked`: `asked_children`, when the caller read it already. `later`: where an item left off for a wait of this
     person's that starts on a day to come goes, with that day and the wait's words (`coming`, `dated`)."""
-    today = now.date().isoformat()
+    today = now.date().isoformat()     # a day: these read a wait's whole days (core.checks `wait_of`)
     mine = [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and person in asks.whom(r.data)]
     own = {str(r.data["child"]).upper() for r in mine if r.data.get("child")} | \
         {_key(ref).upper() for r in mine for ref in r.refs}

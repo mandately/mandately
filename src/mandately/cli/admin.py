@@ -54,11 +54,12 @@ field from the file's schema at the key's path (its title, help and control, `co
 file as it is (set where the key is, put where it is not; a file the folder lacks starts from the default pack's) and
 says the lines it changes and what the check says; the change then opens through `/api/pull-request` like any draft.
 Neither writes, so on a laptop signed in to the stack both are the stack's (cli/laptop.py `LOCAL` names neither).
-Go to finds the settings each screen holds (`page.Screen.fields`, `fields`), and `FILES_ONLY` names the keys no screen
-holds.
+Go to finds the settings each screen holds (`page.Screen.fields`, `fields`), and `FILES_ONLY` the keys no screen
+holds, each schema's `x-files-only`.
 
 Each screen of the page is its own files (cli/page.py): its calls, what they read and what they keep are its module's,
-each named in that module's docstring, and this one finds them (`page.found`), routes them (`GETS`, `POSTS`), serves
+each named in that module's docstring, and this one finds them (`page.found`), routes them with its own calls, each
+declared the same way (`GETS`, `POSTS`, the handler's `routes`, a `<name>` part of a path given in the query), serves
 the app that draws them at each one's address (`page.app_route`), names what they draw not built yet (`NOT_BUILT`) and keeps their
 reads, each read when a page asks for it (`handler`, STK-4782). No list here names a screen.
 """
@@ -69,6 +70,7 @@ import datetime
 import difflib
 import functools
 import fnmatch
+import gzip
 import threading
 import time
 import hashlib
@@ -86,7 +88,7 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import yaml
@@ -126,8 +128,12 @@ from mandately.core import names as core_names
 STATIC = page.STATIC
 # The page's own files; each screen's script and stylesheet are served beside them, found (`page.found`), never listed.
 EVENTS = "/api/events"
-RUN_JOB = re.compile(r"^/api/jobs/(?P<job>[^/]+)/run$")    # a person's Run now on one job (core.queue `ask`)
-STOP_JOB = re.compile(r"^/api/jobs/(?P<job>[^/]+)/stop$")  # a person's Stop this run on one job (core.queue `stop_run`)
+# What of the ledger each of the page's own reads reads, as a screen's (cli/page.py `Screen.reads`, STK-5469): the
+# header, the words, the rules forming, and those of the rules alone, which on the stack change only with the rules on
+# main (`refreshed`: the push says all). Any other read reads again on every move of the ledger.
+SHELL_READS = {"/api/watch": ("request", "mark:leak-scan", "mark:ready:", "mark:ui:word:"),
+               "/api/words": ("*", "mark:ui:word:"), "/api/forming": ("*", "mark:project:stage:"),
+               **dict.fromkeys(("/api/state", "/api/file", "/api/version", "/api/where"), ())}
 APP_ASSETS = "/app/assets/"
 APP_PAGE = "app/index.html"
 # The app's page at `/` (it opens the home view), and the files the app reads at run time, so a token's change reaches it
@@ -142,6 +148,9 @@ PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # and a script or stylesheet goes as its `.gz` (scripts/ui_build.py `--write`) to a browser that takes gzip.
 IMMUTABLE = "public, max-age=31536000, immutable"
 GZIPPED = (".js", ".css")
+# An answer of data goes gzipped as it is sent (`_send`): Projects' read on a working team's stack was 1,818 KB, about 103
+# KB gzipped in 13 ms (STK-5450's study). Under GZIP_FROM bytes it goes as it is: the header would cost more.
+JSON, GZIP_FROM, GZIP_LEVEL = "application/json", 1024, 6
 
 
 def takes_gzip(accept: str) -> bool:
@@ -185,50 +194,6 @@ RULES_DOCS = {**{f"{name}.yml": f"/reference/rules/{name}" for name in (     # R
 Refused = page.Refused
 
 
-_NAMED_ROW = "a row's name, which other rules and the ledger know it by: a new name is a new row"
-_OWN = "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet"
-# The keys no screen's own list names that no screen draws as a field, each with why (guard 5.4, STK-4076): a screen
-# that comes to hold one takes it out of here.
-UNHELD = {
-    **{("lifecycle.yml", f"{b}.states.[].state"): _NAMED_ROW for b in ("request", "build", "run", "step", "spend",
-                                                                      "rotation")},
-    ("lifecycle.yml", "reactions.[].name"): _NAMED_ROW, ("playbooks.yml", "playbooks.[].name"): _NAMED_ROW,
-    ("schedule.yml", "jobs.[].job"): _NAMED_ROW, ("shift.yml", "triggers.[].trigger"): _NAMED_ROW,
-    ("guides.yml", "guides"): "the guides `mand init` offers: their form is Settings > Files' own (STK-4074)",
-    ("lifecycle.yml", "ship"): "a ship's states, which Mandately moves itself and no screen holds yet",
-    ("lifecycle.yml", "main"): "how the default branch's checks are read, which no screen holds yet",
-    ("lifecycle.yml", "hold"): "the commands that lift a hold, which no screen holds yet",
-    ("lifecycle.yml", "signature"): "the last line of what Mandately posts, which no screen holds yet",
-    ("lifecycle.yml", "landing"): _OWN, ("lifecycle.yml", "waits"): _OWN, ("lifecycle.yml", "verdicts"): _OWN,
-    ("lifecycle.yml", "plans"): "the work the plan tool files no plan on, which no screen holds yet",
-    ("lifecycle.yml", "cracks"): "how long quiet work waits before it is a crack, which no screen holds yet",
-    ("lifecycle.yml", "repeats"): "how often a finding comes back before a request is filed, which no screen holds yet",
-    ("lifecycle.yml", "hosts"): "how host-session work is marked and taken, which no screen holds yet",
-    ("lifecycle.yml", "learnings"): "the metadata key of the comments a close resolves, which no screen holds yet",
-    ("lifecycle.yml", "test_command"): "the command your CI runs the tests with, which no screen holds yet",
-    ("heals.yml", "heals"): "what Mandately fixes by itself about a finding, which no screen holds yet: the Overview's "
-                            "system-health line shows the heals (STK-4538 item 7)",
-    ("heals.yml", "commands"): "the commands of a team's own a heal may run, which no screen holds yet: each run is on "
-                               "its finding's record (STK-4665)",
-    ("heals.yml", "consents"): "what a person agreed to once, a held rules file's change no screen makes (STK-4665)",
-    ("heals.yml", "digest_at"): "when the daily digest of the findings no heal fixed goes, which no screen holds yet "
-                                "(STK-4538 item 7)",
-}
-
-
-def _files_only() -> dict[tuple[str, str], str]:
-    """The keys no screen draws as a field, each with why: they are changed in Files only (guard 5.4). `format` is the
-    file's layout, which `mand upgrade` writes; the rest each screen names for the files it holds
-    (`page.Screen.files_only`), and `UNHELD` those no screen names."""
-    from mandately.core import schema as core_schema
-    return {**{(name, "format"): "the file's layout, which `mand upgrade` writes" for name in core_schema.names()
-               if "format" in ((core_schema.schema(name) or {}).get("properties") or {})},
-            **UNHELD, **{k: why for s in page.found() for k, why in s.files_only.items()}}
-
-
-FILES_ONLY = _files_only()
-
-
 # --- the keys the loaders read (guards 5.3 and 5.16, STK-4076) -----------------------------------------------------
 # `admin/reads.json`: each key a load read in some test (core.schema `READS`, gathered over the suite by
 # tests/conftest.py and merged by scripts/schema_reads.py), by its place in its file's schema (`canonical`). It sits
@@ -237,8 +202,6 @@ FILES_ONLY = _files_only()
 # (`_unread`), and guard 5.3 names each. A node that says `x-page` (with why) is read by the page alone, as Files-only
 # keys are.
 READS_FILE = Path(__file__).resolve().parent.parent / "admin" / "reads.json"
-READS_REBUILD = ("MAND_READS_OUT=<folder> python3 -m pytest tests -q -m 'not pages' -n 6 --shard K/12, K from 1 to 12, "
-                 "then python3 scripts/schema_reads.py <folder>")
 ROW, ENTRY = "[]", "*"          # a row of a list or a table, a named entry of an open mapping (page.Field)
 PAGE_ONLY = "x-page"
 # The files whose settings go to an adapter whole (cli/local.py `build_adapter`, core.schema `plain`): a key inside a
@@ -461,13 +424,6 @@ def pack_text(path: str) -> str | None:
 ADDABLE = ("routing.yml", "ship.yml", "zones.yml", "keys.yml")
 
 
-# The rules files with no schema in admin/schemas/, each with why (guard 5.2): every other file a loader reads has one.
-NO_SCHEMA = {
-    "notify.yml": "a copy of connections.yml's `notify` section kept beside the rules, to be pasted in: no loader "
-                  "reads it, because the watch reads that section in connections.yml, whose schema holds it",
-}
-
-
 # --- nothing hidden in commands (guards 5.7 and 5.8, STK-4490) ------------------------------------------------------
 # Every `mand` verb (cli/__init__.py `HOMES`: VERBS, and `check`, which the hooks of earlier versions run) and every
 # board word (core/commands.py `COMMANDS` and core/control.py's levers): the screen whose own `SCREEN` declares it
@@ -566,37 +522,6 @@ WORD_CONTROLS = {
 TERMINAL_ONLY, BOARD_ONLY = "terminal-only:", "board-only:"
 
 
-def not_placed(names: list[str], mapped: dict[str, str], declared: str, reason: str) -> list[str]:
-    """Guards 5.7 and 5.8: each of `names` (the verbs, or the words) `mapped` (VERB_SCREENS, WORD_CONTROLS) gives
-    neither a screen nor a `reason` (`terminal-only:`, `board-only:`) with its why; a screen it names whose `declared`
-    (`verbs`, `words`) lacks it, or holds it at a view the screen has not; a reason for one a screen declares; and a
-    name in either that is no verb or word, or no part of one. Each named, `[]` when every one has its place."""
-    screens = {s.name: s for s in page.found()}
-    holders = {n: [s for s in screens.values() if n in getattr(s, declared)] for n in mapped}
-    known = lambda n: n in names or any(n.startswith(f"{w} ") for w in names)       # noqa: E731
-    out = [f"{n}: neither a screen nor {reason} and why" for n in names
-           if n not in mapped and not any(k.startswith(f"{n} ") for k in mapped)]
-    out += [f"{n}: mapped, and it is no verb or word, nor a part of one" for n in mapped if not known(n)]
-    for s in screens.values():
-        for n, view in getattr(s, declared).items():
-            if not known(n):
-                out.append(f"{n}: {s.module} declares it, and it is no verb or word, nor a part of one")
-            elif view not in (*s.views, *s.paths):
-                out.append(f"{n}: {s.module} holds it at {view}, which is none of its views")
-            elif n not in mapped:
-                out.append(f"{n}: {s.module} declares it, and the map lacks it")
-    for n, place in mapped.items():
-        if place.startswith(reason):
-            if not place[len(reason):].strip():
-                out.append(f"{n}: {reason} with no why")
-            out += [f"{n}: {reason}, and {s.module} declares it" for s in holders[n]]
-        elif place not in screens:
-            out.append(f"{n}: the map names the screen {place}, and there is none")
-        elif n not in getattr(screens[place], declared):
-            out.append(f"{n}: the map names the screen {place}, and {screens[place].module} does not declare it")
-    return out
-
-
 def base_text(path: str) -> str | None:
     """What a change to a file the folder lacks starts from: the pack's file, or nothing for one it may add."""
     theirs = pack_text(path)
@@ -648,6 +573,22 @@ def rules_docs() -> dict[str, str]:
     return {name: DOCS + page for name, page in RULES_DOCS.items()}
 
 
+@functools.cache
+def rule_words() -> dict[str, dict[str, Any]]:
+    """The words the page draws for the values of a rules file's keys (a hold, a fact, a selection table, a stage),
+    each schema node's `x-words`, by its file and its place in the schema (`schema_kids`, a definition by its name):
+    /api/session `rule_words`, so no screen keeps a copy of a schema's names (STK-5475)."""
+    from mandately.core import schema as core_schema
+
+    def walk(node: Any, at: tuple[str, ...]) -> dict[str, Any]:
+        here = {".".join(at): node["x-words"]} if isinstance(node, dict) and "x-words" in node else {}
+        return {**here, **{k: w for key, kid in schema_kids(node).items() for k, w in walk(kid, (*at, key)).items()}}
+    out = {KIND_FILES.get(n, n): {k: w for at, node in [((), s), *(((d,), v) for d, v in s.get("definitions", {}).items())]
+                                  for k, w in walk(node, at).items()}
+           for n in core_schema.names() for s in [core_schema.schema(n) or {}]}
+    return {f: words for f, words in out.items() if words}
+
+
 _DOCS_AT = [(re.compile("^" + re.sub(r"<[^>]+>", ".+", re.escape(name)) + "$"), page)
             for name, page in RULES_DOCS.items()]
 
@@ -691,6 +632,22 @@ SKILL_SCHEMA = "skill.md"
 # The file a screen's field names for every role, agent or skill file (page.Field `file`, cli/agents.py `ROLE`, ...),
 # by its schema: guard 5.4 and Settings > Files read a front matter key's field through it.
 KIND_FILES = {"role.md": "roles/<role>.md", "agent.md": "agents/<agent>.md", SKILL_SCHEMA: "skills/<name>/SKILL.md"}
+
+FILES_ONLY_AT = "x-files-only"    # a schema's keys no screen draws as a field, each with why (guard 5.4, STK-4076)
+
+
+def _files_only() -> dict[tuple[str, str], str]:
+    """The keys no screen draws as a field, each with why: they are changed in Files only (guard 5.4). `format` is the
+    file's layout, which `mand upgrade` writes; the rest each schema names in its `x-files-only` (STK-5475), by the
+    file the page names it by (`KIND_FILES`): a screen that comes to hold one takes it out of there."""
+    from mandately.core import schema as core_schema
+    return {**{(n, "format"): "the file's layout, which `mand upgrade` writes" for n in core_schema.names()
+               if "format" in ((core_schema.schema(n) or {}).get("properties") or {})},
+            **{(KIND_FILES.get(n, n), k): why for n in core_schema.names()
+               for k, why in ((core_schema.schema(n) or {}).get(FILES_ONLY_AT) or {}).items()}}
+
+
+FILES_ONLY = _files_only()
 SKILL_FILE = re.compile(r"^(?P<folder>(?:%s)/(?P<name>[a-z0-9]+(?:-[a-z0-9]+)*))/%s$"
                         % ("|".join(re.escape(d) for d in core_skills.DIRS), re.escape(core_skills.MAIN)))
 
@@ -714,10 +671,8 @@ def dated(value: Any, was: Any, name: str = "", key: tuple = ()) -> Any:
                 for i, v in enumerate(value)]
     if isinstance(value, str) and DAY.fullmatch(value):
         from mandately.core import schema as core_schema
-        if core_schema.schema(name) is None:
-            date = isinstance(was, datetime.date)
-        else:
-            date = core_schema.takes_date(core_schema.at_path(name, list(key)))
+        date = (isinstance(was, datetime.date) if core_schema.schema(name) is None else
+                core_schema.takes_date(core_schema.at_path(name, list(key))))
         if date:
             try:
                 return datetime.date.fromisoformat(value)
@@ -853,10 +808,9 @@ def library_counts(folder: Path) -> dict[str, int]:
     pe = doc("people.yml")
     named = [*(pe.get("owner") or []), *(n for v in (pe.get("roles") or {}).values() for n in v or ())]
     conns = doc("connections.yml")
-    out = {"lib:people": len({str(n) for n in named}), "lib:classes": size(doc("classes.yml"), "classes"),
-           "lib:models": size(doc("prices.yml"), "models"),
-           "lib:connections": sum(1 for k, v in conns.items() if k != "format" and isinstance(v, (dict, list)))}
-    return out
+    return {"lib:people": len({str(n) for n in named}), "lib:classes": size(doc("classes.yml"), "classes"),
+            "lib:models": size(doc("prices.yml"), "models"),
+            "lib:connections": sum(1 for k, v in conns.items() if k != "format" and isinstance(v, (dict, list)))}
 
 
 def rules_mark(folder: Path) -> tuple:
@@ -1344,7 +1298,9 @@ class Admin:
                               "locked_facts": list(core_selection.LOCKED_FACTS), "locked_why": core_selection.LOCKED},
                 "schedule": {"must": core_schedule.must_jobs(self.folder)}}
 
-    def file(self, path: str) -> dict:
+    def file(self, path: str, keys: tuple[str, ...] | None = None) -> dict:
+        """A rules file as the page reads it; with `keys`, its path and those alone, each read only then (a section of
+        its page under Files, cli/settings.py `FILE_PARTS`, STK-5474)."""
         path = rel(path)
         mine = self.folder / path
         text = mine.read_text() if mine.is_file() else None
@@ -1353,17 +1309,17 @@ class Admin:
             raise Refused(f"{path} is neither in .mandately/ nor in the default pack.", HTTPStatus.NOT_FOUND)
         shown = text if text is not None else base_text(path)
         section, _, title = place(path, shown)
-        return {"path": path, "title": title, "section": SECTIONS[section][0], "capability": capability(path),
-                "docs": docs(path),
-                "in_folder": text is not None, "new": text is None and theirs is None,
-                "text": text, "hash": digest(text), "pack_text": theirs, "summary": summary(path, shown),
-                "schema": schema(path),
-                "schema_file": f"admin/schemas/{schema_name(path)}.json" if schema(path) is not None else None,
-                "pack_doc": summary(path, theirs).get("doc") if theirs is not None and not path.endswith(".md") else None,
-                "categories": categories(text, theirs) if path == "lifecycle.yml" else None,
-                "pack_diff": diff(theirs, text, f"default pack/{path}", f".mandately/{path}")
-                if text is not None and theirs is not None and text != theirs else [],
-                "versions": versions(self.root, path, self.rev) if self.git else []}
+        out = {"title": lambda: title, "section": lambda: SECTIONS[section][0], "capability": lambda: capability(path),
+               "docs": lambda: docs(path), "in_folder": lambda: text is not None,
+               "new": lambda: text is None and theirs is None, "text": lambda: text, "hash": lambda: digest(text),
+               "pack_text": lambda: theirs, "summary": lambda: summary(path, shown), "schema": lambda: schema(path),
+               "schema_file": lambda: f"admin/schemas/{schema_name(path)}.json" if schema(path) is not None else None,
+               "pack_doc": lambda: summary(path, theirs).get("doc") if theirs is not None and not path.endswith(".md")
+               else None, "categories": lambda: categories(text, theirs) if path == "lifecycle.yml" else None,
+               "pack_diff": lambda: diff(theirs, text, f"default pack/{path}", f".mandately/{path}")
+               if text is not None and theirs is not None and text != theirs else [],
+               "versions": lambda: versions(self.root, path, self.rev) if self.git else []}
+        return {"path": path, **{k: f() for k, f in out.items() if keys is None or k in keys}}
 
     def version(self, path: str, sha: str) -> dict:
         """One version of the file, and its diff from the version before it and to the file on disk now."""
@@ -2086,29 +2042,39 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
 
     routes_at: dict[str, dict[str, str]] = {}
 
-    def route_of(key: str) -> str | None:
-        """The call that serves a kept read, by its key (a person's read's key names them): /api/events says the route,
-        never the key."""
+    def route_of(key: str) -> tuple[str, ...]:
+        """The calls that serve a kept read, by its key (a person's read's key names them; one read may be served in
+        parts, each at its own route, `page.Kept.pick`): /api/events says the routes, never the key."""
         policy = team.rules()
         found = routes_at.get(policy.version)
         if found is None:
-            found = {forming_of(policy)[0]: "/api/forming"}
+            found = {forming_of(policy)[0]: ("/api/forming",)}
             for kept in (k for s in page.found() for k in s.kept):
                 for k, _ in ([kept.of(pg, policy, p) for p in people_of(policy)] if kept.people
                              else [kept.of(pg, policy)]):
-                    found[k] = kept.route
+                    found[k] = (*found.get(k, ()), kept.route)
             routes_at.clear()
             routes_at[policy.version] = found
-        return found.get(key)
+        # one kept by its own address, or for one query of it (`<route>|<query>`, Reports' week or slice): its route
+        return found.get(key) or ((key.split("|", 1)[0],) if key.startswith("/api/") else ())
 
     def passed() -> bool:
         """The watch's pass moved the ledger, said in this process (core.reads `Keeper.passed`; on the stack the watch
-        says it apart, `mand watch --page-reads`, and the page hears it through `Keeper.follow`): every open stream says
-        so, and each page asks again for the screen it shows. No screen is read here. Whether it was said."""
+        says it apart, `mand watch --page-reads`, and the page hears it through `Keeper.follow`): the snapshot moved on,
+        so what changed is in the keeper's log, then every open stream names the reads it touched. No screen is read
+        here. Whether it was said."""
         if ledger is None:
             return False
         with _opened(ledger) as led:
+            keeper.advance(led)
             return keeper.passed(led, team.rules().version if team is not None else "")
+
+    def pushed() -> events_cli.Reads:
+        """What the push names (cli/events.py `Reads`): each kept read's route and what it reads, the shell's."""
+        declared = {**{k.route: k.reads for s in page.found() for k in s.kept if k.reads is not None},
+                    **{r: d for s in page.found() for r, d in s.reads.items()}, **SHELL_READS}
+        return events_cli.Reads(route_of, keeper.since, declared, *(tuple(r for r, d in declared.items() if mark in d)
+                                                                     for mark in (page.BY_ISSUE, page.BY_ROWS)))
 
     rules_seen: list[str | None] = [None]       # the rules' version the page last read (`refreshed`)
 
@@ -2124,6 +2090,344 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             passed()
         rules_seen[0] = version
 
+    # --- the page's own calls, each a function of the call (`page.Call`), as a screen declares its own ----------------
+    def api_word(call: page.Call, body: dict) -> dict:
+        """POST /api/word {issue, text}: the signed-in person's word, kept on the ledger as them for the watch's next
+        pass, after the same check of their right a board word gets (core.words), at the clock the page reads at
+        (`keeper.clock`: the real one, or the one a test sets, so a pass at that clock takes the word)."""
+        if team is None:
+            raise Refused("A word is given on your stack's page, where you sign in with Multica. Here, mand "
+                          "admin shows your rules only.", HTTPStatus.FORBIDDEN)
+        ref, text = body.get("issue"), body.get("text")
+        if not isinstance(ref, str) or not isinstance(text, str):
+            raise Refused("Send the issue and the word.")
+        actor = call.session.email.strip().lower()     # as the board names a member (adapters.multica)
+        with pg.opened() as led:
+            try:
+                said, ref = core_words.check(team.rules(), actor, ref, text, led, control_issue(admin.folder, led))
+            except core_words.NoRight as e:
+                raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
+            except core_words.Refused as e:
+                raise Refused(str(e)) from e
+            s = core_words.say(led, actor, call.session.name, ref, text, keeper.clock())
+        core_push.nudge(pg.state)                   # the watch starts a pass for it within seconds
+        return {"id": f"{core_words.EVENT}{s.id}", "word": said, "issue": s.ref, "at": s.at.isoformat()}
+
+    def api_run_job(call: page.Call, body: dict) -> dict:
+        """POST /api/jobs/<name>/run: the signed-in person's Run now on one job of schedule.yml as merged, kept on
+        the ledger as them for the scheduler's next beat (core.queue `ask`), at the clock the page reads at; a
+        refusal in its words, the right's naming who holds it, keeps nothing."""
+        if team is None:
+            raise Refused("A job runs now from your stack's page, where you sign in with Multica. Here, mand admin "
+                          "shows your rules only.", HTTPStatus.FORBIDDEN)
+        job = call.query["job"]
+        try:
+            jobs = core_schedule.load(admin.folder)
+        except core_policy.PolicyError as e:
+            raise Refused(f"Your rules have a mistake in {e}. Fix it by pull request, then ask again.") from e
+        with pg.opened() as led:
+            try:
+                a = core_queue.ask(team.rules(), led, jobs, job, call.session.email.strip().lower(),
+                                   call.session.name, keeper.clock())
+            except core_queue.NoRight as e:
+                raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
+            except core_queue.NotNow as e:
+                raise Refused(str(e), HTTPStatus.CONFLICT) from e
+        return {"job": a.job, "by": a.by, "name": a.name, "at": a.at.isoformat()}
+
+    def api_stop_job(call: page.Call, body: dict) -> dict:
+        """POST /api/jobs/<name>/stop: the signed-in person's Stop this run on one job of schedule.yml as merged,
+        kept on the ledger as them for the scheduler holding its run (core.queue `stop_run`), or a run left
+        half-done closed as stopped at once (`closed`), at the clock the page reads at; a refusal in its words, the
+        right's naming who holds it, keeps nothing. Never the board's `stop` lever."""
+        if team is None:
+            raise Refused("A job's run is stopped from your stack's page, where you sign in with Multica. Here, "
+                          "mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
+        job = call.query["job"]
+        try:
+            jobs = core_schedule.load(admin.folder)
+        except core_policy.PolicyError as e:
+            raise Refused(f"Your rules have a mistake in {e}. Fix it by pull request, then ask again.") from e
+        with pg.opened() as led:
+            try:
+                a, closed = core_queue.stop_run(team.rules(), led, jobs, job, call.session.email.strip().lower(),
+                                                call.session.name, keeper.clock())
+            except core_queue.NoRight as e:
+                raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
+            except core_queue.NotNow as e:
+                raise Refused(str(e), HTTPStatus.CONFLICT) from e
+        return {"job": a.job, "by": a.by, "name": a.name, "at": a.at.isoformat(), "closed": closed}
+
+    def api_forming(call: page.Call) -> dict:
+        """GET /api/forming: the rule changes the answers are forming, each with its count toward the bar, its state
+        and, once opened, its pull request (core.proposals `forming`). Built behind the Inbox, the slowest of its
+        reads (STK-5472): as kept, read again in the keeper's queue, and with nothing kept yet only `reading`."""
+        if team is None:
+            return {"forming": [], "repo": None}
+        policy = team.rules()
+        key, compute = forming_of(policy)
+        asked = keeper.asked(key)
+        with pg.opened() as led:
+            out, at = keeper.screen(led, key, policy.version, compute, said=lambda v, led_, since: {**v, "forming": [
+                {**f, "url": pull_url(f["pull_request"])}
+                for f in core_proposals.said_on(v["forming"], led_, since)]}, moved=False, wait=False)
+        if at is None:
+            return {"as_of": None, "reading": True}
+        return {"repo": out["repo"], "as_of": at, "reading": keeper.reading(key, since=asked), "forming": [{
+            **f, "can_propose": f["state"] in ("ready", "deferred") and f["why"] is None and not call.person.read_only,
+            "can_decide": not call.person.read_only} for f in out["forming"]]}
+
+    def api_decide(call: page.Call, body: dict) -> dict:
+        """POST /api/forming {rule, word, say}: the signed-in person's Not now (`not_now`), Never propose this
+        (`never`) or Undo (`undo`) on one pattern, kept on the ledger as them; the watch's pass reads it
+        (core.proposals `decide`). `word` is "" for a widening on evidence."""
+        if team is None:
+            raise Refused("Not now and never propose this are said on your stack's page, where you sign in with "
+                          "Multica. Here, mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
+        if call.person.read_only:
+            raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
+                          f"the owner adds {call.person.id} there.", HTTPStatus.FORBIDDEN)
+        rule, word, say = body.get("rule"), body.get("word") or "", body.get("say")
+        if not isinstance(rule, str) or not isinstance(word, str) or say not in core_proposals.SAYS:
+            raise Refused("Send the rule, its word and what you say: not_now, never or undo.")
+        _, _, lock = git() if git else (None, None, threading.Lock())
+        with lock, pg.opened() as led:
+            try:
+                mark = core_proposals.decide(team.rules(), led, rule, word, say,
+                                             call.session.email.strip().lower(), call.person.name,
+                                             datetime.datetime.now(datetime.timezone.utc))
+            except ValueError as e:
+                raise Refused(str(e), HTTPStatus.CONFLICT) from e
+        return {"rule": mark.rule, "word": mark.word, "state": mark.state, "by": mark.by, "at": mark.at.isoformat()}
+
+    def api_propose(call: page.Call, body: dict) -> dict:
+        """POST /api/propose {rule}: open the pull request the watch would open for the rule, now (core.proposals
+        `propose_one`). The person only approves it, on the board and on GitHub."""
+        if team is None:
+            raise Refused("A rule change is proposed on your stack's page, where you sign in with Multica. Here, "
+                          "mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
+        if call.person.read_only:
+            raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
+                          f"the owner adds {call.person.id} there.", HTTPStatus.FORBIDDEN)
+        rule = body.get("rule")
+        if not isinstance(rule, str):
+            raise Refused("Send the rule.")
+        forge, repo, lock = git() if git else (None, None, threading.Lock())
+        with lock, pg.opened() as led:
+            try:
+                done = core_proposals.propose_one(team.rules(), led, forge, repo, rule,
+                                                  datetime.datetime.now(datetime.timezone.utc), call.person.name)
+            except ValueError as e:
+                raise Refused(str(e), HTTPStatus.CONFLICT) from e
+        return {"rule": done.rule, "title": done.title, "pull_request": done.ref,
+                "url": done.url or pull_url(done.ref), "held": done.held}
+
+    def api_pull_request(call: page.Call, body: dict) -> dict:
+        """POST /api/pull-request {files, title, notes}: the change opened as one pull request on the rules'
+        repository, through the watch's git connection (STK-2976). Checked first as a save is (`Admin.proposed`);
+        nothing is written to disk, and the owner's go merges it."""
+        if team is None:
+            raise Refused("A pull request opens from your stack's page, where you sign in with Multica. Here, Save "
+                          "writes the files to .mandately/; commit them and open a pull request.",
+                          HTTPStatus.FORBIDDEN)
+        if call.person.read_only:
+            raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
+                          f"the owner adds {call.person.id} there.", HTTPStatus.FORBIDDEN)
+        entries = body.get("files") if isinstance(body.get("files"), list) else []
+        skilled = [e for e in entries if isinstance(e, dict) and e.get("skill")]
+        if skilled:                         # a skill's setting (STK-4071): its SKILL.md, as a change of the skill
+            if len(entries) != 1:
+                raise Refused("A skill's change opens alone: one skill's files, never beside rules files.")
+            e = skilled[0]
+            body = {**body, "skill": e["skill"], "create": bool(e.get("new")),
+                    "files": [{"path": e.get("path"), "hash": e.get("hash"), "text": e.get("text")}]}
+        if body.get("skill") is not None:
+            return api_skill_pull_request(call, body)
+        changes, files = admin.proposed(body)
+        forge, repo, lock, many, one = forge_for(changes)
+        paths = [f"{local.DIR}/{p}" for p in changes]
+        held = bool(team.rules().sensitive(paths))
+        title, text = pr_text(body.get("title"), body.get("notes"), paths, call.session.name or call.person.id,
+                              held, body.get("from"))
+        branch = branch_for(changes)
+        pr = open_pr(repo, lock, many, one, dict(zip(paths, changes.values())), title, text, branch)
+        ref = pr.get("ref")
+        return {"pull_request": ref, "url": pr.get("url") or pull_url(ref), "branch": pr.get("branch") or branch,
+                "title": title, "held": held, "files": files}
+
+    def forge_for(changes: dict[str, str | None]):
+        """(the watch's git connection, the rules' repository, the lock around its pass, its many-file and its
+        one-file open) for a draft of `changes`; Refused, with nothing opened, when it cannot open one."""
+        forge, repo, lock = git() if git else (None, None, threading.Lock())
+        many = forge.propose_files if offers(forge, "propose_files") else None
+        one = forge.propose if offers(forge, "propose") else None
+        why = core_proposals._cannot(forge, repo)
+        if why is None and not callable(many) and (len(changes) > 1 or None in changes.values()):
+            why = "the git connection opens a pull request of one changed file only"
+        if why is not None:
+            raise Refused(f"Nothing was opened: {why}. Your draft stays on this page.", HTTPStatus.CONFLICT)
+        return forge, repo, lock, many, one
+
+    def open_pr(repo, lock, many, one, files: dict[str, str | None], title: str, text: str, branch: str) -> dict:
+        """Open one pull request of `files` ({repository path: text}) on `branch`, under the watch's lock."""
+        with lock:
+            try:
+                if callable(many):
+                    return many(repo, files, title, text, branch)
+                path, after = next(iter(files.items()))
+                return one(repo, path, after, title=title, body=text, branch=branch)
+            except WritesOff as e:
+                raise Refused("Nothing was opened: the git connection's writes are off. Your draft stays on "
+                              "this page.", HTTPStatus.CONFLICT) from e
+            except ValueError as e:
+                raise Refused(f"Nothing was opened: {e}.", HTTPStatus.CONFLICT) from e
+            except Exception as e:  # noqa: BLE001 - the forge's own words, for the person who asked
+                raise Refused(f"The git connection refused it: {e}. Nothing new was opened; try again.",
+                              HTTPStatus.BAD_GATEWAY) from e
+
+    def api_skill_pull_request(call: page.Call, body: dict) -> dict:
+        """POST /api/pull-request {skill, files: [{path, hash, text}], title, notes}: a change to the text of the
+        team's skill opened as one pull request of its files in its own folder (in skills/ or .claude/skills/),
+        checked first as `mand skills` reads it (`Admin.skill_proposed`). It opens on its own branch, never in the
+        Library's shared draft: a skill is no rules file, and the shared draft's check is the rules' loaders. The
+        default pack's go paths hold `skills/*` and `.claude/skills/*`, so the owner's go merges a change in
+        either."""
+        name, changes, files, holders = admin.skill_proposed(body)
+        _, repo, lock, many, one = forge_for(changes)
+        paths = list(changes)
+        held = bool(team.rules().sensitive(paths))
+        title, text = skill_pr_text(name, body.get("title"), body.get("notes"), paths,
+                                    call.session.name or call.person.id, held, holders)
+        branch = branch_for(changes, f"skill-{name}")
+        pr = open_pr(repo, lock, many, one, changes, title, text, branch)
+        ref = pr.get("ref")
+        return {"pull_request": ref, "url": pr.get("url") or pull_url(ref), "branch": pr.get("branch") or branch,
+                "title": title, "held": held, "files": files, "skill": name, "holders": holders}
+
+    def api_goto(call: page.Call) -> dict:
+        """GET /api/goto?q=: what Go to finds for `q` (cli/goto.py): the ledger's issues from the page's snapshot in
+        memory (core.reads `Keeper.moved_on`, made once a snapshot, STK-5472: no longer a 783 KB stored read parsed
+        on each pause),
+        the board's own search as this person only for a text the ledger holds no issue for, the settings by
+        their schemas' titles and keys, each a screen holds with its place there (`page.Screen.fields`), and
+        the words with what each does. Screens and files are the page's."""
+        if team is None:
+            raise Refused("Go to reads your ledger, on your stack's page, where you sign in with Multica.",
+                          HTTPStatus.NOT_FOUND)
+        q = goto_cli.clean(call.query.get("q", ""))
+        policy = team.rules()
+        with pg.opened() as led:
+            snap = keeper.moved_on(led)[0]
+        kept = snap.memo(goto_cli.KEY, lambda: goto_cli.data(snap))
+        out = {"q": q, "issue": goto_cli.issues(kept["issues"], q) if q else [], "board": None,
+               "setting": goto_cli.matching_settings(q, held=[
+                   {"file": f["file"], "key": f["key"], "title": f["title"], "help": f["help"], "place": f["place"]}
+                   for f in fields()["fields"]]) if q else [],
+               "word": goto_cli.matching_words(goto_cli.words(policy), q) if q else [],
+               "as_of": keeper.clock().isoformat(), "reading": False}
+        if q and not out["issue"] and len(q) >= goto_cli.MIN_BOARD and team.reader is not None:
+            try:                                    # a title the ledger lacks: the board's search, as this person
+                out["issue"], out["board"] = goto_cli.board_issues(team.reader(call.session.token), q), "searched"
+            except (HttpError, TransportError, NotConnected, ValueError):
+                out["board"] = ("Mandately could not search your board just now, so only the issues the ledger "
+                                "holds are found.")
+        return out
+
+    def api_words(call: page.Call) -> dict:
+        """GET /api/words: the words on the ledger in the last two weeks, the page's and the board's, those that
+        wait for the watch's next pass first, each person by name where people.yml or the board gives one, and
+        the control issue."""
+        if team is None:
+            return {"control": None, "words": []}
+        policy = team.rules()
+        with pg.opened() as led:
+            # The recorded words from the page's snapshot, moved on by the feed when the keeper's lock is free,
+            # else as the last screen read left it, read through this call's own connection: never wait for the
+            # lock, which a screen's read holds while it computes, as every page asks again for its header and its
+            # screen right after a pass (STK-4288, STK-4782). A word waiting for the pass is the ledger's, shown at
+            # once.
+            snap = keeper.moved_on(led)[0]
+            said = core_words.trail(led, datetime.datetime.now(datetime.timezone.utc), history=snap.over(led))
+            return {"control": control_issue(admin.folder, led),
+                    "words": core_names.said(said, core_names.names(policy, led, team.names()))}
+
+    def api_watch(call: page.Call) -> dict:
+        """GET /api/watch: the bar's status, rules on or watch only and the watch's last pass (cli/overview.py)."""
+        if team is None:
+            raise Refused("The watch's last pass is on your stack's page.", HTTPStatus.NOT_FOUND)
+        with pg.opened() as led:
+            return overview_cli.bar(pg, led, control_issue(admin.folder, led), team.rules())
+
+    def api_make_control(call: page.Call, body: dict) -> dict:
+        """POST /api/control/make: Make the control issue, for a person who may release. The tagged issue on the
+        board is found first, so a second press files nothing; else one is filed (core.control `ensure`) and its
+        key kept on the ledger. Holds the watch's lock; needs the board's writes on."""
+        if team is None:
+            raise Refused("The control issue is made from your stack's page.", HTTPStatus.FORBIDDEN)
+        policy = team.rules()
+        if not core_names.may_make_control(policy, call.session.email.strip().lower()):
+            raise Refused(MAY_MAKE_CONTROL, HTTPStatus.FORBIDDEN)
+        conn, _, lock = board() if board else (None, None, threading.Lock())
+        if conn is None:
+            raise Refused("The watch has not reached your board yet, so nothing was made. Try again after its next "
+                          "pass.", HTTPStatus.SERVICE_UNAVAILABLE)
+        with lock, pg.opened() as led:
+            try:
+                key, did, others = core_control.ensure(conn, led, control_issue(admin.folder, led))
+            except WritesOff as e:
+                raise Refused(f"Your rules are not on yet, so Mandately posts nothing to your board. {e}. Nothing "
+                              "was made.", HTTPStatus.CONFLICT) from e
+            except adapters_base.NotAllowed as e:
+                raise Refused("Multica refused this login a new issue. Nothing was made.",
+                              HTTPStatus.CONFLICT) from e
+            except (ValueError, HttpError, TransportError) as e:
+                raise Refused(f"Your board did not take it: {str(e).rstrip('.')}.", HTTPStatus.BAD_GATEWAY) from e
+        if key is None:
+            raise Refused("Your board cannot file an issue from here. Name one as the board's control in "
+                          "connections.yml, by pull request.", HTTPStatus.CONFLICT)
+        return {"control": key, "did": did, "others": others}
+
+    def api_counts(call: page.Call) -> dict:
+        """GET /api/counts: the number beside each item of the menu, every one at once, so each shows before its
+        screen is opened: the rules' own (`counts`, each screen's `Screen.counts`), then each
+        screen's own small read (`Screen.counted`), all on one read of the ledger (`page.Page.counting`), never a
+        stored screen (STK-4782). A screen whose read is refused here (one that reads the ledger, on mand admin
+        with no stack) counts nothing; one that failed is named in `failed`.
+        {"counts": {view: n or None}, "failed": {screen: why}}."""
+        mark = rules_mark(admin.folder)
+        if RULES_COUNTS.get("mark") != mark:            # the rules alone: read again only when a file moved
+            RULES_COUNTS.update(mark=mark, counts=counts(admin.folder))
+        out = dict(RULES_COUNTS["counts"])
+        failed, call = {}, call
+        with pg.counting() as led:
+            for s in page.found():
+                if s.counted is None:
+                    continue
+                try:
+                    out.update(s.counted(call, led))
+                except Refused:
+                    continue
+                except Exception as e:      # noqa: BLE001 - one screen's count never hides the others'
+                    failed[s.name] = str(e) or type(e).__name__
+        return {"counts": out, "failed": failed}
+
+    # Every call the page answers, by method and path: the page's own and each screen's (`GETS`, `POSTS`), a GET a
+    # function of the call (`page.Call`) and a POST of the call and its body; a `<name>` part of a path is in its query.
+    def where(c: page.Call) -> dict:
+        q = c.query
+        return admin.where_all(q.get("file", ""), q["keys"]) if "keys" in q else admin.where(q.get("file", ""),
+                                                                                             q.get("key", ""))
+    routes = {"GET": {**GETS, "/api/state": lambda c: admin.state(), "/api/words": api_words, "/api/watch": api_watch,
+                      "/api/file": lambda c: admin.file(c.query.get("path", "")), "/api/where": where,
+                      "/api/version": lambda c: admin.version(c.query.get("path", ""), c.query.get("sha", "")),
+                      "/api/forming": api_forming, "/api/goto": api_goto, "/api/counts": api_counts},
+              "POST": {**POSTS, "/api/check": lambda c, b: admin.check(b), "/api/save": lambda c, b: admin.save(b),
+                       "/api/edit": lambda c, b: admin.edit(b), "/api/setting": lambda c, b: admin.setting(b),
+                       "/api/word": api_word, "/api/propose": api_propose, "/api/forming": api_decide,
+                       "/api/control/make": api_make_control, "/api/pull-request": api_pull_request,
+                       "/api/jobs/<job>/run": api_run_job, "/api/jobs/<job>/stop": api_stop_job}}
+    patterned = {m: [(page.path_pattern(p), f) for p, f in calls.items() if "<" in p] for m, calls in routes.items()}
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "mand-admin"
         sys_version = ""
@@ -2135,7 +2439,12 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
 
         def _send(self, status: HTTPStatus, body: bytes, ctype: str, cache: bool | str = False,
                   extra: dict | None = None) -> None:
-            """`cache`: False, no-store; True, no-cache (kept but asked again); or the Cache-Control value itself."""
+            """`cache`: False, no-store; True, no-cache (kept but asked again); or the Cache-Control value itself. An
+            answer of data (`JSON`) from GZIP_FROM bytes on goes gzipped to a browser that takes gzip (STK-5468)."""
+            if ctype.startswith(JSON) and len(body) >= GZIP_FROM:
+                extra = {**(extra or {}), "Vary": "Accept-Encoding"}
+                if takes_gzip(self.headers.get("Accept-Encoding", "")):
+                    body, extra["Content-Encoding"] = gzip.compress(body, GZIP_LEVEL), "gzip"
             self.send_response(status)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
@@ -2153,7 +2462,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             self.wfile.write(body)
 
         def _json(self, status: HTTPStatus, data: dict, extra: dict | None = None) -> None:
-            self._send(status, json.dumps(data).encode(), "application/json; charset=utf-8", extra=extra)
+            self._send(status, json.dumps(data).encode(), f"{JSON}; charset=utf-8", extra=extra)
 
         def _allowed(self) -> bool:
             host = self.headers.get("Host", "").lower()
@@ -2200,7 +2509,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
 
         def _whoami(self, person: signin.Person | None, session=None) -> dict:
             out = {"mode": "team", "workspace": team.workspace, "links": team.links, "not_built": NOT_BUILT,
-                   "rules_docs": rules_docs(),
+                   "rules_docs": rules_docs(), "rule_words": rule_words(),
                    "issue_link": issue_link(team), "tokens_link": tokens_link(team),
                    "multica": signin.host_of(team.server) if team.server else None, "signed_in": person is not None,
                    "record": {"signer": signing[1] if signing else None}, "keeps": team.keeps(),
@@ -2209,8 +2518,10 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
                 # who may give each right, and each word's right (cli/goto.py `words`): a word a person may not say is
                 # drawn switched off, naming who may (shell.js `mayNot`); and their own theme (core.prefs), which the
                 # page applies on load in any browser they sign in from
+                # `version`: the ledger's moves the page's first reads come after, which its push starts from, so a
+                # move before the stream opens is named on its first line (cli/events.py `stream`, STK-5472)
                 out.update(person={**person.json(), "called": signin.called(team.rules(), person)},
-                           token=session.csrf, theme=self._theme(session),
+                           token=session.csrf, theme=self._theme(session), version=keeper.since(None)[0],
                            rights=core_names.holders(team.rules(), team.names()),
                            words={w["word"]: {"right": w["right"], "rule": w["rule"]}
                                   for w in goto_cli.words(team.rules())})
@@ -2234,7 +2545,8 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
                 return self._stack_session()
             if team is None:
                 return self._json(HTTPStatus.OK, {"mode": "local", "not_built": NOT_BUILT, "issue_link": None,
-                                                  "rules_docs": rules_docs(), "paths": page.paths()})
+                                                  "rules_docs": rules_docs(), "rule_words": rule_words(),
+                                                  "paths": page.paths()})
             found = team.session(self._sid())
             if found is None:
                 return self._json(HTTPStatus.UNAUTHORIZED, self._whoami(None))
@@ -2250,7 +2562,8 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             status, data = stack.session()
             if data is None:
                 return self._json(HTTPStatus.OK, {"mode": "local", "not_built": NOT_BUILT, "issue_link": None,
-                                                  "rules_docs": rules_docs(), "laptop": stack.down(),
+                                                  "rules_docs": rules_docs(), "rule_words": rule_words(),
+                                                  "laptop": stack.down(),
                                                   "paths": page.paths()})
             self._json(status, self._laptop(data))
 
@@ -2310,20 +2623,11 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
 
         def _get(self, url) -> None:
             if url.path == EVENTS:
-                return self._stream_from_stack() if self._to_stack(url.path) else self._events()
+                return self._stream_from_stack() if self._to_stack(url.path) else \
+                    self._events(parse_qs(url.query).get("since", [None])[0])
             if self._to_stack(url.path):
                 return self._forward("GET", None)
-            q = {k: v[0] for k, v in parse_qs(url.query).items()}
-            routes = {"/api/state": lambda: admin.state(),
-                      "/api/file": lambda: admin.file(q.get("path", "")),
-                      "/api/version": lambda: admin.version(q.get("path", ""), q.get("sha", "")),
-                      "/api/words": self._words, "/api/forming": self._forming, "/api/watch": self._watch,
-                      "/api/goto": lambda: self._goto(q.get("q", "")),
-                      "/api/where": lambda: (admin.where_all(q.get("file", ""), q["keys"]) if "keys" in q
-                                             else admin.where(q.get("file", ""), q.get("key", ""))),
-                      "/api/counts": self._counts}
-            screen = GETS.get(url.path)
-            self._answer(routes.get(url.path) or (screen and (lambda: screen(self._call(q)))))
+            self._answer(self._route("GET", url.path, {k: v[0] for k, v in parse_qs(url.query).items()}))
 
         def do_POST(self):  # noqa: N802
             if not self._allowed() or not self._same_origin():
@@ -2365,86 +2669,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
                 return
             if url.path == "/api/record":
                 return self._record()
-            run_job = RUN_JOB.fullmatch(url.path)
-            if run_job is not None:
-                return self._answer(lambda: self._run_job(unquote(run_job["job"])))
-            stop_job = STOP_JOB.fullmatch(url.path)
-            if stop_job is not None:
-                return self._answer(lambda: self._stop_job(unquote(stop_job["job"])))
-            call = {"/api/check": admin.check, "/api/save": admin.save, "/api/edit": admin.edit,
-                    "/api/word": self._say,
-                    "/api/propose": self._propose, "/api/forming": self._decide,
-                    "/api/control/make": self._make_control, "/api/pull-request": self._pull_request,
-                    "/api/setting": admin.setting}.get(url.path)
-            screen = POSTS.get(url.path)
-            if call is None and screen is not None:
-                call = lambda body: screen(self._call({}), body)    # noqa: E731
-            self._answer(call and (lambda: call(body)))
-
-        def _say(self, body: dict) -> dict:
-            """POST /api/word {issue, text}: the signed-in person's word, kept on the ledger as them for the watch's next
-            pass, after the same check of their right a board word gets (core.words), at the clock the page reads at
-            (`keeper.clock`: the real one, or the one a test sets, so a pass at that clock takes the word)."""
-            if team is None:
-                raise Refused("A word is given on your stack's page, where you sign in with Multica. Here, mand "
-                              "admin shows your rules only.", HTTPStatus.FORBIDDEN)
-            ref, text = body.get("issue"), body.get("text")
-            if not isinstance(ref, str) or not isinstance(text, str):
-                raise Refused("Send the issue and the word.")
-            actor = self.session.email.strip().lower()     # as the board names a member (adapters.multica)
-            with pg.opened() as led:
-                try:
-                    said, ref = core_words.check(team.rules(), actor, ref, text, led, control_issue(admin.folder, led))
-                except core_words.NoRight as e:
-                    raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
-                except core_words.Refused as e:
-                    raise Refused(str(e)) from e
-                s = core_words.say(led, actor, self.session.name, ref, text, keeper.clock())
-            core_push.nudge(pg.state)                   # the watch starts a pass for it within seconds
-            return {"id": f"{core_words.EVENT}{s.id}", "word": said, "issue": s.ref, "at": s.at.isoformat()}
-
-        def _run_job(self, job: str) -> dict:
-            """POST /api/jobs/<name>/run: the signed-in person's Run now on one job of schedule.yml as merged, kept on
-            the ledger as them for the scheduler's next beat (core.queue `ask`), at the clock the page reads at; a
-            refusal in its words, the right's naming who holds it, keeps nothing."""
-            if team is None:
-                raise Refused("A job runs now from your stack's page, where you sign in with Multica. Here, mand admin "
-                              "shows your rules only.", HTTPStatus.FORBIDDEN)
-            try:
-                jobs = core_schedule.load(admin.folder)
-            except core_policy.PolicyError as e:
-                raise Refused(f"Your rules have a mistake in {e}. Fix it by pull request, then ask again.") from e
-            with pg.opened() as led:
-                try:
-                    a = core_queue.ask(team.rules(), led, jobs, job, self.session.email.strip().lower(),
-                                       self.session.name, keeper.clock())
-                except core_queue.NoRight as e:
-                    raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
-                except core_queue.NotNow as e:
-                    raise Refused(str(e), HTTPStatus.CONFLICT) from e
-            return {"job": a.job, "by": a.by, "name": a.name, "at": a.at.isoformat()}
-
-        def _stop_job(self, job: str) -> dict:
-            """POST /api/jobs/<name>/stop: the signed-in person's Stop this run on one job of schedule.yml as merged,
-            kept on the ledger as them for the scheduler holding its run (core.queue `stop_run`), or a run left
-            half-done closed as stopped at once (`closed`), at the clock the page reads at; a refusal in its words, the
-            right's naming who holds it, keeps nothing. Never the board's `stop` lever."""
-            if team is None:
-                raise Refused("A job's run is stopped from your stack's page, where you sign in with Multica. Here, "
-                              "mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
-            try:
-                jobs = core_schedule.load(admin.folder)
-            except core_policy.PolicyError as e:
-                raise Refused(f"Your rules have a mistake in {e}. Fix it by pull request, then ask again.") from e
-            with pg.opened() as led:
-                try:
-                    a, closed = core_queue.stop_run(team.rules(), led, jobs, job, self.session.email.strip().lower(),
-                                                    self.session.name, keeper.clock())
-                except core_queue.NoRight as e:
-                    raise Refused(str(e), HTTPStatus.FORBIDDEN) from e
-                except core_queue.NotNow as e:
-                    raise Refused(str(e), HTTPStatus.CONFLICT) from e
-            return {"job": a.job, "by": a.by, "name": a.name, "at": a.at.isoformat(), "closed": closed}
+            self._answer(self._route("POST", url.path, {}, body))
 
         def _record(self) -> None:
             """POST /api/record: the signed record as one zip, for the owner only (`record`)."""
@@ -2466,257 +2691,11 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             self._send(HTTPStatus.OK, data, "application/zip",
                        extra={"Content-Disposition": f'attachment; filename="{name}"'})
 
-        def _forming(self) -> dict:
-            """GET /api/forming: the rule changes the answers are forming, each with its count toward the bar, its state
-            and, once opened, its pull request (core.proposals `forming`)."""
-            if team is None:
-                return {"forming": [], "repo": None}
-            policy = team.rules()
-            key, compute = forming_of(policy)
-            with pg.opened() as led:
-                out, at = keeper.screen(led, key, policy.version, compute, said=lambda v, led_, since: {**v, "forming": [
-                    {**f, "url": pull_url(f["pull_request"])}
-                    for f in core_proposals.said_on(v["forming"], led_, since)]})
-            return {"repo": out["repo"], "as_of": at, "reading": keeper.reading(key), "forming": [{
-                **f, "can_propose": f["state"] in ("ready", "deferred") and f["why"] is None and not self.person.read_only,
-                "can_decide": not self.person.read_only} for f in out["forming"]]}
-
-        def _decide(self, body: dict) -> dict:
-            """POST /api/forming {rule, word, say}: the signed-in person's Not now (`not_now`), Never propose this
-            (`never`) or Undo (`undo`) on one pattern, kept on the ledger as them; the watch's pass reads it
-            (core.proposals `decide`). `word` is "" for a widening on evidence."""
-            if team is None:
-                raise Refused("Not now and never propose this are said on your stack's page, where you sign in with "
-                              "Multica. Here, mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
-            if self.person.read_only:
-                raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
-                              f"the owner adds {self.person.id} there.", HTTPStatus.FORBIDDEN)
-            rule, word, say = body.get("rule"), body.get("word") or "", body.get("say")
-            if not isinstance(rule, str) or not isinstance(word, str) or say not in core_proposals.SAYS:
-                raise Refused("Send the rule, its word and what you say: not_now, never or undo.")
-            _, _, lock = git() if git else (None, None, threading.Lock())
-            with lock, pg.opened() as led:
-                try:
-                    mark = core_proposals.decide(team.rules(), led, rule, word, say,
-                                                 self.session.email.strip().lower(), self.person.name,
-                                                 datetime.datetime.now(datetime.timezone.utc))
-                except ValueError as e:
-                    raise Refused(str(e), HTTPStatus.CONFLICT) from e
-            return {"rule": mark.rule, "word": mark.word, "state": mark.state, "by": mark.by, "at": mark.at.isoformat()}
-
-        def _propose(self, body: dict) -> dict:
-            """POST /api/propose {rule}: open the pull request the watch would open for the rule, now (core.proposals
-            `propose_one`). The person only approves it, on the board and on GitHub."""
-            if team is None:
-                raise Refused("A rule change is proposed on your stack's page, where you sign in with Multica. Here, "
-                              "mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
-            if self.person.read_only:
-                raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
-                              f"the owner adds {self.person.id} there.", HTTPStatus.FORBIDDEN)
-            rule = body.get("rule")
-            if not isinstance(rule, str):
-                raise Refused("Send the rule.")
-            forge, repo, lock = git() if git else (None, None, threading.Lock())
-            with lock, pg.opened() as led:
-                try:
-                    done = core_proposals.propose_one(team.rules(), led, forge, repo, rule,
-                                                      datetime.datetime.now(datetime.timezone.utc), self.person.name)
-                except ValueError as e:
-                    raise Refused(str(e), HTTPStatus.CONFLICT) from e
-            return {"rule": done.rule, "title": done.title, "pull_request": done.ref,
-                    "url": done.url or pull_url(done.ref), "held": done.held}
-
-        def _pull_request(self, body: dict) -> dict:
-            """POST /api/pull-request {files, title, notes}: the change opened as one pull request on the rules'
-            repository, through the watch's git connection (STK-2976). Checked first as a save is (`Admin.proposed`);
-            nothing is written to disk, and the owner's go merges it."""
-            if team is None:
-                raise Refused("A pull request opens from your stack's page, where you sign in with Multica. Here, Save "
-                              "writes the files to .mandately/; commit them and open a pull request.",
-                              HTTPStatus.FORBIDDEN)
-            if self.person.read_only:
-                raise Refused(f"You hold no right in people.yml, so this page is read-only for you. To change that, "
-                              f"the owner adds {self.person.id} there.", HTTPStatus.FORBIDDEN)
-            entries = body.get("files") if isinstance(body.get("files"), list) else []
-            skilled = [e for e in entries if isinstance(e, dict) and e.get("skill")]
-            if skilled:                         # a skill's setting (STK-4071): its SKILL.md, as a change of the skill
-                if len(entries) != 1:
-                    raise Refused("A skill's change opens alone: one skill's files, never beside rules files.")
-                e = skilled[0]
-                body = {**body, "skill": e["skill"], "create": bool(e.get("new")),
-                        "files": [{"path": e.get("path"), "hash": e.get("hash"), "text": e.get("text")}]}
-            if body.get("skill") is not None:
-                return self._skill_pull_request(body)
-            changes, files = admin.proposed(body)
-            forge, repo, lock, many, one = self._forge(changes)
-            paths = [f"{local.DIR}/{p}" for p in changes]
-            held = bool(team.rules().sensitive(paths))
-            title, text = pr_text(body.get("title"), body.get("notes"), paths, self.session.name or self.person.id,
-                                  held, body.get("from"))
-            branch = branch_for(changes)
-            pr = self._open(repo, lock, many, one, dict(zip(paths, changes.values())), title, text, branch)
-            ref = pr.get("ref")
-            return {"pull_request": ref, "url": pr.get("url") or pull_url(ref), "branch": pr.get("branch") or branch,
-                    "title": title, "held": held, "files": files}
-
-        def _forge(self, changes: dict[str, str | None]):
-            """(the watch's git connection, the rules' repository, the lock around its pass, its many-file and its
-            one-file open) for a draft of `changes`; Refused, with nothing opened, when it cannot open one."""
-            forge, repo, lock = git() if git else (None, None, threading.Lock())
-            many = forge.propose_files if offers(forge, "propose_files") else None
-            one = forge.propose if offers(forge, "propose") else None
-            why = core_proposals._cannot(forge, repo)
-            if why is None and not callable(many) and (len(changes) > 1 or None in changes.values()):
-                why = "the git connection opens a pull request of one changed file only"
-            if why is not None:
-                raise Refused(f"Nothing was opened: {why}. Your draft stays on this page.", HTTPStatus.CONFLICT)
-            return forge, repo, lock, many, one
-
-        @staticmethod
-        def _open(repo, lock, many, one, files: dict[str, str | None], title: str, text: str, branch: str) -> dict:
-            """Open one pull request of `files` ({repository path: text}) on `branch`, under the watch's lock."""
-            with lock:
-                try:
-                    if callable(many):
-                        return many(repo, files, title, text, branch)
-                    path, after = next(iter(files.items()))
-                    return one(repo, path, after, title=title, body=text, branch=branch)
-                except WritesOff as e:
-                    raise Refused("Nothing was opened: the git connection's writes are off. Your draft stays on "
-                                  "this page.", HTTPStatus.CONFLICT) from e
-                except ValueError as e:
-                    raise Refused(f"Nothing was opened: {e}.", HTTPStatus.CONFLICT) from e
-                except Exception as e:  # noqa: BLE001 - the forge's own words, for the person who asked
-                    raise Refused(f"The git connection refused it: {e}. Nothing new was opened; try again.",
-                                  HTTPStatus.BAD_GATEWAY) from e
-
-        def _skill_pull_request(self, body: dict) -> dict:
-            """POST /api/pull-request {skill, files: [{path, hash, text}], title, notes}: a change to the text of the
-            team's skill opened as one pull request of its files in its own folder (in skills/ or .claude/skills/),
-            checked first as `mand skills` reads it (`Admin.skill_proposed`). It opens on its own branch, never in the
-            Library's shared draft: a skill is no rules file, and the shared draft's check is the rules' loaders. The
-            default pack's go paths hold `skills/*` and `.claude/skills/*`, so the owner's go merges a change in
-            either."""
-            name, changes, files, holders = admin.skill_proposed(body)
-            _, repo, lock, many, one = self._forge(changes)
-            paths = list(changes)
-            held = bool(team.rules().sensitive(paths))
-            title, text = skill_pr_text(name, body.get("title"), body.get("notes"), paths,
-                                        self.session.name or self.person.id, held, holders)
-            branch = branch_for(changes, f"skill-{name}")
-            pr = self._open(repo, lock, many, one, changes, title, text, branch)
-            ref = pr.get("ref")
-            return {"pull_request": ref, "url": pr.get("url") or pull_url(ref), "branch": pr.get("branch") or branch,
-                    "title": title, "held": held, "files": files, "skill": name, "holders": holders}
-
-        def _goto(self, q: str) -> dict:
-            """GET /api/goto?q=: what Go to finds for `q` (cli/goto.py): the ledger's issues from their stored read (core.reads),
-            the board's own search as this person only for a text the ledger holds no issue for, the settings by
-            their schemas' titles and keys, each a screen holds with its place there (`page.Screen.fields`), and
-            the words with what each does. Screens and files are the page's."""
-            if team is None:
-                raise Refused("Go to reads your ledger, on your stack's page, where you sign in with Multica.",
-                              HTTPStatus.NOT_FOUND)
-            q = goto_cli.clean(q)
-            policy = team.rules()
-            with pg.opened() as led:
-                kept, at = keeper.screen(led, goto_cli.KEY, policy.version, goto_cli.data)
-            out = {"q": q, "issue": goto_cli.issues(kept["issues"], q) if q else [], "board": None,
-                   "setting": goto_cli.matching_settings(q, held=[
-                       {"file": f["file"], "key": f["key"], "title": f["title"], "help": f["help"], "place": f["place"]}
-                       for f in fields()["fields"]]) if q else [],
-                   "word": goto_cli.matching_words(goto_cli.words(policy), q) if q else [], "as_of": at,
-                   "reading": keeper.reading(goto_cli.KEY)}
-            if q and not out["issue"] and len(q) >= goto_cli.MIN_BOARD and team.reader is not None:
-                try:                                    # a title the ledger lacks: the board's search, as this person
-                    out["issue"], out["board"] = goto_cli.board_issues(team.reader(self.session.token), q), "searched"
-                except (HttpError, TransportError, NotConnected, ValueError):
-                    out["board"] = ("Mandately could not search your board just now, so only the issues the ledger "
-                                    "holds are found.")
-            return out
-
-        def _words(self) -> dict:
-            """GET /api/words: the words on the ledger in the last two weeks, the page's and the board's, those that
-            wait for the watch's next pass first, each person by name where people.yml or the board gives one, and
-            the control issue."""
-            if team is None:
-                return {"control": None, "words": []}
-            policy = team.rules()
-            with pg.opened() as led:
-                # The recorded words from the page's snapshot, moved on by the feed when the keeper's lock is free,
-                # else as the last screen read left it, read through this call's own connection: never wait for the
-                # lock, which a screen's read holds while it computes, as every page asks again for its header and its
-                # screen right after a pass (STK-4288, STK-4782). A word waiting for the pass is the ledger's, shown at
-                # once.
-                snap = keeper.moved_on(led)[0]
-                said = core_words.trail(led, datetime.datetime.now(datetime.timezone.utc), history=snap.over(led))
-                return {"control": control_issue(admin.folder, led),
-                        "words": core_names.said(said, core_names.names(policy, led, team.names()))}
-
-        def _watch(self) -> dict:
-            """GET /api/watch: the bar's status, rules on or watch only and the watch's last pass (cli/overview.py)."""
-            if team is None:
-                raise Refused("The watch's last pass is on your stack's page.", HTTPStatus.NOT_FOUND)
-            with pg.opened() as led:
-                return overview_cli.bar(pg, led, control_issue(admin.folder, led), team.rules())
-
-        def _make_control(self, body: dict) -> dict:
-            """POST /api/control/make: Make the control issue, for a person who may release. The tagged issue on the
-            board is found first, so a second press files nothing; else one is filed (core.control `ensure`) and its
-            key kept on the ledger. Holds the watch's lock; needs the board's writes on."""
-            if team is None:
-                raise Refused("The control issue is made from your stack's page.", HTTPStatus.FORBIDDEN)
-            policy = team.rules()
-            if not core_names.may_make_control(policy, self.session.email.strip().lower()):
-                raise Refused(MAY_MAKE_CONTROL, HTTPStatus.FORBIDDEN)
-            conn, _, lock = board() if board else (None, None, threading.Lock())
-            if conn is None:
-                raise Refused("The watch has not reached your board yet, so nothing was made. Try again after its next "
-                              "pass.", HTTPStatus.SERVICE_UNAVAILABLE)
-            with lock, pg.opened() as led:
-                try:
-                    key, did, others = core_control.ensure(conn, led, control_issue(admin.folder, led))
-                except WritesOff as e:
-                    raise Refused(f"Your rules are not on yet, so Mandately posts nothing to your board. {e}. Nothing "
-                                  "was made.", HTTPStatus.CONFLICT) from e
-                except adapters_base.NotAllowed as e:
-                    raise Refused("Multica refused this login a new issue. Nothing was made.",
-                                  HTTPStatus.CONFLICT) from e
-                except (ValueError, HttpError, TransportError) as e:
-                    raise Refused(f"Your board did not take it: {str(e).rstrip('.')}.", HTTPStatus.BAD_GATEWAY) from e
-            if key is None:
-                raise Refused("Your board cannot file an issue from here. Name one as the board's control in "
-                              "connections.yml, by pull request.", HTTPStatus.CONFLICT)
-            return {"control": key, "did": did, "others": others}
-
         # --- the menu's counts and the page's push (the UI kit's plan, STK-4284, step 1) ---------------------------------------------
-        def _counts(self) -> dict:
-            """GET /api/counts: the number beside each item of the menu, every one at once, so each shows before its
-            screen is opened: the rules' own (`counts`, each screen's `Screen.counts`), then each
-            screen's own small read (`Screen.counted`), all on one read of the ledger (`page.Page.counting`), never a
-            stored screen (STK-4782). A screen whose read is refused here (one that reads the ledger, on mand admin
-            with no stack) counts nothing; one that failed is named in `failed`.
-            {"counts": {view: n or None}, "failed": {screen: why}}."""
-            mark = rules_mark(admin.folder)
-            if RULES_COUNTS.get("mark") != mark:            # the rules alone: read again only when a file moved
-                RULES_COUNTS.update(mark=mark, counts=counts(admin.folder))
-            out = dict(RULES_COUNTS["counts"])
-            failed, call = {}, self._call({})
-            with pg.counting() as led:
-                for s in page.found():
-                    if s.counted is None:
-                        continue
-                    try:
-                        out.update(s.counted(call, led))
-                    except Refused:
-                        continue
-                    except Exception as e:      # noqa: BLE001 - one screen's count never hides the others'
-                        failed[s.name] = str(e) or type(e).__name__
-            return {"counts": out, "failed": failed}
 
-        def _events(self) -> None:
-            """GET /api/events: the page's push (cli/events.py), on the stack's page; with no stack, nothing streams
-            (204)."""
+        def _events(self, since: str | None = None) -> None:
+            """GET /api/events: the page's push (cli/events.py), from `since` (the version a page that comes back last
+            heard), on the stack's page; with no stack, nothing streams (204)."""
             if team is None:
                 return self._send(HTTPStatus.NO_CONTENT, b"", "text/plain; charset=utf-8")
             sid = self._sid()
@@ -2730,8 +2709,8 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
                 mine = shared.setdefault(self.person.id if self.person else "", events_cli.Shared(hub))
             self._stream_head()
             try:
-                events_cli.stream(self._write_line, hub, route_of, lambda: mine(lambda: self._counts()["counts"]),
-                                  signed_out, gone=lambda: events_cli.reader_gone(self.connection))
+                events_cli.stream(self._write_line, hub, pushed(), lambda: mine(lambda: api_counts(self._call({}))["counts"]),
+                                  signed_out, since, gone=lambda: events_cli.reader_gone(self.connection))
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return                          # the page went away
 
@@ -2760,6 +2739,16 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
         def _call(self, query: dict) -> page.Call:
             """One call to a screen, as its module reads it (`page.Call`)."""
             return page.Call(pg, self.session, self.person, query, self._sid())
+
+        def _route(self, method: str, path: str, query: dict, *body) -> Callable[[], dict] | None:
+            """The call `routes` declares at `path`, given this call (`_call`) and its body; None where none."""
+            found = routes[method].get(path)
+            for pattern, f in patterned[method] if found is None else ():
+                m = pattern.fullmatch(path)
+                if m:
+                    found, query = f, {**query, **{k: unquote(v) for k, v in m.groupdict().items()}}
+                    break
+            return found and (lambda: found(self._call(query), *body))
 
         def _answer(self, call) -> None:
             if call is None:

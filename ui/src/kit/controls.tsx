@@ -31,8 +31,11 @@ export const buttonLook = (tone: ButtonTone = "quiet") => cn(BUTTON.base, BUTTON
 /** A button that reads as a link in its sentence (`.linklike`: a section's name, Edit in a sentence), with what the
  *  place adds (its size, its weight). */
 export const linkLook = (more?: string) => cn("linklike cursor-pointer border-0 bg-transparent p-0 text-accent underline", more);
+/** The menu's line (shell/Menu.tsx), and a section link in the menu's look (kit/section.tsx `SectionLinks`). */
+export const MENU_LINE = "item group relative box-border flex min-h-menu-line w-full items-center gap-gap rounded-control px-control-x py-0 "
+  + "text-left font-text text-small text-text no-underline pointer-coarse:min-h-tap hovered:bg-card hovered:text-text";
 
-export type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & Demo & {
+type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & Demo & {
   tone?: ButtonTone;
   /** a press on its way: the button stays, says it is busy and takes no second press */
   busy?: boolean;
@@ -88,7 +91,7 @@ export function NumberInput({ unit, className, ...rest }: React.InputHTMLAttribu
 
 // A native select, so a phone shows its own picker and tests keep `select_option` (decision 2). Read-only: shown at full
 // contrast and focusable, its value unchangeable (a native select has no `readonly`).
-export type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & FieldExtra & {
+type SelectProps = React.SelectHTMLAttributes<HTMLSelectElement> & FieldExtra & {
   options: readonly (readonly [string, string])[];
   readOnly?: boolean;
 };
@@ -171,7 +174,7 @@ export function Switch({ on, label, onChange, disabled, readOnly, className, ...
 
 /** One option of a Segmented: its value and words, and what it is in a sentence as its title (a playbook's `when`:
  *  issue.js `opts`), or the same as an object, which may also be switched off on its own (`disabled`). */
-export type SegOption<T extends string> = readonly [T, string] | readonly [T, string, string | null | undefined]
+type SegOption<T extends string> = readonly [T, string] | readonly [T, string, string | null | undefined]
   | { value: T; label: string; title?: string | null; disabled?: boolean };
 
 /** One choice of a few, side by side: today's `seg`, a radiogroup of buttons with role radio and `aria-checked`
@@ -185,6 +188,16 @@ export function arrowTo(e: React.KeyboardEvent, i: number, n: number, go: (j: nu
   e.preventDefault();
   for (let j = (i + by + n) % n; j !== i; j = (j + by + n) % n) if (may(j)) return go(j);
 }
+
+/** Whether a key pressed belongs to what has the keyboard (a field, a question, a dialog), not to the page's keys. */
+export const typing = (t: EventTarget | null) => t instanceof Element
+  && !!t.closest("input, textarea, select, [contenteditable=true], [role=dialog], .confirm");
+
+/** A key that does it, on its button (`1`, Enter, Esc): in the button's own colour, hidden on a phone, where there are
+ *  no keys, and from a screen reader, which reads the button's name alone. */
+export const Key = ({ children }: { children: React.ReactNode }) => (
+  <kbd aria-hidden="true" className="rounded-control border border-solid border-current/40 px-inline font-code text-label font-normal max-wide:hidden">{children}</kbd>
+);
 
 export function Segmented<T extends string>({ options, value, onPick, label, disabled, readOnly, className, demo, opens }: {
   options: readonly SegOption<T>[]; value: T | null | undefined; onPick?: (v: T) => void; label: string;

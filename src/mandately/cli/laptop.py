@@ -28,7 +28,8 @@ from mandately.cli.signin import COOKIE     # the stack's session cookie
 
 DEFAULT = "http://localhost:8780"   # the stack's page through the SSH tunnel `mand up` prints (deploy/README.md)
 # The calls the laptop answers itself: the rules files in the checkout, and the Library's check and save of them.
-LOCAL = frozenset({"/api/state", "/api/file", "/api/version", "/api/check", "/api/save", "/api/edit"})
+LOCAL = frozenset({"/api/state", "/api/file", "/api/version", "/api/check", "/api/save", "/api/edit", "/api/file-head",
+                   "/api/file-form", "/api/file-text", "/api/file-pack", "/api/file-versions"})
 TIMEOUT = 30                        # seconds a call to the stack waits for its answer
 ASKED = 5                           # seconds the page's load waits for the stack to say who is signed in
 PASSED = ("content-type", "content-disposition")  # the stack's answer headers the page gets; never its cookie

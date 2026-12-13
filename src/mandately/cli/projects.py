@@ -112,8 +112,23 @@ def week(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
 
 
 def data(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None, actor: str) -> dict:
-    """Everything Projects shows (above), from the snapshot `ledger`, for `actor` (their id on the board). The agent
-    that mapped a matrix is named by its role (cli/common.py `agent_roles`)."""
+    """Everything Projects shows (above), from the snapshot `ledger`, for `actor` (their id on the board): everyone's
+    part once for every person on a snapshot (cli/page.py `team`), with what moves each project on and whether they may
+    change a list on top."""
+    found = page.team(ledger, ("projects", policy.version), now, lambda: _everyones(policy, ledger, now, register))
+    why = core_projects.no_right(policy, actor)
+    projects = [{**p, "move": _move(policy, ledger, actor, p["name"])} for p in found["projects"]]
+    return {**found, "projects": projects, "change": {"may": not why, "why": why}}
+
+
+def _move(policy: PolicySet, ledger: Ledger, actor: str, name: str) -> dict | None:
+    move = core_projects.mover(policy, ledger, actor, name)
+    return None if move is None else {**move, "holders": core_projects._people(policy, move["who"])[1]}
+
+
+def _everyones(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None) -> dict:
+    """What Projects shows everyone alike. The agent that mapped a matrix is named by its role (cli/common.py
+    `agent_roles`)."""
     found = core_projects.read(policy, ledger, now, register)
     s = phases.seen(ledger)
     roles = agent_roles(policy, register, ledger.rows(kind="request"))
@@ -121,19 +136,14 @@ def data(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
     for p in found:
         said = ledger.marks(f"{checks.STAGE_MARK}{p['name']}").get(f"{checks.STAGE_MARK}{p['name']}")
         p["block"] = {"stage": said, "stage_name": stage_name(said), "old": p["name"] in old, "rule": RULES["block"]}
-        move = core_projects.mover(policy, ledger, actor, p["name"])
-        if move is not None:
-            move["holders"] = core_projects._people(policy, move["who"])[1]
-        p["move"] = move
         p["burnup"] = core_projects.burnup(p, policy, ledger, now)
         p["matrices"] = [{**m, "by": roles.get(policy.person(str(m["by"]))) or m["by"]} if m["by"] else m
                          for m in core_projects.matrices(p["name"], policy, ledger, s)]
         p["week"] = this_week(policy, ledger, now, p, register)
-    why = core_projects.no_right(policy, actor)
     return {"read": True, "projects": found, "week": week(policy, ledger, now),
             "at_stage": core_projects.at_stage(found, policy),
             "evidence": core_metrics.stages(policy, ledger, now - core_projects.WINDOW, now),
-            "stages": core_projects.stages(policy), "change": {"may": not why, "why": why}, "rules": RULES}
+            "stages": core_projects.stages(policy), "rules": RULES}
 
 
 # Projects as stored, with each person by name where the board gives one (cli/common.py `renamed_in`): who may say a
@@ -147,10 +157,33 @@ renamed = functools.partial(renamed_in, keys=("by",), texts=("why",), lists=("ho
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
 # Now > Projects as the page keeps it for each person (core.reads), with the rules' version alone.
 KEPT = page.Kept(route="/api/projects", key="projects", people=True,
-                 compute=lambda pg, policy, snap, now, actor: data(policy, snap, now, pg.roles(), actor))
+                 compute=lambda pg, policy, snap, now, actor: data(policy, snap, now, pg.roles(), actor),
+                 reads=("*", "mark:initiative:", "mark:matrix:", "mark:project:", "mark:projects:", "mark:ui:word:",
+                        "mark:zoom:"))
 
 
-def api_projects(call) -> dict:
+# A project's sections, each its own read of the projects' one stored read (STK-5472): the list without each project's
+# matrices and changes (one project's matrices were 1,721 KB of 1,818 on the stack), a project's own page
+# (`/api/project?name=`, its fields at the top, so the page fills from the list's row at once) without its matrices, and
+# each section's part of it.
+SECTIONS = {"/api/project-progress": ("burnup", "findings", "items", "flagged", "matrices", "listed"),
+            "/api/project-changes": ("changes", "listed")}
+
+
+def _part(found: dict, route: str, name: str) -> dict:
+    """The part of Projects' read `route` serves: the list, or the project `name`'s page or one of its sections; for a
+    name no project has (a link from before the ledger read it), only why there is none (`missing`)."""
+    if route == "/api/projects":
+        return {**found, "projects": [{k: v for k, v in p.items() if k not in ("matrices", "changes")}
+                                      for p in found["projects"]]}
+    p = next((p for p in found["projects"] if p["name"] == name), None) or {
+        "missing": f"Mandately reads no project named {name or 'that'} on your board yet. Open Projects to choose one."}
+    return {**{k: v for k, v in found.items() if k not in ("projects", "week")}, "name": name,
+            "currency": (found.get("week") or {}).get("currency"),
+            **{k: v for k, v in p.items() if (k in SECTIONS[route] if route in SECTIONS else k != "matrices")}}
+
+
+def api_projects(call, route: str = "/api/projects") -> dict:
     """GET /api/projects: Now > Projects (`data`): each project the watch has read, with its stage and its moves between
     stages, its outcome items and where each stands, the checks' open findings and the asks on its list
     (core.projects), outcome items over time (`burnup`) and the matrix of each epic as a grid with its gaps
@@ -159,9 +192,12 @@ def api_projects(call) -> dict:
     (`evidence`, core.metrics `stages`); the pack's stages in order (`stages`, core.projects `stages`); whether the
     signed-in person may change a list or a zoom, with why not (`change`); for each project what moves it on, whether
     they may say it and who may (`move`, core.projects `mover`); and the rule each row names, with its file (`rules`).
-    `mand admin` on a laptop reads no ledger: it says so, and the page draws the stages from the rules alone."""
+    `mand admin` on a laptop reads no ledger: it says so, and the page draws the stages from the rules alone. A project
+    and its sections are their own routes (`SECTIONS`, `_part`)."""
     from mandately.core import policy as core_policy
     pg = call.page
+    if pg.team is None and route != "/api/projects":
+        raise page.Refused(page.on_stack("A project's page"), HTTPStatus.NOT_FOUND)
     if pg.team is None:
         try:
             here = core_projects.stages(core_policy.load(pg.folder))
@@ -175,7 +211,7 @@ def api_projects(call) -> dict:
         out, at = call.screen(led, mine, pol.version, said=lambda v, led_, _: {
             **v, "projects": core_projects.waiting_on(v["projects"], led_)})
         out = renamed(out, pg.known(pol, led))
-    return {**out, "as_of": at, "reading": pg.keeper.reading(mine[0])}
+    return {**_part(out, route, call.query.get("name", "")), "as_of": at, "reading": call.reading(mine[0])}
 
 
 def api_project(call, body: dict) -> dict:
@@ -185,10 +221,8 @@ def api_project(call, body: dict) -> dict:
     project on to its next stage, kept the same way and recorded on the next pass (STK-3055). The right is checked
     first, and a refusal names who holds it."""
     from mandately.core import words as core_words
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A project's outcome list, zoom and stage are changed on your stack's page, where you sign in "
-                           "with Multica. Here, mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("A project's outcome list, zoom and stage are changed on your stack's page, where you sign in "
+                    "with Multica. Here, mand admin shows your rules only.", HTTPStatus.FORBIDDEN)
     actor = call.actor
     with pg.opened() as led:
         try:
@@ -219,7 +253,10 @@ def counted(call, ledger) -> dict:
 
 # a project picked opens its own page (/projects/<name>), a screen's worth of detail under Projects
 SCREEN = page.Screen("projects", counted=counted, paths={"area:projects": "/projects", "area:projects:<name>": "/projects/<name>"},
-                     views=("area:projects",), get={"/api/projects": api_projects},
+                     views=("area:projects",),
+                     get={r: functools.partial(api_projects, route=r)
+                          for r in ("/api/projects", "/api/project", *SECTIONS)},
+                     reads={r: KEPT.reads for r in ("/api/project", *SECTIONS)},
                      post={"/api/project": api_project},
                      kept=(KEPT,),
                      not_built={

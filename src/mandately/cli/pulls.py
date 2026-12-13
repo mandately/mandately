@@ -84,7 +84,9 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
 # Work > Pull requests as the page keeps it (core.reads), with the rules' version alone.
 KEPT = page.Kept(route="/api/pull-requests", key="pull-requests", said=said_on, renamed=renamed, known=True,
                  refused=page.on_stack("Pull requests"),
-                 compute=lambda pg, policy, snap, now: data(policy, snap, now, pg.register()))
+                 compute=lambda pg, policy, snap, now: data(policy, snap, now, pg.register()),
+                 reads=("*", "mark:mainheld:", "mark:passed:", "mark:red:", "mark:ui:word:", "mark:unstarted:",
+                        "mark:with:"))
 
 
 def api_pull_requests(call) -> dict:

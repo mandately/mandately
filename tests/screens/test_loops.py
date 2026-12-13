@@ -70,10 +70,20 @@ def loops_srv(tmp_path, monkeypatch, multica):  # noqa: F811
     srv.server_close()
 
 
-def _loops(srv, token="tok-ann") -> dict:
-    status, _, data = current(srv, "/api/loops", headers=sign_in(srv, token)[0])
+def _read(srv, route: str, token="tok-ann") -> dict:
+    status, _, data = current(srv, route, headers=sign_in(srv, token)[0])
     assert status == 200, data
     return data
+
+
+def _loops(srv, token="tok-ann") -> dict:
+    """The list's read: each loop's row as the list draws it."""
+    return _read(srv, "/api/loops", token)
+
+
+def _loop(srv, loop: str, part: str = "", token="tok-ann") -> dict:
+    """A loop's own read (`/api/loop`), or a section's: its Rule (`-rule`), its runs (`-runs`, `&page=`)."""
+    return _read(srv, f"/api/loop{part}?loop={loop}", token)
 
 
 def test_loops_reads_every_loop_with_its_rule_its_runs_and_its_versions_from_the_rules_repository(loops_srv):
@@ -83,13 +93,22 @@ def test_loops_reads_every_loop_with_its_rule_its_runs_and_its_versions_from_the
     assert data["counts"] == {"all": PACK_EVENTS + PACK_JOBS, "event": PACK_EVENTS, "schedule": PACK_JOBS, "off": 0,
                               "failed": 1}                                                    # the default pack's
     by = {lp["id"]: lp for lp in data["loops"]}
-    after = by["event:reactions.after"]
-    assert [(r["issue"], r["mark"]) for r in after["runs"]] == [("WX-32", "done"), ("WX-31", "done"), ("WX-21", "skipped")]
+    # the list carries each loop's row only (STK-5474): its last runs as marks, no runs, versions or panel
+    assert not {"runs", "versions", "acts_as", "writes", "next", "pass"} & {k for lp in data["loops"] for k in lp}
+    assert by["event:reactions.after"]["marks"] == ["done", "done", "skipped"]
+    after = _loop(loops_srv, "event:reactions.after", "-rule")["loop"]
+    runs = _loop(loops_srv, "event:reactions.after", "-runs")
+    assert [(r["issue"], r["mark"]) for r in runs["rows"]] == [("WX-32", "done"), ("WX-31", "done"), ("WX-21", "skipped")]
+    assert (runs["total"], runs["page"], _loop(loops_srv, "event:reactions.after&page=2", "-runs")["rows"]) == (3, 1, [])
     assert [(v["subject"], v["changed"]) for v in after["versions"]] == [(LOOPS_AFTER, ["within_h"]),
                                                                         ("The rules from mand init", ["added"])]
-    assert [v["subject"] for v in by["schedule:report"]["versions"]] == ["The rules from mand init"]
-    assert by["schedule:report"]["runs_on"] == {"kind": "hatchet", "url": "https://hatchet.wexby.test",
-                                                "rule": {"file": "adapters/hatchet.py", "key": "Scheduler"}}
+    assert [v["subject"] for v in _loop(loops_srv, "schedule:report", "-rule")["loop"]["versions"]] == [
+        "The rules from mand init"]
+    report = _loop(loops_srv, "schedule:report")
+    assert "versions" not in report["loop"] and report["loop"]["edit"] == by["schedule:report"]["edit"]
+    assert report["loop"]["runs_on"] == {"kind": "hatchet", "url": "https://hatchet.wexby.test",
+                                         "rule": {"file": "adapters/hatchet.py", "key": "Scheduler"}}
+    assert _loop(loops_srv, "event:none")["loop"] is None
     assert by["schedule:leaks"]["failed"] and by["schedule:leaks"]["last"]["exit"] == 1
     assert [after["words"]["title"]["text"], by["schedule:report"]["words"]["title"]["text"]] == [
         "After lifted", "Weekly report"]                                # each loop in words, with its rule (STK-3867)
@@ -99,7 +118,7 @@ def test_loops_reads_every_loop_with_its_rule_its_runs_and_its_versions_from_the
 
 
 LOOPS_SEEN = {  # the board's scenario -> (the loop it chooses, the token, the panel's element and what it shows)
-    "On an event": ("event:reactions.after", "tok-ann", "[data-loop-runs] li", "WX-32"),
+    "On an event": ("event:reactions.after", "tok-ann", "[data-loop-runs] [data-run]", "WX-32"),
     "On a schedule": ("schedule:report", "tok-ann", "[data-runs-on]", "Hatchet"),
     "A loop failed": ("schedule:leaks", "tok-ann", "[data-loop-failed=leaks] [data-tail]", "Reading 3 transcripts"),
     "Read only": ("event:reactions.after", "tok-cara", "[data-read-only]",
@@ -174,7 +193,7 @@ def test_loops_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(loops
                     run_now = panel.locator("[data-run-now=report] [data-word='run now'] button").first
                     assert run_now.inner_text() == "Run it now" and run_now.is_enabled()   # built (STK-4499)
                 if scn == "On an event":
-                    assert [v.get_attribute("data-run") for v in panel.locator("[data-loop-runs] li").all()] == [
+                    assert [v.get_attribute("data-run") for v in panel.locator("[data-loop-runs] [data-run]").all()] == [
                         "done", "done", "skipped"]
                 _framed(frames, "area:loops", "area-loops-runs", wrong)
                 _loop_tab(frames, "rule")                                         # its versions, Edit the rule, Turn it off
@@ -202,20 +221,28 @@ def _loop_tab(frames, tab: str) -> None:
 
 def _framed(frames, view: str, name: str, wrong: dict) -> None:
     """Save the frame drawn now as `name`, and keep what the headless check finds wrong in it."""
-    frames.save(name)
-    found = frames.check(view)
+    found = _shot(frames, name, view)
     if found:
         wrong[f"{name}-{frames.width}-{frames.scheme}"] = found
 
 
+def _shot(frames, name: str, view: str = "area:loops") -> list[str]:
+    """The frame drawn now saved as `name`, once every setting on it has read, and what the headless check finds wrong
+    in it. A field still reading draws "Reading this setting…", and five of them read as one line repeated (STK-5530:
+    the reaction's Rule tab at 400 px, framed as soon as its `when` row had read, on a loaded CI part)."""
+    frames.page.locator("[data-setting-reading]").first.wait_for(state="detached")
+    frames.save(name)
+    return frames.check(view)
+
+
 def test_loops_says_each_hold_the_schema_allows_in_words():
-    """Each hold a row's `unless` may name (lifecycle.yml's schema, `holds`) has its words in the app's HOLDS (STK-3726
-    review round 2: the panel said `on_hold`), so a hold the schema gains fails here by name."""
-    tsx = (Path(admin.__file__).parents[3] / "ui" / "src" / "screens" / "loops" / "index.tsx").read_text()
+    """Each hold a row's `unless` may name (lifecycle.yml's schema, `holds`) has its words beside it in the schema, its
+    `x-words`, which /api/session gives the app (cli/admin.py `rule_words`; STK-3726 review round 2: the panel said
+    `on_hold`), so a hold the schema gains fails here by name."""
     schema = json.loads((Path(admin.__file__).parent.parent / "admin" / "schemas" / "lifecycle.yml.json").read_text())
-    body = re.search(r"const HOLDS: Record<string, string> = \{(.*?)\};", tsx, re.S)
-    assert body
-    assert set(re.findall(r"(\w+): \"", body.group(1))) == set(schema["definitions"]["holds"]["items"]["enum"])
+    holds = schema["definitions"]["holds"]["items"]
+    assert set(holds["x-words"]) == set(holds["enum"]) and all(w.strip() for w in holds["x-words"].values())
+    assert admin.rule_words()["lifecycle.yml"]["holds.[]"] == holds["x-words"]
 
 
 def test_a_loop_whose_rule_is_no_row_loops_holds_opens_its_file_in_files(tmp_path):
@@ -404,7 +431,7 @@ def test_loops_draws_each_loops_fields_its_locks_and_what_every_loop_shares(loop
     must-have job's command, a reaction's holds on a person's word), whether Turn it off may; and what every loop
     shares, each must-have `writes` row with why."""
     data = _loops(loops_srv)
-    by = {lp["id"]: lp for lp in data["loops"]}
+    by = {lp["id"]: {**lp, "edit": _loop(loops_srv, lp["id"], "-rule")["loop"]["edit"]} for lp in data["loops"]}
     watch = by["schedule:watch"]["edit"]
     assert (watch["file"], watch["key"], watch["fields"]) == ("schedule.yml", ["jobs", "watch"],
                                                               ["title", "does", "every", "run", "empty", "outside"])
@@ -457,7 +484,7 @@ def test_nothing_todays_schedule_changes_is_missing_from_loops(loops_srv):
                if (file, key) not in held and not (key in ("Turn it off", "Add a job") and f">{key}</Button>" in tsx)]
     assert missing == []
     data = _loops(loops_srv)
-    assert all(lp["edit"]["off"]["may"] == (not lp["must"])
+    assert all(_loop(loops_srv, lp["id"], "-rule")["loop"]["edit"]["off"]["may"] == (not lp["must"])
                for lp in data["loops"] if lp["kind"] == "schedule")      # each job turns off, but a must-have
 
 
@@ -482,12 +509,12 @@ def test_every_key_loops_holds_is_a_field_here_or_named_files_only():
     held = {(f.file, ".".join(f.key)) for f in loops.FIELDS}
     # a table drawn whole as one field (`writes`, the kit's rule table, STK-4156) holds every key of its rows
     whole = lambda k: any(k[0] == f and k[1].startswith(f"{h}.") for f, h in held)  # noqa: E731
+    only = {k for k in admin.FILES_ONLY if k in keys}             # each schema's `x-files-only` of these blocks
     assert len(keys) > 40
-    assert sorted(k for k in keys if k not in held and not whole(k) and k not in loops.FILES_ONLY) == []
-    assert sorted(k for k in held | set(loops.FILES_ONLY)                              # nothing named twice or stale
+    assert sorted(k for k in keys if k not in held and not whole(k) and k not in only) == []
+    assert sorted(k for k in held                                                     # nothing named that is gone
                   if k not in keys and not any(x[0] == k[0] and x[1].startswith(f"{k[1]}.") for x in keys)) == []
-    assert not held & set(loops.FILES_ONLY) and not [k for k in loops.FILES_ONLY if whole(k)]
-    assert {k: why for k, why in admin.FILES_ONLY.items() if k in loops.FILES_ONLY} == loops.FILES_ONLY
+    assert not held & only and not [k for k in only if whole(k)]
 
 
 @pytest.mark.parametrize("token", ["tok-ann", "tok-cara"])
@@ -528,8 +555,7 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                     assert title.locator("[data-setting-says]").inner_text() == "Loops names it Friday report."
                     assert title.locator(".diff").inner_text().splitlines() == [
                         "-    title: Weekly report", "+    title: Friday report"]
-                    frames.save("area-loops-edit-job")
-                    wrong[f"job-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"job-{width}-{scheme}"] = _shot(frames, "area-loops-edit-job")
                     panel.locator("[data-loop-off]").click()
                     off = panel.locator("[data-loop-off-box='schedule:report']")
                     off.locator("[data-setting-says]").wait_for()
@@ -539,15 +565,13 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                         "Your change to its fields is dropped: turning it off replaces it.")
                     assert off.locator(".diff").inner_text().splitlines()[0] == "-  report:"
                     assert off.locator("[data-setting-says]").inner_text() == "Weekly report no longer runs."
-                    frames.save("area-loops-edit-off")
-                    wrong[f"off-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"off-{width}-{scheme}"] = _shot(frames, "area-loops-edit-off")
                     assert panel.locator("[data-loop-edit-says]").count() == 1          # said on its Rule tab
                     frames.show("area:loops")                                          # the list again
                     main.locator("[data-loop-add]").click()
                     main.locator("[data-loop-add-name]").fill("nightly")
                     main.locator("[data-setting='schedule.yml jobs.nightly'] [data-setting-row]").wait_for()
-                    frames.save("area-loops-edit-add")
-                    wrong[f"add-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"add-{width}-{scheme}"] = _shot(frames, "area-loops-edit-add")
                     # a reaction's holds on a person's word, each a Fact said in words (STK-4156)
                     main.locator("[data-loop-add-cancel]").click()
                     show_all(main)
@@ -561,8 +585,7 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                     assert kept.all_inner_texts() == ["not unreleased", "not on_hold"]
                     assert [k.get_attribute("title") for k in kept.all()] == [
                         "The work waits for its release", "A hold stands on the work"]
-                    frames.save("area-loops-edit-reaction")
-                    wrong[f"reaction-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"reaction-{width}-{scheme}"] = _shot(frames, "area-loops-edit-reaction")
                     frames.show("area:loops")
                 else:
                     assert panel.locator("[data-loop-edit]").is_disabled() and panel.locator("[data-loop-off]").is_disabled()
@@ -588,8 +611,7 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                 # with no right, Loops says why once at its top, and no field says it again (shell.js `readOnlySays`)
                 assert main.locator("[data-read-only]").count() == (token == "tok-cara")
                 assert main.locator("[data-setting-off=no-right]").count() == 0
-                frames.save("area-loops-edit-shared")
-                wrong[f"shared-{width}-{scheme}"] = frames.check("area:loops")
+                wrong[f"shared-{width}-{scheme}"] = _shot(frames, "area-loops-edit-shared")
                 if token == "tok-ann":
                     # one row open at a time: Change on another row moves the one form there
                     change = lambda n: table.locator(f"tr[data-row='{n}'] button[aria-label^='Change:']")  # noqa: E731
@@ -599,8 +621,7 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                     main.locator("[data-rules-edit='6']").wait_for()
                     assert main.locator("[data-rules-edit]").count() == 1
                     assert loops.WRITE_WORDS["step_on"] in main.locator("[data-rules-edit] [data-fact=step_on]").inner_text()
-                    frames.save("area-loops-edit-writes-row")
-                    wrong[f"writes-row-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"writes-row-{width}-{scheme}"] = _shot(frames, "area-loops-edit-writes-row")
                     main.locator("[data-rules-edit] button", has_text="Cancel").click()
                     # Move: the row below a must-have moves up no further; the change is the table's, one pull request
                     table.locator("tr[data-row='6'] button[aria-label^='Move up:']").click()
@@ -609,8 +630,7 @@ def test_loops_edit_states_at_400_and_1280_px_light_and_dark(loops_srv, browser,
                     assert setting.locator("[data-setting-open]").count() == 1
                     assert table.locator("tr[data-row='5'] button[aria-label^='Move up:']").is_disabled()
                     assert table.locator("tr[data-row='5'] .fact").inner_text() == "every"
-                    frames.save("area-loops-edit-writes-moved")
-                    wrong[f"writes-moved-{width}-{scheme}"] = frames.check("area:loops")
+                    wrong[f"writes-moved-{width}-{scheme}"] = _shot(frames, "area-loops-edit-writes-moved")
                 else:
                     assert table.locator("button").count() == 0 and main.locator("[data-rules-add]").count() == 0
             finally:
@@ -650,8 +670,7 @@ def test_a_read_only_value_wraps_inside_its_box_at_400_px(loops_srv, browser, tm
                         return [e.scrollWidth, e.clientWidth, line.scrollWidth, line.clientWidth,
                                 e.getBoundingClientRect().right, box.getBoundingClientRect().right]; }""")
                     assert sizes[0] <= sizes[1] and sizes[2] <= sizes[3] and sizes[4] <= sizes[5] + 0.5, (width, sizes)
-                frames.save("area-loops-read-only-value")
-                assert not frames.check("area:loops"), (width, scheme)
+                assert not _shot(frames, "area-loops-read-only-value"), (width, scheme)
             finally:
                 p.close()
 
@@ -704,7 +723,7 @@ def test_on_a_schedule_equals_mand_schedule_list_on_the_recorded_week(loops_srv,
     from mandately.cli import local
     from mandately.cli import schedule as schedule_cli
     data = _loops(loops_srv)
-    jobs = [lp for lp in data["loops"] if lp["kind"] == "schedule" and not lp.get("off")]
+    jobs = [_loop(loops_srv, lp["id"])["loop"] for lp in data["loops"] if lp["kind"] == "schedule" and not lp.get("off")]
     assert {lp["name"]: lp["last"]["state"] for lp in jobs if lp.get("last")} == {"report": "done", "leaks": "failed"}
     monkeypatch.setattr(schedule_cli, "_now", lambda: datetime.datetime.fromisoformat(data["as_of"]))
     monkeypatch.setattr(local, "here", lambda: loops_srv.ledger.parent)          # the stack runs on this server
@@ -799,16 +818,16 @@ def test_run_it_now_is_kept_as_the_person_shown_at_once_refused_in_words_and_its
     assert status == 409 and said["error"].startswith("No scheduler keeps running here to take it"), said
     status, _, said = call(loops_srv, "POST", "/api/jobs/report/run", {}, headers=sign_in(loops_srv, "tok-cara")[0])
     assert status == 403 and "needs `release` in people.yml" in said["error"], said
-    data = _loops(loops_srv)
+    data = _loop(loops_srv, "schedule:report")
     assert data["rules"]["run_now"] == {"file": "core/queue.py", "key": "ask"} and data["run_right"] == "release"
-    assert {lp["name"]: lp["asked"] for lp in data["loops"] if lp.get("asked")} == {}
+    assert data["loop"]["asked"] is None
     _hold(loops_srv)
     status, _, said = call(loops_srv, "POST", "/api/jobs/report/run", {}, headers=h)
     assert status == 200, said
-    report = next(lp for lp in _loops(loops_srv)["loops"] if lp["id"] == "schedule:report")
+    report = _job(loops_srv, "report")
     assert report["asked"]["name"] == said["name"] and report["asked"]["at"] == said["at"]     # at once
     _take(loops_srv, "report")
-    report = next(lp for lp in _loops(loops_srv)["loops"] if lp["id"] == "schedule:report")
+    report = _job(loops_srv, "report")
     assert report["asked"] is None and report["last"]["state"] == "done"
     assert report["last"]["asked"] == said["name"] and "@" not in said["name"]       # by name, never an email
     assert report["last"]["said"] == "The week is written again."
@@ -827,7 +846,7 @@ def test_the_watchs_job_reads_its_last_pass_from_what_the_watch_kept(loops_srv):
     from mandately.core import passes
     _passed(loops_srv)
     data = _loops(loops_srv)
-    with_pass = [lp for lp in data["loops"] if "pass" in lp]
+    with_pass = [x for x in (_loop(loops_srv, lp["id"])["loop"] for lp in data["loops"]) if "pass" in x]
     assert [lp["id"] for lp in with_pass] == ["schedule:watch"]
     got = with_pass[0]["pass"]
     led = SQLiteLedger(loops_srv.ledger)
@@ -976,7 +995,8 @@ def _ends(srv, job: str) -> None:
 
 
 def _job(srv, name: str, token: str = "tok-ann") -> dict:
-    return next(lp for lp in _loops(srv, token)["loops"] if lp["id"] == f"schedule:{name}")
+    """A job's own read (`/api/loop`): its last run, its next, what runs it, a Run now's and a Stop's that wait."""
+    return _loop(srv, f"schedule:{name}", token=token)["loop"]
 
 
 def test_stop_this_run_is_kept_as_the_person_shown_at_once_refused_in_words_and_its_run_is_the_jobs_last_stopped(
@@ -990,7 +1010,7 @@ def test_stop_this_run_is_kept_as_the_person_shown_at_once_refused_in_words_and_
     h = sign_in(loops_srv, "tok-ann")[0]
     data = _loops(loops_srv)
     assert data["rules"]["stop_run"] == {"file": "core/queue.py", "key": "stop_run"} and data["run_right"] == "release"
-    assert {lp["name"]: lp["stopping"] for lp in data["loops"] if lp.get("stopping")} == {}
+    assert {lp["id"] for lp in data["loops"] if _loop(loops_srv, lp["id"])["loop"].get("stopping")} == set()
     status, _, said = call(loops_srv, "POST", "/api/jobs/report/stop", {}, headers=h)
     assert (status, said) == (409, {"error": "report is not running, so nothing was stopped."}), said
     status, _, said = call(loops_srv, "POST", "/api/jobs/watch/stop", {}, headers=h)

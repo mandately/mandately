@@ -194,4 +194,5 @@ def renamed(found: dict, names: dict[str, str]) -> dict:
 # over their cap, the runs with no cost and the seats (`data`), with the rules' version alone.
 SCREEN = page.Screen("spend", paths={"area:spend": "/reports/spend"}, views=("area:spend",),
                      kept=(page.Kept(route="/api/spend", key="spend", renamed=renamed, refused=page.on_stack("Spend"),
-                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now)),))
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now),
+                                     reads=("*", "mark:ui:word:")),))

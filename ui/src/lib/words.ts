@@ -6,6 +6,9 @@ export const slug = (s: string) => String(s || "").toLowerCase().trim().replace(
 export const orList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}` : xs.join(""));
 
 /** "1 run", "3 runs". */
+/** Words with a capital where they start a sentence. */
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 export const pluralOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The time of day, "14:05"; no time, "". */
@@ -42,6 +45,12 @@ export function when(iso: string): string {
 }
 
 const minutesSince = (iso: string) => Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+
+/** A span of minutes, short: "5 min", up to 48 hours "30 h", then "3 d". */
+export const minutesShort = (min: number) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);
+
+/** A time with its day where it is not today, short: "14:05", "26 Nov 14:05" (ships.js `at`). */
+export const atShort = (iso?: string | null) => clockOrDay(iso, { month: "short" }, " ");
 
 /** How long ago, short: "just now", "5 min ago", "2 h ago", past a day "on <when>". */
 export function ago(iso: string): string {

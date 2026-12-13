@@ -51,6 +51,26 @@ branch of it ended their latest run with a commit main lacks. Review that at its
 change names, whose review run ended without such a pass or a send-back, is found by `mand health` as work no person
 moves, and its heal asks your Conductor to pass it with nothing to land or send it back. Read [Close on landing](../reference/rules/lifecycle.md#close-on-landing).
 
+## A fix for a repeat request names its class
+
+A [repeat request](../reference/rules/lifecycle.md#repeats) stands for a class that keeps coming back, so its fix
+covers the class, not only the times the request lists. A repeated class becomes a rule row. Engine code is for a new
+kind, an adapter, a reply binding or a verifier. The builder says which in one line of its end note, through `note`'s
+`class_fix`:
+
+```text
+Class fix: verifier: every escape line on a code file, not only the three requests listed
+```
+
+The line opens with `rule row`, `new kind`, `adapter`, `reply binding` or `verifier`, then what it covers beyond the
+times listed. Mandately refuses a pass of the work, or of any work under the request, when its commit adds lines to
+your engine code (`repeats.engine` in `lifecycle.yml`) and no comment of its builder carries such a line. The
+builder is the work's assignee, or the agent of a role that may `build`; a line the Reviewer, or anyone else, writes
+counts for nothing, and the builder's last line is the one read. It refuses `rule row` beside engine code too, and a
+line that says no more than its fix. A change of tests, docs or rules alone needs no line.
+The review tool reads the commit with git, in the repository it runs in and the clones beside it. Where it finds the
+commit in none of them, a line that names a fix other than `rule row` stands.
+
 ## A release it checks
 
 With `delegated_release: true` in `selection.yml` `params`, work in a class that starts `alone` waits for a release,

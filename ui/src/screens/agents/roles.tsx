@@ -11,7 +11,8 @@ import { Advanced } from "@/kit/advanced";
 import { Button, NativeSelect } from "@/kit/controls";
 import { AppLink, LinkButton, fileAddress, useGo } from "@/kit/link";
 import { Who } from "@/kit/people";
-import { Badge, Breaks, Card, Chip, Hint, Label, NotRead, Row, RuleRef, Skeleton, Table, TitledCard, type Tone } from "@/kit/parts";
+import { RowsSkeleton } from "@/kit/shapes";
+import { Badge, Breaks, Card, Chip, Hint, Label, NotRead, Row, RuleRef, Table, TitledCard, type Tone } from "@/kit/parts";
 import type { Opened } from "@/kit/pull-request";
 import type { Op } from "@/kit/setting";
 import { cn } from "@/lib/cn";
@@ -27,7 +28,7 @@ import {
 } from "./parts";
 
 /** A role's page (`lib:roles:roles/<file>`), with a tab of it (`?tab=settings`). */
-export const rolePage = (path: string, tab?: string) => `${pathOf(`lib:roles:${path}`, PATHS) || ""}${tab ? `?tab=${tab}` : ""}`;
+const rolePage = (path: string, tab?: string) => `${pathOf(`lib:roles:${path}`, PATHS) || ""}${tab ? `?tab=${tab}` : ""}`;
 // a file or a rule in a cell keeps its words whole on a phone, and wraps after each "/" on a wide screen (STK-3977,
 // STK-3997): Chromium breaks at a <wbr> even in nowrap, so the phone hides them
 const WHOLE = "[overflow-wrap:normal] max-wide:whitespace-nowrap max-wide:[&_wbr]:hidden";
@@ -417,7 +418,7 @@ function useFileRoles(): { roles: RoleRow[]; pending: boolean } {
 /** With no stack the register comes from the files alone; the stack adds the capacity word and routing's seats. */
 export function RolesLocal({ ui }: { ui: UiOf }) {
   const { roles, pending } = useFileRoles();
-  if (pending) return <div aria-busy="true"><Skeleton lines={6} /></div>;
+  if (pending) return <div aria-busy="true" data-skeleton=""><Card><RowsSkeleton n={6} /></Card></div>;
   return (
     <>
       <Register roles={roles} d={null} ui={ui} marked={null} />
@@ -467,7 +468,7 @@ export function RoleOverview({ r, d }: { r: RoleRow; d: AgentsRead | null }) {
 export function RoleLocal({ path }: { path: string }) {
   const { roles, pending } = useFileRoles();
   const r = roles.find((x) => x.path === path);
-  if (pending) return <div aria-busy="true"><Skeleton lines={6} /></div>;
+  if (pending) return <div aria-busy="true" data-skeleton=""><Card><RowsSkeleton n={6} /></Card></div>;
   return (
     <>
       {r ? <><RoleOverview r={r} d={null} /><Row><RoleActions r={r} /></Row></> : null}

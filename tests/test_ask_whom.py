@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from mandately.cli import inbox as inbox_cli
+from stack_page import ask_items
 from mandately.core import asks, inboxes, issues, needs_you, overview_reads, reactions, tools, watch
 from mandately.core.events import Actor
 from mandately.core.ledger import SQLiteLedger
@@ -35,8 +35,8 @@ def test_an_ask_given_to_one_person_stands_on_their_inbox_needs_you_and_mark_alo
     assert [n["id"] for n in needs_you.asked(pol, led, BO, set())[0]] == [row.id]
     assert needs_you.asked(pol, led, ANN, set()) == ([], [])
     assert led.get(row.id).data[needs_you.FIELD] == {BO: ["ask"]}           # the mark the pass wrote names Bo alone
-    assert [i["id"] for i in inbox_cli.ask_items(pol, led, BO, mins(3), set(), None)[0]] == [row.id]
-    assert inbox_cli.ask_items(pol, led, ANN, mins(3), set(), None)[0] == []
+    assert [i["id"] for i in ask_items(pol, led, BO, mins(3), set(), None)[0]] == [row.id]
+    assert ask_items(pol, led, ANN, mins(3), set(), None)[0] == []
     assert {"WX-1", "WX-30"} <= inboxes.asked(pol, led, BO) and "WX-1" not in inboxes.asked(pol, led, ANN)
     ctx = tools.Context(policy=pol, board=board, ledger=led, now=mins(3))
     assert [a["issue"] for a in tools._inbox(ctx, {"person": BO}).data["asks"]] == ["WX-1"]

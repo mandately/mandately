@@ -356,12 +356,22 @@ def test_upgrade_shows_the_ledger_move_and_each_rewritten_file_with_its_diff_fro
     assert settings.upgrade(folder, str(int(nxt) + 1))["ledger"]["newer"] is True
 
 
+def _every_file(get) -> tuple[dict, list[dict]]:
+    """Settings > Files read section by section (/api/files?tab=, STK-5474): the first section's read, as the plain
+    address reads it, and every file of every section in order."""
+    from mandately.cli import settings
+    first = get("/api/files")
+    rows = [f for s in first["sections"] for f in get(f"/api/files?tab={settings.tab_of(s)}")["files"]]
+    return first, rows
+
+
 def test_files_lists_every_rules_file_with_whose_it_is_its_schema_versions_and_docs(server, repo):
-    status, _, data = _call(server, "GET", "/api/files")
-    d = json.loads(data)
-    assert status == 200 and d["git"] is True
-    assert [f["path"] for f in d["files"]] == [f["path"] for f in admin.Admin(repo).state()["files"]]  # the menu's list
-    rows = {f["path"]: f for f in d["files"]}
+    d, listed = _every_file(lambda r: json.loads(_call(server, "GET", r)[2]))
+    assert d["git"] is True and d["section"] == d["sections"][0] == "Who decides"
+    assert {f["section"] for f in d["files"]} == {"Who decides"}                      # the first section's alone
+    assert d["sections"] == ["Who decides", "How work moves", "Who does the work", "Connections and costs", "Other"]
+    assert [f["path"] for f in listed] == [f["path"] for f in admin.Admin(repo).state()["files"]]  # the menu's list
+    rows = {f["path"]: f for f in listed}
     life = rows["lifecycle.yml"]
     assert (life["in_folder"], life["schema"], life["docs"]) == (True, "admin/schemas/lifecycle.yml.json",
                                                                   admin.DOCS + "/reference/rules/lifecycle")
@@ -377,8 +387,11 @@ def test_files_lists_every_rules_file_with_whose_it_is_its_schema_versions_and_d
     path = repo / ".mandately" / "lifecycle.yml"
     path.write_text(_lifecycle_edit(path.read_text()))
     _git(repo, "commit", "-qam", "Two hours in review")
-    again = {f["path"]: f for f in json.loads(_call(server, "GET", "/api/files")[2])["files"]}["lifecycle.yml"]
+    again = {f["path"]: f for f in _every_file(lambda r: json.loads(_call(server, "GET", r)[2]))[1]}["lifecycle.yml"]
     assert (again["versions"]["count"], again["versions"]["last"]["subject"]) == (2, "Two hours in review")
+    head = json.loads(_call(server, "GET", "/api/file-head?path=lifecycle.yml")[2])     # its page's header: its row alone
+    assert head["files"] == [again] and head["capabilities"]["roles"]
+    assert _call(server, "GET", "/api/file-head?path=nothing.yml")[0] == 404
 
 
 # --- Files: each file's form from its schema, where each key is changed, guides.yml, the pull request (STK-4074) --------
@@ -503,7 +516,7 @@ def test_files_keys_reads_each_keys_layer_line_its_screens_and_files_only(files_
     assert {k["key"]: k["line"] for k in role["keys"]}["may"] == "team · roles/builder.md · may · this one counts"
     assert current(files_srv, "/api/files/keys?path=README.md", h)[0] == 404
     assert current(files_srv, "/api/files/keys?path=../x.yml", h)[0] == 400
-    rows = {f["path"]: f for f in current(files_srv, "/api/files", h)[2]["files"]}
+    rows = {f["path"]: f for f in _every_file(lambda r: current(files_srv, r, h)[2])[1]}
     assert [x["place"] for x in rows["people.yml"]["screens"]] == ["area:company:people"]
     assert rows["ship.yml"]["files_only"] == 6
     assert [x["place"] for x in rows["playbooks.yml"]["screens"]] == ["flow:request", "area:flows-projects"]   # STK-4066
@@ -534,6 +547,26 @@ def test_the_default_packs_file_is_written_into_the_folder_as_a_pull_request_and
                                                                    "title": "x"}, h)
     assert status == 409 and "changed on disk since this page read it" in got["error"]
     assert len(files_srv.forge.opened) == 1
+
+
+def test_a_files_page_reads_its_header_and_each_section_on_its_own(files_srv):
+    """A rules file's page (STK-5474): its header is its row of the Files list, and each section reads its own part of
+    the file, so the text, the default pack's and the versions are read only as their section opens; the text's read
+    carries the default pack's only where the folder has no copy, as the page starts from it."""
+    from mandately.cli import settings
+    h, _ = sign_in(files_srv, "tok-bo")
+    whole = current(files_srv, "/api/file?path=lifecycle.yml", h)[2]
+    for route, keys in settings.FILE_PARTS.items():
+        status, _, got = current(files_srv, f"{route}?path=lifecycle.yml", h)
+        assert status == 200, (route, got)
+        if keys:
+            assert got == {"path": "lifecycle.yml", **{k: whole[k] for k in keys},
+                           **({"pack_text": None} if route == "/api/file-text" else {})}, route
+    assert current(files_srv, "/api/file-head?path=lifecycle.yml", h)[2]["files"][0]["versions"]["count"] == 2
+    guides = current(files_srv, "/api/file-text?path=guides.yml", h)[2]          # the default pack's applies
+    assert (guides["in_folder"], guides["text"]) == (False, None)
+    assert guides["pack_text"] == (policy.DEFAULT_PACK / "guides.yml").read_text()
+    assert current(files_srv, "/api/file-form?path=../x.yml", h)[0] == 400
 
 
 @pytest.mark.parametrize("width,scheme", [(1280, "light"), (1280, "dark"), (400, "light"), (400, "dark")])
@@ -616,13 +649,13 @@ def test_files_form_its_keys_lines_a_change_as_a_pull_request_and_guides(files_s
                 "admin/schemas/people.yml.json properties"
             main.get_by_role("button", name="Discard").click()
             frames.show("file:lifecycle.yml")                       # a version's diff
-            main.get_by_role("tab", name=re.compile("^Versions")).click()
+            main.locator("[data-tab=versions]").click()               # each section a link and its own read (STK-5474)
             main.locator("button.version").first.click()
             _until(lambda: main.locator(".diff .add").count() > 0, "the version's diff")
             assert "timeout_h: 2" in main.locator(".diff").inner_text()
 
         frames.show("file:guides.yml")
-        main.get_by_role("tab", name="Overview").click()
+        main.locator("[data-tab=overview]").click()
         _until(lambda: main.locator(".set-key[data-key='guides']").count() == 1, "the keys' lines")
         assert main.locator("[data-pack-applies]").count() == 1
         assert main.locator(".set-key[data-key='guides'] [data-key-from]").inner_text() == \
@@ -1091,7 +1124,8 @@ def test_a_read_of_the_screen_before_that_answers_after_a_move_is_not_the_next_v
         assert any(a.url == dated for a in f.answers)               # Setup check's read answered in this window
         assert "reads the ledger and says no as of" not in f.check("file:lifecycle.yml")
         own = [a.url.split("?")[0].rsplit("/api/", 1)[-1] for a in f._own()]
-        assert "file" in own and "setup-check" not in own, own      # lifecycle.yml's own read counts, that one not
+        assert {"file-head", "file-form"} <= set(own) and "setup-check" not in own, own   # lifecycle.yml's own reads
+        #                                                             count (its header's, its section's), that one not
     finally:
         p.close()
 

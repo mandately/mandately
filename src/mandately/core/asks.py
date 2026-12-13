@@ -101,6 +101,8 @@ since a comment on the sub-issue starts no run of the agent that holds the work,
 stack's page, which the board never sees; the wake names the person as the board does. Its words are its own, so
 `waiting` leaves it out. An ask the rows keep on the page (lifecycle.yml `asks.reach`, read with the board's replay
 as its ledger), the tool opens on the watch's ledger quiet and posts nowhere, as the watch does (core.tools `_ask`).
+The merge check's own look for host-session work (core.gate `_host_look`, core.watch `_check_asks`) keeps its replies
+and the mark `LOOK` on its row, and `track` answers it as it answers an agent's look (`_replied`).
 
 An agent may ask a role instead of a person, where lifecycle.yml `asks.roles` names it (the control plane's ask
 `to: conductor`, cp/asks.py:29): the tool posts it on the issue through the board's `wake`, which starts that role's
@@ -143,6 +145,7 @@ from mandately.core.reads import mine, peek
 
 ASKER = Actor("mandately", "Mandately", "bot")
 TOOL_MARK = "Asked through Mandately's `ask` tool."   # the last line of an ask the `ask` tool posts, and only of those
+LOOK = "look"   # the mark of the merge check's own look (core.gate `_host_look`): its replies are read as an agent's
 
 
 @dataclass(frozen=True)
@@ -1265,11 +1268,11 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
     limit = _limit_reply(event, answer, by, policy, every, ledger)
     if limit is not None:
         return limit
-    open_ = sorted((r for r in every if r.closed is None and r.state == "open" and r.data.get("asked_by")
+    open_ = sorted((r for r in every if r.closed is None and r.state == "open" and _replied(r)
                     and not r.data.get("to_role") and f"board:{event.ref}" in r.refs and event.at >= r.opened
                     and may_reply(policy, r, by)), key=lambda r: r.opened)
     under = event.data.get("reply_to")
-    if under and any(r.data.get("comment") == under for r in every if r.data.get("asked_by")):
+    if under and any(r.data.get("comment") == under for r in every if _replied(r)):
         open_ = [r for r in open_ if r.data.get("comment") == under]    # a reply in an ask's thread is for it alone
     found = next(((r, w) for r in open_ if (w := took(r, answer, policy)) is not None), None)
     if found is None:                           # a decide or test ask: any reply, but a question back (`_asks_back`)
@@ -1294,6 +1297,12 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
 
 
 REPLY_MAX = 200                 # a reply's line is kept on its ask's row cut to this many characters
+
+
+def _replied(row: Row) -> bool:
+    """Is `row` an ask a person's reply answers as `track` reads an agent's: an agent's (`asked_by`), or the merge
+    check's own look (`LOOK`, core.gate `_host_look`), which no agent asked."""
+    return bool(row.data.get("asked_by") or row.data.get(LOOK))
 
 
 def _limit_reply(event: Event, answer: str, by: str, policy: PolicySet, rows: list[Row], ledger: Ledger) -> Row | None:
@@ -1444,7 +1453,7 @@ def _reads(row: Row) -> bool:
     of its own option words (`_takes_own`: a step's reply, core.steps `on_ask`): its other replies are read here."""
     d = row.data
     return not d.get("timeout") and str(d.get("rule") or "") != HOST_RULE and not d.get("to_role") \
-        and not (d.get("replies") and not d.get("asked_by"))
+        and not (d.get("replies") and not _replied(row))
 
 
 def _may(policy: PolicySet, row: Row, person: str) -> bool:

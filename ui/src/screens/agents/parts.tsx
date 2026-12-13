@@ -11,7 +11,7 @@ import { Button, Textarea } from "@/kit/controls";
 import { AppLink, OutLink } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { Dialog, toasts } from "@/kit/overlays";
-import { Banner, Diff, Hint, Label, Row, Said, Status, type Rule } from "@/kit/parts";
+import { Banner, Diff, Hint, Label, Posted, Row, Said, Status, type Rule } from "@/kit/parts";
 import { FilePr, type Entry, type Opened } from "@/kit/pull-request";
 import { Setting, SettingOpened, type Op, type SettingProps, type Where } from "@/kit/setting";
 import type { Kept } from "@/kit/page";
@@ -59,7 +59,7 @@ export type Routing = {
   limit_rule: Rule;
 };
 export type AgentsRead = Kept & {
-  agents: Agent[]; days: number; problems: string[]; currency: string; board: { read: boolean; error: string };
+  agents: Agent[]; days: number; problems: string[]; currency: string; board: { read: boolean; error: string; failed: string | null; board: boolean };
   may: Record<string, string>; person_words: string[]; skills: Skill[]; board_skills: string[];
   runtimes: (Runtime & { agents: string[] })[];
   isolation: { at: string; findings: number; zones?: unknown } | null;
@@ -86,7 +86,7 @@ export const online = (a: Agent) => !!(a.board && a.board.runtime && a.board.run
 
 /** What the screen holds while it is open (today's AGF): the keys whose settings are open, the new files and rows
  *  being named or added, and the pull request each change opened, by its file, until the page reads the files again. */
-export type Ui = { open: Record<string, boolean>; adding: Record<string, boolean>; opened: Record<string, Opened> };
+type Ui = { open: Record<string, boolean>; adding: Record<string, boolean>; opened: Record<string, Opened> };
 export function useUi() {
   const [ui, setUi] = React.useState<Ui>({ open: {}, adding: {}, opened: {} });
   return {
@@ -114,17 +114,18 @@ export function Sec({ label, title, lead, children }: { label: string; title: st
   );
 }
 
-/** What every tab shows before its own part: a mistake in the files, and a board it could not read. */
+/** What every tab shows before its own part: a mistake in the files, and the board's agents as the watch keeps them
+ *  after a pass (cli/agents.py `keep_board`) when it has no read of them: a read that failed, with its error and since
+ *  when; no board in connections.yml; or not read yet. */
 export function Top({ d }: { d: AgentsRead }) {
-  const after = "The files and the ledger show below; where each agent runs shows once your board answers.";
+  const b = d.board, then = "The files and the ledger show below until then.";
+  const [title, hint, hook] = b.error ? [`${b.error}.`, `Since ${clockOf(b.failed)}. It tries again every 5 minutes. ${b.read ? "The board's part below is from its last read." : then}`, "failed"]
+    : !b.board ? ["Your stack has no board connection.", "Name your board in .mandately/connections.yml to see where each agent runs. The files and the ledger show below.", "none"]
+    : b.read ? [] : ["Mandately has not read your board's agents yet.", `It reads them on its next pass. ${then}`, ""];
   return (
     <>
       {d.problems.map((p, i) => <Status key={i} tone="bad" data-problem=""><Said text={p} /></Status>)}
-      {d.board.read ? null : (
-        <Banner tone="warn" quiet title="Your stack names no board it can read with your sign-in." data-board-unread="">
-          <Hint small={false}>{d.board.error ? `${d.board.error}. ${after}` : after}</Hint>
-        </Banner>
-      )}
+      {title ? <Banner tone="warn" quiet title={title} data-board-unread={hook}><Hint small={false}>{hint}</Hint></Banner> : null}
     </>
   );
 }
@@ -144,10 +145,10 @@ export function WhereFrom() {
 export function OpenedLine({ pr, hooks }: { pr: Opened | undefined; hooks: Hooks }) {
   if (!pr) return null;
   return (
-    <p className="posted m-0 text-small text-accent" role="status" {...hooks}>
+    <Posted {...hooks}>
       {`Opened ${pr.pull_request || "a pull request"}. The owner's go merges it. `}
       {pr.url ? <OutLink href={pr.url}>Open the pull request</OutLink> : null}
-    </p>
+    </Posted>
   );
 }
 
@@ -155,7 +156,7 @@ const opening = (pr: Opened) => toasts.add({ title: `Opened ${pr.pull_request ||
 
 // --- a setting ------------------------------------------------------------------------------------------------------
 /** The names an agent is known by on this screen: its file's, a role's or the board's. */
-export const agentNames = (d: AgentsRead) => [...new Set(d.agents.map((a) => a.name))];
+const agentNames = (d: AgentsRead) => [...new Set(d.agents.map((a) => a.name))];
 const seatNames = (d: AgentsRead) => (d.routing ? d.routing.seats.map((x) => x.name) : []);
 const skillNames = (d: AgentsRead) => [...new Set([...d.skills.map((x) => x.name), ...d.board_skills])];
 
@@ -281,7 +282,7 @@ export function DeleteFile({ d, path, what, label = "Delete its file", onOpened 
 // an agent's text below its front matter, whose keys are settings), then Open as a pull request, which asks first and
 // names who reads it. A skill opens a pull request of the files it changed (POST /api/pull-request with `skill`); a
 // role's or an agent's file opens with its new text (`body`).
-export type TextKind = "skill" | "agent" | "role";
+type TextKind = "skill" | "agent" | "role";
 type TextFile = { path: string; text: string; hash: string | null; label?: string };
 
 /** What the text is to its readers: a skill an instruction to each agent that holds it, an agent's what it reads first,

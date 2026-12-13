@@ -9,20 +9,27 @@
 // start` and `mand runner queue` stay in a terminal: the page starts and queues nothing. Test boxes are wanted, up (over
 // their time once past it) or deleted. Advanced holds zones.yml read-only, and Edit rules opens Settings > Company >
 // Zones, where each zone is edited in place (STK-4065). Every row names the rule that decides it, with its file, and each card says which file its values
-// come from (UI30). Everything comes from /api/runner (cli/runner_page.py), read from the ledger as of the time it says.
+// come from (UI30). The check and the zones come from /api/runner (cli/runner_page.py), and the jobs with the queue, the
+// seats and the boxes each from its own read (STK-5473: /api/runner-<part>, `PARTS`), each filling in its place with its
+// shaped skeleton, read from the ledger as of the time it says.
 // Today's admin/runner.js is the spec: its words and hooks are kept.
 import { Advanced } from "@/kit/advanced";
 import { Button } from "@/kit/controls";
 import { ReadScreen } from "@/kit/page";
+import { Part } from "@/kit/section";
+import { RowsSkeleton } from "@/kit/shapes";
+import { useRead } from "@/lib/reads";
 import { MayNot, ReadOnlySays, Who } from "@/kit/people";
 import { useGo } from "@/kit/link";
 import { Badge, Card, Chip, Hint, IssueRef, Label, Row, RuleRef, Said, Status, type Rule } from "@/kit/parts";
-import { Word } from "@/kit/word";
-import { api } from "@/lib/api";
+import { JobWord, Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
 import { useRights } from "@/lib/rights";
-import { agoInFull, clockOf, orList, pluralOf } from "@/lib/words";
+import { agoInFull, capital, clockOf, orList, pluralOf } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
+
+// a box's row
+const BOX = "rn-box grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap";
 
 type Origin = { file: string; from: string };
 type Job = { id?: string; job?: string; issue?: string; agent?: string; zone?: string; state: string; why?: string; at?: string; rule: Rule };
@@ -79,7 +86,7 @@ const Head = ({ children }: { children: React.ReactNode }) => <Row className="rn
 function Check({ c, zoned, run }: { c: Isolation; zoned: boolean; run: Rule }) {
   const job = c.job ? `Your schedule runs \`${c.job.run}\` every ${c.job.every}.` : "Your schedule has no job that runs `mand runner check`.";
   const kinds = c.kinds?.length ? c.kinds.map((k) => `${KINDS[k.kind] || k.kind}${k.n > 1 ? ` (${k.n})` : ""} in ${k.zone}`).join("; ") : "";
-  const found = kinds ? `${kinds.charAt(0).toUpperCase()}${kinds.slice(1)}. ` : "";
+  const found = kinds ? `${capital(kinds)}. ` : "";
   const ago = c.at ? agoInFull(c.at) : "";
   const says: Record<Isolation["state"], ["ok" | "warn" | "bad" | "", string, string]> = {
     clean: ["ok", `The isolation check was clean ${ago}.`, job],
@@ -107,16 +114,11 @@ function Check({ c, zoned, run }: { c: Isolation; zoned: boolean; run: Rule }) {
 /** Run it now on the schedule's job that runs the check (STK-4491): a word kept on the ledger as the person, which the
  *  scheduler takes once on its next beat; who asked shows until it runs. Those who may say `release` may ask it. */
 function RunNow({ job, rule }: { job: NonNullable<Isolation["job"]>; rule: Rule }) {
-  const asked = job.asked;
   return (
-    <div className="rn-run grid min-w-0 justify-items-start gap-inline" data-run-now={job.name}>
-      <Word word="run" label="Run it now" target="the isolation check" right="release" said={asked?.at} keep="runner"
-        say={() => api<{ at?: string }>(`/api/jobs/${encodeURIComponent(job.name)}/run`, {})}
-        does={`Your scheduler runs \`${job.run}\` once, on its next beat, outside its schedule.`}
-        after="Your scheduler runs it on its next beat." />
-      {asked ? <Hint data-run-asked="">{`${asked.name} asked it to run at ${clockOf(asked.at)}. It runs once, on your scheduler's next beat.`}</Hint> : null}
-      <RuleRef rule={rule} />
-    </div>
+    <JobWord job={job.name} className="rn-run justify-items-start" hook={{ "data-run-now": job.name }} word="run" label="Run it now"
+      target="the isolation check" said={job.asked?.at} keep="runner" does={`Your scheduler runs \`${job.run}\` once, on its next beat, outside its schedule.`}
+      after="Your scheduler runs it on its next beat." rules={<RuleRef rule={rule} />}
+      asked={job.asked && `${job.asked.name} asked it to run at ${clockOf(job.asked.at)}. It runs once, on your scheduler's next beat.`} />
   );
 }
 
@@ -274,7 +276,7 @@ function Boxes({ d }: { d: RunnerRead }) {
     <Card className="rn-card content-start gap-gap" aria-label="Test boxes">
       <Label>Test boxes</Label>
       {b.test.length ? b.test.map((x) => (
-        <div key={x.name} className="rn-box grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap" data-box={x.name}>
+        <div key={x.name} className={BOX} data-box={x.name}>
           <Head><span className="strong font-semibold">{x.name}</span>{x.issue ? <IssueRef issue={x.issue} /> : null}</Head>
           {x.over ? <Badge tone="warn" data-box-hours="">{`${x.hours} h of ${x.cap}, past its time`}</Badge>
             : <Hint as="span" data-box-hours="">{`${x.hours} h of ${x.cap}`}</Hint>}
@@ -282,14 +284,14 @@ function Boxes({ d }: { d: RunnerRead }) {
         </div>
       )) : <Hint data-boxes="none">No test box is up.</Hint>}
       {b.wanted.map((x) => (
-        <div key={x.id} className="rn-box grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap" data-box-wanted={x.id}>
+        <div key={x.id} className={BOX} data-box-wanted={x.id}>
           <Head><span className="strong font-semibold">Wanted</span>{x.issue ? <IssueRef issue={x.issue} /> : null}</Head>
           <Hint as="span">{`Its check waits for a box since ${clockOf(x.since)}: at most ${b.max_boxes} run at once.`}</Hint>
           <RuleRef rule={x.rule} />
         </div>
       ))}
       {b.gone.map((x) => (
-        <div key={x.id} className="rn-box grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap" data-box-gone={x.name}>
+        <div key={x.id} className={BOX} data-box-gone={x.name}>
           <Head><span className="strong font-semibold [overflow-wrap:anywhere]">{x.name}</span>{x.issue ? <IssueRef issue={x.issue} /> : null}</Head>
           <Hint as="span" data-box-gone-state={x.state}>{`${x.state === "deleted" ? "Deleted" : x.state === "lost" ? "Lost" : "Dropped"} at ${clockOf(x.at)}.`}</Hint>
           {x.why ? <Hint as="span" data-box-why=""><Said text={x.why} /></Hint> : null}
@@ -310,7 +312,7 @@ function OwnBoxRow({ x, stop }: { x: OwnBox; stop: Rule }) {
   const label = `Stop ${x.name || `${name}'s box`}`;
   const may = x.may_names || x.may || [];
   return (
-    <div className="rn-box grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap" data-own-box={x.person}>
+    <div className={BOX} data-own-box={x.person}>
       <Head><span className="strong font-semibold">{x.name || `${name}'s box`}</span><IssueRef issue={x.issue} /></Head>
       <Hint as="span" data-own-state={x.state}>{said}</Hint>
       {x.state !== "up" ? null : rights.team && !x.mine && !rights.may("box")
@@ -346,9 +348,15 @@ function ZonesFile({ d }: { d: RunnerRead }) {
   );
 }
 
+/** A section of Runner with its own read, `/api/runner-<part>`: it holds its own part of RunnerRead, with the rules and
+ *  where each file's values come from. */
+function Of({ part, n, children }: { part: string; n: number; children: (d: RunnerRead) => React.ReactNode }) {
+  return <Part name={part} read={useRead<RunnerRead>("/api/runner-" + part)} shape={<Card><RowsSkeleton n={n} /></Card>}>{children}</Part>;
+}
+
 export default function Runner(_: ScreenProps) {
   return (
-    <ReadScreen<RunnerRead> route="/api/runner" kicker="Agents" title="Runner" again="runner-read" skeleton={8}
+    <ReadScreen<RunnerRead> route="/api/runner" kicker="Agents" title="Runner" again="runner-read" shape={<Card><RowsSkeleton n={6} /></Card>}
       lead="Where your agents run and what each place may hold, by name: its credentials, where it may write, whether it may push."
       localLead="Where your agents run and what each place may hold, by name.">
       {(d) => (
@@ -356,11 +364,10 @@ export default function Runner(_: ScreenProps) {
           <ReadOnlySays />
           <Check c={d.isolation} zoned={!!(d.zones.length || d.zones_error)} run={d.rules.run_now} />
           <Zones d={d} />
-          <Jobs jobs={d.jobs} rule={d.rules.jobs} />
-          <Queue d={d} />
+          <Of part="jobs" n={6}>{(j) => <><Jobs jobs={j.jobs} rule={j.rules.jobs} /><Queue d={j} /></>}</Of>
           <div className="rn-two grid min-w-0 grid-cols-1 gap-stack wide:grid-cols-2">
-            <Seats d={d} />
-            <Boxes d={d} />
+            <Of part="seats" n={3}>{(x) => <Seats d={x} />}</Of>
+            <Of part="boxes" n={3}>{(x) => <Boxes d={x} />}</Of>
           </div>
           <ZonesFile d={d} />
         </div>

@@ -3,6 +3,10 @@
   "type": "object",
   "title": "Standards",
   "description": "How your rules support each standard's obligations. Optional: for the EU AI Act, ISO/IEC 42001, NIST AI RMF and SOC 2, shown on Record's Standards tab. A row says how a rule supports an obligation, never that your team meets it.",
+  "x-files-only": {
+    "over": "the pack the mapping is read over: Standards draws each row read-only, with the file it is read from",
+    "rows": "each obligation: Standards draws it read-only, as core.standards `load` reads it"
+  },
   "additionalProperties": false,
   "definitions": {
     "obligations": {

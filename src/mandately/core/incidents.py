@@ -935,10 +935,8 @@ def _server_ask(row: Row, conf: Settings, policy: PolicySet, now: datetime, now_
     sid, state, why_not = _server(conf)
     row.data["server"] = {"ref": ref, "id": sid, "status": state, "read": now.isoformat(), "why": why_not}
     off = state == STOPPED
-    if why_not:
-        said = f"Hetzner could not say how the server {ref} is: {why_not}."
-    else:
-        said = f"Hetzner shows the server {ref} {'off' if off else state}."
+    said = (f"Hetzner could not say how the server {ref} is: {why_not}." if why_not else
+            f"Hetzner shows the server {ref} {'off' if off else state}.")
     nobody = (f" {row.data.get('no_ops') or 'Your rules name no agent for Ops.'} So {issue} has nobody to triage it."
               if row.state == "waiting" else "")
     act = ("start", "Mandately asks Hetzner to power the server on") if off else \

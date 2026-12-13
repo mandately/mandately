@@ -361,9 +361,7 @@ def _whole(row: Row, policy: PolicySet, s: Seen) -> datetime:
     """From when a `ship` ships the work whole and so ends its ship (module docstring, "Shipped whole"): the latest
     close of an issue under it that it waits on (`_items`), its opening when it has none; OPEN while one is open."""
     items = _items(row, policy, s)
-    if any(c.closed is None for c in items):
-        return OPEN
-    return max((c.closed for c in items), default=row.opened)
+    return OPEN if any(c.closed is None for c in items) else max((c.closed for c in items), default=row.opened)
 
 
 def items_shipped(row: Row, policy: PolicySet, s: Seen) -> bool:

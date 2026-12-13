@@ -866,7 +866,7 @@ def test_both_packs_name_the_three_checks_and_their_wait_marks():
 
 def test_a_plan_whose_every_item_is_cancelled_asks_whether_its_request_closes(pol):
     """A request with no outcome list: once every item of its plan is cancelled and the request is open, the plan serves
-    nothing, and the check asks once whether the request closes (core.checks `_unserved_request`)."""
+    nothing, and the check asks once whether the request closes (core.checks `_outcomes`)."""
     b, led = Board(), SQLiteLedger()
     request(b, "WX-50")
     item(b, "WX-51", "WX-50", 0.5)

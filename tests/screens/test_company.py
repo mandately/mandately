@@ -90,7 +90,9 @@ def test_company_reads_each_field_with_where_its_value_comes_from(tmp_path):
                                     "rule": {"file": "lifecycle.yml", "key": "words.expedite"}}]
     assert d["fields"]["sensitive.yml"] == d["fields"]["prices.yml"] == []      # settings now (STK-4065)
     from mandately.cli import admin
-    held = company.settings(admin.Admin(tmp_path), folder, "v1")
+    a = admin.Admin(tmp_path)                                          # each file's settings, its section's alone
+    held = {k: v for name, _ in company.IN_PLACE for k, v in company.settings(a, folder, "v1", name).items()}
+    assert all(json.loads(k)[0] == "prices.yml" for k in company.settings(a, folder, "v1", "prices.yml"))
     go = held[company.key_of("sensitive.yml", ("go_paths",))]
     assert ".mandately/*" in go["value"] and go["counts"] == "team" and go["control"]["kind"] == "paths"
     assert held[company.key_of("lifecycle.yml", ("words", "expedite"))]["value"] == "release"
@@ -108,10 +110,10 @@ SETTINGS_SEEN = [s for s in _listed("Settings") if s != "Signed out"]
 
 def _section(p, sec: str):
     """A Company section opened from the shell's settings menu, a phone's drawer (the screen keeps no menu of its own
-    since STK-5188): its part of the main."""
+    since STK-5188): its part of the main, once its own read has landed (its frame draws before, STK-5474)."""
     menu_item(p, f"area:company:{sec}").click()
     section = p.locator(f"[data-main][data-shown='area:company:{sec}'] [data-company-sec={sec}]")
-    section.wait_for()
+    section.locator(f"[data-section={sec}]:not([aria-busy])").wait_for()
     return section
 
 
@@ -269,6 +271,23 @@ def test_company_names_people_and_agents_as_the_header_does(frame, monkeypatch):
     assert status == 200 and d["read"] is True
     assert [(r["id"], r["name"]) for r in d["people"]["people"]] == [("ann@wexby.test", "Ann"), ("bo", "Bo")]
     assert [(a["id"], a["name"]) for a in d["people"]["agents"]] == [(NAMED_AGENT, "Builder"), (BARE_AGENT, None)]
+
+
+def test_each_company_section_reads_only_what_it_draws(frame, monkeypatch):
+    """Each section is its own read (STK-5474, cli/company.py `ROUTES`): its file's entry and rules, its own part, and
+    the settings of its file alone where it edits in place; People's names as the header says them."""
+    from mandately.cli import company
+    named_team(frame, monkeypatch)
+    h, _ = sign_in(frame, "tok-bo")
+    for sec, route in company.ROUTES.items():
+        status, _, d = current(frame, route, headers=h)
+        file = dict(company.SECTIONS)[sec]
+        assert status == 200 and d["read"] is True and d["as_of"], route
+        assert set(d) - {"read", "as_of", "reading", "settings", "files", "rules"} == set(company.DRAWS.get(sec, ())), sec
+        assert list(d["files"]) == [file] and {r["file"] for r in d["rules"].values()} == {file}
+        assert ("settings" in d) == (file in dict(company.IN_PLACE))
+        assert {json.loads(k)[0] for k in d.get("settings", {})} <= {file}
+    assert company.ROUTES["people"] == "/api/company" and set(d["fields"]) == {"connections.yml"}
 
 
 @pytest.mark.parametrize("width,scheme", [(1280, "light"), (400, "dark")])

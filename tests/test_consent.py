@@ -38,6 +38,26 @@ def test_blocks_add_up():
     assert c.covers("api", "a/1") and c.covers("api", "b/1") and c.keys == ("K",)
 
 
+def test_stk_5509_a_parenthesised_part_of_a_path_is_kept_and_a_note_in_parentheses_after_it_is_dropped():
+    """An Expo route group `(tabs)` is part of its path: `parse` cut every `(...)`, as the control plane's
+    `scope_entries` did (tools/preapproval.py:429), so STK-5508's line for one file bound all of `app/app/`."""
+    c = consent.parse("scope: acme/app:app/app/(tabs)/play.tsx")
+    assert c.scope == (("acme/app", "app/app/(tabs)/play.tsx"),)
+    assert c.covers("app", "app/app/(tabs)/play.tsx") and not c.covers("app", "app/app/game/round.tsx")
+    assert consent.parse("scope: acme/app:a/b.py (why)").scope == (("acme/app", "a/b.py"),)
+    assert consent.parse("scope: `acme/app:app/(tabs)/*` (the tabs), acme/app:a.py;(kept out) acme/app:b.py\n"
+                         "keys: none (no key)").scope == (("acme/app", "app/(tabs)/*"), ("acme/app", "a.py"),
+                                                          ("acme/app", "b.py"))
+    assert consent.parse("keys: none (why)").keys == () and consent.parse("keys: K (the test one)").keys == ("K",)
+    glob = consent.parse("scope: acme/app:app/app/?tabs?/index.tsx")       # the workaround on STK-4728, STK-5508
+    assert glob.covers("app", "app/app/(tabs)/index.tsx") and not glob.covers("app", "app/app/x.tsx")
+    assert consent.bounds_reply("scope +acme/app:app/app/(tabs)/play.tsx") == \
+        "scope: acme/app:app/app/(tabs)/play.tsx"
+    parent = consent.of_row({"description": "## Consent\nscope: acme/app:app/app/(tabs)/*\nkeys: none"})
+    assert consent.inside(parent, "app", "app/app/(tabs)/play.tsx")       # as intake's `_widens` reads a child
+    assert not consent.inside(parent, "app", "app/app/game/round.tsx")
+
+
 def test_owner_names_must_match_repos_exactly_when_both_have_owners():
     c = consent.parse("scope: acme/api:src/*")
     assert c.covers("acme/api", "src/x") and not c.covers("other/api", "src/x") and c.covers("api", "src/x")

@@ -162,7 +162,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from mandately.adapters.base import RUN_GOING, NotStarted, Refused, Unpermitted, WritesOff, offers
-from mandately.core import engine, gate, mainline, permits, plans, selection, waits
+from mandately.core import checks, engine, gate, mainline, permits, plans, selection, waits
 from mandately.core.events import NAMES_ISSUE, Actor
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import WAITS, PolicySet
@@ -576,7 +576,7 @@ def _held(c: dict, policy: PolicySet, ledger: Ledger, now: datetime) -> str:
         return f"{who} said `hold` on {issue} or an issue above it"
     for rid in tree:                            # a park the merge rows hold, on its issue or above it
         up = ledger.get(rid)
-        got = waits.merge(up, policy, ledger, now.date().isoformat(), ("parked",)) if up is not None and \
+        got = waits.merge(up, policy, ledger, checks.instant(now), ("parked",)) if up is not None and \
             (up.closed is None or rid == row.id) else None
         if got is not None:
             return got[1] if rid == row.id else f"{rid.removeprefix('board:')} above it {got[1]}"

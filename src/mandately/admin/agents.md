@@ -8,9 +8,11 @@
 <!-- in docs/workspace-management/the-app.md: app 140 -->
 ## Agents
 
-Agents has 4 tabs: Agents, Roles, Skills and Runner (your zones). The first 3 come from your stack, on its page or through `mand admin`. They read your
-board with your own Multica sign-in, so they show what you may read there. Each row names the rule that decides it,
-with its file and key. The numbers are read from your ledger, with the time they were read.
+Agents has 4 items in the menu, each a list at its own address behind a row of links: Agents (`/agents`), Roles
+(`/agents/roles`), Skills (`/agents/skills`) and Runner (your zones). The first 3 come from your stack, on its page or
+through `mand admin`, and each reads on its own. They show your board's agents as the watch last read them with its own
+Multica sign-in, so everyone sees the same. Each row names the rule that decides it, with its file and key. The numbers
+are read from your ledger, with the time they were read.
 
 ### Agents
 
@@ -19,18 +21,25 @@ names, or your board has. A name in your rules and an agent on your board are on
 that name, `people.yml`'s `aliases` give the name that agent's id, or the board's name adds a note in brackets, such
 as `Conductor (Claude Opus 5.5)` for `Conductor`. Each agent is a card: online or offline and where, a failed run,
 whether it differs from its file, its runs a day and its runs and cost in the last 14 days. With no agent file and no
-agent on your board, the tab says "No agent yet." with New agent. New agent asks the agent's name, then shows the file
-it adds, as `mand init` writes one, with what the check says; Open as a pull request opens it. When your stack names no
-board your sign-in can read, the files and the ledger still show; where each agent runs shows once your board answers.
+agent on your board, the list says "No agent yet." with New agent. New agent asks the agent's name, then shows the file
+it adds, as `mand init` writes one, with what the check says; Open as a pull request opens it. Mandately reads your board's
+agents after a pass, once every 5 minutes at most, so opening Agents asks your board nothing; until its first read, the files
+and the ledger show, and where each agent runs shows after its next pass. When a read fails, the lists keep the last read,
+and a note says your board's error and since when; the watch says it once. With no board in
+`.mandately/connections.yml`, the note says your stack has no board connection.
 With no right in `people.yml`, New agent, Write its file, Change its definition, Push to the board, New role, Change,
-New skill and Change its text are switched off. One line under the tabs says why. Choose an agent and it opens:
+New skill and Change its text are switched off. One line under the links says why. Choose an agent and its page opens
+at once from its card, then reads its own part: 4 sections, each at its own address and its own read, Overview
+(`/agents/builder.md`), Work (`?tab=work`), Capabilities (`?tab=capabilities`) and Settings (`?tab=settings`). The list
+holds each agent's card alone, so an agent's instructions and its settings are read only on its own page. The sections
+show:
 
-| part | what it shows |
+| section and part | what it shows |
 |---|---|
-| Its definition | its file, as merged on main: what it is for, its model, its zone, its skills, its instructions and their version. An agent with no file yet shows Write its file, which starts one from your board's copy. |
-| Where it runs | its runtime on your board, online or offline, and the model the board runs it on; whether it has Mandately's tools; Claude Code's sign-in as the setup check last proved it; what on the board differs from its file; and the version last pushed |
-| Its roles | each role of your register it acts in, in one line: what the role does, what it may do and how many items it takes at once. Open the role in Roles marks its row there. |
-| Last 14 days | its runs and how they ended, the issues they worked on (how many, and the latest 5, with Show all for the rest), their minutes, tokens and cost, and the runs a person's word woke. Each number is defined in [How reports are derived](../insights/how-reports-are-derived.md#by-agent). |
+| Overview: its definition | its file, as merged on main: what it is for, its model, its zone, its skills, its instructions and their version. An agent with no file yet shows Write its file, which starts one from your board's copy. |
+| Overview: where it runs | its runtime on your board, online or offline, and the model the board runs it on; whether it has Mandately's tools; Claude Code's sign-in as the setup check last proved it; what on the board differs from its file; and the version last pushed |
+| Capabilities: its roles | each role of your register it acts in, in one line: what the role does, what it may do and how many items it takes at once. Open the role in Roles marks its row there. |
+| Work: the last 14 days | its runs and how they ended, the issues they worked on (how many, and the latest 5, with Show all for the rest), their minutes, tokens and cost, and the runs a person's word woke. Each number is defined in [How reports are derived](../insights/how-reports-are-derived.md#by-agent). |
 
 Change its definition shows each key of its file as a setting, in place: what it is for, its model (one of
 `prices.yml`'s), its zone (one of `zones.yml`'s) and its skills (your team's and your board's, each on or off). Each
@@ -67,7 +76,8 @@ turns the default pack's role off. Change its text changes the text below the ke
 pack's says so: a change writes your own file, with the change, in place of the pack's. New role asks a name, the
 default pack's role it starts from and who acts as it, then shows the file it adds. Each change opens as a pull request.
 A retired role is listed with Delete its file, which puts the pack's role back. A role's name opens its page, with
-Overview and Settings, and Open its file there opens it under Settings > Files. The check refuses a role whose agent no
+2 sections, each at its own address and its own read: Overview (`/agents/roles/builder.md`) and Settings
+(`?tab=settings`). Open its file there opens it under Settings > Files. The check refuses a role whose agent no
 file in `agents/` names, and a model or a zone the other files lack.
 
 Below the table is `routing.yml`: where an item's lane is read, which agent takes an item by its facts, the seat each

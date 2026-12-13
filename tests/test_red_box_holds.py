@@ -58,6 +58,11 @@ def wakes(v: tuple) -> bool:
     return v[0] == "act" or v[0] == "failed" and "no role of your register" in v[1]
 
 
+def red_facts(pol, led, now: datetime) -> list:
+    (r,) = [r for r in pol.reactions if r.key == "reactions.red"]
+    return list(reactions.FACTS[r.on].read(r, reactions.reading(pol, led, now)))
+
+
 def red_verdict(pol, led, now: datetime) -> tuple:
     (r,) = [r for r in pol.reactions if r.key == "reactions.red"]
     x = reactions.reading(pol, led, now)
@@ -66,7 +71,7 @@ def red_verdict(pol, led, now: datetime) -> tuple:
 
 
 # --- A. a passed newer head waits to be moved ------------------------------------------------------------------------
-def test_mandately_497_a_conflict_whose_resolution_the_reviewer_passed_wakes_nobody_until_the_lander_moves_it():
+def test_mandately_497_a_conflict_whose_resolution_the_reviewer_passed_wakes_nobody_at_its_old_head():
     pol = policy.load(PACK)
     led = SQLiteLedger()
     issue, change = stk_4070(led)
@@ -74,8 +79,7 @@ def test_mandately_497_a_conflict_whose_resolution_the_reviewer_passed_wakes_nob
     issue.data["reviews"].append(review(NEW, at(8, 20, 54)))        # the Conductor passes the resolution
     led.put(issue)
     assert lander.moves_to(change, issue, led) == NEW               # looked up by the Lander's pass, not yet moved
-    v = red_verdict(pol, led, at(8, 21, 18))
-    assert v[:2] == ("held", "passed_newer")
+    assert red_facts(pol, led, at(8, 21, 18)) == []                 # the change leaves OLD: no fact there (STK-5570)
     f = reactions.Fact(change, issue, "e", None)
     assert reactions.SAID["passed_newer"](f, reactions.reading(pol, led, at(8, 21, 18))) == \
         "the Reviewer passed 3c35491, which the Lander moves it to"
@@ -83,6 +87,7 @@ def test_mandately_497_a_conflict_whose_resolution_the_reviewer_passed_wakes_nob
     change.data.update(head_sha=NEW, heads=[OLD])
     led.put(change)
     assert lander.moves_to(change, issue, led) is None
+    assert red_facts(pol, led, at(8, 21, 18)) == []                 # NEW is not judged yet: still nothing to wake on
 
 
 @pytest.mark.parametrize("case", ["changes", "other_repo", "unfound", "refused", "persons", "closed"])

@@ -92,7 +92,7 @@ export function settingChange(w: Where, v: unknown): string {
 
 /** The value a change replaces in words: the file's, else Mandately's own default with its value where the default is
  *  a constant ("2, Mandately's own default"), else that default by name alone. */
-export function settingWas(w: Where): string {
+function settingWas(w: Where): string {
   const own = w.value === null && !w.counts ? w.own_default : null;
   if (!own) return settingSaid(w.control, w.value);
   return own.value !== null && own.value !== undefined ? `${settingSaid(w.control, own.value)}, Mandately's own default` : "Mandately's own default";
@@ -106,7 +106,7 @@ export function settingNotSet(w: Pick<Where, "unset">, mine?: string | null): st
 
 /** What a change to a list of rows does, naming only what changed: a row added, taken out or moved, else each changed
  *  column of each row, then the rows added or taken out at the end. */
-export function settingRowsChange(w: Where, v: unknown): string {
+function settingRowsChange(w: Where, v: unknown): string {
   const c = w.control as Obj;
   const cols = c.columns as Column[];
   const was = Array.isArray(w.value) ? (w.value as Obj[]) : [], now = Array.isArray(v) ? (v as Obj[]) : [];
@@ -141,7 +141,7 @@ export function settingRowsChange(w: Where, v: unknown): string {
 }
 
 /** A rule table's change in words: the rows added, changed and removed, and whether the order moved. */
-export function rulesSays(title: string, was: unknown, now: unknown): string {
+function rulesSays(title: string, was: unknown, now: unknown): string {
   type R = { when?: string[]; then?: string; why?: string };
   const key = (r: R) => JSON.stringify([(r && r.when) || [], r && r.then, r && r.why]);
   const old = (Array.isArray(was) ? was : []).filter(isObj) as R[], next = (Array.isArray(now) ? now : []).filter(isObj) as R[];

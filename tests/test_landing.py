@@ -618,7 +618,7 @@ def test_what_holds_a_close_and_what_a_merge_leaves_are_rows_of_the_rules(tmp_pa
     assert run(pol, led, board, forge, 25).landed[:1] == ["WX-7"]
     default = rules(tmp_path / "b")
     assert default.landing_holds == tuple(old_rules.rows_3("landing.holds", [
-        "change", "pass", "more_lands", "sub_issue", "step", "ask", "run", "quiet", "exit_check"]))
+        "change", "pass", "more_lands", "sub_issue", "step", "action", "ask", "run", "quiet", "exit_check"]))
     assert default.landing_leaves == tuple(old_rules.rows_3("landing.leaves", [
         "host", "parked", "planned", "epic", "unreleased"]))
     assert default.landing_quiet == timedelta(minutes=120)

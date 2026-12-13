@@ -728,6 +728,7 @@ def _waits(policy, ledger) -> Iterator[dict]:
     indexes: dict[datetime, object] = {}
 
     def read(issue: Row, at: datetime, record: str, rule: str, land: Row | None) -> Iterator[dict]:
+        # a day, not an instant (core.checks `instant`): a side from before STK-5555 reads `today` as a day alone
         view, today, key = AsOf(ledger, at), at.date().isoformat(), _key(issue)
         check = gate._issue_waits(key, policy, view, at)
         got: dict[str, object] = {**{f"held {'+'.join(s) if s else 'all'}": waits.held(issue, policy, view, today, s)

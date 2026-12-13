@@ -11,21 +11,27 @@
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { AppLink } from "@/kit/link";
-import { Card, Diff, Hint, Label, Row, Said, Status } from "@/kit/parts";
+import { Card, Diff, Hint, Label, Row, Said, Says, Status } from "@/kit/parts";
 import { pathOf } from "@/lib/paths";
 import { andList, clockOrDay, orList, pluralOf } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
 import { classSays, state, useIssue, type Said as Line, type Typed } from "./data";
 import { IpRule } from "./rule";
 
-const HINT = "hint m-0 text-small text-muted";
 const LIST = "m-0 grid list-none gap-inline p-0 text-small [overflow-wrap:anywhere]";
-const CARD = "ip-card content-start gap-gap";
+const STACK = "grid min-w-0 gap-inline";
+export const CARD = "ip-card content-start gap-gap";
 
-const Issue = ({ k }: { k: string }) => <AppLink to={pathOf(`issue:page:${k}`, PATHS) || "/"} className="mono font-code text-code">{k}</AppLink>;
+/** An issue's key, a link to its page. */
+export const Issue = ({ k }: { k: string }) => <AppLink to={pathOf(`issue:page:${k}`, PATHS) || "/"} className="mono font-code text-code">{k}</AppLink>;
 
-/** Lines of the ledger, each with when, what the engine said and its rule. */
+/** Issues' keys in a sentence, "A, B and C", each a link to its page. */
+const Issues = ({ ks }: { ks: string[] }) => <>{ks.map((k, i) => (
+  <React.Fragment key={k}>{i ? (i === ks.length - 1 ? " and " : ", ") : null}<Issue k={k} /></React.Fragment>))}</>;
+
+/** Lines of the ledger, each with when, what the engine said and its rule; no lines, nothing. */
 function Lines({ lines, hook }: { lines: Line[]; hook: string }) {
+  if (!lines.length) return null;
   return (
     <ul className={LIST}>
       {lines.map((l, i) => (
@@ -44,26 +50,25 @@ export function HearsFold() {
   const { d } = useIssue();
   const h = d.hears;
   const bound = (v: string[] | null) => (v === null ? "not bound" : v.join(", ") || "none");
-  const facts: [string, string, string][] = [
+  type Fact = [string, string, string];
+  const facts: Fact[] = [
     ["state", "On the board", state(h.state)],
     ["class", "Class", `${h.class}, ${classSays({ name: h.class, key: h.class, start: h.start, merge: h.merge })}`],
     ["waits", "Waits for", h.waits_for ? `a \`${h.waits_for}\`` : "no word: it may start"],
     ["hold", "Hold", h.hold_by ? `${h.hold_by} said \`hold\`` : "none stands"],
     ["scope", "Files it may change", bound(h.consent.scope)],
     ["keys", "Keys", bound(h.consent.keys)],
-    ...h.consent.other.map((o, i): [string, string, string] => [`other ${i}`, "Also in its consent", o]),
+    ...h.consent.other.map((o, i): Fact => [`other ${i}`, "Also in its consent", o]),
     ["go", "Always the owner's go", h.go_paths.join(", ") || "no path"],
-    ...h.asks.map((a, i): [string, string, string] => [`ask ${i}`, "Ask", `${a.what || "a decision"} ${a.reply
+    ...h.asks.map((a, i): Fact => [`ask ${i}`, "Ask", `${a.what || "a decision"} ${a.reply
       ? `${a.by || "Someone"} replied \`${a.reply}\`.` : "It is open."}`]),
-    ...h.spends.map((s, i): [string, string, string] => [`spend ${i}`, "Paid step", `${s.usd} USD (${s.kind}) for ${s.what}, ${s.approved
+    ...h.spends.map((s, i): Fact => [`spend ${i}`, "Paid step", `${s.usd} USD (${s.kind}) for ${s.what}, ${s.approved
       ? "approved" : "not approved"}`]),
   ];
   return (
     <Fold id={`hears ${d.key}`} title="What an agent hears" hooks={{ "data-hears": d.key }}
       sub={<Said text="Its brief, as `mand brief` and Mandately's brief tool give it, read from your ledger." />}>
-      <p className="say m-0 rounded-control bg-page px-control-x py-control-y text-small [overflow-wrap:anywhere]" data-brief-words="">
-        <Said text={h.words} />
-      </p>
+      <Says className="[overflow-wrap:anywhere]" data-brief-words=""><Said text={h.words} /></Says>
       <IpRule r={h.words_rule} />
       <ul className={LIST}>
         {facts.map(([k, label, v]) => (
@@ -90,13 +95,13 @@ export function ConsentRead() {
       {c.block ? (
         <>
           <Diff lines={c.block.split("\n")} wrap data-consent-block="" />
-          <p className={HINT}>{c.fixed ? `Read from its description. It stands as read at its start, ${clockOrDay(c.fixed)}.`
-            : "Read from its description. It follows the description until the work is released."}</p>
+          <Hint>{c.fixed ? `Read from its description. It stands as read at its start, ${clockOrDay(c.fixed)}.`
+            : "Read from its description. It follows the description until the work is released."}</Hint>
         </>
-      ) : <p className={HINT}>{c.parent ? <>{"It has no block of its own, so "}<Issue k={c.parent} />{"'s binds it."}</> : "Its description holds no consent block."}</p>}
+      ) : <Hint>{c.parent ? <>{"It has no block of its own, so "}<Issue k={c.parent} />{"'s binds it."}</> : "Its description holds no consent block."}</Hint>}
       {c.comments.map((x, i) => (
         <React.Fragment key={`${x.at} ${i}`}>
-          <p className={HINT}>{`${x.by || "Someone"} added a block at ${clockOrDay(x.at)}:`}</p>
+          <Hint>{`${x.by || "Someone"} added a block at ${clockOrDay(x.at)}:`}</Hint>
           <Diff lines={String(x.text || "").split("\n")} wrap />
         </React.Fragment>
       ))}
@@ -104,7 +109,7 @@ export function ConsentRead() {
       {c.parent ? <IpRule r={c.parent_rule} /> : null}
       <IpRule r={c.rule} />
       {c.filing.length ? <Lines lines={c.filing} hook="data-consent-filing" />
-        : <p className={HINT} data-consent-filing="">{c.checked ? "Its filing lacked nothing its class and playbook name." : "No filing check read it."}</p>}
+        : <Hint data-consent-filing="">{c.checked ? "Its filing lacked nothing its class and playbook name." : "No filing check read it."}</Hint>}
       {c.lacks.length ? <Status tone="warn">{`It still lacks ${andList(c.lacks)}.`}</Status> : null}
       <Row><IpRule r={c.filing_rule} /><IpRule r={c.needs_rule} /></Row>
     </Card>
@@ -119,7 +124,7 @@ export function PlanCard() {
   return (
     <Card className={CARD} aria-label="The plan" data-plan="">
       <Label>The plan</Label>
-      {p.of ? <p className={HINT} data-plan-of="">{`Item ${p.of.order ?? "?"} of ${p.of.items} in `}<Issue k={p.of.request} />{"'s plan."}</p> : null}
+      {p.of ? <Hint data-plan-of="">{`Item ${p.of.order ?? "?"} of ${p.of.items} in `}<Issue k={p.of.request} />{"'s plan."}</Hint> : null}
       {p.items.length ? (
         <ol className="m-0 grid gap-inline pl-card text-small [overflow-wrap:anywhere]">
           {p.items.map((i) => (
@@ -129,7 +134,7 @@ export function PlanCard() {
             </li>
           ))}
         </ol>
-      ) : <p className={HINT}>{p.of ? "It is an item: it has no plan of its own." : `No plan yet. ${who || "No role"} may split it into items once it is released.`}</p>}
+      ) : <Hint>{p.of ? "It is an item: it has no plan of its own." : `No plan yet. ${who || "No role"} may split it into items once it is released.`}</Hint>}
       <IpRule r={p.rule} />
       <p className="m-0 text-small" data-planners="">{who ? `Who may plan: ${who}.` : "No role of yours may plan."}</p>
       <IpRule r={p.planners_rule} />
@@ -155,14 +160,14 @@ export function TypedLines() {
   const { d } = useIssue();
   const t = d.typed;
   return (
-    <div className="grid min-w-0 gap-inline" data-typed="">
+    <div className={STACK} data-typed="">
       {([["kind", "Kind of work", t.kind], ["playbook", "Playbook", t.playbook]] as const).map(([k, label, v]) => (
         <div key={k} className="grid gap-px" data-typed-of={k}>
-          <p className={HINT}><Said text={`${label}: ${v.value || "not typed"}, ${(FROM[v.from] || FROM.none)(v)}.`} /></p>
+          <Hint><Said text={`${label}: ${v.value || "not typed"}, ${(FROM[v.from] || FROM.none)(v)}.`} /></Hint>
           <IpRule r={v.rule} />
         </div>
       ))}
-      {t.history.length ? <Lines lines={t.history} hook="data-typed-history" /> : null}
+      <Lines lines={t.history} hook="data-typed-history" />
     </div>
   );
 }
@@ -172,12 +177,11 @@ export function HostLines() {
   const h = d.host;
   if (!h.host && !h.covered_by) return null;
   return (
-    <div className="grid min-w-0 gap-inline" data-host="">
-      {h.host ? <p className={HINT}><Said text={h.take ? `It is host-session work. ${name(h.take.by)} took it at ${clockOrDay(h.take.at)}, which started it.`
-        : "It is host-session work: it starts when a person's session takes it."} /></p> : null}
-      {h.host && h.covers.length ? <p className={HINT} data-host-covers="">{"The take covers "}{h.covers.map((k, i) => (
-        <React.Fragment key={k}>{i ? (i === h.covers.length - 1 ? " and " : ", ") : null}<Issue k={k} /></React.Fragment>))}{"."}</p> : null}
-      {h.covered_by ? <p className={HINT} data-host-covered="">{`${name(h.covered_by.by)}'s take of `}<Issue k={h.covered_by.issue} />{` at ${clockOrDay(h.covered_by.at)} covers it.`}</p> : null}
+    <div className={STACK} data-host="">
+      {h.host ? <Hint><Said text={h.take ? `It is host-session work. ${name(h.take.by)} took it at ${clockOrDay(h.take.at)}, which started it.`
+        : "It is host-session work: it starts when a person's session takes it."} /></Hint> : null}
+      {h.host && h.covers.length ? <Hint data-host-covers="">{"The take covers "}<Issues ks={h.covers} />{"."}</Hint> : null}
+      {h.covered_by ? <Hint data-host-covered="">{`${name(h.covered_by.by)}'s take of `}<Issue k={h.covered_by.issue} />{` at ${clockOrDay(h.covered_by.at)} covers it.`}</Hint> : null}
       <Row><IpRule r={h.rule} />{h.covers.length || h.covered_by ? <IpRule r={h.covers_rule} /> : null}</Row>
     </div>
   );
@@ -189,16 +193,16 @@ export function AfterLines() {
   if (!a.said) return null;
   const open = a.names.filter((n) => !n.closed);
   return (
-    <div className="grid min-w-0 gap-inline" data-after={open.map((n) => n.key).join(" ")}>
-      {a.names.length ? <p className={HINT}><Said text={open.length
+    <div className={STACK} data-after={open.map((n) => n.key).join(" ")}>
+      {a.names.length ? <Hint><Said text={open.length
         ? `It waits on ${andList(open.map((n) => `${n.key} (${n.read ? state(n.state) : "not read yet"})`))} to close first. It goes once each closes, and Mandately wakes whoever holds it.`
-        : `Each issue its \`after\` names closed: ${andList(a.names.map((n) => n.key))}. It waits on none of them.`} /></p> : null}
+        : `Each issue its \`after\` names closed: ${andList(a.names.map((n) => n.key))}. It waits on none of them.`} /></Hint> : null}
       <IpRule r={a.rule} />
-      {a.lifted.length ? <Lines lines={a.lifted} hook="data-after-lifted" /> : null}
+      <Lines lines={a.lifted} hook="data-after-lifted" />
       {a.names.length ? <IpRule r={a.lift_rule} /> : null}
       {a.dates.length ? (
         <>
-          <p className={HINT} data-after-date={a.dates.join(" ")}><Said text={`Its \`after\` names ${andList(a.dates)}. A date holds nothing there, so Overview names it until a person takes it out.`} /></p>
+          <Hint data-after-date={a.dates.join(" ")}><Said text={`Its \`after\` names ${andList(a.dates)}. A date holds nothing there, so Overview names it until a person takes it out.`} /></Hint>
           <IpRule r={a.dates_rule} />
         </>
       ) : null}
@@ -216,24 +220,28 @@ export function StartsCard() {
   return (
     <Card className={CARD} aria-label="Checked starts" data-starts="">
       <Label>Checked starts</Label>
-      {s.waiting.map((w) => (
-        <p key={w.agent} className={HINT} data-start-waits={w.missed ? "missed" : "waits"}>
-          <Said text={w.missed ? `${w.name || name(w.agent)}, ${VIA[w.via || ""] || w.via} at ${clockOrDay(w.since)}, started no run${w.tries
-            ? `. Woken once more ${pluralOf(w.tries, "time", "times")}` : ""}.` : `It waits for ${w.name || name(w.agent)}'s run, ${VIA[w.via || ""] || w.via} at ${clockOrDay(w.since)}.`} />
-        </p>
-      ))}
-      {s.missed.length ? <Lines lines={s.missed} hook="data-start-missed" /> : null}
+      {s.waiting.map((w) => {
+        const who = w.name || name(w.agent), via = `${VIA[w.via || ""] || w.via} at ${clockOrDay(w.since)}`;
+        return (
+          <Hint key={w.agent} data-start-waits={w.missed ? "missed" : "waits"}>
+            <Said text={w.missed ? `${who}, ${via}, started no run${w.tries ? `. Woken once more ${pluralOf(w.tries, "time", "times")}` : ""}.`
+              : `It waits for ${who}'s run, ${via}.`} />
+          </Hint>
+        );
+      })}
+      <Lines lines={s.missed} hook="data-start-missed" />
       {s.waiting.length || s.missed.length ? <IpRule r={s.rule} /> : null}
       {s.twins ? (
-        <p className={HINT} data-twins={s.twins.keys.join(" ")}>{"At its admission it read like "}{s.twins.keys.map((k, i) => (
-          <React.Fragment key={k}>{i ? (i === s.twins!.keys.length - 1 ? " and " : ", ") : null}<Issue k={k} /></React.Fragment>))}
-          {". A person decides whether they are one piece of work."}</p>
+        <>
+          <Hint data-twins={s.twins.keys.join(" ")}>{"At its admission it read like "}<Issues ks={s.twins.keys} />
+            {". A person decides whether they are one piece of work."}</Hint>
+          <IpRule r={s.twins_rule} />
+        </>
       ) : null}
-      {s.twins ? <IpRule r={s.twins_rule} /> : null}
-      {[...s.notes, ...s.environment].map((e, i) => <p key={i} className={HINT} data-environment=""><Said text={e} /></p>)}
+      {[...s.notes, ...s.environment].map((e, i) => <Hint key={i} data-environment=""><Said text={e} /></Hint>)}
       {s.notes.length || s.environment.length ? <IpRule r={s.environment_rule} /> : null}
-      {empty ? <p className={HINT}>Every run it waited for started. Nothing reads like it, and its plan's checks say nothing of its tests.</p> : null}
-      {held ? <><p className={HINT} data-close-held=""><Said text={held.said} /></p><IpRule r={d.closing.holds_rule} /></> : null}
+      {empty ? <Hint>Every run it waited for started. Nothing reads like it, and its plan's checks say nothing of its tests.</Hint> : null}
+      {held ? <><Hint data-close-held=""><Said text={held.said} /></Hint><IpRule r={d.closing.holds_rule} /></> : null}
     </Card>
   );
 }
@@ -258,7 +266,7 @@ export function LandingList() {
   const { d } = useIssue();
   const l = d.landing;
   return (
-    <div className="grid min-w-0 gap-inline" data-landing="">
+    <div className={STACK} data-landing="">
       <Label>The landing</Label>
       {l.lands.map((x) => (
         <div key={x.change} className="grid gap-px text-small [overflow-wrap:anywhere]" data-land={x.change}>
@@ -266,8 +274,8 @@ export function LandingList() {
           <IpRule r={x.rule} />
         </div>
       ))}
-      {l.refused.length ? <Lines lines={l.refused} hook="data-land-refused" /> : null}
-      {!l.lands.length && !l.refused.length ? <p className={HINT}>The Lander landed no commit of it. It lands a commit the review passed for an agent that may not push.</p> : null}
+      <Lines lines={l.refused} hook="data-land-refused" />
+      {!l.lands.length && !l.refused.length ? <Hint>The Lander landed no commit of it. It lands a commit the review passed for an agent that may not push.</Hint> : null}
       <IpRule r={l.zone_rule} />
     </div>
   );

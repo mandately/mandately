@@ -22,9 +22,13 @@ FRAMED_AT = {"area:ships": 70}
 # The screen over a ledger the Shipper wrote itself (tests/test_reads.py `make_trains`), in each of the board's four
 # scenarios: every train with its changes, checks and words, each row naming its rule and file, said "as of".
 def _ships(srv, token="tok-ann") -> dict:
-    status, _, data = current(srv, "/api/ships", headers=sign_in(srv, token)[0])
+    """Ships' read with its deploys per week, a part of its own built behind the page (STK-5474), as `deploys`."""
+    h = sign_in(srv, token)[0]
+    status, _, data = current(srv, "/api/ships", headers=h)
     assert status == 200, data
-    return data
+    status, _, deploys = current(srv, "/api/ships-deploys", headers=h)
+    assert status == 200 and deploys["as_of"], deploys
+    return {**data, "deploys": deploys}
 
 
 def _rules_of(data: dict) -> list[dict]:

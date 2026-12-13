@@ -7,7 +7,9 @@
 Runner, under Agents, shows where your agents run and what each place may hold, by name. It reads your rules and your
 ledger, so it comes from your stack, on its page or through `mand admin`, and says when it was read: "As of 10:42", with Read again. Every row names
 the rule that decides it, with its file, such as `zones.yml zones.builders` or `routing.yml lend[0]`. Each card says
-which file its values come from: your rules, or the default pack's file.
+which file its values come from: your rules, or the default pack's file. The isolation check with the zones, the jobs,
+the seats and the test boxes each read on their own, so the page draws what is ready first, each part in its own shape
+in grey until it lands.
 
 From the top:
 

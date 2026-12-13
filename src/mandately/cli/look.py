@@ -73,10 +73,8 @@ class NoLook(page.Refused):
 def _read(call, then=None):
     """(the look's kit, the issue's looks, what `then(ledger, look, kit, frames)` gave, read while the ledger is open)
     for a call; refused off the stack, NoLook without a look."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A look is read from your ledger and your board, on your stack's page, where you sign in "
-                           "with Multica. Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
+    pg = call.stack("A look is read from your ledger and your board, on your stack's page, where you sign in "
+                    "with Multica. Here, mand admin shows your rules only.")
     key, policy = _key(call), pg.team.rules()
     frames = _frames(call)
     with pg.opened() as led:

@@ -1,17 +1,22 @@
 // A screen's frame and its read. `Page` keeps what the tests wait on (inventory decision 1): the shell's
 // `[data-main][data-shown='<view>']` holds it, `.studio h1` is the screen drawn, and `data-as-of` is drawn wherever a
 // read carries `as_of`. `Read` is the one place a screen's read is drawn from, so a screen cannot leave out a state:
-// while it reads, a skeleton; when it failed, the error's words; on `mand admin` with no stack, "Not read yet"; when it
-// holds nothing, the screen's own empty words; else the screen.
+// while it reads, its shaped skeleton after LATE.skeleton (kit/shapes.tsx, a list's rows unless the screen gives its
+// own `shape`); when it failed, the error's words; on `mand admin` with no stack, "Not read yet"; when it
+// holds nothing, the screen's own empty words; else the screen. A read that keeps its last answer while a new query is
+// read (lib/reads.ts `keep`) draws that answer under "Updating…" (`data-updating`), never the skeleton again.
 import * as React from "react";
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { cn } from "@/lib/cn";
 import { useRead } from "@/lib/reads";
 import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
+import { drawn } from "@/lib/speed";
 import { Held } from "./advanced";
 import { Button } from "./controls";
-import { AsOf, Empty, ErrorState, Label, NotRead, Row, Skeleton, Tabs, type Hooks } from "./parts";
+import { AsOf, Empty, ErrorState, Hint, Label, NotRead, Row, Tabs, type Hooks } from "./parts";
+import { useLate } from "./section";
+import { RowsSkeleton } from "./shapes";
 
 /** A screen's frame: its kicker, its heading and lead, and for an item's page (ItemPage) its status as badges under the
  *  heading and its actions on the right; on a phone the actions always sit under the heading, however short it is. */
@@ -39,7 +44,7 @@ export function Page({ kicker, title, lead, status, actions, draft, children, cl
 /** A stored read's common fields (core/reads.py `Keeper`): `reading` while the stack reads it again, `as_of` when read. */
 export type Kept = { reading?: boolean; as_of?: string };
 
-export function Read<T extends Kept>({ query, local, empty, isEmpty, children, skeleton = 4, run, again, errorHooks, foot = true }: {
+export function Read<T extends Kept>({ query, local, empty, isEmpty, children, shape, run, again, errorHooks, foot = true }: {
   query: UseQueryResult<T, Error>;
   /** `mand admin` with no stack: this screen comes from the stack, so it says it is not read */
   local?: boolean;
@@ -47,7 +52,8 @@ export function Read<T extends Kept>({ query, local, empty, isEmpty, children, s
   empty: React.ReactNode;
   isEmpty: (data: T) => boolean;
   children: (data: T) => React.ReactNode;
-  skeleton?: number;
+  /** its skeleton, the shape of what lands in its place: a list's rows unless it says */
+  shape?: React.ReactNode;
   /** the command that does the same in a terminal, said beside "Not read yet" */
   run?: string;
   /** the screen's own Read again, drawn on the row of its "As of", as today's screens drew the two */
@@ -57,9 +63,13 @@ export function Read<T extends Kept>({ query, local, empty, isEmpty, children, s
   /** false: its "As of" and Read again are drawn in the page's header (ReadScreen `head`), not at its foot */
   foot?: boolean;
 }) {
+  const client = useQueryClient();
+  const shown = Boolean(query.data) && !query.isPlaceholderData;
+  const late = useLate(query.isPending);
+  React.useEffect(() => { if (shown) drawn(client); }, [shown, client]);   // the screen's time to content (lib/speed.ts)
   if (local) return <NotRead card run={run} />;
   if (query.isPending) {
-    return <div aria-busy="true" className="grid gap-stack"><Skeleton lines={skeleton} /></div>;
+    return <div aria-busy="true" data-skeleton="" className={cn("grid min-w-0 gap-stack", !late && "invisible")}>{shape ?? <RowsSkeleton n={4} />}</div>;
   }
   if (query.isError) {
     return <ErrorState error={query.error.message} {...errorHooks} />;
@@ -67,6 +77,7 @@ export function Read<T extends Kept>({ query, local, empty, isEmpty, children, s
   const data = query.data;
   return (
     <>
+      {query.isPlaceholderData ? <Hint role="status" data-updating="">Updating…</Hint> : null}
       {isEmpty(data) ? <Empty>{empty}</Empty> : children(data)}
       {!foot ? null : again ? <Row className="end justify-end">{again}{data.as_of ? <AsOf iso={data.as_of} /> : null}</Row>
         : data.as_of ? <AsOf iso={data.as_of} /> : null}
@@ -87,43 +98,61 @@ type ScreenProps<T extends Kept> = {
   again?: string;
   /** its "As of" and Read again in the header, on the right of its heading, not at the foot (Overview) */
   head?: boolean;
-  skeleton?: number; isEmpty?: (data: T) => boolean; empty?: React.ReactNode; run?: string;
+  shape?: React.ReactNode; isEmpty?: (data: T) => boolean; empty?: React.ReactNode; run?: string;
+  /** a new `query` keeps the last answer drawn under "Updating…" while it is read (lib/reads.ts `keep`) */
+  keep?: boolean;
   children: (data: T, read: UseQueryResult<T, Error>) => React.ReactNode;
 };
 const never = () => false;
 const hookOf = (hook?: string, value = "") => (hook ? { [`data-${hook}`]: value } : undefined);
-const againOf = (again: string | undefined, read: UseQueryResult<unknown, Error>) =>
-  again ? <Button tone="ghost" {...{ [`data-${again}`]: "" }} onClick={() => void read.refetch()}>Read again</Button> : undefined;
+/** Read again: every read the page draws, its parts' with it (Overview's built behind it, STK-5472). */
+export function Again({ hook }: { hook: string }) {
+  const client = useQueryClient();
+  return <Button tone="ghost" {...{ [`data-${hook}`]: "" }} onClick={() => void client.refetchQueries({ type: "active" })}>Read again</Button>;
+}
+const againOf = (again?: string) => (again ? <Again hook={again} /> : undefined);
 
 /** A screen of one read (most of them): its Page, its read of `route` with `query` as the signed-in person, and that
  *  read drawn through Read in the screen's box with its Read again. On `mand admin` with no stack it reads nothing. */
-export function ReadScreen<T extends Kept>({ route, query, everywhere, ...screen }: ScreenProps<T> & { route: string; query?: Record<string, string> }) {
+export function ReadScreen<T extends Kept>({ route, query, everywhere, keep, ...screen }: ScreenProps<T> & { route: string; query?: Record<string, string> }) {
   const { session } = useSession();
   const local = !everywhere && session?.mode !== "team";
-  const read = useRead<T>(route, query, !local);
+  const read = useRead<T>(route, query, !local, keep);
   return <ScreenOf<T> read={read} local={local} {...screen} />;
 }
 
 /** ReadScreen given its read: the states page draws it with sample reads. */
 export function ScreenOf<T extends Kept>({ read, local, kicker, title, lead, localLead, notRead, hook, hookValue, errorHook,
-  className, again, head, skeleton, isEmpty = never, empty = "", run, children }: ScreenProps<T> & { read: UseQueryResult<T, Error>; local: boolean }) {
+  className, again, head, shape, isEmpty = never, empty = "", run, children }: ScreenProps<T> & { read: UseQueryResult<T, Error>; local: boolean }) {
   const drawn = (
-    <Read query={read} local={local} isEmpty={isEmpty} empty={empty} skeleton={skeleton} run={run}
-      again={againOf(again, read)} errorHooks={hookOf(errorHook)} foot={!head}>
+    <Read query={read} local={local} isEmpty={isEmpty} empty={empty} shape={shape} run={run}
+      again={againOf(again)} errorHooks={hookOf(errorHook)} foot={!head}>
       {(d) => children(d, read)}
     </Read>
   );
   return (
     <Page kicker={kicker} title={title} lead={local && localLead !== undefined ? localLead : lead}
-      actions={head && !local && read.data ? <>{read.data.as_of ? <AsOf iso={read.data.as_of} /> : null}{againOf(again, read)}</> : undefined}>
+      actions={head && !local && read.data ? <>{read.data.as_of ? <AsOf iso={read.data.as_of} /> : null}{againOf(again)}</> : undefined}>
       {local && notRead ? notRead
         : hook ? <div className={cn("grid min-w-0 gap-card", className)} {...hookOf(hook, hookValue)}>{drawn}</div> : drawn}
     </Page>
   );
 }
 
+/** An item's page filled from its list's row (STK-5450 build 4, design/kit/ board 3): its header drawn at once from
+ *  `row`, what its list's read holds for it (lib/reads.ts `useRow`), then from the item's own `read` once it lands, in the
+ *  same place and size; then its section links and its sections, each its own read (kit/section.tsx). `head` gives the
+ *  header from either, or from neither while a link opened the page before its list was read. */
+export function RowItem<R, T extends R & Kept>({ read, row, head, children }: {
+  read: UseQueryResult<T, Error>; row: R | undefined;
+  head: (d: R | undefined) => Omit<React.ComponentProps<typeof Page>, "children">;
+  children: React.ReactNode;
+}) {
+  return <Page {...head(read.data ?? row)}>{children}</Page>;
+}
+
 /** One tab of a page divided by tabs: its words, its count, and the screen's hooks on it. */
-export type PageTab = { value: string; label: string; count?: number; hooks?: Hooks };
+type PageTab = { value: string; label: string; count?: number; hooks?: Hooks };
 
 /** The chosen tab of a page divided by tabs, from the address: `?tab=`, replaced as it changes, not pushed; the first tab
  *  is the plain address, and a tab the page lacks reads as the first. A tab row inside another tab's panel keeps its
@@ -145,7 +174,7 @@ export function PageTabs({ label, tabs, param = "tab", children }: {
 }
 
 /** PageTabs given its tab: the states page and the stories keep it in place of the address. `wrap` as Tabs'. */
-export function PageTabsOf({ label, tabs, tab, onTab, wrap, children }: {
+function PageTabsOf({ label, tabs, tab, onTab, wrap, children }: {
   label: string; tabs: readonly PageTab[]; tab: string; onTab: (tab: string) => void; wrap?: boolean;
   children: (tab: string) => React.ReactNode;
 }) {
@@ -191,12 +220,12 @@ export function ItemPage<T extends Kept>({ route, query, everywhere, ...item }: 
 
 /** ItemPage given its read and its tab: the states page and the stories draw it with sample reads. */
 export function ItemOf<T extends Kept>({ read, local, tab, onTab, kicker, name, nameOf, status, meta, actions, tabs, tabsLabel,
-  localLead, notRead, hook, hookValue, errorHook, className, again, skeleton, isEmpty = never, empty = "", run, children }: ItemProps<T> & {
+  localLead, notRead, hook, hookValue, errorHook, className, again, shape, isEmpty = never, empty = "", run, children }: ItemProps<T> & {
   read: UseQueryResult<T, Error>; local: boolean; tab: string; onTab: (tab: string) => void;
 }) {
   const d = local ? undefined : read.data;
   const drawn = (
-    <Read query={read} local={local} isEmpty={isEmpty} empty={empty} skeleton={skeleton} run={run} again={againOf(again, read)}
+    <Read query={read} local={local} isEmpty={isEmpty} empty={empty} shape={shape} run={run} again={againOf(again)}
       errorHooks={hookOf(errorHook)}>
       {(data) => (
         <PageTabsOf label={tabsLabel ?? textOf(nameOf ? nameOf(data) : name)} tab={tab} onTab={onTab}

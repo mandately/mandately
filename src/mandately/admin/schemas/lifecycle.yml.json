@@ -3,6 +3,75 @@
   "type": "object",
   "title": "Lifecycle",
   "description": "The states work moves through, which board status means which state, and how your team marks a fix.",
+  "x-files-only": {
+    "adoption": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
+    "asks.also": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.closed_days": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.no_words": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.quiet": "the old form of which asks reach a person, which `asks.reach` replaces",
+    "asks.reach": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.roles": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.tell.late_days": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.tell.quiet": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "asks.tell.role": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
+    "build.merged": "a state, or the states a merge moves work from and to",
+    "build.states.[].limits": "a state's time limits, each a row of its own",
+    "build.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "change.reruns": "how many times a red commit's failed jobs run again, which no screen draws yet",
+    "change.stands": "why an open change stands where it does, rows that each say one sentence with its values, which no screen draws as a setting yet",
+    "change.states.[].close_after_h": "a state's close: the hours and the state work closes to change together, so they are changed in Files",
+    "change.states.[].close_to": "a state's close: the hours and the state work closes to change together, so they are changed in Files",
+    "change.states.[].limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "cracks": "how long quiet work waits before it is a crack, which no screen holds yet",
+    "hold": "the commands that lift a hold, which no screen holds yet",
+    "holders": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
+    "hosts": "how host-session work is marked and taken, which no screen holds yet",
+    "incident.states.closed.escalate_to": "a wait at the end, which a closed incident never has: the engine ends it there, and its card says nothing waits",
+    "incident.states.closed.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "incident.states.closed.repeat_h": "a wait at the end, which a closed incident never has: the engine ends it there, and its card says nothing waits",
+    "incident.states.closed.timeout_h": "a wait at the end, which a closed incident never has: the engine ends it there, and its card says nothing waits",
+    "incident.states.open.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "incident.states.resolved.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "incident.states.triaging.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "incident.states.waiting.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
+    "landing": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet",
+    "learnings": "the metadata key of the comments a close resolves, which no screen holds yet",
+    "main": "how the default branch's checks are read, which no screen holds yet",
+    "plans": "the work the plan tool files no plan on, which no screen holds yet",
+    "reactions.[].details": "the text an `agents_differ` ask shows under Details, for agents",
+    "reactions.[].moves": "the states a hold's stop moves open sub-issues from, on the row that stops a tree only",
+    "reactions.[].name": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "reactions.[].rows": "a reaction written as two rows of its own (`run_since` first, then the act), in place of its when, then and why",
+    "repeats": "how often a finding comes back before a request is filed, which no screen holds yet",
+    "request.merged": "a state, or the states a merge moves work from and to",
+    "request.states.[].limits": "a state's time limits, each a row of its own",
+    "request.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "rotation.states.[].ask": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "rotation.states.[].category": "the kind of state reports count it as, which Mandately names for its own",
+    "rotation.states.[].escalate_to": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "rotation.states.[].limits": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "rotation.states.[].repeat_h": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "rotation.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "rotation.states.[].terminal": "Mandately names each of its states, and only its last one ends the work, always",
+    "rotation.states.[].timeout_h": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "rotation.states.[].unless": "a key's states take who holds them only: a key's asks come on its due day (keys.yml)",
+    "run.states.[].limits": "a state's time limits, each a row of its own",
+    "run.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "run.wakes": "who a run's end wakes: a table of rows, each with its own, read on Flows > Loops",
+    "ship": "a ship's states, which Mandately moves itself and no screen holds yet",
+    "signature": "the last line of what Mandately posts, which no screen holds yet",
+    "spend.states.[].category": "the kind of state reports count it as, which Mandately names for its own",
+    "spend.states.[].limits": "a state's time limits, each a row of its own, shown here as a loop",
+    "spend.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "spend.states.[].terminal": "Mandately names each of its states, and only its last one ends the work, always",
+    "spend.states.[].unless": "the holds a state's time limits wait behind, read with its limits",
+    "step.refuse": "the commands the step tool refuses to file, each a pattern and why, which no screen holds yet",
+    "step.states.[].limits": "a state's time limits, each a row of its own",
+    "step.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "test_command": "the command your CI runs the tests with, which no screen holds yet",
+    "verdicts": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet",
+    "waits": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet"
+  },
   "definitions": {
     "state": {
       "type": "object",
@@ -158,13 +227,14 @@
               "more_lands",
               "sub_issue",
               "step",
+              "action",
               "ask",
               "run",
               "quiet",
               "exit_check"
             ],
             "x-says": {
-              "enum": "{parent}: `{value}` is not what may hold the close of merged work: one of change, pass, more_lands, sub_issue, step, ask, run, quiet, exit_check",
+              "enum": "{parent}: `{value}` is not what may hold the close of merged work: one of change, pass, more_lands, sub_issue, step, action, ask, run, quiet, exit_check",
               "*": "{parent} lists holds of a close, such as [pass]"
             }
           },
@@ -332,6 +402,37 @@
         "type": "string",
         "title": "Hold",
         "description": "A hold Mandately knows.",
+        "x-words": {
+          "paused": "a hold or a pause on the control issue stands",
+          "on_hold": "a hold stands on the work",
+          "unreleased": "the work waits for its release",
+          "waits_elsewhere": "the plan's checks say the work waits",
+          "run_going": "a run is going on it",
+          "run_since": "a run started on it since",
+          "usage_stopped": "the run stopped at a usage limit",
+          "control_cancelled": "the run was cancelled from the control issue",
+          "left_something": "its agent left a note, an ask, a step or a commit",
+          "moved_since": "it moved since the run started",
+          "reviewed_at_head": "the Reviewer's review stands at its head",
+          "passed_at_head": "the Reviewer passed it at its head",
+          "lands_again": "the Lander lands it again",
+          "items_open": "an open sub-issue carries the work",
+          "seat_out": "its agent's seat sits out a usage limit",
+          "no_slot": "its agent has no free slot",
+          "waits_slot": "it waits for a free slot of its role's agent",
+          "parked": "it is parked, or has a day to come",
+          "after_open": "what it comes after is still open",
+          "ask_open": "an ask on it waits for a person",
+          "command": "the comment is a word Mandately reads",
+          "red_elsewhere": "its failed tests failed elsewhere too",
+          "box_due": "its box check's verdict is still to come",
+          "box_queued": "its box check waits for a free test box",
+          "passed_newer": "the Reviewer passed a newer commit, which the Lander moves it to",
+          "person_waits": "its work waits on a person's step or ask",
+          "waits_admission": "its request waits for its admission",
+          "quiet_time": "its close waits only for its quiet time",
+          "head_on_main": "every head it was handed in at is on main already"
+        },
         "enum": [
           "paused",
           "on_hold",
@@ -802,6 +903,10 @@
       "type": "object",
       "title": "Builds",
       "description": "The states a build moves through. A build is one piece of a request's work, a sub-issue on your board. It names what each board status means too.",
+      "x-words": {
+        "title": "Builds",
+        "about": "One piece of a request's work, a sub-issue on your board."
+      },
       "properties": {
         "states": {
           "$ref": "#/definitions/states",
@@ -954,6 +1059,10 @@
       "type": "object",
       "title": "Agent runs",
       "description": "A run is one agent working on one issue, from its start to its finish. Without this block, the default pack's applies.",
+      "x-words": {
+        "title": "Agent runs",
+        "about": "One agent working on one issue, from its start to its finish."
+      },
       "properties": {
         "states": {
           "$ref": "#/definitions/states",
@@ -1245,6 +1354,10 @@
       "type": "object",
       "title": "Steps",
       "description": "A step is one thing only a person can do, such as a secret or a grant. Without this block, a step keeps its connection's word.",
+      "x-words": {
+        "title": "Steps for a person",
+        "about": "Something only a person can do, such as a secret or a grant."
+      },
       "properties": {
         "states": {
           "$ref": "#/definitions/states",
@@ -1364,6 +1477,10 @@
       "type": "object",
       "title": "Ships",
       "description": "A ship is one release on its way out: its deploys, from the first to the last. Mandately moves it, so keep the names.",
+      "x-words": {
+        "title": "Ships",
+        "about": "A release on its way out: its deploys, from the first to the last."
+      },
       "properties": {
         "states": {
           "$ref": "#/definitions/fixed_states",
@@ -2561,7 +2678,7 @@
                 "items": {
                   "type": "string",
                   "title": "Fact",
-                  "description": "One fact about what holds a landing. `change_open`, `pass_owed`, `more_lands`, `sub_issue_open`, `step_open`, `ask_open`, `run_live`, `quiet_time` or `exit_waits`, each optionally after not.",
+                  "description": "One fact about what holds a landing. `change_open`, `pass_owed`, `more_lands`, `sub_issue_open`, `step_open`, `action_unstepped`, `ask_open`, `run_live`, `quiet_time` or `exit_waits`, each optionally after not.",
                   "minLength": 1
                 },
                 "x-says": "`{parent}`.when is a list of facts, such as [change_open]"
@@ -2576,6 +2693,7 @@
                   "more_lands",
                   "sub_issue",
                   "step",
+                  "action",
                   "ask",
                   "run",
                   "quiet",
@@ -2589,6 +2707,7 @@
                     "Its more_lands mark",
                     "An open sub-issue",
                     "A person's open step",
+                    "A consent's action no step has done",
                     "An open ask on a request",
                     "A live run on work that closes by its items",
                     "Its quiet time",
@@ -2597,8 +2716,8 @@
                   ]
                 },
                 "x-says": {
-                  "*": "`{parent}`.then is `change`, `pass`, `more_lands`, `sub_issue`, `step`, `ask`, `run`, `quiet`, `exit_check` or `none`",
-                  "required": "`{parent}`.then is `change`, `pass`, `more_lands`, `sub_issue`, `step`, `ask`, `run`, `quiet`, `exit_check` or `none`"
+                  "*": "`{parent}`.then is `change`, `pass`, `more_lands`, `sub_issue`, `step`, `action`, `ask`, `run`, `quiet`, `exit_check` or `none`",
+                  "required": "`{parent}`.then is `change`, `pass`, `more_lands`, `sub_issue`, `step`, `action`, `ask`, `run`, `quiet`, `exit_check` or `none`"
                 }
               },
               "why": {
@@ -3170,6 +3289,26 @@
           "x-unset": "The default pack's 7 days.",
           "minimum": 0
         },
+        "keyed": {
+          "type": "array",
+          "title": "Files that name a key",
+          "description": "The code and rules files a class names with its key, as patterns such as *.py, where * takes any folders. A whole file groups defects that share nothing, so an escape line that names one with no key counts nothing, and its writer is told once. The key is the function, the rule key or the rule's words in a code span.",
+          "x-unset": "The default pack's *.py, *.yml, .mandately/*.md and *packs/*.md.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "engine": {
+          "type": "array",
+          "title": "Engine code",
+          "description": "The files that are engine code, as patterns such as src/mandately/*.py. A change for one of these requests that adds lines to them names its class fix, and the escapes report counts those lines.",
+          "x-unset": "The default pack's src/mandately/*.py.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "normal": {
           "type": "object",
           "title": "Normal time",
@@ -3701,6 +3840,33 @@
             "type": "array",
             "title": "When these hold",
             "description": "The terms that must all hold: the fact first, then the fields it reads and the holds it waits behind. The fact is one of review_changes, run_ended, host_blocks, after_closed, request_unplanned, state_entered, step_blocks, agents_differ, wait_replied, change_waits, hold_stands, hold_lifted, run_committed, request_adoptable, train_passed, train_failed, train_stalled, train_fixed, train_after_shipped, train_after_failed, train_after_stopped, train_deploy_failed, train_smoke_failed, train_repin, train_ship. A field is kind, state, work, route, held or waits, each `is` a value or `in` a list. A hold, after `not`, is one of paused, on_hold, unreleased, waits_elsewhere, run_going, run_since, usage_stopped, control_cancelled, left_something, moved_since, reviewed_at_head, passed_at_head, lands_again, items_open, seat_out, no_slot, waits_slot, parked, after_open, ask_open, command, red_elsewhere, box_due, box_queued, passed_newer, person_waits, waits_admission, quiet_time, head_on_main.",
+            "x-words": {
+              "review.changes": "a review asks for changes",
+              "run.ended": "a run ends",
+              "run.committed": "a run ends with a new commit",
+              "request.unplanned": "a released request has no plan",
+              "request.adoptable": "another system filed its sub-issues",
+              "step.blocks": "a person's step blocks it",
+              "change.waits": "its change waits",
+              "host.blocks": "host-session work is blocked",
+              "after.closed": "what it waits on closes",
+              "wait.replied": "a person replies to it",
+              "hold.stands": "a hold stands",
+              "hold.lifted": "a hold is lifted",
+              "state.entered": "it enters a state",
+              "agents.differ": "an agent's file differs from the board",
+              "train.passed": "a train's release candidate passes",
+              "train.failed": "a train's release candidate fails",
+              "train.stalled": "a train's release candidate has no verdict in time",
+              "train.fixed": "a fix merges for a train's failed release candidate",
+              "train.after_shipped": "the deploy a train goes after ships",
+              "train.after_failed": "the deploy a train goes after fails",
+              "train.after_stopped": "the deploy a train goes after stops",
+              "train.deploy_failed": "a train's deploy fails",
+              "train.smoke_failed": "a train's smoke check fails",
+              "train.repin": "a person says repin on a train",
+              "train.ship": "a person says ship on a train"
+            },
             "x-unset": "The rules refuse to load the row, unless its rows give the terms instead.",
             "items": {
               "type": "string",

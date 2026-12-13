@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from mandately.core import engine, selection, waits
+from mandately.core import checks, engine, selection, waits
 from mandately.core.ledger import Ledger, Row
 from mandately.core.policy import PolicySet
 
@@ -44,7 +44,7 @@ def kind_of(key: str, now: datetime, policy: PolicySet, ledger: Ledger, depth: i
     """The kind of what issue `key`'s work waits on, read in core.selection `lineage_wait`'s order: its own row's wait
     (`row_wait`, each branch known by the words it gives), its changes' with nothing open under it, a hold or a wait
     above it, then its sub-issues', each read so, the first of KINDS among them; `quiet` after its last one closed."""
-    rid, today = f"board:{key}", now.date().isoformat()
+    rid, today = f"board:{key}", checks.instant(now)     # as `row_wait` reads it (STK-5555)
     row = ledger.get(rid)
     if row is None:
         return "agent"

@@ -225,6 +225,43 @@ def _sign_in(pg, token: str = "tok-ann"):
     pg.click("button[type=submit]")
 
 
+class _Reads:
+    """The page's reads open now and how many started, its push (/api/events) left out, as stack_page `_Frames` counts
+    them: a load ends the reads the page before had open, which get neither `requestfinished` nor `requestfailed`."""
+
+    def __init__(self, pg):
+        self.pg, self.open, self.started = pg, set(), 0
+        pg.on("request", lambda r: self._count(r, 1))
+        pg.on("requestfinished", lambda r: self._count(r, -1))
+        pg.on("requestfailed", lambda r: self._count(r, -1))
+
+    def _count(self, r, by: int) -> None:
+        if by > 0 and r.is_navigation_request() and r.frame == self.pg.main_frame:
+            self.open.clear()
+        if r.resource_type not in ("fetch", "xhr") or "/api/events" in r.url:
+            return
+        if by > 0:
+            self.started += 1
+            self.open.add(r)
+        else:
+            self.open.discard(r)
+
+    def through(self, act) -> None:
+        """`act` (a sign-in, a reload), then until the page has read what it reads after its first content: its time to
+        content and the views it reads ahead (lib/speed.ts: GET /api/seen, then each warm view's read), every read
+        answered and none started for a quarter of a second. A session ended before that meets one of those background
+        reads (POST /api/seen was still open at the sign-out on an idle box), which shows the sign-in in place before
+        the case's own step: the menu's click then waits 30 s on a menu the sign-in replaced (STK-5605)."""
+        with self.pg.expect_response(lambda r: r.request.method == "GET" and r.url.split("?")[0].endswith("/api/seen")):
+            act()
+        for _ in range(60):
+            started = self.started
+            self.pg.wait_for_timeout(250)
+            if not self.open and self.started == started:
+                return
+        raise AssertionError(f"the page's reads still open after 15 s: {sorted(r.url for r in self.open)}")
+
+
 def _signed_out_on_the_stack(stack, pg):  # noqa: F811
     """End the page's session on the stack, as Sign out elsewhere or its day ending would."""
     cookie = next(c for c in pg.context.cookies() if c["name"] == signin.COOKIE)
@@ -249,7 +286,8 @@ def test_a_session_that_ends_under_the_push_or_a_background_read_shows_the_sign_
                                                                                             monkeypatch):  # noqa: F811
     monkeypatch.setattr(events, "BEAT", 0.5)
     pg = _stack_page(browser, stack, "/inbox")
-    _sign_in(pg)
+    reads = _Reads(pg)
+    reads.through(lambda: _sign_in(pg))                         # so the push, not a background read, meets the end
     _shown(pg, "area:inbox")
     _signed_out_on_the_stack(stack, pg)                         # the push says so at its next beat
     pg.locator("[data-sign-in] [data-sign-in-status][data-sign-in-scenario='signed_out']").wait_for(timeout=10000)
@@ -257,8 +295,8 @@ def test_a_session_that_ends_under_the_push_or_a_background_read_shows_the_sign_
     assert pg.evaluate("location.pathname") == "/inbox"
     _sign_in(pg)
     _shown(pg, "area:inbox")
-    pg.route("**/api/events", lambda r: r.abort())             # no push now: the next read meets the 401
-    pg.reload()
+    pg.route("**/api/events*", lambda r: r.abort())            # no push now (its `?since=` too): the next read meets the 401
+    reads.through(pg.reload)                                    # the case's read, not one the page reads ahead
     _shown(pg, "area:inbox")
     _signed_out_on_the_stack(stack, pg)
     stack_page.menu_item(pg, "area:loops").click()              # the header's read, as the screen changes
@@ -428,6 +466,57 @@ def test_a_call_that_never_answers_ends_at_its_limit_as_a_lost_stack(browser, st
     finally:
         pg.unroute("**/api/inbox*")
         pg.unroute("**/api/events*")
+        pg.close()
+
+
+# --- the push's reads again, batched (STK-5468, lib/events.ts): once a second, none while hidden ----------------------
+WINDOW_MS = 1_000
+HIDDEN = ("Object.defineProperty(document, 'hidden', {configurable: true, get: () => %s}); "
+          "document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def test_moves_said_together_read_the_screen_once_and_a_hidden_page_reads_none_until_shown(browser, stack):  # noqa: F811
+    """Three passes said in a burst, each changing what the People screen reads (a mark it names, cli/company.py), read
+    its read once, as the window's timer fires; while the page is hidden a pass reads nothing, however long, and the
+    screen reads once as it is shown again."""
+    from mandately.core.ledger import SQLiteLedger
+    pg = _people_page(browser, stack)
+    asked = []
+    pg.on("request", lambda r: asked.append(r.url) if "/api/company" in r.url else None)
+
+    def moved(n: int) -> None:
+        led = SQLiteLedger(stack.ledger)
+        try:
+            led.set_mark("ui:word:test", str(n))                           # a change the screen reads, then the pass says so
+        finally:
+            led.db.close()
+        assert stack.passed()
+
+    def reads(n: int) -> None:
+        for _ in range(100):
+            if len(asked) >= n:
+                break
+            pg.wait_for_timeout(100)
+        pg.wait_for_timeout(500)
+        assert len(asked) == n, asked
+    try:
+        pg.clock.pause_at(pg.evaluate("Date.now()") + 1)                  # the page's timers move only as the test says
+        for n in range(3):
+            moved(n)
+            pg.wait_for_timeout(500)                                       # past the push's gather: a line each
+        assert asked == []                                                 # three lines in, the window not past
+        pg.clock.fast_forward(WINDOW_MS)
+        reads(1)
+        pg.evaluate(HIDDEN % "true")
+        moved(3)
+        pg.wait_for_timeout(1000)
+        pg.clock.fast_forward(5 * WINDOW_MS)
+        pg.wait_for_timeout(500)
+        assert len(asked) == 1                                             # hidden: nothing read
+        pg.evaluate(HIDDEN % "false")
+        reads(2)
+        assert pg.errors == []
+    finally:
         pg.close()
 
 
@@ -847,6 +936,46 @@ def test_a_drawer_is_a_sheet_on_a_phone_a_side_panel_wider_and_passes_axe(browse
                [1280, True], "a panel at the right")
     assert pg.evaluate("document.documentElement.scrollWidth") == width
     assert _axe(pg) == []
+    assert pg.errors == []
+    pg.close()
+
+
+# --- the panel beside its list (ui/src/kit/panel.tsx, kit/paged.tsx), on the states page's sample -------------------
+# On a phone the panel covers its list (display: none), so the page shrinks to the panel and the browser cuts its scroll:
+# where the list was is kept while it shows, and the keyboard's row is not scrolled to while the list is covered. jsdom
+# has no layout, so only a browser holds this (page-parts.test.tsx holds the keys and Escape). The states page runs on
+# for metres under the sample, so the case hides what follows it: the sample ends the page, as a screen's list does.
+PANEL = "[data-kit-row='The panel beside its list']"
+PAGE_ENDS_AT = """(sel) => { for (let e = document.querySelector(sel); e && !e.matches('[data-main]'); e = e.parentElement)
+  for (let n = e.nextElementSibling; n; n = n.nextElementSibling) n.style.display = 'none'; }"""
+SCROLLS = "() => { window.scrolls = []; const to = window.scrollTo; window.scrollTo = (...a) => { scrolls.push(a); to.apply(window, a); }; }"
+
+
+def test_on_a_phone_back_from_the_panel_returns_the_list_where_it_was_after_j(browser, server):  # noqa: F811
+    pg = browser.new_page(viewport={"width": 390, "height": 844})
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+    pg.on("console", lambda m: m.type == "error" and pg.errors.append(m.text))
+    pg.goto(f"http://127.0.0.1:{server.server_address[1]}/kit/states")
+    pg.locator(f"{PANEL} [data-panel=WX-49]").get_by_role("button", name="Starting").click()   # the sample opens on WX-49
+    pg.locator(f"{PANEL} [data-panel]").wait_for(state="detached")
+    pg.evaluate(PAGE_ENDS_AT, PANEL)
+    row = pg.locator(f"{PANEL} [data-row-at='25'] button")                                     # WX-91, far down the list
+    row.scroll_into_view_if_needed()
+    y = pg.evaluate("scrollBy(0, 100), scrollY")                                               # the list scrolled past it a little
+    assert y > 0 and row.bounding_box()["y"] > 844 / 3                                         # J's next row is out of a third's reach
+    row.click()
+    pg.locator(f"{PANEL} [data-panel=WX-91]").wait_for()
+    assert pg.evaluate("document.documentElement.scrollHeight - innerHeight") < y              # the panel's page is cut shorter
+    pg.evaluate(SCROLLS)
+    pg.keyboard.press("j")                                                                      # the next row, in the panel
+    pg.locator(f"{PANEL} [data-panel=WX-92]").wait_for()
+    pg.wait_for_timeout(100)
+    assert pg.evaluate("scrolls") == []                                                         # the covered list moved nothing
+    pg.locator(f"{PANEL} [data-panel=WX-92]").get_by_role("button", name="Starting").click()   # Back
+    pg.locator(f"{PANEL} [data-panel]").wait_for(state="detached")
+    _until(pg, "scrollY", y, "the list where it was")
+    _until(pg, "document.activeElement.closest('[data-row-at]')?.dataset.rowAt || ''", "25", "focus on the row that opened it")
     assert pg.errors == []
     pg.close()
 

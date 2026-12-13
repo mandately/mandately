@@ -16,6 +16,7 @@ Mandately is not released yet. Its first version, 0.1.0, is the one below.
 |---|---|---|
 | 0.1.0 | 5 | 5 |
 | 0.1.1 | 5 | 5 |
+| 0.1.2 | 5 | 5 |
 
 A version moves the ledger's schema one step at a time, and keeps every row and every entry of the hash chain. A
 version that changes the keys of `mand ledger --kind <kind> --json` names it here as a breaking change.
@@ -42,3 +43,50 @@ file.
 - The Doctor sorts only the finding its wake named, and is offered only the acts that clear it.
 - `stuck` skips a request that waits out its class's quiet days, and an item that waits for its own request to land.
 - The package's page on PyPI links its source.
+
+## 0.1.2
+
+The ledger stays at schema 5 and the rules at format 5, so an upgrade from 0.1.1 changes no ledger row and no rules
+file.
+
+- Each screen of the app is made of sections, each with its own read and its own address. A screen draws as its
+  sections arrive, and a link can open one section.
+- When the ledger changes, the app reloads only the sections that read what changed. A timer's tick no longer rebuilds
+  a screen.
+- Long lists load a page at a time, and an item opens on a page of its own.
+- On Projects, a request counts in the project it is in now. An issue's own `serves` names its item when its plan names
+  none, and when an outcome list changes, each issue's `serves` follows its item.
+- An ask to a person on a request with open work keeps the request's place in progress only while that work is open.
+- In a comment line that opens `Escape class:`, a key in a code span may hold spaces, so two different escapes in one
+  file no longer count as one repeat. A line on a code or rules file without a key counts nothing, and Mandately says
+  so once on the issue.
+- On the public repository, each pull request runs the tests, the copy lint and the checks on sign-off and on what may
+  be published. A publish goes ahead only once each pull request merged there since the last publish is recorded, and
+  a version's notes name each one it carries. Each of those pull requests gets a comment with a link to the notes.
+
+Fixes from Thilak Rao, each a pull request on the public repository:
+
+- Redaction reads a long run of letters once, so a long line no longer slows it down. A setting whose name runs on into
+  a non-ASCII letter, such as `authpasswordé=`, is no longer taken for a secret. (mandately/mandately#1)
+- The cost per merged change counts each bill in the days it covers, not on the day it was last read.
+  (mandately/mandately#2)
+- `deploy/restore.sh` stops the whole stack before it replaces the data, so the app can no longer create the ledger's
+  tables while a restore runs. (mandately/mandately#3)
+- The merge check reads a `land_after` mark only as a day written `YYYY-MM-DD`. Any other mark, such as `Dec 20`, holds
+  the change until it is written as a day. (mandately/mandately#4)
+- A red row for main closes when its check can no longer pass there: the check is listed as known red, main no longer
+  requires it, or `git.repos` no longer lists the repository. (mandately/mandately#5)
+- A rollback no longer counts the changes it removed as shipped: a deploy ships only what its commit holds.
+  (mandately/mandately#6)
+- `mand runner check` names a mount that hands a container credentials or the Docker socket, such as a home folder or
+  `/var/run`. (mandately/mandately#8)
+- Box hours that run past midnight end on the next morning, the last working night of the week included.
+  (mandately/mandately#10)
+- A rules file with a day the calendar does not have, such as `until: 2026-02-30`, is refused, and the refusal names the
+  row. (mandately/mandately#11)
+- A run's output is redacted before it is cut to the lines Mandately keeps, so a token cut in half is no longer kept as
+  it was, and nothing of a private key is kept. (mandately/mandately#12)
+- The app signs a person out only when Multica refuses their sign-in, not when Multica does not answer the recheck.
+  While it does not answer, the app asks again every 60 seconds. (mandately/mandately#13)
+- The app refuses a post whose `Content-Length` is negative or not a number, so such a request can no longer hold one of
+  its threads open. (mandately/mandately#14)

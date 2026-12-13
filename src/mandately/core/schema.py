@@ -86,9 +86,7 @@ def expanded(name: str) -> dict | None:
         if isinstance(node, dict):
             node = _ref(node, sch)
             return {k: out(v) for k, v in node.items() if k != "definitions"}
-        if isinstance(node, list):
-            return [out(x) for x in node]
-        return node
+        return [out(x) for x in node] if isinstance(node, list) else node
     return out(sch)
 
 
@@ -278,9 +276,7 @@ def plain(v: Any) -> Any:
     in `SETTINGS`): a plain copy, its reads no longer noted."""
     if isinstance(v, dict):
         return {k: plain(x) for k, x in dict.items(v)}
-    if isinstance(v, list):
-        return [plain(x) for x in list.__iter__(v)]
-    return v
+    return [plain(x) for x in list.__iter__(v)] if isinstance(v, list) else v
 
 
 def _tracked(v: Any, file: str, path: tuple[str, ...]) -> Any:
@@ -337,9 +333,7 @@ def _child(node: dict, key: str, root: dict, value: Any = None) -> dict | None:
             if found is not None:
                 return found
     extra = node.get("additionalProperties")
-    if isinstance(extra, dict):
-        return _ref(extra, root)
-    return None
+    return _ref(extra, root) if isinstance(extra, dict) else None
 
 
 def _row_value(node: dict, root: dict) -> dict:
@@ -421,9 +415,7 @@ def _type_ok(v: Any, t: str, node: dict | None = None) -> bool:
         return isinstance(v, dict)
     if t == "array":
         return isinstance(v, list)
-    if t == "null":
-        return v is None
-    return True
+    return v is None if t == "null" else True
 
 
 def _says(node: dict, path: str, key: str | None, generic: str, at: str | None = None,
@@ -582,9 +574,7 @@ def _inner(v: Any, node: dict, root: dict, path: str, key: str | None) -> tuple[
         if any(r is None for r in results):
             continue
         shaped = [r for b, r in zip(branches, results) if _shape_fits(v, _ref(b, root))]
-        if shaped:
-            return shaped[0]
-        return _fail("oneOf", node, v, path, key, "is not in a shape it takes")
+        return shaped[0] if shaped else _fail("oneOf", node, v, path, key, "is not in a shape it takes")
     if "not" in node and _first(v, node["not"], root, path, key) is None:
         return _fail("not", node, v, path, key, "is not in a shape it takes")
     return None
@@ -702,9 +692,7 @@ def _empty(node: dict | None, root: dict) -> Any:
         return None
     if "object" in ts or (node.get("x-map") and "array" in ts):
         return {}
-    if "array" in ts:
-        return []
-    return None
+    return [] if "array" in ts else None
 
 
 def _keys_text(v: dict, node: dict, path: str, props: set[str]) -> tuple[str, str, bool, Any] | None:
@@ -741,6 +729,4 @@ _key = key_name
 
 
 def _plain(v: Any) -> Any:
-    if isinstance(v, datetime.date):
-        return v.isoformat()
-    return v
+    return v.isoformat() if isinstance(v, datetime.date) else v

@@ -60,7 +60,7 @@ const one = (q: string) => document.querySelector(q);
 const box = (e: Element) => e.getBoundingClientRect();
 
 /** Seek `key` on the page drawn now; the function it returns ends the search (the address changed). */
-export function seek(key: string): () => void {
+function seek(key: string): () => void {
   tell({ key, done: false }, "seeking");
   if (tried?.key !== key) tried = { key, done: new Set() };
   const p = parts(key), pressed = tried.done, began = Date.now();

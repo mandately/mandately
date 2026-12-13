@@ -110,28 +110,28 @@ function TreeNode({ n, d, says, tone, times, holds, onPath, rules, onPick }: {
     <>
       <span className="node-k col-start-1 text-label font-semibold uppercase text-muted [.node-open_&]:text-warning">{NODE_KINDS[n.kind] || n.kind}</span>
       <span className="node-t col-start-1 text-small [overflow-wrap:anywhere]">
-        {n.kind === "ask" || n.kind === "review" || n.kind === "project" ? "" : <span className="mono font-code text-code">{`${n.key} `}</span>}
+        {["ask", "review", "project"].includes(n.kind) ? "" : <span className="mono font-code text-code">{`${n.key} `}</span>}
         <Said text={count ? said.replace(/\.$/, "") : said} />{count}
       </span>
       {says ? <Badge tone={tone} className="col-start-2 row-span-2 row-start-1 self-center">{says}</Badge> : null}
       {(rules || [n.rule]).map((r, i) => <IpRule key={i} r={r} className="col-span-full" />)}
     </>
   );
-  const look = "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-gap gap-y-px rounded-control py-gap pr-gap text-left text-text";
+  const look = `grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-gap gap-y-px rounded-control py-gap pr-gap text-left text-text ${LEVEL}`;
   // a node of another issue opens its page, the project Projects; this issue's own ask, review or pull request is lit
   const to = n.kind === "project" ? pathOf("area:projects", PATHS) : n.issue && n.issue !== d.key ? pathOf(`issue:page:${n.issue}`, PATHS) : null;
   const control = n.here ? null : to ? (
-    <AppLink to={to} className={cn(look, LEVEL, "no-underline hovered:bg-page hovered:text-text")}>{kids}</AppLink>
+    <AppLink to={to} className={cn(look, "no-underline hovered:bg-page hovered:text-text")}>{kids}</AppLink>
   ) : (
     <button type="button" onClick={() => onPick(n)}
-      className={cn(look, LEVEL, "w-full cursor-pointer border-0 bg-transparent font-text hovered:bg-page")}>
+      className={cn(look, "w-full cursor-pointer border-0 bg-transparent font-text hovered:bg-page")}>
       <InLink.Provider value>{kids}</InLink.Provider></button>
   );
   return (
     <div role="listitem" style={{ "--lvl": n.level } as React.CSSProperties} data-node={n.key} data-kind={n.kind} data-says={says}
       aria-current={n.here ? "page" : undefined}
       className={cn("node grid min-w-0 rounded-control", n.here && "node-on bg-page shadow-[inset_var(--spacing-nudge)_0_0_var(--color-accent)]", n.open && "node-open")}>
-      {control || <div className={cn(look, LEVEL)}>{kids}</div>}
+      {control || <div className={look}>{kids}</div>}
     </div>
   );
 }

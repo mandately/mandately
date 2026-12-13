@@ -114,7 +114,9 @@ row there, which the Shipper only carries out, and each check's result is kept o
   asked for by a ledger mark (`preflight:<row>:<unit>:<word>`), once per word and deploy, and the schedule's
   `mand preflight` job there runs it and writes the answer on the mark (cli/preflight.py), since the watch reaches
   neither the team's stack nor its cloud. An exit of 0 passes it; another exit fails the place and no answer within the
-  row's `wait_min` stops it, each asking the holders of `ship` once (`_preflights`). A row's `when` is read by whether
+  row's `wait_min` stops it, each asking the holders of `ship` once (`_preflights`). Each of these asks, and every ask
+  about a train (`_raise`), opens with "Asked again:" where a person answered the same ask on the issue for an earlier
+  word: their answer, its time and the train since (`_asked_before`, STK-5112). A row's `when` is read by whether
   the deploy rolls nothing, from the inputs the forge would send (its `inputs` capability). The control plane refreshed a
   stale path smoke itself right before the dispatch (its tools/shipper.py:2896-2920), not for a range that rolled
   nothing (:2866-2872).
@@ -2744,6 +2746,8 @@ def _boarding(t: dict, requests: list[dict], carried: list[Row], policy: PolicyS
         return {r["key"]: (True, "every request at the train's commit boards, with no `train_board` rows")
                 for r in requests}
     from mandately.core import selection, waits     # waits reads core.checks, which reads more of the core
+    # a day in the policy's time zone, not an instant: `after` reads open issues, and a day in it holds nothing
+    # (core.waits `after_open`), so no time of day changes what a train boards
     today = now.astimezone(policy.tz or timezone.utc).date().isoformat()
     others = [x for k, x in _tickets(ledger).items() if k != t.get("key") and x.get("unit") == t["unit"]
               and not x.get("closed")]
@@ -3857,11 +3861,13 @@ def _raise(word: dict, repo: str, kind: str, needs: str, rule: str, what: str, w
     on the ledger, and the watch's next pass tries it again. On the control issue (a departure's reply is said
     there) the ask offers no `hold`: there that word is the lever that stops agents getting new work (core.control),
     as the departure's own ask offers none; with no answer nothing more happens, as the ask says. With the train tables,
-    on the train issue of `repo` (a place, or a repository's place that goes first), asked there alone."""
+    on the train issue of `repo` (a place, or a repository's place that goes first), asked there alone. A new word
+    asks again where a person answered the same ask before, and its question says so (`_asked_before`)."""
     issue = _ticket_issue(word, ledger, repo) or word["issue"]
     raised = Event("board", "issue.comment", now, issue, BOT, {}, id=f"{word['event']}#{kind}:{repo}")
     if ledger.get(asks.row_id(issue, raised)) is not None:
         return
+    what = _asked_before(issue, f"#{kind}:{repo}", word, ledger) + what
     if issue == control.at_issue(ledger):
         options = [o for o in options if o[0] != "hold"]
     who = [p for p in asks.holders(policy, needs) if not policy.is_agent(p)]
@@ -3878,6 +3884,26 @@ def _raise(word: dict, repo: str, kind: str, needs: str, rule: str, what: str, w
     else:
         asks.turned_away(ask, raised, rule, failed.split(":", 1)[0], now, ledger, {"base": word["event"]})
         res.failed.append(f"{issue}: the ask about the deploy of {repo}: {failed}")
+
+
+def _asked_before(issue: str, raised: str, word: dict, ledger: Ledger) -> str:
+    """What an ask about the word's train opens with when a person answered the same ask on `issue` for an earlier
+    word (raised as `_raise` raises it, its word's event and `raised`, `#<kind>:<repo>`, built and compared whole, never
+    parsed): whose answer, when, and the train that ran since. Its question then differs from the one answered, so
+    core.health `_asked_again` passes by a second ask a new word needs and still finds one asked again with no new word
+    (STK-5112). '' when nobody answered one."""
+    done = [r for r in ledger.rows(kind="ask") if r.refs[:1] == [f"board:{issue}"] and r.closed is not None
+            and r.data.get("by") and r.data.get("base") and r.data["base"] != word["event"]
+            and r.data.get("event") == f"{r.data['base']}{raised}"]
+    if not done:
+        return ""
+    b = max(done, key=lambda r: (r.closed, r.id))
+    said, ship = ship_summary.at_time(b.closed), EVERY if word.get("every") else "ship"
+    if b.data.get("reply_base") == word["event"]:
+        return (f"Asked again: {word['by']}'s `{ship}` at {said} answered the same ask, and the train it started ended "
+                "the same way. ")
+    return (f"Asked again: {b.data['by']} said `{b.outcome}` to the same ask at {said}. The train of {word['by']}'s "
+            f"`{ship}` at {ship_summary.at_time(datetime.fromisoformat(word['at']))} ended the same way. ")
 
 
 def _after(word: dict, repo: str, kind: str, rule: str, what: str, why: str, prior: str | None, policy: PolicySet,

@@ -56,7 +56,7 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime
 
-from mandately.core import appetite as appetites, asks, checks, control, metrics, phases, plans, roles, shift
+from mandately.core import appetite as appetites, asks, checks, control, intake, metrics, phases, plans, roles, shift
 from mandately.core.engine import AGAIN, PASSED_ON
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.playbooks import KINDS, NOT_TYPED, book_of, work_kind
@@ -143,6 +143,16 @@ def _project(row: Row | None) -> str | None:
     return str(row.data["project"]) if row is not None and row.data.get("project") else None
 
 
+def _own(req: Row, policy: PolicySet, listed: list[str]) -> str | None:
+    """The outcome item a request's own `serves` names, as filed: its number read in the list the request agreed, else
+    in its project's list now (`listed`). None for a request neither shaped with a list (released while its project
+    had one) nor done, or one that names no item."""
+    n = str((req.data.get("metadata") or {}).get(intake._serves_mark(policy)) or "")
+    shaped = (req.data.get("outcomes") or {}).get("agreed")
+    ok = n.isdigit() and (shaped or req.closed is not None and req.state == policy.done_state)
+    return (shaped or listed)[int(n) - 1] if ok and 0 < int(n) <= len(shaped or listed) else None
+
+
 def _line(key: str, scope: Scope | None, since: datetime, until: datetime, value: dict | None = None,
           not_measured: str | None = None, **extra) -> dict:
     return {"key": key, "label": LABELS[key], "project": scope.project if scope else None,
@@ -163,8 +173,8 @@ def scopes(ledger: Ledger, since: datetime, until: datetime) -> list[Scope]:
         cache[t.row_id] = _project(_issue(row, ledger)) if row else None
         if row is not None and (row.kind in BOARD or _issue(row, ledger) is not None):
             seen.add(cache[t.row_id])
-    shaped = {str((r.data.get("outcomes") or {}).get("project")) for r in ledger.rows(kind="request")
-              if (r.data.get("outcomes") or {}).get("project") and (r.closed is None or r.closed >= since)
+    shaped = {str(_project(r)) for r in ledger.rows(kind="request")
+              if r.data.get("outcomes") and _project(r) and (r.closed is None or r.closed >= since)
               and r.opened < until}
     seen |= shaped
     listed = {p for p in seen if p and checks.outcome_list(p, ledger)}
@@ -180,37 +190,58 @@ def outcome_items(policy: PolicySet, ledger: Ledger, since: datetime, until: dat
                   register: list[Role] | None = None) -> dict:
     """Where each outcome item of the project stands now (`path_state`), and each change to the list in the
     window with whose word it was. The items are those agreed on the project's requests that carry a plan (on all
-    its requests while none does), each once; an item is served by the plan items of every request that names it, and
-    dropped once a person's word let it go on one of them."""
-    reqs = sorted((r for r in ledger.rows(kind="request")
-                   if (r.data.get("outcomes") or {}).get("project") == scope.project), key=lambda r: r.id)
+    its requests while none does), each once, that its list on the board still names; an item is served by the plan
+    items of every request that names it, and by a request of the project whose plan serves no item when its own
+    `serves` names it (`_own`: one planned without naming an item, or done before any plan, as STK-809 and STK-4029
+    were), and dropped once a person's word let it go on one of them. A plan line for the request itself serves what the
+    request's own `serves` names, when that is an item of the list (STK-4451's line said 5, its `serves` 8). At the last
+    stage (playbooks.yml `projects.stages`, such as retire: no `exit` and none after it), an item no done issue serves is
+    dropped, by the word that moved the project there (`by`, its row's last move); a stage before the last with no
+    `exit` is a dead end (playbooks `stuck`), which drops nothing. A request counts in the project it is in now,
+    not the one it was shaped in (STK-3126 and STK-4351 put their lists on the projects they had left)."""
+    mine = [r for r in ledger.rows(kind="request") if _project(r) == scope.project]
+    reqs = sorted((r for r in mine if r.data.get("outcomes")), key=lambda r: r.id)
     as_of = min(until, now)
     if not reqs:
         return _line("outcome_items", scope, since, until, not_measured=NO_LIST, as_of=as_of.isoformat())
     today = as_of.date().isoformat()
     planned = [r for r in reqs if plans.items(r)]
-    agreed = list(dict.fromkeys(o for r in planned or reqs for o in r.data["outcomes"].get("agreed") or []))
+    listed = checks.outcome_list(scope.project, ledger)
+    agreed = [o for o in dict.fromkeys(o for r in planned or reqs for o in r.data["outcomes"].get("agreed") or [])
+              if not listed or o in listed]     # a list a request kept from another project is not this one's
     dropped = {o for r in planned or reqs for o in r.data["outcomes"].get("dropped") or []}
     serving: dict[str, list[Row]] = {o: [] for o in agreed}
+
+    def says(i: plans.Item, req: Row) -> str | None:   # a plan line for the request itself: its own `serves` first
+        own = _own(req, policy, listed or []) if i.key.upper() == _key(req.id).upper() else None
+        return own if own in serving else checks.serving(i, req.data.get("outcomes") or {}, policy)
     for req in planned:
-        oc = req.data["outcomes"]
         for i in plans.items(req):
-            o, row = checks.serving(i, oc, policy), ledger.get(f"board:{i.key}")
+            o, row = says(i, req), ledger.get(f"board:{i.key}")
             if o in serving and row is not None and row not in serving[o]:
                 serving[o].append(row)
+    for req in mine:
+        if not any(says(i, req) in serving for i in plans.items(req)) \
+                and (o := _own(req, policy, listed or [])) in serving and req not in serving[o]:
+            serving[o].append(req)
+    st = policy.playbooks.stage(at := checks.stage(scope.project, ledger)) if policy.playbooks else None
+    moved = next((t.reason for t in sorted(ledger.transitions(f"{checks.PROJECT}{scope.project}"), key=lambda t: t.at,
+                                           reverse=True) if t.to_state == at), "") \
+        if st and not st.exit and policy.playbooks.next_stage(at) is None else None   # the last: a dead end drops none
     counts = {s: 0 for s in STATES}
     items, waits = [], []
     for o in agreed:
         served = serving[o]
-        if o in dropped:
-            state = "dropped"
+        if o in dropped or moved is not None and not any(r.state == policy.done_state for r in served):
+            state = "dropped"           # let go by a person's word, or by the one that moved it to its last stage
         elif all(r.closed is not None and r.state != policy.done_state for r in served):
             state = NOT_SERVED                  # nothing serves it, or each item that did was cancelled: check 1's
         else:
             state, on = checks.path_state(served, reqs[0], policy, ledger, today, register, own=False)
             waits += [{"item": o, "issue": _key(r.id), "on": _wait_words(w)} for r, w in on]
         counts[state] += 1
-        items.append({"item": o, "state": state, "served_by": [_key(r.id) for r in served]})
+        items.append({"item": o, "state": state, "served_by": [_key(r.id) for r in served],
+                      **({"by": moved} if moved and o not in dropped and state == "dropped" else {})})
     changes = []
     for req in reqs:
         for t in ledger.transitions(req.id, since=since):
@@ -249,14 +280,8 @@ def _whose_word(t: Transition, ledger: Ledger) -> str | None:
 # --- run cost: what it serves, and the mix ----------------------------------------------------------------------------
 def _runs(ledger: Ledger, since: datetime, until: datetime, scope: Scope) -> list[tuple[Row, Row | None]]:
     """The agent runs that finished in the window in the scope, each with its issue (None when it has none)."""
-    out = []
-    for r in ledger.rows(kind="run"):
-        if r.closed is None or not _in(r.closed, since, until):
-            continue
-        issue = _issue(r, ledger)
-        if _in_scope(issue, scope):
-            out.append((r, issue))
-    return out
+    return [(r, issue) for r in ledger.rows(kind="run") if r.closed is not None and _in(r.closed, since, until)
+            and _in_scope(issue := _issue(r, ledger), scope)]
 
 
 def _priced(runs: list[tuple[Row, Row | None]]) -> tuple[list[tuple[Row, Row | None]], int, str | None]:
@@ -337,12 +362,9 @@ def person_minutes(policy: PolicySet, ledger: Ledger, since: datetime, until: da
     """The mix by people's minutes: the minutes of oversight hours (core.metrics `oversight`) in the window, by the
     kind of work of the issue each was for."""
     minutes = {k: 0.0 for k in (*KINDS, NOT_TYPED)}
-    found = 0
-    for o in metrics.oversight(policy, ledger, since, until):
-        issue = ledger.get(f"board:{o['issue']}") if o["issue"] else None
-        if not _in_scope(issue, scope):
-            continue
-        found += 1
+    found = [(o, issue) for o in metrics.oversight(policy, ledger, since, until)
+             if _in_scope(issue := ledger.get(f"board:{o['issue']}") if o["issue"] else None, scope)]
+    for o, issue in found:
         minutes[kind_of(issue, ledger) if issue is not None else NOT_TYPED] += o["minutes"]
     if not found:
         return _line("person_minutes", scope, since, until, not_measured=NO_PEOPLE_TIME)
@@ -350,7 +372,7 @@ def person_minutes(policy: PolicySet, ledger: Ledger, since: datetime, until: da
     return _line("person_minutes", scope, since, until, {"minutes": {k: round(v, 1) for k, v in minutes.items()},
                                                          "share": {k: round(v / total, 2) if total else None
                                                                    for k, v in minutes.items()},
-                                                         "total": round(total, 1), "acts": found})
+                                                         "total": round(total, 1), "acts": len(found)})
 
 
 # --- shifts -----------------------------------------------------------------------------------------------------------
@@ -470,16 +492,10 @@ def held_builds(ledger: Ledger, since: datetime, until: datetime, scope: Scope, 
 
 def _union_hours(spans: list[tuple[datetime, datetime]]) -> float:
     """The hours the spans cover, each hour once, however they overlap."""
-    total, cur = 0.0, None
-    for start, end in sorted(s for s in spans if s[1] > s[0]):
-        if cur is not None and start <= cur[1]:
-            cur = (cur[0], max(cur[1], end))
-            continue
-        if cur is not None:
-            total += (cur[1] - cur[0]).total_seconds()
-        cur = (start, end)
-    if cur is not None:
-        total += (cur[1] - cur[0]).total_seconds()
+    total, reached = 0.0, None
+    for start, end in sorted(s for s in spans if s[1] > s[0]):     # each span adds what lies past those before it
+        total += max(0.0, (end - max(start, reached or start)).total_seconds())
+        reached = max(end, reached or end)
     return total / 3600
 
 
@@ -576,13 +592,6 @@ def appetite(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
                    for k, w in sorted(at.items())]})
 
 
-def _review_states(policy: PolicySet) -> set[str]:
-    """The states a review is given in: those the reviewer owns, and lifecycle.yml's review states (STK-3590)."""
-    return {s for states in (policy.states, policy.build_states) for s, spec in states.items()
-            if (spec or {}).get("owner") == "reviewer"} | \
-        {rs.state for kind in ("request", "build") for rs in policy.review_states(kind) if rs.state}
-
-
 def _entered(t, review: set[str]) -> bool:
     """Did `t` move work into a review state, other than a pass moving it on to the next (core.engine `PASSED_ON`) or a
     push moving it back to the step its merge check waits at (`AGAIN`): neither is a send-back?"""
@@ -591,8 +600,11 @@ def _entered(t, review: set[str]) -> bool:
 
 def rework(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, scope: Scope) -> dict:
     """The issues sent back in the window, per playbook: the Reviewer asked for changes, or the issue entered a review
-    state for the second time or more."""
-    review = _review_states(policy)
+    state for the second time or more: the states a review is given in are those the reviewer owns, and lifecycle.yml's
+    review states (STK-3590)."""
+    review = {s for states in (policy.states, policy.build_states) for s, spec in states.items()
+              if (spec or {}).get("owner") == "reviewer"} | \
+        {rs.state for kind in ("request", "build") for rs in policy.review_states(kind) if rs.state}
     if not review and not policy.reviewers:
         return _line("rework", scope, since, until, not_measured=NO_REVIEW)
     books = policy.playbooks.playbooks if policy.playbooks else {}

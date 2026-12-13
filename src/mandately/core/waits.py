@@ -21,6 +21,9 @@ some waits reads the rows whose verdict it names (selection `only`). The facts (
                         train's `metadata.train_members` or the `after_kind` mark's `code` (STK-4168).
     day_to_come         a day still to come: a `waits_on` mark that opens with one, or the start date (the `until` mark, else the board's own). A day gone by holds nothing: each is read
                         against the day of the call, so the first pass on the day lets the work go, with no event. A
+                        `waits_on` mark that opens with a time in UTC (`2026-12-12T07:24Z`) holds until that minute
+                        for a reader that has the clock (`today` an instant, core.checks `instant`: the time limits,
+                        dispatch and the slots), and until its day for one that reads the day alone (STK-5555). A
                         row that holds no start date because its last event came before the board sent one is read
                         from the board once (core.watch `_reads`).
     parked_mark         the `parked` mark (core.checks `is_parked`).
@@ -261,14 +264,17 @@ def _built_from(commit: str, change: Row, ledger: Ledger) -> bool:
 def _date(row: Row, policy: PolicySet, today: str) -> str | None:
     """The latest day still to come, read against `today` on each call, so a day that came holds nothing from the
     first pass on it, with no event: the `waits_on` mark's and the start date's, which are the route's date too
-    (core.intake `waits`)."""
+    (core.intake `waits`). A `waits_on` mark that opens with a time in UTC (core.checks `opens_at`) holds until that
+    minute where `today` is an instant (core.checks `instant`), as the time limits and dispatch read it, and until its
+    day elsewhere (STK-5555)."""
     start = checks.DAY.findall(_words(row, "until", policy) or str(row.data.get("start_date") or ""))[:1]
     days = []
-    on = checks.DAY.match(_words(row, "waits_on", policy))
+    words = _words(row, "waits_on", policy)
+    on = checks.opens_at(words) or (m.group(0) if (m := checks.DAY.match(words)) else "")
     if on:
-        days.append((on.group(0), "waits until"))
+        days.append((on, "waits until"))
     days += [(start[0], "starts on")] if start else []
-    day, how = max(((d, h) for d, h in days if d > today), default=(None, None))
+    day, how = max(((d, h) for d, h in days if checks.to_come(d, today)), default=(None, None))
     return f"{how} {day}" if day else None
 
 
@@ -287,14 +293,16 @@ def reason(words: str, policy: PolicySet, today: str = "") -> str:
     """What a person's wait waits on of its own, beside the issues it cites: a person or an agent of people.yml (no
     reader of a wait has the register, so health and dispatch read the same: STK-5060), or a day still to come
     (core.checks `days_in`: an ISO day or one written in prose, read against `today`, the day of the call when it is
-    ""); the first of them, "" when its words name none. A wait with one stands while it does, whatever the issues it cites say:
+    "", or an instant, core.checks `instant`), or a time in UTC still to come (`times_in`); the first of them, "" when
+    its words name none. A wait with one stands while it does, whatever the issues it cites say:
     they are its evidence (STK-5060: STK-4821's wait of 2026-12-06 cited the closed STK-5045 while it waited for an
     agent's seat to reset on 10 Dec, and the Doctor's wait was found stale the minute it was written)."""
     who = checks._people(words, policy) or checks._agents(words, policy, None)
     if who:
         return who[0]
     today = today or datetime.now(timezone.utc).date().isoformat()
-    return max((d for d in checks.days_in(words, today) if d > today), default="")
+    return max((d for d in (*checks.days_in(words, today), *checks.times_in(words)) if checks.to_come(d, today)),
+               default="")
 
 
 def land_after_day(row: Row, policy: PolicySet) -> str:
@@ -324,7 +332,8 @@ def _ended(words: str, policy: PolicySet, ledger: Ledger, mine: frozenset = froz
 def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
           mine: frozenset = frozenset()) -> dict:
     """The facts lifecycle.yml's `waits` rows read on `row` (module docstring), each a reader of its words or a yes:
-    `names`, the waits a reader asks for (`above_waits` reads those of them the work above has); `mine`, upper-case
+    `today`, YYYY-MM-DD or an instant (core.checks `instant`); `names`, the waits a reader asks for (`above_waits`
+    reads those of them the work above has); `mine`, upper-case
     keys an `after` naming them holds nothing for, nor a person's wait that names only them and closed ones."""
 
     def parked() -> str | None:
@@ -340,7 +349,7 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
 
     def land_after() -> str | None:
         day = land_after_day(row, policy)
-        return day if day > today or day.startswith('"') else None
+        return day if day.startswith('"') or checks.to_come(day, today) else None
     return {selection.READ: lambda m: selection.holds(m, row.data, {}, selection.marks_of(policy)),
             "after_open": lambda: _after(row, policy, ledger, mine),
             "after_live": lambda: all(live_at(k, ledger) is not None for k in after_left(row, policy, ledger, mine)),
@@ -381,9 +390,9 @@ def _above(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None) 
 
 
 def person_words(row: Row, policy: PolicySet) -> str:
-    """The words of a person's wait on the work: its `waits_on` mark unless it opens with a day; "" else."""
+    """The words of a person's wait on the work: its `waits_on` mark unless it opens with a day or a time; "" else."""
     mark = _words(row, "waits_on", policy)
-    return mark if not checks.DAY.match(mark) else ""
+    return mark if not (checks.DAY.match(mark) or checks.opens_at(mark)) else ""
 
 
 def dated(row: Row, policy: PolicySet, ledger: Ledger, today: str, asked: set[str] | None = None) -> list[str]:
@@ -396,7 +405,7 @@ def dated(row: Row, policy: PolicySet, ledger: Ledger, today: str, asked: set[st
     open ask STK-5142, after it, and said "with no reply by 2026-12-14 the set expires": an expiry nobody waits for,
     found as a dated wait that no heal could clear (STK-5145)."""
     words = person_words(row, policy)
-    days = sorted({d for d in checks.days_in(words, today) if d > today}) if words else []
+    days = sorted({d for d in checks.days_in(words, today) if checks.to_come(d, today)}) if words else []
     if not days:
         return []
     key = row.id.removeprefix("board:").upper()
@@ -433,7 +442,7 @@ def replied_on(row: Row, policy: PolicySet, ledger: Ledger) -> str:
 def held(row: Row | None, policy: PolicySet, ledger: Ledger, today: str, names=None,
          mine: frozenset = frozenset()) -> str | None:
     """Why the work on `row` waits, in a few words a person reads, or None when no row of lifecycle.yml's
-    `waits.holds` asked for (`names`, every one without it) holds it. `today`: YYYY-MM-DD."""
+    `waits.holds` asked for (`names`, every one without it) holds it. `today`: YYYY-MM-DD, or an instant (core.checks `instant`)."""
     if row is None:
         return None
     got = read(policy.waits_holds, row, policy, ledger, today, names, mine)

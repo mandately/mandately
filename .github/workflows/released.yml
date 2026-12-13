@@ -1,0 +1,47 @@
+name: released
+# On each version's tag, a comment on every pull request the version carries, with the link to its notes (STK-5616,
+# runbook 18's decision 3). The pull requests are those the version's section of docs/reference/changelog.md names as
+# mandately/mandately#N (scripts/pr_checks.py notes), which scripts/publish.sh holds to the private record before it
+# publishes. Published from the private repository; it runs in mandately/mandately only, with the run's own token: no
+# key, nothing installed. A pull request that has the comment already is left as it is, so a run again adds none.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  comment:
+    if: github.repository == 'mandately/mandately'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The comment on each pull request the version carries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          body="Published in Mandately $version. Read what it changes: https://mandately.dev/reference/changelog#${version//./-}"
+          prs=$(python3 scripts/pr_checks.py notes "$version")
+          if [ -z "$prs" ]; then
+            echo "The notes of $version name no pull request: nothing to comment on." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          failed=""
+          for n in $prs; do
+            if gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json comments --jq '.comments[].body' | grep -qxF "$body"; then
+              echo "#$n has the comment already."
+            elif gh pr comment "$n" --repo "$GITHUB_REPOSITORY" --body "$body"; then
+              echo "- #$n" >> "$GITHUB_STEP_SUMMARY"
+            else
+              failed="$failed #$n"
+            fi
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Could not comment on$failed: check that each number in the notes of $version is a pull request."
+            exit 1
+          fi

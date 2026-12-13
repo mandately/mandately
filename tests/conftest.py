@@ -424,7 +424,8 @@ def reads_have_a_schema(monkeypatch):
         return
     unlisted = sorted(f"{f} {json.dumps(list(k))}" for f, k in keys if k not in admin.loader_keys().get(f, ()))
     assert not unlisted, (f"read and not in src/mandately/admin/reads.json: {', '.join(unlisted)}. Add each under its "
-                          f"file, or rebuild the file: {admin.READS_REBUILD}")
+                          "file, or rebuild the file: MAND_READS_OUT=<folder> python3 -m pytest tests -q -m 'not pages' -n 6 "
+                          "--shard K/12, K from 1 to 12, then python3 scripts/schema_reads.py <folder>")
 
 
 # Every test's reads while MAND_READS_OUT names a folder: each worker writes them there (scripts/schema_reads.py).
@@ -559,18 +560,6 @@ def no_ready_ending(monkeypatch):
     the daemon and Docker: a test of another thing reads none. A test that means the ending sets `ready.ending` itself."""
     from mandately.cli import ready
     monkeypatch.setattr(ready, "ending", lambda root, state, out: None)
-
-
-@pytest.fixture(autouse=True)
-def board_count_settles(monkeypatch):
-    """The menu's count of agents reads the board for COUNT_WAIT seconds at most and keeps that read BOARD_FOR seconds
-    by the sign-in (cli/agents.py `_board_agents`): a cap for a real board. A test's fake board can answer later than
-    that on a loaded runner (CI's 7 for 8 agents, run 46015459949), and every test signs in with the same tokens, so a
-    test's stack waits for its board as a page does, and starts with no read kept from another test. A test of the cap
-    sets COUNT_WAIT itself."""
-    from mandately.cli import agents
-    monkeypatch.setattr(agents, "COUNT_WAIT", 15.0)
-    monkeypatch.setattr(agents, "_BOARD", {})
 
 
 @pytest.fixture(autouse=True)

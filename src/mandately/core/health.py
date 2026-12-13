@@ -405,8 +405,8 @@ SEEN, CLEARED = f"{metrics.FINDINGS}seen", f"{metrics.FINDINGS}cleared"
 SEEN_AT = "findings"                    # the cursor of the last pass that kept the findings: an open row's last seen
 FACTS = "facts"                         # a Finding's data and a finding row's: what a heal reads of each subject
 CAUSE = "cause"                         # a Finding's data, by subject, and a spell's `seen` transition's: what caused
-#                                         it, where its kind names one (`refused`, `late`, `machine_held`, `main`):
-#                                         core.repeats counts by it, a part's path its class (`class_of`)
+#                                         it, where its kind names one (`refused`, `late`, `machine_held`, `main`,
+#                                         `failed_jobs`): core.repeats counts by it, a part's path its class (`class_of`)
 SPELL_KEYS = ("heal", "verify_at", "escalate", "tries", "healed_at",    # a spell's heals (core.heals), and how they
               "streak", "failing_since", "escalated", "run_on")         # failed and went on: set anew in each spell
 RUN_ON = "run_on"                       # a finding row's data: since when a run on its work keeps its spell (RUN_KEEPS)
@@ -588,7 +588,9 @@ def failed_jobs(ledger: Ledger, now: datetime, jobs: Sequence[schedule.Job] | No
     """The jobs whose last run failed or had nothing to do, or whose latest due time passed `after` ago with no run for
     it, in `tz` (people.yml's): one never run once a due time passed since it joined the schedule (core.queue `seen`).
     `mand health` and the setup check's schedule (cli/ready.py `_ledger_runs`, STK-3765) read this one rule. A job the
-    running scheduler lacks, or holds with another cron or command (core.queue `unheld`), is named for that instead."""
+    running scheduler lacks, or holds with another cron or command (core.queue `unheld`), is named for that instead.
+    Each job's cause (CAUSE) is its name, so core.repeats counts each job apart; how it failed stays in its facts
+    (STK-5636: STK-5258 came back on three jobs with three causes)."""
     last = queue.runs(ledger)
     named = {n: None for n in sorted(last)} if jobs is None else {j.name: j for j in jobs if j.runnable}
     joined = queue.first_seen(ledger) if jobs is not None else {}
@@ -615,7 +617,7 @@ def failed_jobs(ledger: Ledger, now: datetime, jobs: Sequence[schedule.Job] | No
         elif job is not None and (due := schedule.last_due(job, now - after, tz)) > run.due:
             found.append((due, {"job": name, "failed": False, "due": due.isoformat(), "exit": None}))
     return Finding("failed_jobs", len(found), [j["job"] for _, j in found], min(at for at, _ in found),
-                   {"jobs": [j for _, j in found]}) if found else None
+                   {"jobs": [j for _, j in found], CAUSE: {j["job"]: j["job"] for _, j in found}}) if found else None
 
 
 def _said(ledger: Ledger, now: datetime) -> Finding | None:
@@ -926,7 +928,7 @@ def _flow(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime, nam
         if r.data.get("parent"):
             kids.setdefault(str(r.data["parent"]).upper(), []).append(r)
     work = [r for r in issues if r.closed is None]
-    today = now.date().isoformat()
+    today = checks.instant(now)             # a wait on a time holds until it, as dispatch reads it (STK-5555)
     stuck = _stuck_work(policy, ledger, now, work)
     held = _machine_held(policy, ledger, now, named | {i["row"] for i in stuck}, kids, stuck)
     return [_own_item_waits(policy, work, kids), _stale_waits(policy, ledger, work, kids, today),
@@ -1137,7 +1139,7 @@ def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: d
     for r in (r for r in work if r.state == state and r.data.get("assignee_type") in ("agent", "squad")):
         entered = timeouts.entering(r, ledger)
         since = entered.at if entered else r.opened
-        if now - since < BLOCKED_AFTER or waits.held(r, policy, ledger, now.date().isoformat(), BLOCKED_HOLDS):
+        if now - since < BLOCKED_AFTER or waits.held(r, policy, ledger, checks.instant(now), BLOCKED_HOLDS):
             continue
         family = _tree(r, ledger, kids)
         for k in _named(checks.after_of(r, policy)):
@@ -1198,7 +1200,7 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
     #                                         REVIEW while its review is still to come, in the finding's facts only
     causes: dict[str, str] = {}             # each row's class (`held_by`)
     if held_work:
-        today = now.date().isoformat()
+        today = checks.instant(now)         # as the time limits read a wait (STK-5555)
         running, ended = set(), {}
         for run in peek(ledger, "run"):
             if run.closed is None:
@@ -1294,7 +1296,10 @@ def cause_of(kind: str, subject: str, ledger: Ledger, at: datetime) -> str:
     """What caused a spell of `kind` on `subject` found at `at` whose `seen` transition carries no cause, kept before
     its kind's detector gave one (STK-5238), read from the ledger where it can be: for `machine_held` the state its
     work was in then and whether a change for it or an issue under it had merged by then (`held_by`; no hold was
-    recorded), for `main` its repository and check (`_main`); "" for any other."""
+    recorded), for `main` its repository and check (`_main`), for `failed_jobs` its job, the spell's subject (STK-5636);
+    "" for any other."""
+    if kind == "failed_jobs":
+        return subject
     row = ledger.get(subject) if kind in ("machine_held", "main") and subject else None
     if row is None:
         return ""

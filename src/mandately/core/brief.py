@@ -247,6 +247,20 @@ def said_for(board, control: str | None, keys: set[str], policy: PolicySet,
     return out
 
 
+def waits(row: Row, policy: PolicySet, ledger) -> str | None:
+    """The word the work on the issue waits for before it starts (`release`, its class's start word, or `take` for
+    host-session work), or None when it may start: whether it may is core.intake `released`, the one reading dispatch,
+    the Inbox and the plan tool use, so standing work and work that starts alone wait for no word whatever their
+    class (STK-5599: a class C main-red issue was dispatched and its brief told the agent to wait). A row intake has
+    not routed reads its class's start."""
+    k = policy.classes[row.impact or policy.default_class]
+    start = (row.data.get("route") or {}).get("start")
+    if intake.released(row, policy, ledger) or start is None and (
+            k.start == ALONE or engine.released(row.id, row.data.get("parent"), policy, ledger)):
+        return None
+    return "take" if start == "take" else k.start if k.start != ALONE else "release"
+
+
 def stops(row: Row, policy: PolicySet, ledger) -> list[tuple[str, str]]:
     """What keeps work on the issue from starting now, as (the rule, a sentence): its class waits for a person's word
     nobody said, on it or on an ancestor whose release covers it, or a `hold` is the latest word on it or an ancestor:
@@ -254,12 +268,13 @@ def stops(row: Row, policy: PolicySet, ledger) -> list[tuple[str, str]]:
     k = policy.classes[row.impact or policy.default_class]
     parent = row.data.get("parent")
     out = []
-    review = (row.data.get("route") or {}).get("start") == "review"      # the release by delegation (core.delegation)
-    if (k.start != ALONE or review) and not any(engine.started(rid, policy, ledger)
-                                                for rid in engine._released_in(row.id, parent, policy, ledger)):
+    start = (row.data.get("route") or {}).get("start")
+    if (word := waits(row, policy, ledger)) is not None:
         out.append((policy.rule(f"classes.{k.key}.start"),
-                    "It waits for the Reviewer to agree to its release, or a `release`, before work starts." if review
-                    else f"It waits for a `{k.start}` before work starts."))
+                    "It waits for the Reviewer to agree to its release, or a `release`, before work starts."
+                    if start == "review" else       # the release by delegation (core.delegation)
+                    "It waits for a host session to take it before work starts." if start == "take" else
+                    f"It waits for a `{word}` before work starts."))
     t = engine.standing(list(dict.fromkeys([*engine.lineage(row.id, parent, ledger), *row.refs])), ledger, policy)
     if t is not None and t.data.get(engine.HELD_BY) == phases.AGAIN_HOLDER:     # a send-back's: held to be shaped
         held = ledger.get(t.row_id)
@@ -275,10 +290,12 @@ def stops(row: Row, policy: PolicySet, ledger) -> list[tuple[str, str]]:
     return out
 
 
-def _rights(k: ImpactClass, steps: tuple = ()) -> str:
+def _rights(k: ImpactClass, steps: tuple = (), route: str | None = None) -> str:
     """The class's rights in words; `steps`, the review states its change passes (core.engine `review_steps`), named in
-    order when there are more than one (STK-3590)."""
-    start = "it starts without a person's release" if k.start == ALONE else f"it starts on a `{k.start}`"
+    order when there are more than one (STK-3590); `route`, how intake routed the work to start (core.intake `_start`):
+    standing work and work that starts alone start without a person's release, whatever the class's start."""
+    start = "it starts without a person's release" if k.start == ALONE or route in ("standing", "alone") else \
+        f"it starts on a `{k.start}`"
     who = " and then ".join(f"the review in `{s.state}`" for s in steps) + " pass" if len(steps) > 1 else \
         "the Reviewer passes"
     merge = "its change merges without a person's go" if k.merge == ALONE else \
@@ -344,9 +361,7 @@ def facts(key: str, row: Row, policy: PolicySet, ledger) -> dict:
     c = engine.consent_of(key, policy, ledger) or consent.Consent()
     return {"issue": key, "title": row.data.get("title"), "state": row.state, "class": k.key,
             "start": k.start, "merge": k.merge,
-            "waits_for": (k.start if k.start != ALONE else "release" if (row.data.get("route") or {}).get("start")
-                          == "review" else None)
-            if not engine.released(row.id, row.data.get("parent"), policy, ledger) else None,
+            "waits_for": waits(row, policy, ledger),
             "hold_by": engine.held(list(dict.fromkeys([*engine.lineage(row.id, row.data.get("parent"), ledger),
                                                        *row.refs])), ledger, policy),
             "consent": {"scope": None if c.scope is None else [f"{r}:{p}" for r, p in c.scope],
@@ -371,7 +386,8 @@ def brief_text(key: str | None, prefix: str | None, row: Row | None, policy: Pol
     k = policy.classes[row.impact or policy.default_class]
     lines = [f"Mandately: this session works on {key}" + (f" ({title})." if title else "."),
              f"On the board it is {row.state.replace('_', ' ')}.",
-             f"It is class {k.key}, {k.name}: {_rights(k, engine.review_steps(key, k, policy, ledger))}."]
+             f"It is class {k.key}, {k.name}: "
+             f"{_rights(k, engine.review_steps(key, k, policy, ledger), (row.data.get('route') or {}).get('start'))}."]
     lines += [said for _, said in stops(row, policy, ledger)]
     lines.append(bounds(key, row, ledger, policy))
     if policy.go_paths:

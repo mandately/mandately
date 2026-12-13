@@ -22,8 +22,9 @@ import yaml
 
 from conftest import no_filing
 from mandately.cli import admin, laptop, page
+from mandately.cli import inbox as inbox_cli
 from mandately.cli import ready as ready_cli
-from mandately.core import policy, watch
+from mandately.core import needs_you, policy, reads, watch
 from mandately.core.ledger import Row, SQLiteLedger
 from test_signin import CONNECTIONS, ENV, PEOPLE, call, sh, sign_in
 
@@ -80,10 +81,41 @@ def _call(srv, method: str, path: str, body=None, headers=None):
 
 
 # --- decision 1 (the UI kit's inventory, STK-4285): a test opens a screen at its real address once it moves onto the kit -------
+def address_of(view: str) -> str | None:
+    """A view's address in the app (`issue:page:WX-3`: `/issues/WX-3`), the other way of `view_at`; None for a view
+    with none (the editors of today's page, which have none since mandately d65db2f9, STK-4288)."""
+    found = page.paths()
+    if view in found:
+        return found[view]
+    for pattern, path in found.items():
+        if "<" not in pattern:
+            continue
+        m = page.path_pattern(pattern.replace(":", "\x00")).fullmatch(view.replace(":", "\x00"))
+        if m:
+            return page.PARAM.sub(lambda p: m.group(p.group(1)).replace("\x00", ":"), path)
+    return None
+
+
+def ask_items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, skip: set[str],
+              control_issue: str | None) -> tuple[list[dict], list[dict]]:
+    """The asks open for `person` (core.needs_you `asked`): (those that block until they answer, those that settle on their
+    own)."""
+    make = inbox_cli.items(policy, ledger, person, now, control_issue)
+    now_, settles = needs_you.asked(policy, ledger, person, skip)
+    return [make(n) for n in now_], [make(n) for n in settles]
+
+
+def ship_items(policy: PolicySet, ledger: Ledger, person: str) -> tuple[list[dict], set[str]]:
+    """Each ship that failed while its ask stands, for whoever holds `ship`; and the ids of the asks they stand for, so
+    those are not listed twice (core.needs_you `ships`)."""
+    failed, skip = needs_you.ships(policy, ledger, person)
+    return [inbox_cli._ship(n["row"], n["ask"], policy, ledger) for n in failed], skip
+
+
 def address(view: str) -> str:
     """The app's address of a view (`area:inbox`: `/inbox`, `issue:page:WX-3`: `/issues/WX-3`): cli/page.py
     `address_of`, from each screen's `Screen.paths`. A view with none fails, named."""
-    found = page.address_of(view)
+    found = address_of(view)
     assert found, f"{view} has no address in the app (cli/page.py Screen.paths)"
     return found
 
@@ -166,6 +198,8 @@ def open_view(pg, base: str, view: str, token: str | None = None, timeout: float
     pg.locator(f"[data-main][data-shown='{view}'] .studio h1, [data-main][data-shown^='{view}:'] .studio h1"
                ).first.wait_for(timeout=timeout)
     pg.locator("[data-main] [data-skeleton]").first.wait_for(state="detached", timeout=timeout)    # its reads in, as `show` waits
+    # and each section's own (ui/src/kit/section.tsx): one built behind its page lands once the push names it (STK-5472)
+    pg.locator("[data-main] [aria-busy=true]").first.wait_for(state="detached", timeout=timeout)
 
 
 def DRAWERS_OPEN(pg) -> list[str]:  # noqa: N802 - read as the roots it gives
@@ -434,7 +468,7 @@ CHANGES_ON = """(labels) => [...document.querySelectorAll('[data-main] [data-sta
 # A box drawn 1 px wide on purpose (a screen reader's text, `sr-only`, json-editor's hidden labels), an ellipsis and a field's own text,
 # which scrolls in its field, are not read. At 400 px
 # a table may scroll sideways in its `.table` (the phone's way with a wide table); at 1280 px nothing scrolls inside the
-# page but code (`pre`) and the tab row.
+# page but code (`pre`), the tab row and the sections' links (ui/src/kit/section.tsx, whose row scrolls on a phone).
 INSIDE = r"""(given) => { const REPEATS = 5;
   const [phone, root] = Array.isArray(given) ? given : [given, '[data-main]'];
   const main = document.querySelector(root); if (!main) return [];
@@ -445,7 +479,7 @@ INSIDE = r"""(given) => { const REPEATS = 5;
     return `${e.tagName.toLowerCase()}${c}${t ? ` "${t}"` : ''}`;
   };
   const scrolls = (e, s) => (s.overflowX === 'auto' || s.overflowX === 'scroll')
-    && (e.matches('pre, .tabs') || (phone && e.matches('.table, .table *, .ndiff, .je-table')));
+    && (e.matches('pre, .tabs, [data-sections] > ul') || (phone && e.matches('.table, .table *, .ndiff, .je-table')));
   const named = new Set();
   for (const e of main.querySelectorAll('*')) {
     if (!e.getClientRects().length || e.clientWidth <= 1 || e.clientHeight <= 1 || e.matches('input, textarea, select')) continue;
@@ -888,6 +922,7 @@ def scenario(request, tmp_path, monkeypatch, multica, made_weeks, scenario_files
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if name != "First run":
         _history_pass(srv)                              # the watch read the board just now
+        keep_board(srv, multica)
     h = sign_in(srv, "tok-ann")[0]
     if name == "Watch week":
         _word(srv, h, "watch")
@@ -1007,6 +1042,9 @@ def _baseline(state: Path, rules: Path) -> None:
         "from": start.isoformat(), "to": (start + timedelta(days=7)).isoformat(), "weeks": m["weeks"]}}))
 
 
+NOT_SCREENS = ("version", reads.LINEAGE, reads.PASSED)     # read_store's keys that hold no screen, and `aside:` ones
+
+
 def kept_routes() -> list[str]:
     """The call of every read the page keeps: the rules forming, and each screen's (`page.Screen.kept`)."""
     return ["/api/forming", *(k.route for s in page.found() for k in s.kept)]
@@ -1108,6 +1146,17 @@ def _history_pass(srv) -> None:
         led.db.close()
 
 
+def keep_board(srv, multica) -> None:  # noqa: F811
+    """The board's agents as the watch keeps them for the page after a pass (cli/agents.py `keep_board`, STK-5469)."""
+    from mandately.cli import agents as agents_cli
+    from mandately.cli.signin import board_reader
+    led = SQLiteLedger(srv.ledger)
+    try:
+        agents_cli.keep_board(board_reader(multica.url, "wexby")("tok-ann"), led, float("-inf"), print)
+    finally:
+        led.db.close()
+
+
 def _word(srv, h: dict, text: str) -> None:
     assert call(srv, "POST", "/api/word", {"issue": HISTORY_CONTROL, "text": text}, headers=h)[0] == 200, text
     _history_pass(srv)
@@ -1129,7 +1178,7 @@ FROZEN = """(() => { const at = %f, D = Date;
 
 # What the shell reads for itself, not a screen: its session, the rules' state, the menu's counts, the watch's pill, the
 # words said, the push (shell/, lib/session.ts).
-SHELL_READS = {"session", "state", "counts", "watch", "words", "events"}
+SHELL_READS = {"session", "state", "counts", "watch", "words", "events", "seen"}
 
 
 def _route(answer) -> str:
@@ -1164,6 +1213,10 @@ class _Frames:
         self.drawn = 0                               # `started` once that view was drawn (`_move`); 0: it loaded
         self.before: set = set()                     # the routes the view before read (`show`)
         p = self.page
+        # the page's own speed (ui/src/lib/speed.ts) answered here: its time to content kept nowhere, and nothing read
+        # ahead, so a frame holds its view's own reads alone (tests/screens/test_reports.py reads /api/seen itself)
+        p.route("**/api/seen", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                   body='{"kept": true, "warm": []}'))
         p.on("pageerror", lambda e: self.errors.append((str(e), "")))
         p.on("request", lambda r: self._count(r, 1))
         p.on("requestfinished", lambda r: self._count(r, -1, whole=True))
@@ -1287,7 +1340,15 @@ class _Frames:
             p.wait_for_selector("[data-sign-in]")
         elif not (p.evaluate("document.getElementById('root') !== null") and self._move(addr)):   # the app's own root
             open_view(p, self.srv.url, addr, token=_own_token(self.srv.url))
+        self.settle()
+
+    def settle(self) -> None:
+        """Until the screen's reads are in (`_quiet`), and each section's too: one built behind its page lands once the
+        push names it (STK-5472), after the page went quiet."""
         self._quiet()
+        if self.page.locator("[data-main] [aria-busy=true]").count():
+            self.page.locator("[data-main] [aria-busy=true]").first.wait_for(state="detached", timeout=15000)
+            self._quiet()
 
     def check(self, view: str) -> list[str]:
         """What is wrong with the screen drawn now: a page error, a horizontal scroll, content wider than its box, a card

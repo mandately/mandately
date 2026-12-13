@@ -2,9 +2,10 @@
 """Record on the stack's page (STK-3732; the canvas's AppRecord): the ledger and the evidence it gives an auditor, read
 from the ledger the watch writes and the rules it reads, never counted here.
 
-`data(...)` is the screen the Keeper stores (core.reads), read over the snapshot:
+Its six tabs are each an address of the app and its own read (STK-5473, `TABS`); `part(...)` is what the Keeper stores
+for each (core.reads), read over the snapshot:
 
-- ledger: how many rows and transitions it holds;
+- ledger: how many rows and transitions it holds, what the watch redacted and the erasure records (below);
 - exports: the signed exports made from the page, newest first (the `export` rows cli/admin.py `record` keeps): when,
   who, the signer and what each held;
 - retention: each kind lifecycle.yml `retention` keeps for a number of days, with its closed rows, and tonight's
@@ -36,23 +37,26 @@ know them (core.names `names`), else by their people.yml id, and `renamed` names
 a sign-in, as Incidents does; an agent's account by the name the stack knows it by (core.names `agent_names`, as
 Agents names it), else by its id (STK-4017).
 
-Its calls (cli/page.py): `GET /api/record` is Record (STK-3732): the exports, retention, keys by name and training as
-stored, and the ledger browser's page, found by an issue's key, a rule or a person and paged by `before`, with the
-chain's last links, both read by index in the request, never the ledger whole. The export itself is the page's own `POST
-/api/record` (cli/admin.py `record`). `POST /api/record/training` is Add a record (`api_training`, STK-4500): one
+Its calls (cli/page.py): `GET /api/record` is Record > Ledger (STK-3732): the ledger's counts, what was redacted and
+the erasures as stored, and the ledger browser's page, found by an issue's key, a rule or a person and paged 50 at a time
+(`?page=`, with how many the find keeps in all), with the chain's last links, both read by index in the request, never
+the ledger whole; `/api/record-export`, `-retention`, `-keys` and `-training` are the other tabs as stored, each with
+what it reads in the request, and `/api/record-standards` reads the rules alone. The export itself is the page's own
+`POST /api/record` (cli/admin.py `record`). `POST /api/record/training` is Add a record (`api_training`, STK-4500): one
 person's training, written as the signed-in person through core.training `train`, the rows `mand training` writes,
 for a person who holds `release` (the owner holds every right), and shown at once (`said_on`, the mark `TRAINED`).
 A rules draft that holds a credential's shape is refused, naming its kind, never its value (`credential_shaped`, a
 check of every file, `page.Screen.checks`).
 
-For a change here: it stores the exports, retention, keys by name and training like any screen, but its ledger browser
-and chain are read in the request by index (the transitions' `seq`, `page` and `head`), never through the snapshot; its
-six tabs are addresses of one screen (`area:record:<tab>`, `renderStudio`'s item), so the headless check frames its
-Export tab as a row of its own (`area:record:export`) beside Overview's record card. It is held on `make_record`
-(tests/test_reads.py), served by `record_srv` (tests/screens/test_record.py).
+For a change here: it stores the ledger's counts, the exports, retention, keys by name and training like any screen,
+each tab its own read, but its ledger browser and chain are read in the request by index (the transitions' `seq`,
+`page` and `head`), never through the snapshot; its six tabs are addresses of one screen (`area:record:<tab>`), so the
+headless check frames its Export tab as a row of its own (`area:record:export`) beside Overview's record card. It is held
+on `make_record` (tests/test_reads.py), served by `record_srv` (tests/screens/test_record.py).
 """
 from __future__ import annotations
 
+import functools
 import re
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
@@ -70,7 +74,7 @@ from mandately.core.policy import PolicyError, PolicySet
 from mandately.evidence import chain, redact, rotation
 from mandately.core import names as core_names
 
-PAGE = 25                   # transitions on one page of the browser: Record > Ledger stays under three screens at rest
+PAGE = 50                   # transitions on one page of the browser, as the kit's paged list draws them (kit/paged.tsx)
 LINKS = 4                   # the chain's last links drawn above it
 REMOVALS = 20               # tonight's removals listed; the rest are counted
 EXPORTS = 5                 # the exports listed, newest first
@@ -86,27 +90,30 @@ TRAIN = "release"           # the right Add a record needs, as Run now's (core.c
 rule = page_.rule
 
 
-def data(policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
-    """Everything Record shows but the browser's page (above), from the snapshot `ledger`; `folder` the rules as merged,
-    for keys.yml and schedule.yml."""
-    t = tally(ledger)
-    return {"read": True, "ledger": counts(ledger), "exports": exports(ledger),
-            "retention": retention(policy, ledger, folder, now), "keys": record_reads.keys(policy, ledger, folder, now),
-            "training": training(policy, ledger, now), "redacted": t["redacted"], "erasures": t["erasures"],
-            "rules": {"chain": rule("evidence/chain.py", "link"), "export": rule("people.yml", "owner"),
-                      "check": rule("core/passes.py", "recorded_in"), "redacted": rule("core/engine.py", "apply"),
-                      "shapes": rule("evidence/redact.py", "SHAPES"), "leaks": rule("evidence/leaks.py", "scan"),
-                      "scan": rule(rotation.FILE, "scan"), "train": rule("people.yml", f"roles.{TRAIN}"),
-                      "exported": rule("cli/admin.py", "export.signed"),
-                      "retention": rule("lifecycle.yml", "retention"),
-                      "keys": rule(rotation.FILE, "keys"), "training": rule("core/metrics.py", "literacy"),
-                      "named": rule("people.yml", "roles")}}
+# Record's six tabs, each an address of the app and its own read (STK-5473): the ledger, the exports, retention, the keys
+# by name and training kept like any screen, and the standards read from the rules alone.
+TABS = {"ledger": "/api/record", "export": "/api/record-export", "retention": "/api/record-retention",
+        "keys": "/api/record-keys", "training": "/api/record-training", "standards": "/api/record-standards"}
+RULES = {"chain": rule("evidence/chain.py", "link"), "export": rule("people.yml", "owner"),
+         "check": rule("core/passes.py", "recorded_in"), "redacted": rule("core/engine.py", "apply"),
+         "shapes": rule("evidence/redact.py", "SHAPES"), "leaks": rule("evidence/leaks.py", "scan"),
+         "scan": rule(rotation.FILE, "scan"), "train": rule("people.yml", f"roles.{TRAIN}"),
+         "exported": rule("cli/admin.py", "export.signed"), "retention": rule("lifecycle.yml", "retention"),
+         "keys": rule(rotation.FILE, "keys"), "training": rule("core/metrics.py", "literacy"),
+         "named": rule("people.yml", "roles")}
 
 
-def counts(ledger: Ledger) -> dict:
-    """The rows and the transitions the ledger holds (erasure records among them), once per snapshot."""
-    t = tally(ledger)
-    return {"rows": t["rows"], "transitions": t["transitions"]}
+def part(tab: str, policy: PolicySet, ledger: Ledger, folder, now: datetime) -> dict:
+    """What one tab of Record keeps (`TABS`, above), from the snapshot `ledger`; `folder` the rules as merged, for
+    keys.yml and schedule.yml. The ledger's browser and the chain's last links are read in the request (`page`,
+    `head`), and the standards from the rules alone (`standards`)."""
+    if tab == "ledger":                 # the rows and the transitions it holds (erasure records among them)
+        t = tally(ledger)
+        return {"ledger": {k: t[k] for k in ("rows", "transitions")}, "redacted": t["redacted"], "erasures": t["erasures"]}
+    return {"export": lambda: {"exports": exports(ledger)},
+            "retention": lambda: {"retention": retention(policy, ledger, folder, now)},
+            "keys": lambda: {"keys": record_reads.keys(policy, ledger, folder, now)},
+            "training": lambda: {"training": training(policy, ledger, now)}}[tab]()
 
 
 def tally(ledger: Ledger) -> dict:
@@ -199,14 +206,14 @@ def training(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
 
 
 def renamed(found: dict, names: dict[str, str]) -> dict:
-    """Record as stored, with each person named as Multica or the rules name them where `names` (people.yml's id -> a
-    name) has them: who made each export, and each person's training."""
+    """A tab of Record as stored, with each person named as Multica or the rules name them where `names` (people.yml's
+    id -> a name) has them: who made each export, and each person's training."""
     def named(x: dict) -> dict:
         return {**x, "by": names.get(x["id"]) or x["by"]}
-    t = found.get("training") or {}
-    return {**found, "exports": [named(e) for e in found.get("exports") or []],
-            "training": {**t, "records": [named(r) for r in t.get("records") or []],
-                         "none": [named(p) for p in t.get("none") or []]}}
+    t = found.get("training")
+    return {**found, **({"exports": [named(e) for e in found["exports"]]} if "exports" in found else {}),
+            **({"training": {**t, "records": [named(r) for r in t["records"]], "none": [named(p) for p in t["none"]]}}
+               if t else {})}
 
 
 # --- what the terminal reads, as kept (STK-4492), and the jobs Remove now and Scan now run (STK-4491) -------------------
@@ -270,10 +277,8 @@ def api_training(call, body: dict) -> dict:
     `mand training` records it (core.training `train`), written on the ledger as the signed-in person, who holds
     `release` (the owner holds every right); a refusal in words, the right's naming who holds it, keeps nothing."""
     from mandately.core import training
-    pg = call.page
-    if pg.team is None:
-        raise page_.Refused("A training record is added on your stack's page, where you sign in with Multica. Here, "
-                            "mand admin shows your rules only, and mand training records one.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("A training record is added on your stack's page, where you sign in with Multica. Here, mand admin "
+                    "shows your rules only, and mand training records one.", HTTPStatus.FORBIDDEN)
     policy = pg.team.rules()
     who = call.who(policy)
     if policy.is_agent(who):
@@ -358,28 +363,24 @@ def _shown(policy: PolicySet, names: dict[str, str], seq: int, row_id: str, at, 
             "rule": rule_ or "", "by": by, "by_id": pid, "by_kind": actor_type, "hash": (hash_ or "")[:HASH]}
 
 
-def page(ledger, policy: PolicySet, names: dict[str, str], by: str = "key", q: str = "", before: int | None = None,
-         limit: int = PAGE) -> dict:
-    """One page of the browser: the `limit` transitions before `before` (a seq; the newest when None) that the find
-    keeps, newest first, read by index; `next` the seq the page after it starts before, None on the last."""
+def page(ledger, policy: PolicySet, names: dict[str, str], by: str = "key", q: str = "", at: int = 1,
+         limit: int = PAGE, total: bool = True) -> dict:
+    """Page `at` of the browser (1 the newest): the `limit` transitions that the find keeps, newest first, read by index,
+    and with `total` how many it keeps in all, which the page's pager says (kit/paged.tsx `PagedList`)."""
     if by not in FINDS:
         raise ValueError(f"Find by {', '.join(FINDS)}, not {by}.")
     db = getattr(ledger, "db", None)
     if db is None:                                  # any other Ledger: its own chain, in memory
-        return _page_of(ledger, policy, names, by, q, before, limit)
-    ph = _ph(ledger)
-    where, args = _where(policy, names, by, q, ph)
-    clauses = [c for c in (where, f"t.seq < {ph}" if before is not None else "") if c]
-    args += [before] if before is not None else []
-    sql = (f"SELECT {COLUMNS} FROM transitions t LEFT JOIN rows r ON r.id = t.row_id"
-           f"{' WHERE ' + ' AND '.join(clauses) if clauses else ''} ORDER BY t.seq DESC LIMIT {int(limit) + 1}")
-    found = db.execute(sql, args).fetchall()
-    shown = [_shown(policy, names, *f) for f in found[:limit]]
-    return {"rows": shown, "next": shown[-1]["seq"] if len(found) > limit else None, "by": by, "q": q.strip(),
-            "before": before}
+        return _page_of(ledger, policy, names, by, q, at, limit)
+    where, args = _where(policy, names, by, q, _ph(ledger))
+    where = f" WHERE {where}" if where else ""
+    found = db.execute(f"SELECT {COLUMNS} FROM transitions t LEFT JOIN rows r ON r.id = t.row_id{where} ORDER BY t.seq "
+                       f"DESC LIMIT {int(limit)} OFFSET {(max(1, at) - 1) * int(limit)}", args).fetchall()
+    return {"rows": [_shown(policy, names, *f) for f in found], "by": by, "q": q.strip(), "page": at,
+            "total": db.execute(f"SELECT COUNT(*) FROM transitions t{where}", args).fetchone()[0] if total else None}
 
 
-def _page_of(ledger, policy, names, by, q, before, limit) -> dict:
+def _page_of(ledger, policy, names, by, q, at, limit) -> dict:
     q_ = q.strip()
     ids = set(_actors(policy, names, q_)) if by == "person" and q_ else set()
 
@@ -392,17 +393,16 @@ def _page_of(ledger, policy, names, by, q, before, limit) -> dict:
         if by == "rule":
             return q_.lower() in (t.rule or "").lower()
         return t.actor in ids or q_.lower() in t.actor.lower()
-    found = [(s, t) for s, t in ledger.chain() if not isinstance(t, chain.Erased)
-             and (before is None or s < before) and keeps(t)][::-1][:limit + 1]
+    found = [(s, t) for s, t in ledger.chain() if not isinstance(t, chain.Erased) and keeps(t)][::-1]
     shown = [_shown(policy, names, s, t.row_id, t.at, t.from_state, t.to_state, t.actor, t.actor_type, t.verdict,
-                    t.rule, t.hash, getattr(ledger.get(t.row_id), "kind", None)) for s, t in found[:limit]]
-    return {"rows": shown, "next": shown[-1]["seq"] if len(found) > limit else None, "by": by, "q": q_,
-            "before": before}
+                    t.rule, t.hash, getattr(ledger.get(t.row_id), "kind", None))
+             for s, t in found[(max(1, at) - 1) * limit:][:limit]]
+    return {"rows": shown, "by": by, "q": q_, "page": at, "total": len(found)}
 
 
 def head(ledger, policy: PolicySet, names: dict[str, str], n: int = LINKS) -> list[dict]:
     """The chain's last `n` links, oldest first: each transition with its row and the start of its hash."""
-    return page(ledger, policy, names, "key", "", None, n)["rows"][::-1]
+    return page(ledger, policy, names, limit=n, total=False)["rows"][::-1]
 
 
 # --- what it changes (STK-4073) ----------------------------------------------------------------------------------------
@@ -410,14 +410,6 @@ KEYS, LIFECYCLE, STANDARDS = rotation.FILE, "lifecycle.yml", core_standards.FILE
 VIEW, ROW = "area:record", "[]"
 # A key's rotation, as the columns of its row (cli/admin.py `control`): `made` is a row inside the row, left to Files.
 KEY_COLUMNS = ("rotated", "every", "due", "held_by")
-FILES_ONLY = {
-    (KEYS, "keys.[].name"): "a key's name, its key in `keys`: Add a key names a new one, and a new name is a new key",
-    (KEYS, "keys.[].made"): "how the stack makes one of its own keys: the default pack's rows only, never a team's "
-                            "(evidence.rotation `over`)",
-    (STANDARDS, "over"): "the pack the mapping is read over: Standards draws each row read-only, with the file it is "
-                         "read from",
-    (STANDARDS, "rows"): "each obligation: Standards draws it read-only, as core.standards `load` reads it",
-}
 
 
 def retention_kinds() -> list[dict]:
@@ -457,11 +449,13 @@ def drawn(folder, policy: PolicySet | None) -> list[tuple[str, tuple[str, ...]]]
 _SETTINGS: dict = {}
 
 
-def settings(admin, folder, policy: PolicySet | None) -> dict:
-    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting Record draws (`drawn`), by cli/page.py `key_of`: one
-    read for the screen, kept while keys.yml and lifecycle.yml say the same (cli/page.py `wheres`)."""
-    return page_.wheres(admin, lambda: drawn(folder, policy),
-                        (id(admin), page_.text_of(folder, KEYS), page_.text_of(folder, LIFECYCLE)), _SETTINGS)
+def settings(admin, folder, policy: PolicySet | None, file: str | None = None) -> dict:
+    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting Record draws (`drawn`), by cli/page.py
+    `key_of`, with `file` only those of that file (a tab's): one read for the screen, kept while keys.yml and
+    lifecycle.yml say the same (cli/page.py `wheres`)."""
+    found = page_.wheres(admin, lambda: drawn(folder, policy),
+                         (id(admin), page_.text_of(folder, KEYS), page_.text_of(folder, LIFECYCLE)), _SETTINGS)
+    return found if file is None else {k: v for k, v in found.items() if k.startswith(page_.key_of(file, ())[:-1])}
 
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -512,49 +506,49 @@ def standards(folder) -> dict:
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-# Record as the page keeps it (core.reads), with the rules' version alone.
-KEPT = page_.Kept(route="/api/record", key="record",
-                  compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder, now))
+# Each tab of Record as the page keeps it (core.reads), with the rules' version alone; the standards read no ledger.
+KEPT = {tab: page_.Kept(route=route, key=f"record-{tab}", reads=(
+            "*", "mark:leak-scan", "mark:record:", "mark:run-now:", "mark:schedule:", "mark:ui:word:"),
+            compute=lambda pg, policy, snap, now, tab=tab: part(tab, policy, snap, pg.folder, now))
+        for tab, route in TABS.items() if tab != "standards"}
 
 
-def api_record(call) -> dict:
-    """GET /api/record?by=&q=&before=: Record (`data`) as stored, with the ledger browser's page and the chain's last
-    links read by index now (`page`, `head`), the stack's signer and whether this person may export. The export itself
-    is the page's own POST /api/record (cli/admin.py `record`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page_.Refused("Record reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                            "admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    before = call.query.get("before") or None
-    if before is not None and not before.isdigit():
-        raise page_.Refused("A page starts before a row's number.", HTTPStatus.BAD_REQUEST)
-    policy = pg.team.rules()
-    mine, now = KEPT.of(pg, policy), pg.keeper.clock()
+def api_record(call, tab: str = "ledger") -> dict:
+    """GET /api/record and each tab's route (`TABS`): a tab of Record (`part`) as stored, with what each reads in the
+    request: the ledger browser's page (`?by=&q=&page=`) and the chain's last links read by index (`page`, `head`) and
+    the chain's check as kept; the stack's signer and whether this person may export; each tab's settings and the
+    schedule's job its Run now asks to run (`jobs`), with the last leak scan. The export itself is the page's own POST
+    /api/record (cli/admin.py `record`)."""
+    pg = call.stack("Record reads your ledger, on your stack's page, where you sign in with Multica. Here, mand admin "
+                    "shows your rules only.")
+    policy, now, out = pg.team.rules(), pg.keeper.clock(), {"rules": RULES, "owner": bool(call.person.owner),
+                                                            "signer": pg.signing[1] if pg.signing else None}
+    if tab == "standards":
+        return {**out, "standards": standards(pg.folder)}
     with pg.opened() as led:
-        out, at = call.screen(led, mine, policy.version,
-                              said=lambda v, led_, at_: said_on(v, policy, led_, at_, now))
-        names = {**core_names.agent_names(policy, led), **core_names.names(policy, led, pg.team.names())}
-        try:
-            found = page(led, policy, names, call.query.get("by") or "key", call.query.get("q", ""),
-                         int(before) if before else None)
-        except ValueError as e:
-            raise page_.Refused(str(e), HTTPStatus.BAD_REQUEST) from e
-        links = head(led, policy, names)
-        kept_now, run = checked(led), jobs(led, pg.folder)
-    return {**renamed(out, names), "page": found, "chain": links, "signer": pg.signing[1] if pg.signing else None,
-            "owner": bool(call.person.owner), "as_of": at, "reading": pg.keeper.reading(mine[0]),
-            "checked": kept_now, "jobs": run,
-            "settings": settings(pg.admin, pg.folder, policy), "kinds": retention_kinds(),
-            "standards": standards(pg.folder)}
+        found, names = call.served(led, KEPT[tab].of(pg, policy), policy.version, said=(
+            lambda v, led_, at_: said_on(v, policy, led_, at_, now)) if tab == "training" else None), {
+            **core_names.agent_names(policy, led), **core_names.names(policy, led, pg.team.names())}
+        if tab == "ledger":
+            try:
+                out.update(page(led, policy, names, call.query.get("by") or "key", call.query.get("q", ""),
+                                int(p) if (p := call.query.get("page", "")).isdigit() else 1))     # else the first
+            except ValueError as e:
+                raise page_.Refused(str(e), HTTPStatus.BAD_REQUEST) from e
+            out.update(chain=head(led, policy, names), checked=checked(led))
+        elif tab in ("retention", "keys"):
+            out.update(jobs=jobs(led, pg.folder), checked=checked(led), kinds=retention_kinds(),
+                       settings=settings(pg.admin, pg.folder, policy, LIFECYCLE if tab == "retention" else KEYS))
+    return {**renamed(found, names), **out}
 
 
-# Record's tabs, each at its own address (record.js `RC_TABS`): /record opens the first.
-PATH_TABS = ("ledger", "export", "retention", "keys", "training", "standards")
-SCREEN = page_.Screen("record", paths={"area:record": "/record", **{f"area:record:{t}": f"/record/{t}" for t in PATH_TABS}},
-                     views=("area:record",), get={"/api/record": api_record},
+SCREEN = page_.Screen("record", paths={"area:record": "/record", **{f"area:record:{t}": f"/record/{t}" for t in TABS}},
+                      views=("area:record",),
+                      get={route: functools.partial(api_record, tab=tab) for tab, route in TABS.items()},
+                      reads={TABS["standards"]: ()},
                       post={"/api/record/training": api_training},
-                      kept=(KEPT,),
-                      fields=FIELDS, files_only=FILES_ONLY, checks={KEYS: due_before_rotated, "*": credential_shaped},
+                      kept=tuple(KEPT.values()),
+                      fields=FIELDS, checks={KEYS: due_before_rotated, "*": credential_shaped},
                       verbs={"ledger --kind": "area:record:ledger", "export": "area:record:export",
                              "retention": "area:record:retention", "training": "area:record:training",
                              "retention --apply": "area:record:retention", "leaks": "area:record:keys"})

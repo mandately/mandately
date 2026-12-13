@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from mandately.cli import inbox as inbox_cli
+from stack_page import ask_items
 from mandately.core import asks, inboxes, plans, policy, selection, tools, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
@@ -329,7 +329,7 @@ def test_n3_an_ask_to_the_conductor_is_agent_work_answered_by_its_comment_or_a_w
     (row,) = asks.asked("WX-1", led)
     assert (row.state, row.data["to_role"], row.data["to"], row.data["who"]) == ("open", "Conductor", CONDUCTOR.id, [])
     assert board.filed == [] and board.posted == []                 # no ask issue, nothing to a person
-    assert inbox_cli.ask_items(pol, led, ANN, mins(6), set(), None) == ([], [])
+    assert ask_items(pol, led, ANN, mins(6), set(), None) == ([], [])
     assert selection.row_wait("WX-1", mins(6), pol, led) is None    # agent work: the item waits on no person
     board.held.append(said(8, "WX-1", "p1", "send back", ANN_P))  # a person answers no agent's work
     a_pass(pol, led, board, 9)

@@ -14,6 +14,7 @@ import { AppLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { Badge, Banner, Card, Hint, IssueRef, Row, RuleRef, TitledCard, type Rule, type Tone } from "@/kit/parts";
 import { ValueFrom, type From } from "@/kit/advanced";
+import { FactsSkeleton } from "@/kit/shapes";
 import { orList, pluralOf } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
 
@@ -53,7 +54,7 @@ const LEAD = "Each budget this month: what was spent, the pace, the cap, and wha
 export default function Spend(_: ScreenProps) {
   return (
     <ReadScreen<Data> route="/api/spend" kicker="Reports" title="Spend" lead={LEAD} localLead="Each budget this month."
-      again="spend-read" skeleton={8}>
+      again="spend-read" shape={<><FactsSkeleton n={3} /><FactsSkeleton n={3} /></>}>
       {(d) => (
         <div className="spend grid min-w-0 gap-card" data-spend="">
           {d.budgets.filter((b) => b.over_cap).map((b) => <Past key={b.name} b={b} health={d.rules.over_cap} />)}

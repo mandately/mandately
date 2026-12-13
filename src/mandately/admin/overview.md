@@ -1,4 +1,4 @@
-<!-- area: 100 Overview where the stack opens: whether anything is off, the three numbers, then what is off, where work sits, the controls, the words said and adoption in tabs, with your words beside them -->
+<!-- area: 100 Overview where the stack opens: whether anything is off, the three numbers, then what is off, where work sits, the controls, the words said and adoption, each at its own address, with your words beside them -->
 <!-- read again: 10 Overview -->
 <!-- in docs/workspace-management/the-app.md: app 10 -->
 ## Overview
@@ -16,11 +16,18 @@ The header holds the question and, on its right, when the page was read ("As of 
 | Your first week | in the watch week only, between the status card and the numbers: your first week's steps, what the rules would have asked (how many of the decisions since the week began would have waited for a person, and how many of those match what your team did), and How do you ship? while no ship is on the ledger, so Work > Ships can count ships per week. Your answer opens a one-line pull request to `connections.yml`, after the same question as a word. |
 | The three numbers | release to done, cost per merged change and oversight hours, per merged change: a tile each, with this week, the change from last week and your baseline. On a phone they are one card of rows. Oversight hours are "Not measured" until a person acts in a counted window. The info mark beside each name gives its definition in `core/metrics.py`. |
 
-Then 5 tabs. The tab is in the address, such as `/overview?tab=controls`. With none named, Overview opens on What is
-off while something is off, and on Where work sits when nothing is. A tab shows a count only when it is above 0. On a
-narrow screen the tabs wrap on to a second row, so none is cut at the edge.
+Then 5 sections, each at its own address behind a row of links, such as `/overview?tab=controls`, so Back, a new
+tab and a link you send all open it. With none named, Overview opens on What is off while something is off, and on
+Where work sits when nothing is. A link shows a count only when it is above 0. On a narrow screen the row of links
+scrolls sideways, with the section shown in view.
 
-| tab | what it shows, and what you can do |
+Each part reads on its own, so the page draws what is ready first: its own read (the first week, the column beside),
+the numbers, each section, and last the status card with What is off, which takes longest to read. While a part reads,
+it shows its own shape in grey. Once the ledger moved, a part keeps what it showed, marked Updating, until the new
+reading lands. Last week's numbers and the baseline's are read once and kept, from Mandately's first pass an hour or
+more after the week ended: until then a pass can still record that week's last moves.
+
+| section | what it shows, and what you can do |
 |---|---|
 | What is off | one card per subject, the most urgent first, each the Inbox's card: what kind of finding it is, the issue it is about with its state and how long it has stood, the issue's title, what is happening and what comes next, a box with each unit it names, "Clears when ...", the one action that clears it, and its normal time, with the rule that finds it behind an info mark. Where a finding names an issue, a check or a seat that a more urgent card names, those units join that card's box and the rest stay a card of their own, so each subject is on one card. Late work and a seat at its limit are amber; red is only for something that broke, such as a check that failed on main. The action opens the screen that holds it: Open WX-12 opens the issue's page; Inbox, Integrations, Agents, Projects, Issues, Incidents, Ships, Runner and Files open that screen; Spend opens for a budget past its cap, and Pull requests for a main branch that is not green; Loops opens the job on Flows > Loops, the watch for a watch that is silent, failing or slow, else the job that failed, missed its time or said something; Steward opens the Steward and its canary on Flows > Pull requests; Controls opens the Controls tab; Release says `release` on your control issue while a hold stands. Your board opens where a finding names no issue. A failed ship comes first, with Roll back or Roll forward, said on its issue. The setup check shows here once it finds something to fix or a piece it could not read, such as "Could not read Multica, checked 1 min ago", and on the first run. With nothing off, one card says so, with when the last pass ran. |
 | Where work sits | your open issues as one bar, in your lifecycle's order: each state's part as wide as how many are open there, its late ones in amber at its end, and a state with none left out; under it, each state with its count. Builds get a bar of their own, when there are any. Below it, each state's open issues, the late ones, and the median hours an issue spent there this week beside last week, as Reports measures them; a state with none open and nothing measured in either week is left out. Open the Issues screen opens Flows > Issues. |
@@ -28,7 +35,7 @@ narrow screen the tabs wrap on to a second row, so none is cut at the edge.
 | Said, 2 weeks | the words from this page and from your board, newest first: each says who said it, by name where `people.yml` or your board gives one, and what the rules made of it. |
 | Adoption | where your team stands in adopting Mandately and, before you adopt, the first pass with writes on, as [`mand adopt --preview`](upgrades.md#adopt-a-ledger-with-history) shows it: as it would run now, and once adopted, each with its asks by rule, holds, holds lifted, closes, runs ended, items given, merges and deploys, and the issues each names. The pass runs when you open the tab, and sends and records nothing. `mand adopt --preview` also reads the numbers your rules need from your ledger (`defaults` in its `--json`); the page does not show them yet: run `mand defaults` to see them. `adopt` stays your word on the control issue. Once adopted, it says when, and shows no preview. |
 
-Beside the status card, the numbers and the tabs, from the top, and under them on a narrow screen, a short column:
+Beside the status card, the numbers and the sections, from the top, and under them on a narrow screen, a short column:
 
 | part | what it shows, and what you can do |
 |---|---|

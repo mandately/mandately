@@ -36,8 +36,11 @@ The chevron opens a row in place, with:
 - the next named event, and its outcome items with where each stands;
 - Open, to its page, and its three numbers in Reports.
 
-A project's page has four tabs: Overview, Progress, Changes and Settings. The header says its stage and its items done,
-waiting and with no path. The Overview shows:
+A project's page has four sections, each at its own address: Overview (`/projects/<name>`), Progress
+(`?tab=progress`), Changes (`?tab=changes`) and Settings (`?tab=settings`). It opens at once from the list's row, then
+each section reads its own part; Progress, with each epic's grid, is the largest and reads only when you open it. An
+issue the page names, an outcome item's or a request, opens beside it (`?open=<key>`). The header says its stage and
+its items done, waiting and with no path. The Overview shows:
 
 - its outcome items over the last five weeks, done and on the list. An item is done once no issue that serves it is
   open, in the week the last of those that closed done closed (a cancelled one does not count); the list counts as it

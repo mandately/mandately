@@ -376,7 +376,7 @@ def held_by(row: Row, x) -> str | None:
     no hold of `holds` stands. `x`: one reading of what the holds read, for every row (core.reactions `reading`). A
     wait that names a person (`named`) holds none of them: that person is asked in the owner's place."""
     names = holds(row, x.policy) if row.closed is None else ()
-    names = names[1:] if names[:1] == ("waits_elsewhere",) and named(row, x.policy, x.ledger, f"{x.now:%Y-%m-%d}") \
+    names = names[1:] if names[:1] == ("waits_elsewhere",) and named(row, x.policy, x.ledger, checks.instant(x.now)) \
         else names
     return reactions.standing(row, names, x) if names else None
 
@@ -389,10 +389,11 @@ def named(row: Row, policy: PolicySet, ledger: Ledger, today: str = "") -> list[
     it (core.waits `read`, as core.reactions `waits_elsewhere` reads them): the `stalled` ask goes to them, never to the
     owner in their place (`_owners`), and the wait holds none of the work's time limits (`held_by`), so they are asked
     when the owner would have been. [] for any other wait, which holds them, so nobody is asked while it stands, and
-    the limits wake again once it ends (`note`'s lift). `today`: YYYY-MM-DD, the clock's day when "". New (STK-5309):
-    the control plane's stall asked nobody after its Conductor's wake (its policy/lifecycle.yml:524)."""
+    the limits wake again once it ends (`note`'s lift). `today`: YYYY-MM-DD or an instant (core.checks `instant`), the
+    clock's instant when "", so a wait on a time holds until it (STK-5555). New (STK-5309): the control plane's stall asked nobody after its Conductor's wake (its policy/lifecycle.yml:524)."""
     got = None if row.kind not in OTHERS or row.closed is not None or asked_after(row, policy) else waits.read(
-        policy.waits_holds, row, policy, ledger, today or f"{datetime.now(timezone.utc):%Y-%m-%d}", reactions.OWN_WAITS)
+        policy.waits_holds, row, policy, ledger, today or checks.instant(datetime.now(timezone.utc)),
+        reactions.OWN_WAITS)
     return sorted({policy.person(p) for p in checks._people(waits.person_words(row, policy).split(":", 1)[0],
                                                             policy)}) if got is not None and got[0] == "person" else []
 

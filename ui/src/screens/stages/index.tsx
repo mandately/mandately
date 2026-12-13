@@ -16,7 +16,7 @@ import { Hint, Label, NotBuilt, NotRead, Row, RuleCard, RuleRef, Says, Status, T
 import { ReadOnlySays, WhoLine } from "@/kit/people";
 import { PathView } from "@/kit/path";
 import { Setting, useWheres } from "@/kit/setting";
-import { klassName, STAGE_ABOUT, stageTitle, useWhoOf, WHO_EACH, whoPick } from "@/lib/flows";
+import { klassName, stageAbout, stageTitle, useWhoOf, WHO_EACH, whoPick } from "@/lib/flows";
 import { isObj, type Obj } from "@/lib/obj";
 import { docOf, holdersIn, rightsIn, roleNamesIn, useRulesFile, useStateFiles } from "@/lib/rules";
 import { useSearchParam } from "@/lib/search";
@@ -81,7 +81,7 @@ function StagesRead({ d }: { d: FP }) {
       </div>
       <PathView label="A project's stages" steps={d.stages.map((s) => ({
         kind: s === last ? "End" : "Stage", name: stageTitle(s.name), sub: s.exit.length ? `ends on ${s.exit.join(" or ")}` : "the end",
-        on: s === st, title: STAGE_ABOUT[s.name] || null, ev: d.read ? `${s.now} now` : null, pick: () => setStage(s.name),
+        on: s === st, title: stageAbout(s.name) || null, ev: d.read ? `${s.now} now` : null, pick: () => setStage(s.name),
       }))} />
       <StageDetail d={d} st={st} k={k} last={st === last} edit={editing} whoOf={whoOf} editRules={editRules} />
       {d.read ? null : <Row className="end justify-end"><span data-fp-local=""><NotRead /></span></Row>}
@@ -158,7 +158,7 @@ function StageDetail({ d, st, k, last, edit, whoOf, editRules }: {
     </>
   );
   return (
-    <Detail kind="A project's stage" name={stageTitle(st.name)} about={STAGE_ABOUT[st.name] || ""} files={[FILE]}
+    <Detail kind="A project's stage" name={stageTitle(st.name)} about={stageAbout(st.name) || ""} files={[FILE]}
       cols={[
         <><Layer kind="decide" /><ColHead label="Ends" question="What ends it, and whose word" />{ends}</>,
         <><Layer kind="decide" /><ColHead label="Turns on" question="What it turns on below" />{turns}</>,

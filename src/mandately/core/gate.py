@@ -107,7 +107,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 from mandately.core import asks, boxes, consent, control, deputies, engine, metrics, minter, review, steward, waits
-from mandately.core import workflows
+from mandately.core import checks, workflows
 from mandately.core.lines import or_list
 from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.asks import ASKER, Ask, for_verdict, holders, wanted
@@ -270,7 +270,7 @@ def _issue_waits(issue: str | None, policy: PolicySet, ledger: Ledger, at: datet
     board's status (backlog or cancelled, :1028), where here parked is the mark or the first line, the one reading
     every other wait uses. A person's own session change is held alike."""
     row = ledger.get(f"board:{issue}") if issue else None
-    got = waits.merge(row, policy, ledger, at.date().isoformat()) if row is not None else None
+    got = waits.merge(row, policy, ledger, checks.instant(at)) if row is not None else None     # as dispatch (STK-5555)
     if got is None:
         return None
     verdict, said = got
@@ -420,7 +420,33 @@ def _look(check: Check, ref: str, issue: str | None, sha: str | None, ledger: Le
     why = (f"{last.data.get('by') or 'someone'} replied `{last.data.get('word')}` to its look{head}; it waits for a "
            "new look." if last is not None else
            f"Its {whose} says `check: visual`, and nobody said `{LOOKED}` to its look{head} yet.")
-    return Check("pending", f"Waits for the look: `{LOOKED}` on {where}", f"It {line}.\n{why}", why="look")
+    ask = _host_look(ref, issue, sha, asked, policy, ledger)
+    return Check("pending", f"Waits for the look: `{LOOKED}` on {where}", f"It {line}.\n{why}", ask,
+                 once=f"look@{look_since(row, sha) or sha}" if ask else None, why="look")
+
+
+def _host_look(ref: str, issue: str, sha: str | None, asked: Row | None, policy: PolicySet,
+               ledger: Ledger) -> Ask | None:
+    """The look's `ASK (test)` the merge check asks itself (core.watch `_check_asks`, once while what the change adds and
+    removes stands: `look_since`) for a change of host-session work (lifecycle.yml `hosts`, as intake routed it), to the
+    people whose work it is (core.asks `whose`); None for other work, whose builder asks it with its frames when
+    `reactions.look` wakes it, and while an ask an agent or a session posted is open there. Its reply is read as an
+    agent's look is (core.asks `track`, the row's `look`). Why: a session is no agent the board wakes, so on 2026-12-07
+    mandately#720 (STK-5188) waited 53 minutes for its look with no ask in anyone's Inbox. Ported from the control plane,
+    whose shipper posted the look's `ASK (test)` itself (tools/shipper.py:1203-1260 `visual_asks`, :1105-1140
+    `look_ask_text`)."""
+    work = ledger.get(f"board:{issue}")
+    if work is None or (work.data.get("route") or {}).get("kind") != "host" or \
+            asked is not None and asked.data.get("asked_by"):
+        return None
+    return Ask(ref=issue, needs="test", who=asks.whose(issue, "test", policy, ledger),
+               what=f"Does {ref}{f' at `{sha[:7]}`' if sha else ''} look right?",
+               why=f"{issue} is host-session work and its check is visual, so {ref} merges once a person says "
+                   f"`{LOOKED}` to its look. Mandately asks, as the board wakes no session.",
+               options=[(LOOKED, f"it looks right, and {ref} merges once nothing else holds it"),
+                        ("changes: <what to fix>", "it waits, and the session fixes it")],
+               recommended=LOOKED, if_no_answer=f"{ref} waits for the look.",
+               details=f"Its frames are the session's: on {ref} or on {issue}.")
 
 
 def _session(check: Check, who: str, issue: str | None, v: engine.Verdict) -> Check:

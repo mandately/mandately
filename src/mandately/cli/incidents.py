@@ -110,5 +110,6 @@ SCREEN = page.Screen("incidents", counted=counted, paths={"area:incidents": "/wo
                      kept=(page.Kept(route="/api/incidents", key="incidents", control=True, said=said_on,
                                      renamed=renamed, refused=page.on_stack("Incidents"),
                                      compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now,
-                                                                                pg.control(snap))),),
+                                                                                pg.control(snap)),
+                                     reads=("*", "mark:ui:word:")),),
                      words={"shift end": "area:incidents"})

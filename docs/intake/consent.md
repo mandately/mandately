@@ -66,7 +66,9 @@ job on a path a reply added runs.
 
 Two kinds bind:
 
-- `scope:` the files the work may change, each as `<repo>:<path>`. A `*` covers everything under a folder.
+- `scope:` the files the work may change, each as `<repo>:<path>`. A `*` covers everything under a folder. A note in
+  brackets after an entry, such as `(why)`, is dropped. Brackets inside a path stay part of it:
+  `acme/app:app/(tabs)/play.tsx` covers that one file.
 - `keys:` the credentials the work may use, by name, or `none`. A value is never written here.
 
 One kind holds the merge:

@@ -127,5 +127,6 @@ HELD = tuple(page.Field(FILE, ("projects", "stages", "[]", *k), "area:flows-proj
 # rules alone (`read` False).
 SCREEN = page.Screen("stages", paths={"area:flows-projects": "/flows/projects"}, views=("area:flows-projects",),
                      kept=(page.Kept(route="/api/flows-projects", key="flows-projects",
-                                     compute=lambda pg, policy, snap, now: data(policy, snap, now)),), fields=HELD,
+                                     compute=lambda pg, policy, snap, now: data(policy, snap, now),
+                                     reads=("project", "mark:initiative:", "mark:project:stage:")),), fields=HELD,
                      not_built={"milestones": {"what": "milestones, a follow-up of the plan", "issue": "STK-3822"}})

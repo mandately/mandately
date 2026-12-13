@@ -12,7 +12,7 @@ Every decision is a row of lifecycle.yml `main` (core.policy `Main`; off in a pa
   control plane never ran main's checks again, and its box check's rule did (a failed check that is the box's own
   runs again once). While the re-run goes the row stays open, so main stays red in that check. Green on the re-run at
   the same commit closes the row as `flaky`, with the jobs, the steps and the tests that failed (`test_line` reads
-  their names from the log's end); green after an end with no verdict, or at a later commit, closes it as `green`.
+  their names from the log's end, and each one's line, its reason, STK-5557); green after an end with no verdict, or at a later commit, closes it as `green`.
   A re-run the forge turns away because the run is still going (adapters.base RUN_GOING, STK-4870) records nothing: the
   next pass reads the check again.
 - still not green after that, or nothing could run it again (no run of the forge's behind the check, a token without
@@ -76,6 +76,8 @@ INCIDENT, ENDED = "main.incident", "main.incident.closed"     # an incident of a
 HELD = "mainheld:"                      # the mark of a change that waits for main (core.integrator): {sha, rows, names}
 GOING = ("running", "expected")         # a check that has not ended at the head
 TAIL = 1500                             # what a row keeps of a failed job's log
+WHY = 300                               # what a row keeps of each named test's failure line
+SHOWN = 10                              # the failed tests a job's line names
 OF = "main"                             # an incident row's `of` and `source`: main's checks, not an alert
 NONE = "none"                           # lifecycle.yml `main.incident`'s verdict for no incident
 FIXES = "fixes_main"                    # the metadata on the issue that fixes a red main: its repository's name
@@ -303,8 +305,9 @@ def _end(c: dict, policy: PolicySet) -> dict:
 
 
 def _failed(forge, repo: str, sha: str, c: dict, name: str, policy: PolicySet) -> dict:
-    """{job: {steps, tail, tests[, ended]}} of the jobs behind a check that ended without passing, read through the
-    forge's `failures` and redacted; {} from a forge that cannot read them. The check is read first: it brings the other
+    """{job: {steps, tail, tests, failures[, ended]}} of the jobs behind a check that ended without passing, read
+    through the forge's `failures` and redacted; {} from a forge that cannot read them. `failures` keeps the log line
+    that named each of the first SHOWN tests, so a report says why it failed (STK-5557). The check is read first: it brings the other
     red jobs of its run with how each ended, "cancelled (time limit)" at its time limit (STK-3587). The jobs the check
     names that it did not bring (a forge that leaves them out) are read after, in one more call."""
     out: dict = {}
@@ -319,7 +322,7 @@ def _failed(forge, repo: str, sha: str, c: dict, name: str, policy: PolicySet) -
                 if (s or t) and j not in out:
                     text = redact.text(t)[0] if t else ""
                     out[j] = {"steps": list(s), "tail": text[-TAIL:],
-                              "tests": tests_in(text, policy),
+                              "tests": tests_in(text, policy), "failures": failures_in(text, policy),
                               **({"ended": str(ended)} if ended else {})}
 
     take([name])
@@ -336,6 +339,20 @@ def tests_in(text: str | None, policy: PolicySet) -> list[str]:
         return []
     line = re.compile(policy.main.test_line, re.M)
     return sorted({t for part in text.split(" | ") for t in line.findall(part.strip())})
+
+
+def failures_in(text: str | None, policy: PolicySet) -> dict[str, str]:
+    """{test: the log line that names it} for the first SHOWN of `tests_in`'s tests, each line its first, cut to WHY
+    characters: pytest's `FAILED <test> - AssertionError: ...` keeps the reason its test id alone loses (STK-5557)."""
+    if not text or not policy.main.test_line:
+        return {}
+    line, out = re.compile(policy.main.test_line), {}
+    for part in text.split(" | "):
+        for ln in part.strip().splitlines():         # as `tests_in` reads them
+            m = line.search(ln)
+            if m and m.group(1) not in out:
+                out[m.group(1)] = ln.strip()[:WHY]
+    return {t: out[t] for t in sorted(out)[:SHOWN]}
 
 
 def _again(row: Row, c: dict, forge, policy: PolicySet, ledger: Ledger, now: datetime, res: Result) -> None:
@@ -443,13 +460,20 @@ def flaky_issue(row: Row, policy: PolicySet) -> str | None:
 
 
 def _lines(failed: dict) -> list[str]:
+    """A line for each failed job: how it ended, its steps and the tests it names, each test's failure line under it.
+    A job whose tests have no failure line (a row from before STK-5557, or a log whose end lost it) shows its log's
+    tail instead, as a job that names no test does: the control plane quoted each red job's tail (its
+    tools/hygiene.py:407-440 `assess_ci`)."""
     out = []
     for job, f in sorted(failed.items()):
+        named = (f.get("tests") or [])[:SHOWN]
+        why = [(f.get("failures") or {}).get(t) for t in named]
         steps = f" at step {', '.join(f'`{s}`' for s in f['steps'])}" if f.get("steps") else ""
-        tests = f"; failed: {', '.join(f['tests'][:10])}" if f.get("tests") else ""
+        tests = f"; failed: {', '.join(named)}" if named else ""
         ended = f" {f['ended']}" if f.get("ended") else ""
         out.append(f"- `{job}`{ended}{steps}{tests}"
-                   + (f"; log tail: {f['tail'][-400:]}" if f.get("tail") and not tests else ""))
+                   + (f"; log tail: {f['tail'][-400:]}" if f.get("tail") and not any(why) else ""))
+        out += [f"  - {w}" for w in why if w]
     return out
 
 

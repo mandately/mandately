@@ -47,7 +47,7 @@ What it changes (STK-4070, outcome 2's item 8; UI22): schedule.yml's jobs and `l
 `setting`, STK-4063) whose change opens as a pull request. Edit the rule draws the loop's fields in its panel; Turn it
 off is the change that removes its row or job (cli/admin.py `/api/setting` with its `ops`), Turn it on puts a
 default-pack loop the team's file leaves out back. `FIELDS` names each key it draws, a row's part as `[]`, and
-`FILES_ONLY` each key of those blocks it draws as no field, with why. A must-have is locked, with why, and the page's
+each key of those blocks it draws as no field is in its schema's `x-files-only`, with why. A must-have is locked, with why, and the page's
 check refuses a change that breaks one (`KEEPS`, cli/page.py `Screen.keeps`): a must-have job removed (cli/admin.py
 `schedule_problem`) or what it runs changed, a `writes` row that keeps a person's lever or the watch week changed,
 removed or with a row above it, a reaction's hold on a person's word dropped; a cadence the schedule cannot read is the
@@ -62,8 +62,13 @@ again on the next (core.reactions `Result.failed`). A job keeps its last run onl
 mand admin on a laptop: the rules only, `read` False. Every row names the rule that decides it, with its file (UI31).
 
 Its calls (cli/page.py): `/api/loops` is Flows > Loops (STK-3726): every automation the rules run, each reactions row of
-lifecycle.yml and each job of schedule.yml, with what starts it, what it does, its rule, its runs from the ledger, its
-next run and its versions from git; read-only, with mand admin on a laptop reading the rules alone. A job's Run it now
+lifecycle.yml and each job of schedule.yml, each as its row draws it (what starts it, what it does, its rule, its
+last runs as marks); read-only, with mand admin on a laptop reading the rules alone. A loop's page is its own read and
+each of its sections its own address and read (STK-5474), each a part of the same kept read (`page.Kept.pick`,
+`?loop=<id>`):
+`/api/loop` its header, Overview and a job's last and next run, `/api/loop-rule` its versions from git and what it
+changes in place; and its runs from the ledger, all of them, are `/api/loop-runs?loop=&page=`, PAGE a page with their
+total, kept apart (`runs_kept`, the records `_records` reads). A job's Run it now
 is the stack's word `POST /api/jobs/<name>/run` (cli/admin.py, core.queue `ask`, STK-4491): `rules.run_now` and
 `run_right` name the rule and the right it needs, the page draws it as a word (`Word`), and the stack refuses in words a
 job no scheduler can take now. Stop this run is its twin (STK-4762, STK-4763), on a job whose last run is `unfinished`
@@ -71,7 +76,7 @@ or whose Stop waits (`stopping`): the stack's word `POST /api/jobs/<name>/stop` 
 `rules.stop_run` and the same `run_right`; the scheduler holding the run ends it on its next beat, or the stack closes a
 run left half-done as stopped at once, and the run is then the job's last, `stopped` with who asked. It ends that one
 run, never the board's `stop` lever. What a job reads from marks alone (`jobs_now`) is read again on top of the stored screen
-(`said`), so a Run now, and the run the scheduler then makes, show at once.
+(`said`) on each of the screen's routes, so a Run now, and the run the scheduler then makes, show at once.
 
 For a change here: each loop is named by its rule's `title` and `does` line with their keys (STK-3867: both optional,
 empty when a file gives none, and the screen then says the loop's name and its action or command), its runs
@@ -108,7 +113,7 @@ from mandately.core.yamlio import yaml_load
 
 TEAM, PACK = page.TEAM, page.PACK
 LIFECYCLE, SCHEDULE = "lifecycle.yml", core_schedule.FILE
-RUNS = 8                        # the runs a loop's panel lists, newest first
+RUNS = 5                        # the runs a loop's row draws as marks, newest first (its page reads all, `runs_kept`)
 VERSIONS = 8                    # the commits of a loop's file read for what changed in its row
 DOES = ("move", "wake", "ask", "assign", "stop", "restore", "adopt")
 # A record of a fact a row read and acted on nothing: one from before the row first ran (each fact's `before` words in
@@ -235,8 +240,7 @@ def _read(out: dict, policy: PolicySet, ledger: Ledger, now: datetime, conns: di
         if lp.get("off"):
             continue
         if lp["kind"] == "event":
-            step = reactions.WRITES[_act(lp["does"])]
-            verdict, why = gate.verdict(step)
+            verdict, why = gate.verdict(step := reactions.WRITES[next((k for k in DOES if k in lp["does"]), "wake")])
             lp["writes"] = {"step": step, "now": verdict, "why": why, "rule": rule(LIFECYCLE, "writes")}
             lp["runs"] = records.get(lp["rule"]["key"], [])[:RUNS]
         else:
@@ -244,15 +248,10 @@ def _read(out: dict, policy: PolicySet, ledger: Ledger, now: datetime, conns: di
     jobs_now(out, policy, ledger)
 
 
-def _act(does: dict) -> str:
-    return next((k for k in DOES if k in does), "wake")
-
-
 def _key(row_id: str) -> str:
     """The issue or change a record is about: `board:WX-2/runs/b1` is WX-2, `git:wexby/api#12` wexby/api#12."""
-    if row_id.startswith("board:"):
-        return row_id.removeprefix("board:").split("/runs/")[0]
-    return row_id.removeprefix("git:")
+    return row_id.removeprefix("board:").split("/runs/")[0] if row_id.startswith("board:") else \
+        row_id.removeprefix("git:")
 
 
 def _records(policy: PolicySet, ledger: Ledger) -> dict[str, list[dict]]:
@@ -305,12 +304,13 @@ def _job_read(lp: dict, now: datetime, hatchet: str) -> None:
 
 def jobs_now(out: dict, policy: PolicySet, ledger) -> dict:
     """What a job's panel reads from marks alone, so the stored read and a person's own Run now or Stop this run
-    (`said`, `api_loops`) show it at once: each job's last run (core.queue `runs`, with who asked when it was a Run now,
-    and who asked when a Stop this run ended it), or for a step of the watch's pass with a cadence of its own its last
-    due time (core.passes `step:<name>`); the Run now that waits for the scheduler's next beat (core.queue `ASKED`: who,
-    when), and the Stop this run that waits for the scheduler holding the job's run (core.queue `STOP_RUN`, `stopping`:
-    who, when); and on the watch's own job its last pass (core.passes `pass:last`, as core.reads `readings` serves it:
-    what it read, recorded, refused and redacted, and the chain's check). `failed` counted again. Never the chain, never a table whole."""
+    (`said`, on each of the screen's routes) show it at once: each job's last run (core.queue `runs`, with who asked
+    when it was a Run now, and who asked when a Stop this run ended it), or for a step of the watch's pass with a
+    cadence of its own its last due time (core.passes `step:<name>`); the Run now that waits for the scheduler's next
+    beat (core.queue `ASKED`: who, when), and the Stop this run that waits for the scheduler holding the job's run
+    (core.queue `STOP_RUN`, `stopping`: who, when); and on the watch's own job its last pass (core.passes `pass:last`,
+    as core.reads `readings` serves it: what it read, recorded, refused and redacted, and the chain's check). `failed`
+    counted again. Never the chain, never a table whole."""
     done = queue.runs(ledger)
     steps = {k.removeprefix(passes.STEP): v for k, v in ledger.marks(passes.STEP).items()}
     waiting, stopping = {}, {}
@@ -394,7 +394,9 @@ def _history(file: str, keys: list[str], versions: Callable[[str], list[dict]],
             elif now is _MISSING:
                 changed = ["removed"]
             else:
-                changed = sorted(k for k in {*_keys(now), *_keys(then)} if _get(now, k) != _get(then, k)) or ["changed"]
+                changed = sorted(k for k in {*(now if isinstance(now, dict) else ()), *(then if isinstance(then, dict)
+                                                                                       else ())}
+                                 if _get(now, k) != _get(then, k)) or ["changed"]
             found.append({"sha": c["sha"], "short": c["short"], "at": c["at"], "author": c["author"],
                           "subject": c["subject"], "changed": changed})
     return out
@@ -434,10 +436,6 @@ def _value(doc, key: str):
     return node
 
 
-def _keys(v) -> set[str]:
-    return set(v) if isinstance(v, dict) else set()
-
-
 def _get(v, k: str):
     return v.get(k, _MISSING) if isinstance(v, dict) else v
 
@@ -456,23 +454,6 @@ FIELDS = (                                                             # a job's
     page.Field(LIFECYCLE, ("writes",), "area:loops"),                # one rule table, as selection.yml's (STK-4156)
     *(page.Field(LIFECYCLE, (b, "states", ROW, k), "area:loops") for b, keys in STATE_KEYS.items() for k in keys),
 )
-_FIXED = "Mandately names each of its states, and only its last one ends the work, always"
-_KEY_STATE = "a key's states take who holds them only: a key's asks come on its due day (keys.yml)"
-FILES_ONLY = {
-    (SCHEDULE, "jobs.[].must"): "why a must-have job keeps its command: its loop shows it beside the command it locks",
-    (LIFECYCLE, "reactions.[].rows"): "a reaction written as two rows of its own (`run_since` first, then the act), in "
-                                      "place of its when, then and why",
-    (LIFECYCLE, "reactions.[].details"): "the text an `agents_differ` ask shows under Details, for agents",
-    (LIFECYCLE, "reactions.[].moves"): "the states a hold's stop moves open sub-issues from, on the row that stops a "
-                                       "tree only",
-    (LIFECYCLE, "spend.states.[].terminal"): _FIXED, (LIFECYCLE, "rotation.states.[].terminal"): _FIXED,
-    (LIFECYCLE, "spend.states.[].category"): "the kind of state reports count it as, which Mandately names for its own",
-    (LIFECYCLE, "rotation.states.[].category"): "the kind of state reports count it as, which Mandately names for its own",
-    (LIFECYCLE, "spend.states.[].unless"): "the holds a state's time limits wait behind, read with its limits",
-    (LIFECYCLE, "spend.states.[].limits"): "a state's time limits, each a row of its own, shown here as a loop",
-    **{(LIFECYCLE, f"rotation.states.[].{k}"): _KEY_STATE
-       for k in ("timeout_h", "repeat_h", "escalate_to", "ask", "unless", "limits")},
-}
 WRITE_STAYS = "It stays as it is, and no row goes above it."
 # Each fact a `writes` row may name (core.policy `WRITE_FACTS`, which tests/screens/test_loops.py holds these to), in
 # words, as selection.yml's schema says its facts (STK-4067): the rule table draws each with them (STK-4156).
@@ -598,24 +579,56 @@ def kept_with(pg, policy: PolicySet, led) -> str:
     return f"{page.read_with(policy, pg.control(led))} {hashlib.sha256(chr(0).join(texts).encode()).hexdigest()[:16]}"
 
 
-def api_loops(call) -> dict:
-    """GET /api/loops: Flows > Loops (`data`), every reactions row and schedule job with its rule, runs, next run and
-    versions. `mand admin` on a laptop reads the rules alone (`read` False)."""
-    pg = call.page
-    if pg.team is None:
-        return kept(pg, pg.rules_here())[1](None, datetime.now(timezone.utc))
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        out = call.served(led, kept(pg, policy), kept_with(pg, policy, led),
-                          said=lambda v, led_, _: jobs_now(v, policy, led_) if v.get("read") else v)
-        lasts = [lp["last"] for lp in out["loops"] if any((lp.get("last") or {}).get(k) for k in ("asked", "stopped"))]
-        if lasts:                           # who asked a Run now or a Stop this run by name, as the header names them,
-            named = pg.known(policy, led)   # never an email
-            for last in lasts:
-                for k in ("asked", "stopped"):
-                    if last.get(k):
-                        last[k] = named.get(last[k], last[k])
-        return out
+# Flows > Loops as a list, then a loop's page, then its sections, each its own address and read (STK-5474): each route
+# answers its part of the screen's one read (`data`), its query `?loop=<id>`: the list each loop's row as the list draws
+# it (`_row`), a loop's own read (`/api/loop`, its header and Overview, and a job's Runs) without its runs and versions,
+# its Rule (`/api/loop-rule`) with them and all it changes in place. A loop's runs are a read of their own
+# (`runs_kept`), PAGE a page with their total (`/api/loop-runs?loop=&page=`).
+PAGE = 50
+LISTED = ("acts_as", "writes", "pass", "next", "asked", "stopping", "versions", "runs", "from", "kinds", "work", "unless",
+          "within_h", "max", "limit")
+
+
+def _opens(lp: dict) -> dict | None:
+    """What a loop's row and its Rule link open, for Go to (ui lib/reveal.ts): its rule's row, the fields it draws."""
+    return lp.get("edit") and {k: lp["edit"][k] for k in ("file", "key", "fields")}
+
+
+def _row(lp: dict) -> dict:
+    """A loop as the list draws it: its last runs as marks, a job's last run whole only where it failed."""
+    last, on = lp.get("last"), lp.get("runs_on")
+    return {**{k: v for k, v in lp.items() if k not in LISTED}, "edit": _opens(lp),
+            "marks": [r["mark"] for r in lp.get("runs") or ()], "runs_on": on and {k: on.get(k) for k in ("kind", "url")},
+            "last": last and (last if lp.get("failed") else {k: last.get(k) for k in ("state", "streak")})}
+
+
+def _part(found: dict, call, route: str) -> dict:
+    lp = next((x for x in found["loops"] if x["id"] == call.query.get("loop")), None)
+    item = lp and ({k: v for k, v in lp.items() if k != "runs"} if route == "/api/loop-rule" else
+                   {**{k: v for k, v in lp.items() if k not in ("runs", "versions")}, "edit": _opens(lp)})
+    return {**{k: found.get(k) for k in ("read", "problem", "control", "window", "version", "rules", "run_right")},
+            **({"counts": found["counts"], "shared": found["shared"], "loops": [_row(x) for x in found["loops"]]}
+               if route == "/api/loops" else {"loop": item})}
+
+
+def _named(found: dict, names: dict) -> dict:
+    """Who asked a Run now or a Stop this run by name, as the header names them, never an email."""
+    for last in (lp.get("last") or {} for lp in found["loops"]):
+        last.update({k: names.get(last[k], last[k]) for k in ("asked", "stopped") if last.get(k)})
+    return found
+
+
+def runs_kept(pg, policy: PolicySet):
+    """Each event loop's runs, newest first (`_records`), kept apart from the screen's read: its page reads a page."""
+    return "loops-runs", lambda snap, now: {"read": snap is not None,
+                                            "runs": _records(policy, snap) if snap is not None else {}}
+
+
+def _runs(found: dict, call) -> dict:
+    at = int(p) if (p := call.query.get("page", "")).isdigit() and int(p) else 1
+    runs = found["runs"].get(call.query.get("loop", "").removeprefix("event:"), [])
+    return {"read": found["read"], "rows": runs[(at - 1) * PAGE:at * PAGE], "total": len(runs), "page": at,
+            "rule": rule("core/reactions.py", "RULES")}
 
 
 def menu_counts(folder: Path) -> dict[str, int]:
@@ -630,10 +643,15 @@ def menu_counts(folder: Path) -> dict[str, int]:
     return {"area:loops": len(reactions) + len(_jobs(folder)[0])}
 
 
+# what the screen's read reads, and who asked a Run now or a Stop by name (`_named`, core.names reads the words that wait)
+READS = ("*", "mark:leak-scan", "mark:run-now:", "mark:schedule:", "mark:step:", "mark:stop-run:", "mark:ui:word:")
 SCREEN = page.Screen("loops", paths={"area:loops": "/flows/loops", "area:loops:<loop>": "/flows/loops/<loop>"},
-                     views=("area:loops",), get={"/api/loops": api_loops}, counts=menu_counts,
-                     kept=(page.Kept(kept, "/api/loops", version=kept_with),), fields=FIELDS,
-                     files_only=FILES_ONLY, keeps=KEEPS,
+                     views=("area:loops",), counts=menu_counts, fields=FIELDS, keeps=KEEPS,
+                     kept=(*(page.Kept(kept, r, version=kept_with, reads=READS, renamed=_named, known=True,
+                                       said=lambda v, policy, led, _: jobs_now(v, policy, led) if v.get("read") else v,
+                                       pick=functools.partial(_part, route=r))
+                             for r in ("/api/loops", "/api/loop", "/api/loop-rule")),
+                           page.Kept(runs_kept, "/api/loop-runs", reads=("*",), pick=_runs)),
                      # `mand schedule --list` is On a schedule (each job, its last run, its next, what runs it), held
                      # equal by tests/screens/test_loops.py; `mand schedule` itself is the scheduler, terminal-only
                      verbs={"schedule --list": "area:loops"})

@@ -6,7 +6,8 @@
 // dashed, and said in words on the line), where it went, its requests and when it left; its chevron opens what failed
 // and why, each step's checks with the rule it reads, who said ship, its requests and changes, its run and its issue.
 // The daily departure asks once for everything merged. Everything comes from /api/ships (cli/ships.py), read from the
-// ledger as of the time it says; mand admin with no stack says it is not read.
+// ledger as of the time it says, but deploys per week, its own part built behind the page (/api/ships-deploys), which
+// fills in with its shaped skeleton; mand admin with no stack says it is not read.
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { FirstRows } from "@/kit/first-rows";
@@ -17,10 +18,13 @@ import { ReadScreen, type Kept } from "@/kit/page";
 import { Badge, Banner, Card, Chip, Hint, IssueRef, Row, RuleRef, RuleRefs, Said, type Rule, type Tone } from "@/kit/parts";
 import { ColumnHeads } from "@/kit/waits";
 import { Word } from "@/kit/word";
+import { Part } from "@/kit/section";
+import { ChartSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { cn } from "@/lib/cn";
+import { useRead } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useSession } from "@/lib/session";
-import { andList, clockOf, clockOrDay, dayOf, isToday, orList, pluralOf, whenShort } from "@/lib/words";
+import { andList, atShort, clockOf, dayOf, isToday, orList, pluralOf, whenShort } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Step = { step: string; result: string; at?: string | null; said?: string | null; rule?: Rule;
@@ -41,7 +45,8 @@ type Next = { changes: string[]; requests?: { key: string; class?: string | null
   departure?: { at: string; every?: string | null; time?: string | null } | null; ask?: { issue: string } | null; control?: string | null;
   preflight?: string[]; preflight_runs?: string[]; deploy: { workflow?: string | null; repo: string }[]; live: string[]; rules: Record<string, Rule | undefined> };
 type Data = Kept & { departed?: Departed[]; failed: Failed[]; preflight: Failed[]; next?: Next | null; trains: Train[];
-  older?: number; deploys: { weeks: { week: string; n: number }[]; rule?: Rule }; rules: { issue?: Rule; train?: Rule } };
+  older?: number; this_week: number; rules: { issue?: Rule; train?: Rule } };
+type Deploys = Kept & { weeks: { week: string; n: number }[]; rule?: Rule };
 
 // What stopped a stopped train (core/shipper.py `superseded`, `held`, `gone`), as the list says it.
 const STOPPED_BY = { superseded: "stopped: a later train took it", held: "stopped: held", shipped_elsewhere: "stopped: shipped by another deploy" } as const;
@@ -55,7 +60,6 @@ const BESIDE = "flex min-h-control min-w-0 flex-wrap items-center gap-x-card gap
 const SHOWN = 8;                // the next departure's requests named on its card; the rest are counted
 const LISTED = 12;              // an opened train's requests named in its sentence; the rest are counted
 
-const at = (iso?: string | null) => clockOrDay(iso, { month: "short" }, " ");
 const trainName = (n: number, place?: string) => `Train ${n}${place ? ` · ${place}` : ""}`;
 const keys = (xs: string[], sep = ", ") => xs.map((x, i) => <React.Fragment key={x}>{i ? sep : ""}<IssueRef issue={x} /></React.Fragment>);
 
@@ -63,7 +67,7 @@ export default function Ships(_: ScreenProps) {
   return (
     <ReadScreen<Data> route="/api/ships" kicker="Work" title="Ships" localLead="Each train from main to your users."
       lead="Each train from main to your users, the newest first. A failed live check offers roll back or roll forward."
-      hook="ships" className="ships" again="ships-read" skeleton={6}>
+      hook="ships" className="ships" again="ships-read" shape={<><TilesSkeleton n={4} /><Card><RowsSkeleton n={4} /></Card></>}>
       {(d) => (
         <>
           <Summary figures={figures(d)} />
@@ -74,10 +78,7 @@ export default function Ships(_: ScreenProps) {
             <NextCard n={d.next} departed={(d.departed || []).length > 0} />
             <Card className="sp-deploys content-start" aria-label="Deploys per week" data-deploys="">
               <h2 className={LABEL}>Deploys per week</h2>
-              <WeekBars label="Deploys per week" bars={d.deploys.weeks.map((w) => ({ key: w.week, label: w.week.replace(/^W/, "Week "),
-                value: String(w.n), share: w.n / Math.max(1, ...d.deploys.weeks.map((x) => x.n)), aria: `${w.week}: ${w.n}`,
-                hooks: { "data-week": w.week } }))} />
-              <Row><RuleRef rule={d.deploys.rule} /></Row>
+              <PerWeek />
             </Card>
           </div>
           <Trains d={d} />
@@ -87,12 +88,24 @@ export default function Ships(_: ScreenProps) {
   );
 }
 
+// Deploys per week, a part of its own built behind the page (cli/ships.py `deploys`, /api/ships-deploys).
+function PerWeek() {
+  return (
+    <Part name="deploys" read={useRead<Deploys>("/api/ships-deploys")} shape={<ChartSkeleton />}>{(p) => (
+      <><WeekBars label="Deploys per week" bars={p.weeks.map((w) => ({ key: w.week, label: w.week.replace(/^W/, "Week "),
+        value: String(w.n), share: w.n / Math.max(1, ...p.weeks.map((x) => x.n)), aria: `${w.week}: ${w.n}`,
+        hooks: { "data-week": w.week } }))} />
+      <Row><RuleRef rule={p.rule} /></Row></>
+    )}</Part>
+  );
+}
+
 // The line of numbers: how many requests ride the next departure, how many of the trains listed failed, and the deploys
 // of this week so far.
 function figures(d: Data): Figure[] {
   const riding = d.next?.requests?.length ?? 0;
   const failed = d.trains.filter((t) => t.state === "failed").length;
-  const week = d.deploys.weeks[d.deploys.weeks.length - 1]?.n ?? 0;
+  const week = d.this_week;
   const out: Figure[] = [{ n: riding, words: riding === 1 ? "request rides the next departure" : "requests ride the next departure",
     hooks: { "data-figure": "next" } }];
   if (d.trains.length) {
@@ -130,7 +143,7 @@ function StepLine({ s, place }: { s: Step; place?: Place }) {
   return (
     <div className={cn("sp-step flex min-w-0 flex-wrap items-center gap-gap", s.result === "failed" && "sp-bad")} data-step={s.step} data-result={s.result}>
       <span className="strong font-semibold">{s.step}</span>
-      <Badge tone={tone}>{s.at ? `${text} ${at(s.at)}` : text}</Badge>
+      <Badge tone={tone}>{s.at ? `${text} ${atShort(s.at)}` : text}</Badge>
       {what ? <Hint as="span" data-step-said="">{what}</Hint> : null}
       <RuleRef rule={s.rule} />
     </div>
@@ -166,7 +179,7 @@ function FailedCard({ f }: { f: Failed }) {
   const bad = f.places.filter((p) => p.state === "failed");
   return (
     <Card className="sp-card sp-failed border-danger" data-failed-train={f.id} aria-label="A ship that failed">
-      <Row className="sp-h"><Badge tone="bad">Ship failed</Badge><span className="strong font-semibold">{trainName(f.n, f.repos.join(", "))}</span><Hint as="span">{at(f.at)}</Hint></Row>
+      <Row className="sp-h"><Badge tone="bad">Ship failed</Badge><span className="strong font-semibold">{trainName(f.n, f.repos.join(", "))}</span><Hint as="span">{atShort(f.at)}</Hint></Row>
       {bad.map((p) => <Steps key={p.place} p={p} />)}
       {f.why ? <Hint data-why="">{f.why}</Hint> : null}
       <Choose f={f} rode="rode" />
@@ -198,7 +211,7 @@ function DepartedCard({ t }: { t: Departed }) {
   const rights = useRights();
   const [tone, badge] = DEPARTED[t.state] || DEPARTED.checking;
   const cands = t.places.map((p) => p.candidate).filter(Boolean) as NonNullable<Place["candidate"]>[];
-  const head = `${t.when === "asked" ? "Asked" : "Departed"} ${at(t.at)}, pinned at ${pins(t.pin)}, ${pluralOf(t.changes.length, "change", "changes")}`;
+  const head = `${t.when === "asked" ? "Asked" : "Departed"} ${atShort(t.at)}, pinned at ${pins(t.pin)}, ${pluralOf(t.changes.length, "change", "changes")}`;
   const own = [...new Set(Object.values(t.issues || {}))];
   const asked = t.asks.length ? t.asks[0].issue : null;
   let line: React.ReactNode;
@@ -207,7 +220,7 @@ function DepartedCard({ t }: { t: Departed }) {
     const boxes = running.map((c) => c.box).filter(Boolean) as string[];
     const by = running.map((c) => c.read_by).filter(Boolean).sort().pop();
     const its = running.length > 1 ? "its candidates are" : "its candidate is";
-    line = `${head}; ${boxes.length ? `${its} checking on ${andList(boxes)}${by ? `, read by ${at(by)}` : ""}`
+    line = `${head}; ${boxes.length ? `${its} checking on ${andList(boxes)}${by ? `, read by ${atShort(by)}` : ""}`
       : `${running.length > 1 ? "its candidates wait" : "its candidate waits"} for a box`}; the ship ask comes when it passes.`;
   } else if (t.state === "passed") {
     const said = t.checked ? "Candidate passed; the ship ask" : "The ship ask";
@@ -254,7 +267,7 @@ function Candidate({ p, t }: { p: Place; t: Departed }) {
   const c = p.candidate;
   const [tone, said]: [Tone, string] = !c ? ["neutral", "no check set"] : c.state === "passed" ? ["ok", "passed"] : c.state === "failed" ? ["bad", "failed"]
     : c.state === "no box" ? ["bad", "no box"] : ["warn", "checking"];
-  const what = !c ? "" : c.state === "checking" ? (c.box ? `On ${c.box}${c.read_by ? `, read by ${at(c.read_by)}` : ""}` : "Waits for a box")
+  const what = !c ? "" : c.state === "checking" ? (c.box ? `On ${c.box}${c.read_by ? `, read by ${atShort(c.read_by)}` : ""}` : "Waits for a box")
     : c.state === "failed" ? c.said || "Its check failed." : c.state === "no box" ? "No box could be readied for it." : c.box ? `On ${c.box}` : "";
   return (
     <div className={cn("sp-step flex min-w-0 flex-wrap items-center gap-gap", tone === "bad" && "sp-bad")} data-candidate={p.place} data-result={c ? c.state : "none"}>
@@ -478,7 +491,7 @@ function TrainDetail({ t, d, on, own }: { t: Train; d: Data; on: string[]; own: 
         </div>
       ))}
       <p className="m-0" data-train-word="">
-        {t.word.by || "Someone"} said ship on {t.word.issue ? <IssueRef issue={t.word.issue} /> : "the board"} at {at(t.word.at)}.{" "}
+        {t.word.by || "Someone"} said ship on {t.word.issue ? <IssueRef issue={t.word.issue} /> : "the board"} at {atShort(t.word.at)}.{" "}
         {reqs.length ? `${pluralOf(reqs.length, "request", "requests")} on it: ${reqs.slice(0, LISTED).join(", ")}${reqs.length > LISTED ? ` and ${reqs.length - LISTED} more` : ""}.` : "No request on it."}
       </p>
       {t.changes.length ? <Hint data-train-changes="">{pluralOf(t.changes.length, "change", "changes")} rode it:</Hint> : null}
@@ -499,7 +512,7 @@ function StepDetail({ s, place }: { s: Step; place: Place }) {
   return (
     <div role="listitem" className={cn("sp-step grid min-w-0 content-start gap-inline", s.result === "failed" && "sp-bad")} data-step={s.step} data-result={s.result}>
       <p className={cn("m-0 font-semibold", s.result === "failed" ? "text-warning" : s.result === "passed" ? "text-accent" : "text-text")}>
-        {s.step}: {text}{s.at ? <span className="font-normal text-muted"> {at(s.at)}</span> : null}
+        {s.step}: {text}{s.at ? <span className="font-normal text-muted"> {atShort(s.at)}</span> : null}
       </p>
       {s.checks && s.checks.length ? (
         <ul className="m-0 grid list-none gap-inline p-0 text-small">

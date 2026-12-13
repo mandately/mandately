@@ -6,6 +6,9 @@ from a word in Overview's record. It sits under Issues in the menu. It reads you
 when: "As of 10:42", with Read again. Every row names the rule that decides it, with its file, such as
 `people.yml roles.release`, `sensitive.yml go_paths` or `core/plans.py plan.drafted`.
 
+Its sections, each at its own address: Overview (`/issues/WX-7`), Work (`/issues/WX-7?tab=work`), runs and cost, the
+reviews and the pull requests, and What happened (`/issues/WX-7?tab=happened`), which reads the history on its own.
+
 On the left:
 
 - **Lineage**: the issue in one tree, from the board project and the topmost issue above it down through everything
@@ -124,5 +127,6 @@ time they name ("closed 3 min ago") fold into one. It shows the newest, with "Re
 An older ledger can hold a row like this for every pass of the watch. The ledger keeps every row; the page only folds
 them. The page shows up to 400 lines, each fold one line. A longer history keeps its first 50 lines, at the bottom, and
 its newest above them. Between them it says how many lines it leaves out: "72 lines between these are left out here."
-**Export the trail** downloads the trail as one file, with every line, and **Open on the
+**Export the trail** downloads the trail as one file, with every line. It is read behind the page, as it takes a few
+seconds on a long ledger: the page says it is reading, and your browser saves the file once it is ready. **Open on the
 board** opens the issue in Multica.

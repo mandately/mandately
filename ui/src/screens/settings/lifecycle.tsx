@@ -21,7 +21,7 @@ const OWNER_WORDS: Record<string, string> = Object.fromEntries(OWNERS);
 /** The flow and the state editor's keys: a lifecycle's other settings are the rest. */
 const KIND_DRAWN = ["states", "board_status", "events", "start", "done"];
 
-export type ToolProps = {
+type ToolProps = {
   model: Obj; orig: Obj; schema: Obj | null; pick: Pick | null; onPick: (p: Pick) => void;
   /** a change to the model: `fn` changes a copy of it in place */
   change: (fn: (model: Obj) => void, pick?: Pick | null) => void;
@@ -31,10 +31,10 @@ export type ToolProps = {
   starts: Starts; flushes: Set<() => void>; gen: string; may: boolean;
 };
 
-export const kindsOf = (m: Obj) => Object.keys(m).filter((k) => isObj(m[k]) && isObj((m[k] as Obj).states));
+const kindsOf = (m: Obj) => Object.keys(m).filter((k) => isObj(m[k]) && isObj((m[k] as Obj).states));
 
 /** The state chosen, or the first lifecycle's start where none is (or it is gone). */
-export function pickIn(m: Obj, pick: Pick | null): Pick | null {
+function pickIn(m: Obj, pick: Pick | null): Pick | null {
   const kinds = kindsOf(m);
   if (pick && kinds.includes(pick.kind) && pick.state in (m[pick.kind] as Kind).states) return pick;
   const k = pick && kinds.includes(pick.kind) ? pick.kind : kinds[0];

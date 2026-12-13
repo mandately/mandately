@@ -17,7 +17,7 @@ import yaml
 from conftest import private_pack
 from mandately import cli
 from mandately.adapters import github
-from mandately.cli import admin, laptop
+from mandately.cli import admin, laptop, page
 from mandately.cli import goto as goto_cli
 from mandately.cli import ready as ready_cli
 from mandately.core import lines as core_lines
@@ -25,7 +25,7 @@ from mandately.core import policy
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.schema import DIR as SCHEMAS
 import stack_page
-from stack_page import (CONTROL, FOUND, FRAMES, RULES, _call, _Frames, _git, _late, _lifecycle_edit, _listed,  # noqa: F401
+from stack_page import (CONTROL, address_of, FOUND, FRAMES, RULES, _call, _Frames, _git, _late, _lifecycle_edit, _listed,  # noqa: F401
                         _own_token, _pass, _say, _shots, _slug, _until, form_at, frame, made_weeks, open_view,
                         repo, scenario, scenario_files, server)
 from screens.test_reports import reports_srv  # noqa: F401 (guard 5.9's fixture)
@@ -240,12 +240,12 @@ def test_the_page_shows_the_lifecycle_and_checks_an_edit_at_each_width(server, b
         assert page.locator("[data-banners] [data-banner]").count() == 0      # rules that pass their check: nothing
         assert page.locator("[data-team-shown]").inner_text().endswith(" · main")     # this checkout, on its branch
         assert page.evaluate("document.documentElement.scrollWidth") <= width
-        page.get_by_role("tab", name="Text").click()
+        page.locator("[data-tab=text]").click()                      # each section a link and its own read (STK-5474)
         page.locator("textarea").fill("request: [")
         page.get_by_role("button", name="Check", exact=True).click()
         page.wait_for_selector(".status.bad")
         assert "YAML" in page.locator(".status").inner_text()
-        page.get_by_role("tab", name="Versions (1)").click()
+        page.locator("[data-tab=versions]", has_text="Versions (1)").click()
         page.locator(".version").first.click()
         page.wait_for_selector(".diff")
         roles = page.locator(".side .item:not(.mono-item)", has_text="Roles")
@@ -259,7 +259,7 @@ def test_the_page_shows_the_lifecycle_and_checks_an_edit_at_each_width(server, b
         page.keyboard.press("Escape")                                # Esc keeps editing: nothing is lost
         dialog.wait_for(state="detached")
         assert page.locator("[data-main][data-shown='file:lifecycle.yml']").count() == 1     # still on the file
-        page.get_by_role("tab", name="Text").click()
+        page.locator("[data-tab=text]").click()
         assert page.locator("textarea").input_value() == "request: ["   # the edit is still there
         _menu(page)                                                  # a phone's menu closes on a choice
         roles.click()
@@ -310,7 +310,7 @@ def test_a_diff_shows_the_files_own_backticks_never_code(server, repo, browser):
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
         _file(page, server, "roles/planner.md")
-        page.get_by_role("tab", name="Default pack").click()
+        page.locator("[data-tab=pack]").click()
         page.wait_for_selector("pre.diff")
         assert "+Run `mand watch` first." in page.locator("pre.diff span").all_inner_texts()
         assert page.locator("pre.diff code").count() == 0 and errors == []
@@ -1612,8 +1612,9 @@ def test_a_laptop_signed_in_to_its_stack_names_it_in_the_header_and_saves_rules_
         assert page.locator("[data-person]").inner_text().startswith("Ann Smith")
         assert "token=t0ken" in page.url
         open_view(page, on_laptop.url, "file:lifecycle.yml", token="t0ken")      # its page in the app (STK-4287)
-        page.get_by_role("tab", name="Text").click()
+        page.locator("[data-tab=text]").click()
         main = page.locator("[data-main]")                           # a laptop saves to its checkout: no pull request
+        main.get_by_role("button", name="Save", exact=True).wait_for()
         assert main.get_by_role("button", name="Save", exact=True).count() == 1
         assert main.get_by_role("button", name="Open as a pull request").count() == 0
     finally:
@@ -1655,9 +1656,14 @@ def test_go_to_finds_an_issue_a_setting_and_a_word_and_the_board_only_for_a_titl
     assert d["board"] is None and "/api/issues/search" not in multica.calls       # the ledger had it: no board search
     led = SQLiteLedger(frame.ledger)
     try:
-        assert led.db.execute("SELECT count(*) FROM read_store WHERE key = 'goto'").fetchone()[0] == 1   # stored
+        # from the page's snapshot in memory, made once a snapshot (STK-5472): no stored read written or parsed
+        assert led.db.execute("SELECT count(*) FROM read_store WHERE key = 'goto'").fetchone()[0] == 0
+        led.put(Row("board:WX-77", "request", "todo", datetime.datetime.now(datetime.timezone.utc),
+                    datetime.datetime.now(datetime.timezone.utc),
+                    data={"title": "Refund a gift card"}))
     finally:
         led.db.close()
+    assert [i["key"] for i in _goto(frame, h, "gift card")["issue"]] == ["WX-77"]      # the snapshot moved on with it
 
     s = _goto(frame, h, "sign-in length")["setting"]   # a setting by its schema's title, with its file and key
     assert s[0]["title"] == "Sign-in length" and (s[0]["file"], s[0]["key"]) == ("people.yml", "session_hours")
@@ -2236,7 +2242,7 @@ def test_headless_every_declared_view_has_its_row_and_each_scenario_the_inventor
     rows, and the frames below take them."""
     from mandately.cli import page as page_
     FRAMED = stack_page.framed()
-    missing = [view for s in page_.found() for view in s.views if page_.address_of(view) and view not in FRAMED]
+    missing = [view for s in page_.found() for view in s.views if address_of(view) and view not in FRAMED]
     assert missing == [], f"views with no row in FRAMED: {missing}"
     lacking = [f"{view} lacks {s}" for view, (group, framed) in FRAMED.items() for s in _listed(group) if s not in framed]
     assert lacking == [], lacking
@@ -2378,6 +2384,7 @@ def test_figures_frame_each_view_the_docs_show_in_its_scenario_with_the_clock_fr
     try:
         for name, (view, _, _, steps) in rows.items():
             frames.show(view)
+            frames.page.evaluate("scrollTo(0, 0)")      # from its top: a move in the app keeps the figure before's scroll
             for step in steps:
                 _step(frames.page, step)
                 frames._quiet()
@@ -2583,17 +2590,49 @@ def _screen_saying(monkeypatch, name: str, declared: str, said) -> None:
                                                      if s.name == name else s for s in found))
 
 
+# Guards 5.7 and 5.8 (cli/admin.py VERB_SCREENS, WORD_CONTROLS): test-only, so here, not in the product (STK-5468).
+def not_placed(names: list[str], mapped: dict[str, str], declared: str, reason: str) -> list[str]:
+    """Guards 5.7 and 5.8: each of `names` (the verbs, or the words) `mapped` (VERB_SCREENS, WORD_CONTROLS) gives
+    neither a screen nor a `reason` (`terminal-only:`, `board-only:`) with its why; a screen it names whose `declared`
+    (`verbs`, `words`) lacks it, or holds it at a view the screen has not; a reason for one a screen declares; and a
+    name in either that is no verb or word, or no part of one. Each named, `[]` when every one has its place."""
+    screens = {s.name: s for s in page.found()}
+    holders = {n: [s for s in screens.values() if n in getattr(s, declared)] for n in mapped}
+    known = lambda n: n in names or any(n.startswith(f"{w} ") for w in names)       # noqa: E731
+    out = [f"{n}: neither a screen nor {reason} and why" for n in names
+           if n not in mapped and not any(k.startswith(f"{n} ") for k in mapped)]
+    out += [f"{n}: mapped, and it is no verb or word, nor a part of one" for n in mapped if not known(n)]
+    for s in screens.values():
+        for n, view in getattr(s, declared).items():
+            if not known(n):
+                out.append(f"{n}: {s.module} declares it, and it is no verb or word, nor a part of one")
+            elif view not in (*s.views, *s.paths):
+                out.append(f"{n}: {s.module} holds it at {view}, which is none of its views")
+            elif n not in mapped:
+                out.append(f"{n}: {s.module} declares it, and the map lacks it")
+    for n, place in mapped.items():
+        if place.startswith(reason):
+            if not place[len(reason):].strip():
+                out.append(f"{n}: {reason} with no why")
+            out += [f"{n}: {reason}, and {s.module} declares it" for s in holders[n]]
+        elif place not in screens:
+            out.append(f"{n}: the map names the screen {place}, and there is none")
+        elif n not in getattr(screens[place], declared):
+            out.append(f"{n}: the map names the screen {place}, and {screens[place].module} does not declare it")
+    return out
+
+
 def test_guard_5_7_every_mand_verb_has_its_screen_or_is_terminal_only_with_why(monkeypatch):
     verbs = list(cli.HOMES)
     assert {"check", "admin", "runner", "upgrade"} <= set(verbs) and set(cli.VERBS) <= set(verbs)
-    assert admin.not_placed(verbs, admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY) == []
-    grown = admin.not_placed([*verbs, "weather"], admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY)
+    assert not_placed(verbs, admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY) == []
+    grown = not_placed([*verbs, "weather"], admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY)
     assert grown == ["weather: neither a screen nor terminal-only: and why"]                # a verb added later
     monkeypatch.setattr(admin, "VERB_SCREENS", {**admin.VERB_SCREENS, "report": "terminal-only: ", "init": "settings",
                                                 "verify": "vault", "fly": "terminal-only: it flies"})
     _screen_saying(monkeypatch, "record", "verbs",
                    lambda held: {**{v: at for v, at in held.items() if v != "export"}, "retention": "area:elsewhere"})
-    assert admin.not_placed(verbs, admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY) == [
+    assert not_placed(verbs, admin.VERB_SCREENS, "verbs", admin.TERMINAL_ONLY) == [
         "fly: mapped, and it is no verb or word, nor a part of one",
         "retention: cli/record.py holds it at area:elsewhere, which is none of its views",
         "init: the map names the screen settings, and cli/settings.py does not declare it",
@@ -2607,14 +2646,14 @@ def test_guard_5_8_every_board_word_has_its_control_or_is_board_only_with_why(mo
     words = _board_words()
     assert {"release", "widen", "rules on", "shift end", "project", "debt", "pot"} <= set(words)
     assert not {"cancel", "rerun"} & set(words)
-    assert admin.not_placed(words, admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == []
+    assert not_placed(words, admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == []
     monkeypatch.setattr(control, "SNOOZE", "control.snooze", raising=False)                # a lever added later
-    assert admin.not_placed(_board_words(), admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == [
+    assert not_placed(_board_words(), admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == [
         "snooze: neither a screen nor board-only: and why"]
     monkeypatch.setattr(admin, "WORD_CONTROLS", {**admin.WORD_CONTROLS, "go": "pulls", "repin": "overview",
                                                  "widen": "board-only: said on the ask"})
     _screen_saying(monkeypatch, "pulls", "words", lambda held: {"widen": held["widen"], "weather": held["widen"]})
-    assert admin.not_placed(words, admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == [
+    assert not_placed(words, admin.WORD_CONTROLS, "words", admin.BOARD_ONLY) == [
         "weather: cli/pulls.py declares it, and it is no verb or word, nor a part of one",
         "go: the map names the screen pulls, and cli/pulls.py does not declare it",
         "repin: the map names the screen overview, and cli/overview.py does not declare it",
@@ -2661,9 +2700,10 @@ def test_guard_5_9_every_report_number_and_section_is_drawn_on_reports(reports_s
     try:
         frames.show(view)
         drawn: dict[str, list[str]] = {"data-measure": [], "data-report": []}
-        for tab, value in (("Every number", "numbers"), ("More reports", "reports")):     # each of Reports' tabs
-            frames.page.get_by_role("tablist", name="Reports").get_by_role("tab", name=tab, exact=True).click()
-            frames.page.locator(f"[data-main] [role=tabpanel][data-panel={value}]").wait_for()
+        for tab, value in (("Every number", "numbers"), ("More reports", "reports")):   # each of Reports' sections
+            frames.page.get_by_role("navigation", name="Reports").get_by_role("link", name=tab, exact=True).click()
+            frames.page.locator(f"[data-main] [data-panel={value}]").wait_for()
+            frames.settle()                                     # each part its own read, the numbers built behind
             for a in drawn:
                 drawn[a] += frames.page.eval_on_selector_all(f"[data-main] [{a}]", f"els => els.map(e => e.getAttribute('{a}'))")
     finally:
@@ -2838,15 +2878,22 @@ def _loaded_files() -> list[str]:
     return sorted(names)
 
 
+# The rules files with no schema in admin/schemas/, each with why (guard 5.2): every other file a loader reads has one.
+NO_SCHEMA = {
+    "notify.yml": "a copy of connections.yml's `notify` section kept beside the rules, to be pasted in: no loader "
+                  "reads it, because the watch reads that section in connections.yml, whose schema holds it",
+}
+
+
 def _without_schema(names) -> list[str]:
-    """Guard 5.2: each file of `names` with no schema in admin/schemas/ that cli/admin.py `NO_SCHEMA` does not list, and
+    """Guard 5.2: each file of `names` with no schema in admin/schemas/ that `NO_SCHEMA` here does not list, and
     each row of the list with no why or for a file that has a schema."""
     from mandately.core import schema as core_schema
-    has = {n: core_schema.schema(admin.schema_name(n)) is not None for n in {*names, *admin.NO_SCHEMA}}
+    has = {n: core_schema.schema(admin.schema_name(n)) is not None for n in {*names, *NO_SCHEMA}}
     return [f"{n}: no schema in admin/schemas/, and not in NO_SCHEMA" for n in names
-            if not has[n] and n not in admin.NO_SCHEMA] + \
-        [f"{n}: in NO_SCHEMA with no why" for n, why in admin.NO_SCHEMA.items() if not why.strip()] + \
-        [f"{n}: in NO_SCHEMA, but it has a schema" for n in admin.NO_SCHEMA if has[n]]
+            if not has[n] and n not in NO_SCHEMA] + \
+        [f"{n}: in NO_SCHEMA with no why" for n, why in NO_SCHEMA.items() if not why.strip()] + \
+        [f"{n}: in NO_SCHEMA, but it has a schema" for n in NO_SCHEMA if has[n]]
 
 
 def test_guard_5_2_every_rules_file_a_loader_reads_has_a_schema_or_says_why_it_has_none(monkeypatch):
@@ -2855,7 +2902,7 @@ def test_guard_5_2_every_rules_file_a_loader_reads_has_a_schema_or_says_why_it_h
             "roles/<role>.md", "agents/<agent>.md"} <= set(files)
     assert _without_schema(files) == []
     assert _without_schema([*files, "weather.yml"]) == ["weather.yml: no schema in admin/schemas/, and not in NO_SCHEMA"]
-    monkeypatch.setattr(admin, "NO_SCHEMA", {**admin.NO_SCHEMA, "weather.yml": " ", "zones.yml": "kept apart"})
+    monkeypatch.setitem(globals(), "NO_SCHEMA", {**NO_SCHEMA, "weather.yml": " ", "zones.yml": "kept apart"})
     assert _without_schema(files) == ["weather.yml: in NO_SCHEMA with no why", "zones.yml: in NO_SCHEMA, but it has a schema"]
 
 
@@ -2997,7 +3044,7 @@ def _unchecked(folder: Path, names) -> list[str]:
 def test_guard_5_10_the_pages_check_loads_every_file_the_loaders_read(repo, tmp_path, monkeypatch):
     folder = tmp_path / "rules"
     shutil.copytree(policy.DEFAULT_PACK, folder)
-    files = [n for n in _loaded_files() if n not in admin.NO_SCHEMA and not admin.skill_at(n.replace("<name>", "zz"))]
+    files = [n for n in _loaded_files() if n not in NO_SCHEMA and not admin.skill_at(n.replace("<name>", "zz"))]
     assert admin.check_folder(folder) is None and len(files) >= 18
     assert _unchecked(folder, files) == []
     skill = admin.Admin(repo).setting({"file": "skills/zz/SKILL.md", "create": "---\nname: zz\ndescription: 7\n---\nText.\n"})

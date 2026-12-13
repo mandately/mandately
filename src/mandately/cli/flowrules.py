@@ -36,14 +36,16 @@ event moved here leaves the state it moved to); a change state's name, renamed w
 there (flowrules.js `frRename`, as today's editor renames it: a rule elsewhere that names it changes in Files); what the
 merge check holds (sensitive.yml's keys, one setting each, and classes.yml `review_rounds`); how a fix and an ask are marked;
 and shift.yml's services, each trigger's rows and what starts first, the classes it keeps and the quiet period.
-`FIELDS` names each key it draws, a row's part as `[]`, and `FILES_ONLY` each key of those blocks it draws as no
-field, with why. Each read carries what `/api/where` answers for every setting it draws (`settings`), kept while the
-rules are the same, so a redraw asks the stack nothing. A change under a block the team's file lacks writes the default
+`FIELDS` names each key it draws, a row's part as `[]`; each key of those blocks it draws as no field is in its
+schema's `x-files-only`, with why. What `/api/where` answers for every setting a tab draws (`settings`, kept while the rules are the
+same, so a redraw asks the stack nothing) is that tab's own read, made as it opens (`api_settings`, STK-5474), so the
+screen's first read carries only what it draws at rest. A change under a block the team's file lacks writes the default
 pack's block with it (cli/admin.py `_from_pack`).
 
 Its calls (cli/page.py): `/api/flows-pull-requests` is Flows > Pull requests and `/api/flows-incidents` Flows >
-Incidents (STK-3723), each with where each value comes from and its settings, and on the stack the work in each state
-now (and a change's wait for a first review per week).
+Incidents (STK-3723), each with where each value comes from, and on the stack the work in each state now (and a
+change's wait for a first review per week); `/api/flows-pull-requests-settings` and `/api/flows-incidents-settings`
+`?part=<tab>` each tab's settings.
 
 For a change here: both are stored per rules version like Flows > Projects (Pull requests also reads the watch's
 `baseline.json`, as Overview does). The editors of the same rules before these (studio.js `flow:change`,
@@ -60,7 +62,6 @@ from __future__ import annotations
 import functools
 import json
 from datetime import datetime, timedelta
-from datetime import timezone
 from pathlib import Path
 
 from mandately.cli import local, page
@@ -356,8 +357,8 @@ def watch_every(folder: Path | None) -> dict:
 # --- what it changes (STK-4068) --------------------------------------------------------------------------------------
 PRS, INCS, ROW = "area:flows-pull-requests", "area:flows-incidents", "[]"
 INCIDENT = ("open", "triaging", "waiting", "resolved", "closed")      # core/policy.py `FIXED`: their names never change
-STATE = ("owner", "terminal", "category", "timeout_h", "repeat_h", "escalate_to", "unless", "ask")
-CHANGE_STATE = (*STATE, "ask_routes", "ask_held", "ask_replies", ("review", "by"), ("review", "rounds"))
+STATE = page.keys_at(LIFECYCLE, ("incident", "states", INCIDENT[0]))    # an incident's state's keys, and a change's
+CHANGE_STATE = page.keys_at(LIFECYCLE, ("change", "states", ROW))
 HOLDS = ("go_paths", ("keys", "names"), "generated", "max_blob_mb", "known_red", ("steward", "agent"),
          ("steward", "merges"), ("steward", "canary", "issue"), ("steward", "canary", "every_days"),
          ("steward", "canary", "timeout_min"))         # what the merge check holds: one key, one field, on any screen
@@ -365,7 +366,6 @@ MARKS = (("fixes", "labels"), ("fixes", "projects"), ("fixes", "metadata"), ("as
          ("asks", "status"), ("asks", "extra"))
 SHIFT_TOP = (("starts_first",), ("keeps",), ("quiet", "below"), ("quiet", "passes"))
 SERVICE = ("measures", "target", "window", "owner", "alert")         # a service's row, each column a field of it
-ENDLESS = ("timeout_h", "repeat_h", "escalate_to")      # a wait, which the last state, the end, never has
 
 
 def _keys(*parts) -> tuple[str, ...]:
@@ -379,36 +379,17 @@ _tab = functools.partial(page.Field, part="tab")
 
 FIELDS = (
     _tab(LIFECYCLE, ("change", "states", ROW), PRS),          # a state's name: renamed everywhere it is used
-    *(_tab(LIFECYCLE, _keys("change", "states", ROW, k), PRS) for k in CHANGE_STATE),
+    *(_tab(LIFECYCLE, ("change", "states", ROW, *k), PRS) for k in CHANGE_STATE),
     *(_tab(LIFECYCLE, ("change", "events", e), PRS) for e in forge_events()),
     _tab(LIFECYCLE, ("change", "unstarted_after_min"), PRS), _tab(LIFECYCLE, ("change", "red_retry"), PRS),
     *(_tab(SENSITIVE, _keys(k), PRS) for k in HOLDS), _tab(CLASSES, ("review_rounds",), PRS),
-    *(_tab(LIFECYCLE, _keys("incident", "states", s, k), INCS) for s in INCIDENT for k in STATE
-      if not (s == INCIDENT[-1] and k in ENDLESS)),
+    *(_tab(LIFECYCLE, ("incident", "states", s, *k), INCS) for s in INCIDENT
+      for k in page.keys_at(LIFECYCLE, ("incident", "states", s))),
     *(_tab(LIFECYCLE, k, INCS) for k in MARKS),
     _tab(SHIFT, ("services", ROW), INCS), *(_tab(SHIFT, ("services", ROW, c), INCS) for c in SERVICE),
     _tab(SHIFT, ("triggers", ROW, "rows"), INCS),
     _tab(SHIFT, ("triggers", ROW, "starts_first"), INCS), *(_tab(SHIFT, k, INCS) for k in SHIFT_TOP),
 )
-CLOSE = "a state's close: the hours and the state work closes to change together, so they are changed in Files"
-LIMITS = "a state's time limits, a table of whom it wakes and when, each a row of its own"
-REPLY = ("what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds "
-         "yet")
-FILES_ONLY = {
-    (LIFECYCLE, "change.states.[].close_after_h"): CLOSE, (LIFECYCLE, "change.states.[].close_to"): CLOSE,
-    (LIFECYCLE, "change.states.[].limits"): LIMITS,
-    **{(LIFECYCLE, f"incident.states.{s}.limits"): LIMITS for s in INCIDENT},
-    **{(LIFECYCLE, f"incident.states.{INCIDENT[-1]}.{k}"): "a wait at the end, which a closed incident never has: the "
-       "engine ends it there, and its card says nothing waits" for k in ENDLESS},
-    **{(LIFECYCLE, f"asks.{k}"): REPLY for k in ("reach", "closed_days", "no_words", "also", "tell.role",
-                                                 "tell.late_days", "tell.quiet", "roles")},
-    (LIFECYCLE, "asks.quiet"): "the old form of which asks reach a person, which `asks.reach` replaces",
-    (LIFECYCLE, "change.reruns"): "how many times a red commit's failed jobs run again, which no screen draws yet",
-    (LIFECYCLE, "change.stands"): "why an open change stands where it does, rows that each say one sentence with its "
-                                   "values, which no screen draws as a setting yet",
-    (SHIFT, "triggers.[]"): "a new trigger, its rows written whole; each trigger's rows and what starts first are "
-                            "changed here",
-}
 
 
 def drawn(policy: PolicySet, kind: str) -> list[tuple[str, tuple[str, ...]]]:
@@ -416,12 +397,12 @@ def drawn(policy: PolicySet, kind: str) -> list[tuple[str, tuple[str, ...]]]:
     trigger by its name."""
     if kind == "change":
         return [*((LIFECYCLE, ("change", "states", s)) for s in policy.change_states),
-                *((LIFECYCLE, _keys("change", "states", s, k)) for s in policy.change_states for k in CHANGE_STATE),
+                *((LIFECYCLE, ("change", "states", s, *k)) for s in policy.change_states for k in CHANGE_STATE),
                 *((LIFECYCLE, ("change", "events", e)) for e in forge_events()),
                 (LIFECYCLE, ("change", "unstarted_after_min")), (LIFECYCLE, ("change", "red_retry")),
                 *((SENSITIVE, _keys(k)) for k in HOLDS), (CLASSES, ("review_rounds",))]
     r = policy.shift
-    return [*((LIFECYCLE, _keys("incident", "states", s, k)) for s in INCIDENT for k in STATE),
+    return [*((LIFECYCLE, ("incident", "states", s, *k)) for s in INCIDENT for k in STATE),
             *((LIFECYCLE, k) for k in MARKS), *((SHIFT, k) for k in SHIFT_TOP),
             *(((SHIFT, ("services", s)) for s in r.services) if r else ()),
             *(((SHIFT, ("triggers", n, k)) for n in r.triggers for k in ("rows", "starts_first")) if r else ())]
@@ -463,39 +444,28 @@ def kept_incidents(pg, policy: PolicySet):
     return "flows-incidents", lambda snap, now: incidents(policy, pg.connections(), snap, now, pg.folder)
 
 
-def _served(call, kept, kind: str) -> dict:
-    """One of the two screens: on the stack as stored, `mand admin` on a laptop from the rules alone (`read` False),
-    each with its settings (`settings`)."""
-    pg = call.page
-    if pg.team is None:
-        policy = pg.rules_here()
-        return {**kept(pg, policy)[1](None, datetime.now(timezone.utc)), "settings": settings(pg, policy, kind)}
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        out = call.served(led, kept(pg, policy), policy.version)
-    return {**out, "settings": settings(pg, policy, kind)}
-
-
-def api_pull_requests(call) -> dict:
-    """GET /api/flows-pull-requests: Flows > Pull requests (`changes`), a change's states and what the merge check
-    holds, with where each value comes from and each setting it draws, and on the stack the changes in each state now
-    and the wait for a first review per week."""
-    return _served(call, kept_changes, "change")
-
-
-def api_incidents(call) -> dict:
-    """GET /api/flows-incidents: Flows > Incidents (`incidents`), an incident's states, its sources, how a fix and an
-    ask are marked and the shift, with where each value comes from and each setting it draws, and on the stack the
-    incidents in each state now."""
-    return _served(call, kept_incidents, "incident")
+def api_settings(call, kind: str) -> dict:
+    """GET /api/flows-pull-requests-settings and /api/flows-incidents-settings `?part=<tab>`: what `settings` answers
+    for each setting one tab draws, read as it opens, never with the screen: a state's own keys and the events that move
+    work there on its tab, the rest on the tabs of no one state."""
+    pg, part = call.page, call.query.get("part", "")
+    policy = pg.team.rules() if pg.team else pg.rules_here()
+    tab = lambda f, k: (None if f != LIFECYCLE or k[1:2] not in (("states",), ("events",)) or k[0] != kind  # noqa: E731
+                        else k[2] if k[1] == "states" else policy.change_events.get(k[2]))
+    found, mine = settings(pg, policy, kind), part if part in (policy.change_states, INCIDENT)[kind != "change"] else None
+    return {"settings": {key_of(f, k): found[key_of(f, k)] for f, k in drawn(policy, kind) if tab(f, k) == mine}}
 
 
 SCREEN = page.Screen("flowrules", paths={"area:flows-pull-requests": "/flows/pull-requests", "area:flows-incidents": "/flows/incidents"},
                      views=("area:flows-pull-requests", "area:flows-incidents"),
-                     get={"/api/flows-pull-requests": api_pull_requests, "/api/flows-incidents": api_incidents},
-                     kept=(page.Kept(kept_changes, "/api/flows-pull-requests"),
-                           page.Kept(kept_incidents, "/api/flows-incidents")),
-                     fields=FIELDS, files_only=FILES_ONLY,
+                     get={f"/api/flows-{r}-settings": functools.partial(api_settings, kind=k)
+                          for r, k in (("pull-requests", "change"), ("incidents", "incident"))},
+                     reads={"/api/flows-pull-requests-settings": (), "/api/flows-incidents-settings": ()},
+                     kept=(page.Kept(kept_changes, "/api/flows-pull-requests",
+                                     reads=("*",)),
+                           page.Kept(kept_incidents, "/api/flows-incidents",
+                                     reads=("incident",))),
+                     fields=FIELDS,
                      # no git connection reads the trailer: the adapters/github.py request STK-3667's follow-up
                      # recorded on STK-2618 (2026-11-20), drawn switched off until it is filed
                      not_built={"fix-trailer": {"what": "a fix marked by its commit's trailer, which no git connection "

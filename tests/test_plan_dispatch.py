@@ -988,6 +988,9 @@ def test_a_row_that_needs_a_fact_mandately_cannot_read_admits_nothing_and_health
 ASK = ("ASK (decide): Widen the scope to docs/?\nThe login page has a docs page.\n\nOptions:\n- `widen`: the docs page "
        "changes too (recommended)\n- `narrow`: it stays\n\nIf no answer: docs/ stays as it is.\nReply: `widen` or "
        "`narrow`.\n\n" + asks.TOOL_MARK)
+# the same ask about the request's one item WX-31: an ask on a request with open work counts through that work, and
+# one whose question names an item alone is that item's wait (core.selection `row_wait`, STK-5505)
+ASK_ITEM = ASK.replace("Widen the scope", "WX-31: widen the scope", 1)
 
 
 def slot_moves(led: SQLiteLedger, key: str) -> list[str]:
@@ -1004,13 +1007,13 @@ def test_a_request_parked_on_an_ask_frees_its_slot_and_takes_it_back_when_one_is
     pass_(pol, reg, b, led, first=True)
     assert given(b, "WX-7") and not given(b, second)
 
-    b.say("WX-7", ASK, by=("agent", "a-builder"))         # the Builder asks Ann: WX-7 waits on a person now
+    b.say("WX-7", ASK_ITEM, by=("agent", "a-builder"))    # the Builder asks Ann about WX-31: WX-7 waits on a person
     pass_(pol, reg, b, led)
     assert given(b, second)                               # WIP 1, and the next admitted request starts
     assert slot_moves(led, "WX-7") == ["admit", "freed"] and slot_moves(led, second) == ["block", "admit"]
     (freed,) = [t for t in led.transitions("board:WX-7") if t.rule == selection.FREED]
-    assert freed.reason == (f"WX-7 gives its slot up while its work waits on no agent (an ask to {ANN}): A6: its "
-                            "lineage waits on no agent.")
+    assert freed.reason == (f"WX-7 gives its slot up while its work waits on no agent (every sub-issue waits: WX-31 "
+                            f"(an ask to {ANN})): A6: its lineage waits on no agent.")
     assert not dispatch.holds_slot(led.get("board:WX-7"), led)
     pass_(pol, reg, b, led)
     assert slot_moves(led, "WX-7") == ["admit", "freed"]   # recorded once
@@ -1073,7 +1076,7 @@ def test_the_comparison_and_the_slot_count_read_one_wait(rules, released, step):
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
     pass_(pol, reg, b, led, first=True)
     if step != "planned":
-        b.say("WX-7", ASK, by=("agent", "a-builder"))
+        b.say("WX-7", ASK_ITEM, by=("agent", "a-builder"))
     if step == "answered":
         b.say("WX-7", "widen")
     pass_(pol, reg, b, led)
@@ -1323,7 +1326,7 @@ def test_a_request_released_and_planned_in_mandately_is_admitted_by_the_private_
     # The plan served one outcome item of four, and the outcome check asked about the other three (checks 1b), which
     # read as the request's own wait (A9 `row_waits`). Since STK-3214 check 1b asks only about what the plan served, so
     # this shape raises no ask and is admitted on main too. The asks that still reach admission are the request's own:
-    # the list changed (1c, the next tests), and 1b's `_dropped` and `_unserved_request`.
+    # the list changed (1c, the next tests), and 1b's `_dropped` and the closing ask of `_outcomes`.
     pol, reg = private_rows(rules)
     b, led = OutcomesBoard(), SQLiteLedger()
     key = released_and_planned(pol, reg, b)
@@ -1418,7 +1421,8 @@ def test_stk_3868_a_release_ask_its_release_left_open_closes_and_its_requests_it
     # consent ask for a `release` was open when the owner said `release` for them on the control issue at 11:20Z on
     # 2026-11-16. That pass read only the comment's own issue (core.watch `_said_for` came at 21:19Z), so the asks
     # stayed open. Each read as its request's own wait (A9 `row_waits`), the admission said "A8: nothing to admit"
-    # once the plan came, and the Lander, holding 0 of 3 slots, got none of the three items for two days.
+    # once the plan came, and the Lander, holding 0 of 3 slots, got none of the three items for two days. Since STK-5505
+    # an ask on a request with open work counts only through that work: the ask left open holds no planned request back.
     from mandately.core import consent, delegation
     from mandately.core.events import Event
     (rules / "roles" / "builder.md").write_text(ROLE.format(name="Builder").replace("capacity: 1", "capacity: 2"))
@@ -1446,10 +1450,9 @@ def test_stk_3868_a_release_ask_its_release_left_open_closes_and_its_requests_it
     pass_(pol, reg, b, led, control=control)
     opened = {r.refs[0] for r in led.rows(kind="ask") if r.closed is None and r.data.get("rule") == selection.ASKED}
     assert opened == {f"board:{k}" for k in keys}
-    for key in keys:
-        assert admitted(led, key) == [("selection.admit.skip", "Not admitted (`skip`): A8: nothing to admit (an "
-                                       "ask to ann@wexby.example).")]    # STK-4129: what it waits on, for the wake
-        assert not given(b, key)
+    for key in keys:    # STK-5505: with its item open, its ask counts through the item, so it starts all the same
+        assert admitted(led, key) == [("selection.admit.admit", f"Admitted {key}, class standard: A14: a slot is free.")]
+    assert [k for k in keys if given(b, k)] == keys[:2]
 
     monkeypatch.undo()
     pass_(pol, reg, b, led, control=control)

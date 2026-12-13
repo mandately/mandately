@@ -578,7 +578,8 @@ def test_mand_local_admin_stays_without_a_sign_in(repo):
     try:
         status, _, data = call(srv, "GET", "/api/session")
         assert (status, data) == (200, {"mode": "local", "not_built": admin.NOT_BUILT, "issue_link": None,
-                                        "rules_docs": admin.rules_docs(), "paths": page.paths()})      # each view's address in the app (the UI kit's plan, STK-4284)
+                                        "rules_docs": admin.rules_docs(), "rule_words": admin.rule_words(),
+                                        "paths": page.paths()})      # each view's address in the app (the UI kit's plan, STK-4284)
         assert call(srv, "POST", "/api/sign-in", {"token": "tok-ann"}, headers={"X-Mand-Token": "t0ken"})[0] == 404
     finally:
         srv.shutdown()
@@ -618,14 +619,14 @@ def test_the_page_signs_in_shows_the_person_and_switches_off_what_is_not_built(s
         from stack_page import open_view
         open_view(page, stack.url, "file:people.yml")               # its page in the app, Settings > Files (STK-4287)
         main = page.locator("[data-main][data-shown='file:people.yml']")
-        main.get_by_role("tab", name="Text", exact=True).click()
+        main.locator("[data-tab=text]").click()                      # a section's link (STK-5474)
         pr = main.locator("[data-file-pr]").first                  # Save opens a pull request here (STK-3078)
         pr.wait_for()
         assert pr.locator("button").inner_text() == "Open as a pull request" and pr.locator("button").is_disabled()
         assert pr.locator(".hint").inner_text() == "Change the text first: it holds your rules as merged."
         open_view(page, stack.url, "file:guides.yml")               # the default pack's file, not in the folder
         main = page.locator("[data-main][data-shown='file:guides.yml']")
-        main.get_by_role("tab", name="Text", exact=True).click()   # the Text tab's own: off until the text changes
+        main.locator("[data-tab=text]").click()                      # the Text section's own: off until the text changes
         assert main.get_by_role("button", name="Open as a pull request", exact=True).is_disabled()
         assert main.locator("[data-write-pack='guides.yml']").is_enabled()   # Files writes the pack's text as it is
         page.reload()                                           # the session outlives a reload

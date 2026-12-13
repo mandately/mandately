@@ -6,7 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { READ_ONLY, useShownSession } from "@/lib/rights";
 import { Button } from "./controls";
-import { Hint, InlineConfirm, Status, type Hooks } from "./parts";
+import { Hint, InlineConfirm, Posted, Status, type Hooks } from "./parts";
 import { OutLink } from "./link";
 
 /** A file's draft entry, as /api/setting and the file page make it (cli/admin.py `_pull_request`). */
@@ -76,9 +76,9 @@ export function FilePr({ label = "Open as a pull request", tone = "primary", ent
  *  link to it. B's `SettingOpened` says a setting's own; this is the line of any other (Overview's ship question). */
 export function PrOpened({ r }: { r: Opened }) {
   return (
-    <p className="posted m-0 text-small text-accent" role="status" data-pr-opened={r.pull_request || ""}>
+    <Posted data-pr-opened={r.pull_request || ""}>
       Opened {r.pull_request || "the pull request"}: {r.title}. {r.held ? "It waits for the owner's go." : "The merge check decides the merge."}{" "}
       {r.url ? <OutLink href={r.url}>Open the pull request</OutLink> : null}
-    </p>
+    </Posted>
   );
 }

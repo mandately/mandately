@@ -3,7 +3,8 @@
 // the planes a change rides with whose word each needs, its deploy and its live check; Decide: the departure, the
 // preflight and how long a deploy has; Connect: where deploys run; the trains on the ledger now; and the ship path's rows
 // under Advanced: on the kit's Stages (STK-4287), one tab per stage under the arrows: Departure, A word, Before, Deploy,
-// After. Each ship.yml value is a setting fed by the read's `settings`; a table's row opens its setting with
+// After. Each ship.yml value is a setting fed by its tab's own read, made as the tab opens (/api/flows-ships-settings
+// ?part=<tab>); a table's row opens its setting with
 // Change, Add a plane is the setting on a new key, and a list's new row the setting of the row after its last. The
 // departure's time, each class's ship and the deploy workflows are other screens', linked where they are changed. All
 // from /api/flows-ships (cli/shiprules.py). Today's shiprules.js is the spec: its words and hooks are kept.
@@ -20,7 +21,8 @@ import { Setting, type Op, type SettingProps, type Where } from "@/kit/setting";
 import { Stages, type Stage, type StageCard } from "@/kit/stages";
 import { klassName, useWhoOf } from "@/lib/flows";
 import { useKept } from "@/lib/kept";
-import { andList } from "@/lib/words";
+import { useRead } from "@/lib/reads";
+import { andList, capital } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 const FILE = "ship.yml";
@@ -29,7 +31,7 @@ type Smoke = { workflow?: string | null; url?: string; status?: number; deploy?:
 type Plane = { name: string; paths: string[]; unless: string[]; needs: string; word?: string | null; deploy?: string | null;
   environment?: string | null; live: Smoke[]; rule: Rule; from: { paths: From; needs: From; deploy: From } };
 type Ships = Kept & {
-  read: boolean; has: boolean; settings: Record<string, Where>; written: string[]; rights: string[];
+  read: boolean; has: boolean; written: string[]; rights: string[]; part?: string;
   departure: { time: string | null; every: string; from: From };
   preflight: { runs: { name: string; run: string; limit_s: number; wait_min: number }[]; checks: string; from: { runs: From } };
   connect: { kind: string | null; workflows: { repo: string; workflow: string; environment?: string | null; from: From }[];
@@ -52,6 +54,8 @@ const LEAD = "How merged work reaches users: which plane a change rides, the che
 const live = (c: Smoke) => (c.workflow ? c.workflow : `${(c.url || "").replace(/^https?:\/\/[^/]+/, "") || "/"} ${c.status}`);
 const flowsOf = (d: Ships) => [...new Set(d.connect.workflows.map((f) => f.workflow))];
 const keyOf = (key: string[]) => JSON.stringify([FILE, ...key]);
+/** The settings the tab `d` is drawn on reads as it opens, undefined while they are read. */
+const useSets = (d: Ships) => useRead<Kept & { settings: Record<string, Where> }>("/api/flows-ships-settings", { part: d.part || "" }).data?.settings;
 
 export default function ShipRules(_: ScreenProps) {
   return <ReadScreen<Ships> route="/api/flows-ships" everywhere kicker="Flows" title="Ships" lead={LEAD}>{(d) => <ShipsRead d={d} />}</ReadScreen>;
@@ -64,8 +68,8 @@ function ShipSet({ d, at, ...opts }: { d: Ships; at: string[] } & Omit<SettingPr
   const flows = flowsOf(d), last = at[at.length - 1];
   const choices = { ...(flows.length ? { deploy: flows } : {}), needs: d.rights,
     ...(last === "deploy" && flows.length ? { "": flows } : last === "needs" ? { "": d.rights } : {}) };
-  const version = Object.values(d.settings).find((w) => w.file === FILE)?.hash;
-  return <Setting file={FILE} at={at} where={d.settings[keyOf(at)]} version={version} choices={choices} keep={`ships ${keyOf(at)}`} {...opts} />;
+  const sets = useSets(d), version = Object.values(sets || {}).find((w) => w.file === FILE)?.hash;
+  return <Setting file={FILE} at={at} where={sets ? sets[keyOf(at)] : null} version={version} choices={choices} keep={`ships ${keyOf(at)}`} {...opts} />;
 }
 
 type Open = Record<string, true>;
@@ -87,10 +91,10 @@ type Adding = { adding: Record<string, string>; setAdding: (f: (a: Record<string
 // A new row of a list (a run, a live check, a step, a candidate): the setting of the row after its last, whose change
 // sets the whole list with the new row at its end, or puts the list, or the block that holds it, where the file has none.
 function Add({ d, at, label, title, adding, setAdding }: { d: Ships; at: string[]; label: string; title: string } & Adding) {
-  const k = keyOf(at), list = d.written.includes(at.join("."));
+  const k = keyOf(at), list = d.written.includes(at.join(".")), sets = useSets(d) || {};
   if (!(k in adding)) return <Button startsChange data-fsh-add={at.join(".")} onClick={() => setAdding((a) => ({ ...a, [k]: "" }))}>{label}</Button>;
   const rows: unknown[] = [];
-  for (let i = 0; d.settings[keyOf([...at, String(i)])]?.value; i++) rows.push(d.settings[keyOf([...at, String(i)])].value);
+  for (let i = 0; sets[keyOf([...at, String(i)])]?.value; i++) rows.push(sets[keyOf([...at, String(i)])].value);
   const ops = (v: unknown): Op[] => (v === null ? [] : list ? [{ op: "set", key: at, value: [...rows, v] }]
     : at.length === 1 || d.written.includes(at[0]) ? [{ op: "put", key: at, value: [v] }]
     : [{ op: "put", key: [at[0]], value: { [at[1]]: [v] } }]);
@@ -141,40 +145,41 @@ function ShipsRead({ d }: { d: Ships }) {
 // One tab per stage a person sets (Merged has nothing of its own), Departure the plain address: each the ship path's
 // card with that stage's columns and rows, and on A word the planes after it.
 function stages(d: Ships, keep: Keep): Stage[] {
+  const [word, before, deploy, after] = ["word", "before", "deploy", "after"].map((part) => ({ ...d, part }));   // each tab's settings
   const card = (cols: React.ReactNode[], wide?: React.ReactNode): StageCard => ({ kind: "The ship path", name: "From main to users",
     about: "One ship puts every merged change of a train in front of users. Your rules decide each step.", files: [FILE, "schedule.yml", "connections.yml"], cols, wide });
   return [
     { value: "departure", label: "Departure", card: card([<><Layer kind="decide" /><Departure d={d} /></>]) },
-    { value: "word", label: "A word", card: card([<><Layer kind="decide" /><WhoseShip d={d} /></>]), more: <Planes d={d} keep={keep} /> },
-    { value: "before", label: "Before", card: card([<><Layer kind="decide" /><Around d={d} keys={[["preflight", "checks"], ["preflight", "in_flight"], ["preflight", "wait_min"]]}
+    { value: "word", label: "A word", card: card([<><Layer kind="decide" /><WhoseShip d={d} /></>]), more: <Planes d={word} keep={keep} /> },
+    { value: "before", label: "Before", card: card([<><Layer kind="decide" /><Around d={before} keys={[["preflight", "checks"], ["preflight", "in_flight"], ["preflight", "wait_min"]]}
       head={["Before", "What a deploy waits for"]} rules={[d.rules.preflight]} /></>], (
       <DetailWide className="fsh-sec" data-fsh-runs="">
         <Label>Preflight runs</Label>
         <Hint>Commands your own machine runs before a deploy starts. The deploy waits for each answer.</Hint>
-        <List d={d} at={["preflight", "runs"]} head={["Name", "Command", "It may run", "The deploy waits"]} rows={d.preflight.runs}
+        <List d={before} at={["preflight", "runs"]} head={["Name", "Command", "It may run", "The deploy waits"]} rows={d.preflight.runs}
           cells={(r) => [r.name, r.run, `${r.limit_s} s`, `${r.wait_min} min`]} name="Run" add="Add a run" title="A new run"
           none="No run of your own before a deploy." keep={keep} />
         <ValueFrom from={d.preflight.from.runs} />
       </DetailWide>
     )) },
-    { value: "deploy", label: "Deploy", card: card([<><Layer kind="decide" /><Around d={d} keys={[["deploy", "within_min"], ["deploy", "recommend"]]}
+    { value: "deploy", label: "Deploy", card: card([<><Layer kind="decide" /><Around d={deploy} keys={[["deploy", "within_min"], ["deploy", "recommend"]]}
       head={["Deploy", "How long a deploy has"]} rules={[d.rules.within, d.rules.recommend]} /></>, <><Layer kind="connect" /><Where d={d} /></>], (
       <>
         <DetailWide className="fsh-sec" data-fsh-owed="">
           <Label>What is owed</Label>
           <Hint data-owed="">{d.advanced.owed ? `An owed job runs again every ${d.advanced.owed.every_min} min, at most ${d.advanced.owed.tries} times.` : "An owed job is not run again."}</Hint>
-          <ShipSet d={d} at={["deploy", "owed"]} />
+          <ShipSet d={deploy} at={["deploy", "owed"]} />
           <RuleRef as="p" rule={d.advanced.rules.owed} />
         </DetailWide>
         <TrainsNow d={d} />
-        <DetailWide><Core d={d} keep={keep} /></DetailWide>
+        <DetailWide><Core d={deploy} keep={keep} /></DetailWide>
       </>
     )) },
     { value: "after", label: "After", card: card([(
       <div className="fsh-sec grid min-w-0 gap-stack" data-fsh-checks="">
         <Label>Live checks</Label>
         <Hint>What is read once a deploy ends, to say its commit is live. A failed one asks what the deploy's failure recommends.</Hint>
-        <List d={d} at={["smoke"]} head={["Check", "Status", "After"]} rows={d.smoke}
+        <List d={after} at={["smoke"]} head={["Check", "Status", "After"]} rows={d.smoke}
           cells={(c) => [c.workflow || c.url || "", c.workflow ? "-" : String(c.status), c.deploy || c.repo || "every deploy"]}
           name="Live check" add="Add a live check" title="A new live check" none="No live check: a deploy is live once it ends." keep={keep} />
         <ValueFrom from={d.smoke_from} /><RuleRef as="p" rule={d.rules.live} />
@@ -336,7 +341,7 @@ function TrainsNow({ d }: { d: Ships }) {
   return (
     <DetailWide className="ev-panel" data-trains-now="">
       {head}
-      <EvidenceRow facts={[...Object.keys(t).map((st) => [st.charAt(0).toUpperCase() + st.slice(1), String(t[st])] as const),
+      <EvidenceRow facts={[...Object.keys(t).map((st) => [capital(st), String(t[st])] as const),
         ["Waiting for ship", String(d.now.waiting)] as const]} />
       <Says>See each train on <AppLink to="/work/ships" data-go="area:ships">Work · Ships</AppLink>.</Says>
       <Row><RuleRef rule={d.rules.states} /><RuleRef rule={d.rules.waiting} /></Row>
@@ -350,7 +355,7 @@ function Core({ d, keep }: { d: Ships; keep: Keep }) {
   const go = useGo();
   const a = d.advanced;
   const yes = (v: boolean) => (v ? "yes" : "no");
-  const kinds = Object.keys(d.settings).map((k) => (JSON.parse(k) as string[]).slice(1)).filter((k) => k.length === 3 && k[0] === "train" && k[1] === "kinds");
+  const sets = useSets(d), kinds = Object.keys(sets || {}).map((k) => (JSON.parse(k) as string[]).slice(1)).filter((k) => k.length === 3 && k[0] === "train" && k[1] === "kinds");
   return (
     <Advanced id="fsh-rows" title="the ship path's rows" sub="The train tables, read-only here, then the rest of ship.yml.">
       {() => (
@@ -382,7 +387,7 @@ function Core({ d, keep }: { d: Ships; keep: Keep }) {
             <ShipSet d={d} at={["asks_again"]} /><ShipSet d={d} at={["alone_wait_h"]} /><ShipSet d={d} at={["deploy", "nothing"]} title="A deploy that rolls nothing" />
           </div>
           <Label>A train's issue calls each deploy</Label>
-          {kinds.length ? <div className="fsh-set grid gap-stack" data-fsh-settings="kinds">{kinds.map((k) => <ShipSet key={k.join(".")} d={d} at={k} title={`Word for ${k[2]}`} />)}</div>
+          {!sets ? null : kinds.length ? <div className="fsh-set grid gap-stack" data-fsh-settings="kinds">{kinds.map((k) => <ShipSet key={k.join(".")} d={d} at={k} title={`Word for ${k[2]}`} />)}</div>
             : <Hint data-fsh-none="train.kinds">By its workflow file: your git connection names no deploy workflow.</Hint>}
           <Row>
             <Button startsChange data-edit-file={FILE} onClick={() => go(`file:${FILE}`)}>Edit rules</Button>

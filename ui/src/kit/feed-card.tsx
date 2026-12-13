@@ -12,8 +12,12 @@ import { RuleRef, type Hooks, type Rule } from "@/kit/parts";
 import { cn } from "@/lib/cn";
 import { space } from "@/lib/theme";
 
-export type FeedTone = "bad" | "warn" | "accent";
+type FeedTone = "bad" | "warn" | "accent";
 const TAG: Record<FeedTone, string> = { bad: "text-danger", warn: "text-warning", accent: "text-accent" };
+
+/** The card's box and its foot, which its skeleton (kit/shapes.tsx) shares. */
+export const CARD = "grid min-w-0 gap-stack rounded-card border border-solid border-border bg-card p-card wide:p-card-wide";
+export const FOOT = "flex min-w-0 flex-wrap items-center gap-x-stack gap-y-gap border-0 border-t border-solid border-border pt-stack";
 
 export function FeedCard({ tag, tone = "accent", head, aside, title, banner, box, due, acts, why, label, hooks, className, children }: {
   tag: React.ReactNode; tone?: FeedTone;
@@ -37,7 +41,7 @@ export function FeedCard({ tag, tone = "accent", head, aside, title, banner, box
   children?: React.ReactNode;
 }) {
   return (
-    <article className={cn("need grid min-w-0 gap-stack rounded-card border border-solid border-border bg-card p-card wide:p-card-wide", className)}
+    <article className={cn("need", CARD, className)}
       aria-label={label} {...hooks}>
       <div className="need-h flex min-w-0 flex-wrap items-center gap-x-gap gap-y-inline">
         <span className={cn("tag text-label font-semibold uppercase", TAG[tone])}>{tag}</span>
@@ -50,7 +54,7 @@ export function FeedCard({ tag, tone = "accent", head, aside, title, banner, box
       {banner}
       {box ? <div className="need-box grid min-w-0 gap-gap rounded-control border border-solid border-border bg-page px-stack py-gap">{box}</div> : null}
       {due ? <div className="need-due grid max-w-reading gap-inline text-small text-muted">{due}</div> : null}
-      <div className="need-f flex min-w-0 flex-wrap items-center gap-x-stack gap-y-gap border-0 border-t border-solid border-border pt-stack">
+      <div className={cn("need-f", FOOT)}>
         <div className="in-acts flex min-w-0 flex-wrap items-center gap-gap">{acts}</div>
         {why ? <div className="ml-auto flex min-w-0 items-center gap-gap">{why}</div> : null}
       </div>
@@ -70,7 +74,7 @@ export function FeedDue({ blank, children, ...rest }: Hooks & { blank?: boolean;
 }
 
 /** A clock, beside what happens with no answer. */
-export function Clock() {
+function Clock() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" className="mt-nudge size-icon shrink-0 fill-none stroke-current">
       <circle cx="8" cy="8" r="6.2" strokeWidth="1.4" /><path d="M8 4.8V8l2.2 1.4" strokeWidth="1.4" strokeLinecap="round" />

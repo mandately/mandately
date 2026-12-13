@@ -374,6 +374,7 @@ landing:
     - {when: [more_lands], then: more_lands, why: 'its more_lands mark: another change lands'}
     - {when: [sub_issue_open], then: sub_issue, why: a sub-issue of it is open}
     - {when: [step_open], then: step, why: a person's step on it is open}
+    - {when: [action_unstepped], then: action, why: 'its consent names an action, and no person''s step that carries it out is done'}
     - {when: [ask_open], then: ask, why: an ask on a request with sub-issues is open}
     - {when: [run_live], then: run, why: an agent's run on work that closes by its items is live}
     - {when: [quiet_time], then: quiet, why: 'a sub-issue of it closed, an ask on it was answered or its own change merged less than quiet_min ago'}
@@ -579,17 +580,26 @@ cracks:
 # sooner is moved back, and Mandately closes it then. A class that comes back opens its request again: no second one
 # is filed. `project` is the board project it is filed in; without it, the board connection's own. `skip` lists the kinds that never file one, such as `late` where
 # your board finds waits you set by design. To file nothing, set `times` to 0. A product alert counts by the alert, and
-# its request waits while an incident of that alert is open: Ops has it.
+# its request waits while an incident of that alert is open: Ops has it. An incident of no alert, such as a red main,
+# counts nothing here: `main` counts a red main by its repository and check.
 #
 # One table counts every way something keeps happening (`sources`), each row with its own `times` and `days` (else the
 # block's), or `open`, how many stand open since its last request closed, and what it `files`:
 #   findings    the findings above: a request for a fix of its cause
 #   hand_fixes  the doctor's fixes by hand, each a time its finding's class came back; `times: 0` counts none
 #   answers     asks answered the same way on that many issues: a one-line rule change, as a pull request (`rule`)
-#   escapes     a comment line that opens `Escape class:`, by the part its `->` names: a request for a rule row
+#   escapes     a comment line that opens `Escape class:`, by the part its `->` names: a request for a rule row.
+#               The part is a file and the key after it, dotted or in a code span; a key in a code span may be a
+#               phrase (`-> .mandately/agents/conductor.md: `Nothing waits on a date``). A file `keyed` names needs
+#               its key: a line that names one with no key counts nothing, and Mandately tells its writer once
 #   learnings   a comment on the `issue` you name: a request to write them back (`drain`)
 # A row of your own replaces the one of its name; `times: 0` turns it off. Each request it files names its `project`,
 # `playbook`, `class`, the outcome it `serves` and its `consent` lines, as your filing check asks of a request.
+# `keyed` lists the code and rules files a class names with its key (patterns; `*` takes any folders): a whole file
+# groups defects that share nothing, so an escape line on one with no key counts nothing, and the doctor's sort names
+# its key too. `engine` lists the engine code: a change for one of these requests that adds lines to it says which
+# class fix it is, in a line `Class fix: <rule row | new kind | adapter | reply binding | verifier>` with what it
+# covers beyond the times listed, and the review refuses a pass without one, or with `rule row`.
 repeats:
   times: 2
   days: 14
@@ -597,6 +607,8 @@ repeats:
   min_open_min: 30
   normal: {spells: 5, percentile: 90}
   quiet_days: 7
+  keyed: ["*.py", "*.yml", ".mandately/*.md", "*packs/*.md"]
+  engine: ["src/mandately/*.py"]
   sources:
     findings: {}
     hand_fixes: {}

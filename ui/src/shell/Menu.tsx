@@ -8,6 +8,7 @@
 // counts are /api/counts' (cli/page.py `Screen.counted`), there at first paint and kept live by the push; a zero is
 // not drawn.
 import * as React from "react";
+import { MENU_LINE as LINE } from "@/kit/controls";
 import { cn } from "@/lib/cn";
 import { countSays, itemOf, menu, menuOf, PATHS, SETTINGS, VIEWS, type Which } from "./screens";
 
@@ -18,7 +19,7 @@ function remember(closed: Set<string>) {
   try { localStorage.setItem("mand-admin-closed", JSON.stringify([...closed])); } catch { /* storage blocked */ }
 }
 
-export function Chevron({ open }: { open: boolean }) {
+function Chevron({ open }: { open: boolean }) {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" className={cn("chev size-icon shrink-0 fill-none stroke-current transition-transform", open && "rotate-90")}>
       <path d="M6 4l4 4-4 4" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
@@ -44,8 +45,6 @@ function Icon({ of }: { of?: string }) {
 }
 
 // a line of the menu: 32 px with a mouse, a finger's 44 px on touch (design/tokens.json `menu-line`, `tap`)
-const LINE = "item group relative box-border flex min-h-menu-line w-full items-center gap-gap rounded-control px-control-x py-0 "
-  + "text-left font-text text-small text-text no-underline pointer-coarse:min-h-tap hovered:bg-card hovered:text-text";
 
 export function Menu({ view, counts, phone, go }: { view: string | null; counts: Record<string, number | string | null> | null;
   phone: boolean; go: (path: string) => void }) {

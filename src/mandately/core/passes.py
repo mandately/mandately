@@ -208,11 +208,12 @@ class Steps:
                                                   sort_keys=True))
 
 
-def _binned(kept, values) -> list[int]:
-    """`kept`, the counts by EDGES' bins (one more for the open last), with `values` counted in."""
-    counts = [int(x) for x in kept] if isinstance(kept, list) and len(kept) == len(EDGES) + 1 else [0] * (len(EDGES) + 1)
+def _binned(kept, values, edges: tuple = EDGES) -> list[int]:
+    """`kept`, the counts by the bins of `edges` (one more for the open last), with `values` counted in: a pass's
+    seconds by EDGES, or a screen's time to content by cli/reports.py `SEEN_MS`."""
+    counts = [int(x) for x in kept] if isinstance(kept, list) and len(kept) == len(edges) + 1 else [0] * (len(edges) + 1)
     for v in values:
-        counts[bisect_left(EDGES, v)] += 1
+        counts[bisect_left(edges, v)] += 1
     return counts
 
 
@@ -220,8 +221,9 @@ def _median(values: list[float]) -> float:
     return statistics.median(values) if values else 0.0
 
 
-def _bound(counts: list[int], share: float) -> float | None:
-    """The upper bound of the bin the `share` quantile of `counts` falls in (None for the open last bin, or none)."""
+def _bound(counts: list[int], share: float, edges: tuple = EDGES) -> float | None:
+    """The upper bound of the bin of `edges` the `share` quantile of `counts` falls in (None for the open last bin, or
+    none)."""
     n = sum(counts)
     if not n:
         return None
@@ -229,7 +231,7 @@ def _bound(counts: list[int], share: float) -> float | None:
     for i, c in enumerate(counts):
         seen += c
         if seen >= rank:
-            return EDGES[i] if i < len(EDGES) else None
+            return edges[i] if i < len(edges) else None
     return None
 
 

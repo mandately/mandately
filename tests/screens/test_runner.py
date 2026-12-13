@@ -9,7 +9,7 @@ import threading
 import pytest
 import yaml
 
-from mandately.cli import admin
+from mandately.cli import admin, runner_page
 from mandately.core.ledger import SQLiteLedger
 from screens.held import say_under_a_read
 from stack_page import OWNER, SCHEMES, WIDTHS, _Frames, _history_pass, _listed, _shots, _team_rules, _until, pinned
@@ -61,9 +61,13 @@ def runner_srv(request, tmp_path, monkeypatch, multica):  # noqa: F811
 
 
 def _runner(srv, token="tok-ann") -> dict:
-    status, _, data = current(srv, "/api/runner", headers=sign_in(srv, token)[0])
-    assert status == 200, data
-    return data
+    """Runner's sections read as one (cli/runner_page.py `PARTS`, STK-5473), the boxes last."""
+    h, out = sign_in(srv, token)[0], {}
+    for route in runner_page.PARTS.values():
+        status, _, data = current(srv, route, headers=h)
+        assert status == 200, data
+        out.update(data)
+    return out
 
 
 def _runner_rules(data: dict) -> list[dict]:
@@ -116,7 +120,7 @@ def test_stop_is_kept_as_the_person_shown_at_once_and_refused_for_another(runner
         assert [(s.actor, s.ref, s.text) for _, s in core_words.waiting(led)] == [(OWNER, RUNNER_BOX, "down")]
     finally:
         led.db.close()
-    status, _, after = call(runner_srv, "GET", "/api/runner", headers=h)          # read at the ask, as of the word
+    status, _, after = call(runner_srv, "GET", "/api/runner-boxes", headers=h)    # read at the ask, as of the word
     assert status == 200 and after["as_of"] != before["as_of"] and after["boxes"]["own"][0]["said_at"]
     _history_pass(runner_srv)
     led = SQLiteLedger(runner_srv.ledger)
@@ -209,7 +213,8 @@ def test_runners_advanced_holds_zones_yml_read_only_and_edit_rules_opens_company
         assert p.locator("[data-zones-file]").inner_text().strip() == (runner_srv.rules / "zones.yml").read_text().strip()
         assert p.locator("[data-core=rn-zones] input, [data-core=rn-zones] textarea").count() == 0
         p.locator("[data-core=rn-zones] [data-edit-zones]").click()
-        p.wait_for_selector("[data-main][data-shown='area:company:zones'] [data-company-sec=zones]")
+        # the section's frame draws at once, its rows when its own read lands (STK-5474)
+        p.wait_for_selector("[data-main][data-shown='area:company:zones'] [data-company-sec=zones] [data-section=zones]:not([aria-busy])")
         assert p.locator("[data-company-sec=zones] [data-co-change]").count() == len(
             yaml.safe_load((runner_srv.rules / "zones.yml").read_text())["zones"])
     finally:
@@ -225,7 +230,7 @@ def test_stop_keeps_its_question_when_a_read_lands_under_it(runner_srv, browser)
     try:
         frames.show("area:runner")
         p = frames.page
-        say_under_a_read(p, p.locator("[data-own-box='ann@wexby.test'] [data-word=down]"), "/api/runner", runner_srv)
+        say_under_a_read(p, p.locator("[data-own-box='ann@wexby.test'] [data-word=down]"), "/api/runner-boxes", runner_srv)
         assert frames.check("area:runner") == []
     finally:
         frames.page.close()
@@ -443,7 +448,7 @@ def test_run_it_now_the_queue_and_each_runs_seat_drawn_at_400_and_1280_px_light_
                 wrong[f"{width}-{scheme}"] = found
             if i == 0:
                 frames.show("issue:page:WX-56")                         # each run names the seat it ran on
-                p.locator("[data-main]").get_by_role("tab", name="Work").click()
+                p.locator("[data-main] [data-tab=work]").click()                 # a section link
                 p.locator("[data-main] [data-col=runs] [data-run-seat]").first.wait_for()
                 assert sorted(p.locator("[data-main] [data-run-seat]").evaluate_all(
                     "els => els.map((e) => e.dataset.runSeat)")) == ["build", "build", "review"]

@@ -948,9 +948,9 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     # the asker, core.asks; a fact with no comment, as `change.waits`, answered none: an ask closed with its work or on
     # the board keeps no `reply`, and held the `look` row for good, STK-4933): the control plane's reply wake waited for each
     # (cp/intake.py:1441-1447 `person_wait_reply`: `lineage.parked`, `asks_on`, the `after` flag on open work)
-    "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, x.now.date().isoformat(), ("parked", "date"))
+    "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date"))
     is not None,
-    "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, x.now.date().isoformat(), ("after",)) is not None,
+    "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None,
     "ask_open": lambda f, x: any(f.work.id in a.refs and (a.closed is None and not checks.own(a, x.policy, x.ledger)
                                                           and not a.data.get("to_role")
                                                           or f.data.get("comment") is not None
@@ -1168,12 +1168,6 @@ def _waits_slot(f: Fact, x: _Pass) -> bool:
         for r in dispatch._runs(x.policy.person(why[0].id), x.policy, x.ledger))
 
 
-def _paused(f: Fact, x: _Pass) -> str:
-    return "a `hold` stands on your control issue" if x.levers.held is not None else \
-        f"a `{x.levers.mode}` stands on your control issue" + (", and it is not expedite work"
-                                                               if x.levers.mode == "pause" else "")
-
-
 OWN_WAITS = ("after", "date", "parked", "person")   # the waits of its own `waits_elsewhere` reads (lifecycle.yml rows)
 
 
@@ -1183,7 +1177,7 @@ def _own_wait(f: Fact, x: _Pass) -> tuple[str, str] | None:
     admission and the slots read): (the wait, its words), or None. Before STK-3280 the marks were read here as written
     (core.checks `wait_of`), so a wait the rows answer held on: STK-3237's `Waits on: STK-3236` held its time limits
     from 2026-11-17 though STK-3236 had closed on 11-13 (`named_closed`)."""
-    return waits.read(x.policy.waits_holds, f.work, x.policy, x.ledger, x.now.date().isoformat(), OWN_WAITS)
+    return waits.read(x.policy.waits_holds, f.work, x.policy, x.ledger, checks.instant(x.now), OWN_WAITS)
 
 
 def _waits(f: Fact, x: _Pass) -> str:
@@ -1198,7 +1192,9 @@ def _open_under(f: Fact, x: _Pass) -> str:
 
 # What each hold says when it holds a state's time limits (core.timeouts `note`), in a few words
 SAID: dict[str, Callable[[Fact, _Pass], str]] = {
-    "paused": _paused,
+    "paused": lambda f, x: "a `hold` stands on your control issue" if x.levers.held is not None else
+    f"a `{x.levers.mode}` stands on your control issue" + (", and it is not expedite work"
+                                                           if x.levers.mode == "pause" else ""),
     "on_hold": lambda f, x: engine.held(engine.lineage(f.work.id, f.work.data.get("parent"), x.ledger), x.ledger,
                                         x.policy) + " said `hold` on it or on an issue above it",
     "unreleased": lambda f, x: "it is not released",
@@ -1209,8 +1205,8 @@ SAID: dict[str, Callable[[Fact, _Pass], str]] = {
     "lands_again": lambda f, x: "the Lander lands it again",
     "items_open": _open_under,
     "waits_slot": lambda f, x: "it waits for a free slot of its role's agent",
-    "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, x.now.date().isoformat(), ("parked", "date")),
-    "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, x.now.date().isoformat(), ("after",)),
+    "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date")),
+    "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)),
     "red_elsewhere": lambda f, x: "its failed tests failed elsewhere too",
     "box_due": lambda f, x: "its box check's verdict is still to come",
     "box_queued": lambda f, x: "its box check waits for a free test box",
@@ -1838,7 +1834,7 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
         live: tuple[str, ...] = ()
         code = waits.for_code(row, x.policy)
         if deps and None not in rows and (code or None in closes):
-            if waits.held(row, x.policy, x.ledger, x.now.date().isoformat(), ("after",)) is not None:
+            if waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
                 continue
             closes = [waits.code_met(k, x.ledger) if code else c.closed or waits.live_at(k, x.ledger)
                       for k, c in zip(deps, rows)]
@@ -1900,11 +1896,6 @@ def _replied(r: Reaction, x: _Pass) -> Iterator[Fact]:
             by = next((c.actor for c in hist if c.event == comment), "")      # the comment's own transition: its person
             yield Fact(row, row, f"{comment}#wake.{r.name}", t.at, by, data={"words": words, "comment": comment},
                        carries={REACTION: r.name, **({VIA: t.data[VIA], BASE: comment} if VIA in t.data else {})})
-
-
-def _replied_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
-    return (f"{_plain(x.policy.person(f.by), x, 'A person')} replied on {f.issue}, which waits on {f.data['words']}. "
-            "Read the reply, then move the work on or leave it waiting.")
 
 
 def _unplanned(r: Reaction, x: _Pass) -> Iterator[Fact]:
@@ -2129,17 +2120,31 @@ def overtaken(row: Row, judged: dict, ledger: Ledger) -> datetime | None:
     return max(said, default=None)
 
 
+def leaving(row: Row, judged: dict, work: Row | None, ledger: Ledger) -> bool:
+    """Is the head the merge check judged change `row` at (`judged.sha`) one the change is leaving: no longer its head
+    (a commit came since, which the check has not judged yet), or the Lander moves it to a newer commit the Reviewer
+    passed (core.lander `moves_to`, on its issue `work`)? What the change waits for there is the old head's, so a
+    `change.waits` row wakes nobody on it, whatever its holds name. On 2026-12-12 at 09:45 `reactions.look` woke the
+    Lander on mandately#803 at `0008e8e` (STK-5469), though the Conductor had passed `115ab1c` at 09:44 and the
+    Lander moved the change there at about 09:45; the `passed_newer` hold that kept such a wake for `red` (STK-4278)
+    was in no other row. Ported from the control plane's gate, which held a check at a head about to move as pending
+    and asked nobody about it (gate/gatekeeper.py:657-670 `update_pending`, :673-678 `hold_for_update`)."""
+    return str(row.data.get("head_sha") or judged["sha"]).lower() != str(judged["sha"]).lower() or \
+        lander.moves_to(row, work, ledger) is not None
+
+
 def _change_waits(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`change.waits`: an open change whose merge check has said the same at one head since `since`, for one of the
     reasons the row names (`why`): core.watch keeps the check's head, conclusion and reason on the change's row
     (`data.judged`), anew when one of them changes, and `unjudged` for a head it could not judge; for a change that
-    passed, the forge's reason the Integrator keeps there stands in place of `passed` (`waits_why`), so a row reads
-    why it has not merged. One fact per head and reason (`<row>#<name>@<sha>:<why>`), so a new head or a new reason
-    starts anew; the work is the change's issue (`_issue_row`). None while a word or an answer since the check's last
-    judgment waits for it to judge again (`overtaken`). The control plane's land rows (policy/lifecycle.yml
-    :617-632, a rule per `why` and `each: head`), fired on the row and said on its issue (cp/steps/timeouts.py:943-972
-    `fire_land`), which held a stall while a request about the issue waited to be recorded, "so the state the stall
-    would judge is about to end" (:950-952, :698-704 `judgement_queued`): here, a word not yet judged."""
+    passed, the forge's reason the Integrator keeps there stands in place of `passed` (`waits_why`), so a row reads why
+    it has not merged. One fact per head and reason (`<row>#<name>@<sha>:<why>`), so a new head or a new reason starts
+    anew; the work is the change's issue (`_issue_row`). None while a word or an answer since the check's last judgment
+    waits for it to judge again (`overtaken`), or the change is leaving the head it judged (`leaving`). The control
+    plane's land rows (policy/lifecycle.yml :617-632, a rule per `why` and `each: head`), fired on the row and said on
+    its issue (cp/steps/timeouts.py:943-972 `fire_land`), which held a stall while a request about the issue waited to
+    be recorded, "so the state the stall would judge is about to end" (:950-952, :698-704 `judgement_queued`): here, a
+    word not yet judged."""
     for row in x.ledger.rows(kind="land", open_only=True):
         j = row.data.get("judged") or {}
         why, since = waits_why(j)
@@ -2147,6 +2152,8 @@ def _change_waits(r: Reaction, x: _Pass) -> Iterator[Fact]:
                 overtaken(row, j, x.ledger) is not None:
             continue
         work, nowhere = _issue_row(row, x)
+        if leaving(row, j, work, x.ledger):
+            continue
         yield Fact(row, work, f"{row.id}#{r.name}@{j['sha']}:{why}", datetime.fromisoformat(since),
                    data={"judged": j, "why": why, **nowhere}, carries={REACTION: r.name})
 
@@ -2640,10 +2647,6 @@ def _train_fact(r: Reaction, x: _Pass, rec: Row, work: Row, event: str, at: date
                 carries={REACTION: r.name, TRAIN_FACT: event, "place": data.get("place"), "issue": key})
 
 
-def _train_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
-    return f.data["said"]
-
-
 def _train_over(r: Reaction, row: Row, x: _Pass) -> str | None:
     """Why an open ask a train's row posted on the issue `row` is over: no open train or departure has a fact there any
     more, or, for `train.fixed`, its place no longer waits on its FAIL (re-pinned, passed, held or superseded)."""
@@ -2752,7 +2755,9 @@ FACTS: dict[str, _Kind] = {
                           lambda r, f, since, x: _after_did(r, f, None, LEFT, "", x, since)),
     "request.unplanned": _Kind(_unplanned),
     "request.adoptable": _Kind(_adoptable),
-    "wait.replied": _Kind(_replied, _replied_text,
+    "wait.replied": _Kind(_replied, lambda r, f, t, x: f"{_plain(x.policy.person(f.by), x, 'A person')} replied on "
+                          f"{f.issue}, which waits on {f.data['words']}. Read the reply, then move the work on or "
+                          "leave it waiting.",
                           before=_before(lambda f, x: f"{_plain(x.policy.person(f.by), x, 'A person')}'s reply on "
                                                       f"{f.issue} came")),
     "state.entered": _Kind(_entered, _entered_text, since="since it entered",
@@ -2771,7 +2776,7 @@ FACTS: dict[str, _Kind] = {
     "finding.escalated": _Kind(_escalated, lambda r, f, t, x: heals.said_on(r, f, x),
                                before=lambda r, f, since, x: f"The finding {f.data['finding']} went on before this "
                                                              "rule first ran on this ledger, so nobody is woken."),
-    **{f: _Kind(_fixed if f == "train.fixed" else _train, _train_text, over=_train_over,
+    **{f: _Kind(_fixed if f == "train.fixed" else _train, lambda r, f, t, x: f.data["said"], over=_train_over,
                 before=lambda r, f, since, x: f"{f.data['said']} That came before this rule first ran on this ledger, "
                                               "so it acts on nothing.")
        for f in TRAIN_FACTS},

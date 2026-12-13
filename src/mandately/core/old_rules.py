@@ -114,6 +114,8 @@ TO_3: dict[str, dict[str, dict]] = {
                        "why": "its more_lands mark: another change lands"},
         "sub_issue": {"when": ["sub_issue_open"], "then": "sub_issue", "why": "a sub-issue of it is open"},
         "step": {"when": ["step_open"], "then": "step", "why": "a person's step on it is open"},
+        "action": {"when": ["action_unstepped"], "then": "action",
+                   "why": "its consent names an action, and no person's step that carries it out is done"},
         "ask": {"when": ["ask_open"], "then": "ask", "why": "an ask on a request with sub-issues is open"},
         "run": {"when": ["run_live"], "then": "run", "why": "an agent's run on work that closes by its items is live"},
         "quiet": {"when": ["quiet_time"], "then": "quiet",

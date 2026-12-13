@@ -3,8 +3,9 @@
 // prices and budgets, zones, words and connections; the shell's settings menu lists them under Company, and the screen
 // keeps no menu of its own (STK-5188). Each field shows its value and where it comes from (UI30: one line, the nearest
 // layer that sets it, its file and its key; the whole ladder in the legend), and each row the rule that decides it
-// (UI31). All of it comes from /api/company (cli/company.py): on your stack as of the time it says, on a laptop from the
-// rules alone. Every key of
+// (UI31). Each section reads its own part (STK-5474, cli/company.py `ROUTES`: /api/company for People,
+// /api/company-<section> for each other), on your stack as of the time it says, on a laptop from the rules alone; its
+// heading, Edit rules and the legend draw at once, its part under its shaped skeleton. Every key of
 // people.yml and classes.yml is a setting (one /api/where read per file, `useWheres`), and a right's switch on the
 // People table, Add a person and Add a right make their lines through the setting's change half (STK-4064); the paths
 // and keys, prices, zones and words are settings in place too (STK-4065), a table's row opening its setting with Change
@@ -12,23 +13,27 @@
 // file in Files (`/settings/files/<file>`), the whole file's page: today's editors retire in step 3 (inventory decision
 // 4), and nothing in the app opens today's page. Today's admin/company.js is the spec.
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Fold } from "@/kit/advanced";
 import { Button, Input, linkLook, Switch } from "@/kit/controls";
 import { AppLink, DocsLink, useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
-import { Page } from "@/kit/page";
+import { Page, type Kept } from "@/kit/page";
 import { ReadOnlySays, Who } from "@/kit/people";
-import { AsOf, Badge, Breaks, Card, ClassBadge, ErrorState, Hint, NotRead, Row, RuleRef, Skeleton, Status, Table,
+import { AsOf, Badge, Breaks, Card, ClassBadge, Hint, NotRead, Row, RuleRef, Status, Table, TableState,
   type Rule } from "@/kit/parts";
+import { Part } from "@/kit/section";
+import { FactsSkeleton } from "@/kit/shapes";
 import { Setting, SettingChange, SettingNew, useSettingChange, useWheres, type Op, type SettingProps, type Where } from "@/kit/setting";
-import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { isObj, type Obj } from "@/lib/obj";
 import { pathOf } from "@/lib/paths";
+import { useRead } from "@/lib/reads";
 import { useRights, useShownSession } from "@/lib/rights";
 import { andList, orList, slug } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
+
+// a setting's row
+const FIELD_ROW = "co-field grid gap-inline border-0 border-t border-solid border-border p-card first:border-t-0 wide:p-card-wide";
 
 type Origin = { file: string; key: string; layers: { layer: string; file: string; counts: boolean }[];
   own_default: { layer: string; file: string; key: string } | null };
@@ -36,10 +41,10 @@ type Person = { id: string; name?: string | null; owner: boolean; holds: string[
 type Klass = { key: string; name: string; start: string; merge: string; reach?: string | null; ship: string; consent: string[];
   default?: boolean; from: Origin; rule: Rule };
 type Field = Origin & { title: string; value: unknown; help?: string; block: string; block_title: string };
-type CompanyRead = {
-  reading?: boolean; read: boolean; as_of?: string; settings: Record<string, Where>;
+// One read's shape for every section: each section's read holds its own part of it (cli/company.py `part`).
+type CompanyRead = Kept & {
+  read: boolean; settings: Record<string, Where>;
   files: Record<string, { hash: string }>; edits: Record<string, { keys: string[][]; doc: Obj }>;
-  rules: { load: Rule };
   people: { people: Person[]; agents: { id: string; name?: string | null; rule: Rule }[]; rights: { right: string }[];
     from: Record<string, Origin> };
   choices: Record<"right" | "class" | "start" | "merge" | "ship", string[]>;
@@ -55,6 +60,10 @@ type CompanyRead = {
 
 const LEAD = "Who is accountable, what each class of work needs, and the paths, prices, zones and words your rules keep. Each value says where it comes from.";
 const THREE = ["release", "go", "ship"];
+// the tables' heads, drawn by the tables and by their skeletons
+const CLASS_HEAD = ["Class", "What it covers", "Starts on", "Merges on", "Ships on", "Consent lines", ""];
+const MODEL_HEAD = ["Model", "Input", "Output", "Cache read", "Cache write", "Read at", "On"];
+const ZONE_HEAD = ["Zone", "Containers", "Credentials", "May write", "May push"];
 const isName = (s: string) => { const t = String(s || "").trim(); return !!t && !t.includes("@") && (t.includes(" ") || t !== t.toLowerCase()); };
 const k = (file: string, key: readonly string[]) => JSON.stringify([file, ...key]);
 
@@ -122,7 +131,7 @@ function Section({ id, title, lead, file, children }: { id: string; title: strin
   return (
     <section className="co-sec grid min-w-0 gap-stack" aria-label={title} data-company-sec={id}>
       <h2 className="m-0 text-subheading">{title}</h2>
-      <Hint>{lead}</Hint>
+      {lead ? <Hint>{lead}</Hint> : null}
       {children}
       <Row>
         <Button startsChange data-co-edit={id} onClick={() => go(`file:${file}`)}>Edit rules</Button>
@@ -235,7 +244,7 @@ function Code({ text }: { text: string }) {
 }
 
 // --- the legend: where a value comes from --------------------------------------------------------------------------------
-function Layers({ d }: { d: CompanyRead }) {
+function Layers() {
   const row = (layer: string, value: string, from: string, counts: boolean) => (
     <div className={cn("co-layer grid min-w-0 items-baseline gap-x-stack gap-y-inline wide:grid-cols-[auto_minmax(0,1fr)_auto]", counts && "on")}
       data-layer-row={layer} data-setting-company={layer === "company" ? "" : undefined}>
@@ -252,7 +261,7 @@ function Layers({ d }: { d: CompanyRead }) {
       {row("team", "Your folder's file: its value counts", ".mandately/<file>", true)}
       {row("you", "Your own notices and theme, on Settings · You", "the stack's database, not a rules file", false)}
       <Hint>The nearest value counts. Every field below shows which one, and its key opens its file in Files.</Hint>
-      <RuleRef rule={d.rules.load} as="p" />
+      <RuleRef rule={{ file: "core/policy.py", key: "load" }} as="p" />
     </Card>
   );
 }
@@ -404,8 +413,7 @@ function People() {
     if (c?.ops.length) change.ask({ ops: c.ops }, c.said, false, c.at);
   }, []);                                         // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Section id="people" title="People and rights" lead="Who is accountable, and who else may say release, go and ship. The flows ask these people by their rights."
-      file="people.yml">
+    <>
       <Table head={["Person", ...rights, "Signs in as", "Asked in", ""]} caption="People and the rights each holds" className="matrix" data-people="" data-setting={`${file} roles`}>
         {p.people.map((r) => {
           const name = r.name || r.id, offHere = off || gone === r.id;
@@ -495,7 +503,7 @@ function People() {
           </Group>
         </>
       ) : null}
-    </Section>
+    </>
   );
 }
 
@@ -560,9 +568,8 @@ function Classes() {
   const open = ui.classOpen && d.classes.some((c) => c.key === ui.classOpen) ? ui.classOpen : null;
   const code = (x: string) => <code className="font-code text-code">{x}</code>;
   return (
-    <Section id="classes" title="Impact classes" lead="How much a piece of work can affect, and whose word each class needs to start, to merge and to ship. Unsure counts one class higher."
-      file="classes.yml">
-      <Table head={["Class", "What it covers", "Starts on", "Merges on", "Ships on", "Consent lines", ""]} caption="Each class and whose word it needs" data-classes="">
+    <>
+      <Table head={CLASS_HEAD} caption="Each class and whose word it needs" data-classes="">
         {d.classes.map((c) => (
           <tr key={c.key} data-class={c.key} className={c.key === open ? "co-on" : undefined}>
             <td><Row className="gap-inline"><ClassBadge letter={c.key} />{c.default ? <Badge>Default</Badge> : null}</Row></td>
@@ -605,7 +612,7 @@ function Classes() {
           </Group>
         </>
       ) : <Reading w={w} />}
-    </Section>
+    </>
   );
 }
 
@@ -616,8 +623,7 @@ function Paths() {
   const box = (id: string, kids: React.ReactNode) => <Card className="co-settings" data-co-settings={id}>{kids}</Card>;
   const titled = (x: string) => d.settings[k("sensitive.yml", [x])]?.title || x;
   return (
-    <Section id="paths" title="The owner's paths and keys" lead="Paths a change touches only with the owner's go, and credential names a change adds only when its consent names them."
-      file="sensitive.yml">
+    <>
       {box("paths", <>{s("go_paths")}{s("never_consent")}</>)}
       {/* rarely changed, each folded by its own title (STK-4287's sweep) */}
       {["never_deputy", "free_paths", "look_paths", "generated", "max_blob_mb"].map((x) => <Folded key={x} id={x} title={titled(x)}>{() => box(x, s(x))}</Folded>)}
@@ -631,7 +637,7 @@ function Paths() {
       <Folded id="steward" title="The Steward">
         {() => box("steward", <>{s("steward", "agent")}{s("steward", "merges")}{s("steward", "canary", "issue")}{s("steward", "canary", "every_days")}{s("steward", "canary", "timeout_min")}</>)}
       </Folded>
-    </Section>
+    </>
   );
 }
 
@@ -641,10 +647,10 @@ function Prices() {
   const p = d.prices, F = "prices.yml";
   const num = (v: unknown) => <td className="num text-right tabular-nums">{v === null || v === undefined ? "-" : String(v)}</td>;
   return (
-    <Section id="prices" title="Prices and budgets" lead={`What an agent's tokens cost, in ${p.currency || "USD"} per million tokens, so each run has a cost, and what each budget may spend.`}
-      file="prices.yml">
+    <>
+      <Hint>{`What an agent's tokens cost, in ${p.currency || "USD"} per million tokens, so each run has a cost, and what each budget may spend.`}</Hint>
       {p.models.length ? (
-        <Table head={["Model", "Input", "Output", "Cache read", "Cache write", "Read at", "On"]} caption="Each model's prices" data-models="">
+        <Table head={MODEL_HEAD} caption="Each model's prices" data-models="">
           {p.models.map((m) => (
             <tr key={m.model} data-model={m.model}>
               <td><RowName file={F} table="models" name={m.model} rule={m.rule} /></td>
@@ -692,7 +698,7 @@ function Prices() {
           {["currency", "run_hour_utc", "pace_min_days", "no_reading_h", "unknown_days", "backfill_from"].map((x) => <Set1 key={x} file={F} at={[x]} />)}
         </Card>}
       </Folded>
-    </Section>
+    </>
   );
 }
 
@@ -704,10 +710,9 @@ function Zones() {
     ? <span className="chips flex flex-wrap gap-inline">{xs.map((x) => <code key={x} className="font-code text-code [overflow-wrap:anywhere]">{x}</code>)}</span>
     : <Hint as="span" small={false}>{none}</Hint>);
   return (
-    <Section id="zones" title="Zones" lead="The places your agents run, and what each may hold: its credentials, where it may write, and whether it may push."
-      file="zones.yml">
+    <>
       {z.zones.length ? (
-        <Table head={["Zone", "Containers", "Credentials", "May write", "May push"]} caption="Each zone" data-zones="">
+        <Table head={ZONE_HEAD} caption="Each zone" data-zones="">
           {z.zones.map((r) => (
             <tr key={r.zone} data-zone={r.zone}>
               <td><RowName file="zones.yml" table="zones" name={r.zone} rule={r.rule} /></td>
@@ -722,7 +727,7 @@ function Zones() {
       <OpenedRows file="zones.yml" table="zones" />
       <Row><NewRow file="zones.yml" table="zones" label="Add a zone" what="zone" placeholder="agents" /></Row>
       <Hint>The runner's isolation check and its jobs are on <AppLink to="/agents/runner">Agents · Runner</AppLink>.</Hint>
-    </Section>
+    </>
   );
 }
 
@@ -743,11 +748,11 @@ function Words() {
   const says = (word: string) => ({ says: (v: unknown) => (v === null ? `Your word ${word} stands for nothing: nobody can say it.`
     : `Your word ${word} stands for ${command(v) || "nothing yet"}${isObj(v) && v.class ? ` and sets class ${v.class}` : ""}. ${saidBy(command(v))}`) });
   return (
-    <Section id="words" title="Words" lead="Your team's own words for a command. Each counts exactly as its command, from the same people." file="lifecycle.yml">
+    <>
       {w.words.length ? (
         <Card className="co-fields gap-0 p-0 wide:p-0" data-words="">
           {w.words.map((r) => (
-            <div key={r.word} className="co-field grid gap-inline border-0 border-t border-solid border-border p-card first:border-t-0 wide:p-card-wide" data-word-row={r.word}>
+            <div key={r.word} className={FIELD_ROW} data-word-row={r.word}>
               <Row className="co-field-h justify-between">
                 <p className="co-says m-0">Your word <code className="font-code text-code">{r.word}</code> stands for <code className="font-code text-code">{r.command}</code>{r.class ? ` and sets class ${r.class}` : ""}</p>
                 <RowChange file={F} table="words" name={r.word} />
@@ -762,7 +767,7 @@ function Words() {
       <OpenedRows file={F} table="words" opts={says} />
       <Row><NewRow file={F} table="words" label="Add a word" what="word" placeholder="expedite" opts={says} /></Row>
       <Hint>Who may say a word is whoever may say its command, as <AppLink to="/settings/company/people">People and rights</AppLink> says.</Hint>
-    </Section>
+    </>
   );
 }
 /** A row's Change: opens its setting under its table or list, the row Go to opens (`data-opens`, lib/reveal.ts). */
@@ -780,14 +785,13 @@ function Connections() {
   const { d } = useCo();
   const list = d.fields["connections.yml"] || [], blocks = [...new Set(list.map((f) => f.block))];
   return (
-    <Section id="connections" title="Connections" lead="How Mandately reads your board and your git provider. Tokens are never kept here: each comes from the environment, by name."
-      file="connections.yml">
+    <>
       {blocks.length ? blocks.map((b) => (
         <div key={b} className="co-block grid gap-gap" data-connection={b}>
           <h3 className="m-0 text-body font-semibold">{list.find((f) => f.block === b)!.block_title}</h3>
           <Card className="co-fields gap-0 p-0 wide:p-0">
             {list.filter((f) => f.block === b).map((f) => (
-              <div key={f.key} className="co-field grid gap-inline border-0 border-t border-solid border-border p-card first:border-t-0 wide:p-card-wide" data-field={`${f.file} ${f.key}`}>
+              <div key={f.key} className={FIELD_ROW} data-field={`${f.file} ${f.key}`}>
                 <Row className="co-field-h justify-between"><span className="strong font-semibold">{f.title}</span><Value v={f.value} /></Row>
                 {f.help ? <Hint>{f.help}</Hint> : null}
                 <From given={[f]} />
@@ -797,40 +801,54 @@ function Connections() {
         </div>
       )) : <Hint data-connection=""><Code text="Your rules have no connections yet. Run `mand init` to connect your board and your git provider." /></Hint>}
       <Hint>Each connection changes in place, and says whether it answers, on <AppLink to="/settings/integrations">Integrations</AppLink>.</Hint>
-    </Section>
+    </>
   );
 }
 
-/** Each section's own page, by the address's last part. */
-const DRAWN = { people: People, classes: Classes, paths: Paths, prices: Prices, zones: Zones, words: Words, connections: Connections };
-type Sec = keyof typeof DRAWN;
+// Each section's own page, by the address's last part: its heading, lead and file, drawn at once, what it draws from its
+// read, and the skeleton of what lands in its place.
+const loading = (head: string[]) => <Table head={head}><TableState columns={head.length} state="loading" /></Table>;
+const SECS = {
+  people: ["People and rights", "Who is accountable, and who else may say release, go and ship. The flows ask these people by their rights.",
+    "people.yml", People, loading(["Person", ...THREE, "Signs in as", "Asked in", ""])],
+  classes: ["Impact classes", "How much a piece of work can affect, and whose word each class needs to start, to merge and to ship. Unsure counts one class higher.",
+    "classes.yml", Classes, loading(CLASS_HEAD)],
+  paths: ["The owner's paths and keys", "Paths a change touches only with the owner's go, and credential names a change adds only when its consent names them.",
+    "sensitive.yml", Paths, <FactsSkeleton n={2} label={false} />],
+  prices: ["Prices and budgets", "", "prices.yml", Prices, loading(MODEL_HEAD)],
+  zones: ["Zones", "The places your agents run, and what each may hold: its credentials, where it may write, and whether it may push.",
+    "zones.yml", Zones, loading(ZONE_HEAD)],
+  words: ["Words", "Your team's own words for a command. Each counts exactly as its command, from the same people.", "lifecycle.yml", Words,
+    <FactsSkeleton n={3} label={false} />],
+  connections: ["Connections", "How Mandately reads your board and your git provider. Tokens are never kept here: each comes from the environment, by name.",
+    "connections.yml", Connections, <FactsSkeleton n={6} />],
+} as const;
 
 export default function Company({ view }: ScreenProps) {
   const rights = useRights();
   const sec = view.split(":")[2] || "people";
-  const on: Sec = sec in DRAWN ? (sec as Sec) : "people";
-  const read = useQuery<CompanyRead, Error>({ queryKey: ["/api/company", {}], queryFn: () => api<CompanyRead>("/api/company"),
-    refetchInterval: (r) => (r.state.data?.reading ? 20_000 : false) });
+  const on = (sec in SECS ? sec : "people") as keyof typeof SECS;
+  const read = useRead<CompanyRead>(on === "people" ? "/api/company" : "/api/company-" + on);
   const [ui, setUi] = React.useState<Opened>(() => HELD);
   const set = React.useCallback((f: (u: Opened) => Opened) => setUi((u) => (HELD = f(u))), []);
-  const d = read.data;
-  const Drawn = DRAWN[on];
+  const [title, lead, file, Drawn, shape] = SECS[on];
   const off = !rights.team || !rights.may(null);
   return (
-    <Page kicker="Settings" title="Company" lead={LEAD}>
-      {!d ? (read.isError ? <ErrorState error={read.error.message} /> : <div aria-busy="true" className="grid gap-stack"><Skeleton lines={8} /></div>) : (
-        <Ctx.Provider value={{ d, ui, set, off }}>
-          {read.isError ? <Status tone="bad">{read.error.message}</Status> : null}
-          <div className="co-main grid min-w-0 content-start gap-section">
-            <ReadOnlySays />
-            <Layers d={d} />
-            <Drawn key={on === "people" ? d.files["people.yml"]?.hash /* a new file: the table's change starts over */ : on} />
-            <Row className="end justify-end">
-              {d.read ? (d.as_of ? <AsOf iso={d.as_of} /> : null) : <span data-co-local=""><NotRead /></span>}
-            </Row>
-          </div>
-        </Ctx.Provider>
-      )}
+    <Page kicker="Settings" title="Company" lead={LEAD} actions={read.data?.as_of ? <AsOf iso={read.data.as_of} /> : undefined}>
+      <div className="co-main grid min-w-0 content-start gap-section">
+        <ReadOnlySays />
+        <Layers />
+        <Section key={on} id={on} title={title} lead={lead} file={file}>
+          <Part name={on} read={read} shape={shape}>
+            {(d) => (
+              <Ctx.Provider value={{ d, ui, set, off }}>
+                <Drawn key={on === "people" ? d.files[file]?.hash /* a new file: the table's change starts over */ : on} />
+                {d.read ? null : <Row className="end justify-end"><span data-co-local=""><NotRead /></span></Row>}
+              </Ctx.Provider>
+            )}
+          </Part>
+        </Section>
+      </div>
     </Page>
   );
 }

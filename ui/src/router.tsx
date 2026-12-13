@@ -4,11 +4,11 @@
 // (Record's first tab) goes there; a drawer's address is a child of the view it opens over (kit/drawer.tsx).
 import * as React from "react";
 import { createRootRoute, createRoute, createRouter, Outlet, redirect, useLocation, type AnyRoute } from "@tanstack/react-router";
-import { States } from "@/kit-pages/States";
 import { Skeleton } from "@/kit/parts";
 import { tokenHash, viewAt } from "@/lib/paths";
 import { sessionStore } from "@/lib/session";
-import { drawers as loaders, homeView, PATHS, VIEWS, type ScreenProps, type ViewDecl } from "@/shell/screens";
+import { opening } from "@/lib/speed";
+import { declOf, drawers as loaders, homeView, PATHS, VIEWS, type ScreenProps, type ViewDecl } from "@/shell/screens";
 import { Shell } from "@/shell/Shell";
 
 const routePath = (path: string) => path.replace(/<(file|path)>/g, "$").replace(/<([a-z]+)>/g, "$$$1");
@@ -19,7 +19,10 @@ const DRAWN: Record<string, React.LazyExoticComponent<React.ComponentType<Screen
 
 function ScreenHost({ screen, decl }: { screen: string; decl: ViewDecl }) {
   const { pathname } = useLocation();
-  const view = viewAt(pathname, PATHS) || "";
+  // while the next screen loads, this one is drawn at the next address: it keeps its own view, so it reads nothing for
+  // another screen's (Record read its Ledger for a file's page, STK-5473)
+  const at = viewAt(pathname, PATHS) || "", [view, setView] = React.useState(at);
+  if (at !== view && declOf(at)?.[1].screen === screen) setView(at);
   const Drawn = DRAWN[screen];
   return (
     <React.Suspense fallback={<div aria-busy="true"><Skeleton lines={6} /></div>}>
@@ -28,8 +31,12 @@ function ScreenHost({ screen, decl }: { screen: string; decl: ViewDecl }) {
   );
 }
 
+// the kit's own page, loaded only at its address: it was 42 KB gzipped of every signed-in page's first load (STK-5468)
+const States = React.lazy(() => import("@/kit-pages/States").then((m) => ({ default: m.States })));
+
 const root = createRootRoute({ component: Outlet });
-const kitStates = createRoute({ getParentRoute: () => root, path: "/kit/states", component: States });
+const kitStates = createRoute({ getParentRoute: () => root, path: "/kit/states",
+  component: () => <React.Suspense fallback={<Skeleton lines={6} />}><States /></React.Suspense> });
 // the states page's own addressed drawer (kit/drawer.tsx), so a test drives one on a page of its own
 const kitDrawer = createRoute({ getParentRoute: () => kitStates, path: "$item", component: () => null });
 const shell = createRoute({ getParentRoute: () => root, id: "shell", component: Shell });
@@ -64,6 +71,12 @@ for (const [v, d] of Object.entries(VIEWS)) {
 const screens = own.map(([v]) => (drawers[v] ? drawn[v].addChildren(drawers[v]) : drawn[v]));
 
 export const router = createRouter({ routeTree: root.addChildren([kitStates.addChildren([kitDrawer]), shell.addChildren([home, ...screens])]) });
+
+// each screen's time to content counts from its opening, the page's start for the first (lib/speed.ts); a drawer is
+// its screen's view
+const screenAt = (pathname: string) => { const d = declOf(viewAt(pathname, PATHS)); return d ? d[1].drawer || d[0] : null; };
+opening(screenAt(location.pathname), 0);
+router.subscribe("onBeforeNavigate", ({ toLocation }) => opening(screenAt(toLocation.pathname)));
 
 // mand admin's own token stays in the address on every move, as today's page kept it (admin.js `hash`)
 router.subscribe("onResolved", () => {

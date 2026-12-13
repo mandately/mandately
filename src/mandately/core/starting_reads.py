@@ -11,7 +11,7 @@ import statistics
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from mandately.core import control, dispatch, engine, intake, metrics, plans, selection, shift, waits
+from mandately.core import checks, control, dispatch, engine, intake, metrics, plans, selection, shift, waits
 from mandately.core import wait_kinds
 from mandately.core.ledger import Ledger, Row
 from mandately.core.lines import and_list
@@ -247,7 +247,7 @@ def place(req: Row, policy: PolicySet, ledger: Ledger, register: list[Role], sel
     if who_held:
         return put("waits", "person", f"On hold by {who_held} until someone says release on it.",
                    rule("core/engine.py", "command.hold"), who={"name": who_held, "kind": "person"})
-    today = now.date().isoformat()
+    today = checks.instant(now)     # a wait on a time holds until it, as dispatch reads it (STK-5555)
     got = waits.read(policy.waits_holds, req, policy, ledger, today)
     if got is not None:
         name, why = got

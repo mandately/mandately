@@ -559,6 +559,8 @@
     ["repeats", "class"],
     ["repeats", "consent"],
     ["repeats", "days"],
+    ["repeats", "engine"],
+    ["repeats", "keyed"],
     ["repeats", "min_open_min"],
     ["repeats", "normal"],
     ["repeats", "normal", "percentile"],

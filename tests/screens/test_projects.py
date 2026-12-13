@@ -50,7 +50,9 @@ def test_projects_reads_each_board_scenario_with_the_rule_and_file_on_every_row(
         assert data["projects"] == []
         return
     (app,) = data["projects"]
-    (m,) = app["matrices"]
+    assert "matrices" not in app                    # a project's Progress, a read of its own (STK-5472)
+    h = sign_in(projects_board, projects_board.token)[0]
+    (m,) = call(projects_board, "GET", f"/api/project-progress?name={app['name']}", headers=h)[2]["matrices"]
     assert (m["request"], m["full"], m["gaps"]) == ("WX-701", False, ["1 blank cell: `screen Inbox`: docs"])
     assert len(app["burnup"]["weeks"]) == 5 and app["burnup"]["rule"]["file"] == "core/outcomes.py"
     if projects_board.name == "A stage with no exit":
@@ -312,7 +314,7 @@ def test_a_word_on_a_changed_list_keeps_its_question_when_a_read_lands_under_it(
         page.locator("[data-main] [data-as-of]").first.wait_for()     # the read drew the screen (the push's stream
                                                                       # stays open, so the network is never idle)
         assert asks.locator(".s-row-t").inner_text().startswith(f"The outcome list of {APP} changed.")
-        say_under_a_read(page, asks.locator("[data-word=release]"), "/api/projects", stack)
+        say_under_a_read(page, asks.locator("[data-word=release]"), "/api/project", stack)    # the project's own read
         assert page.errors == []
     finally:
         page.close()

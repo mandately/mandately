@@ -370,6 +370,42 @@ def test_a_merged_change_came_back_when_reverted_or_its_issue_reopened_after_the
     assert (base["merged"], base["escaped"], base["by_class"]["C"]) == (2, 1, {"merged": 1, "escaped": 0})
 
 
+def test_the_escapes_read_shows_per_repeat_class_its_comebacks_after_its_fix_and_the_engine_lines_it_added(pol,
+                                                                                                    two_weeks):
+    """STK-5622: of 27 repeat requests done from 3 to 12 December 2026, 5 came back after their fix, and 29 of 39 fixes
+    added engine code; nothing showed either. WX-50 stands for an escape class: WX-3, under it, merged its fix at hour
+    4, adding 40 lines to the engine and 90 to its tests, and the class came back twice after it (hours 10 and 30),
+    once before it. WX-51's class has no fix yet."""
+    from mandately.core import minter, repeats
+    led, cls = two_weeks, "src/mandately/core/asks.py: relayed"
+    for key in ("WX-50", "WX-51"):
+        apply(pol, led, "issue.created", at(-20), key, status="backlog", title="A finding keeps coming back")
+    wx3 = led.get("board:WX-3")
+    wx3.data["parent"] = "WX-50"
+    led.put(wx3)
+    land = led.get("git:wexby/api#3")
+    land.data[minter.SEEN] = {"sha": "m3", "paths": ["src/mandately/core/asks.py", "tests/test_asks.py"], "listed": 2,
+                              "added": {"src/mandately/core/asks.py": 40, "tests/test_asks.py": 90}}
+    led.put(land)
+    rows = [repeats._keep(repeats.ESCAPE, f"board:WX-{60 + i}", cls, f"Escape class: one-off -> {cls}",
+                          Event("board", "issue.comment", at(h), f"WX-{60 + i}", AGENT, {}, id=f"c{i}"), led)
+            for i, h in enumerate((-10, 10, 30))]
+    for key, c, told in (("WX-50", cls, rows), ("WX-51", "late:in_review/24h", [])):
+        led.put(Row(id=f"repeat:{c}/1", kind=repeats.KIND, state=repeats.OPEN, opened=at(-20), updated=at(-20),
+                    data={"class": c, "kind": "escape", "round": 1, "issue": key, "rows": told}))
+    e = metrics.escapes(pol, led, MON, at(168))
+    assert e["by_repeat"] == {cls: {"issue": "WX-50", "fixes": 1, "back": 2, "engine_lines": 40},
+                              "late:in_review/24h": {"issue": "WX-51", "fixes": 0, "back": None, "engine_lines": 0}}
+    assert "  Repeat WX-50, src/mandately/core/asks.py: relayed: 1 fix merged, came back 2 times after its first fix, " \
+           "40 engine lines." in dashboards._escape_notes(e)
+    wx5 = led.get("board:WX-5")                 # a fix the merge check read before it kept the lines it adds
+    wx5.data["parent"] = "WX-50"
+    led.put(wx5)
+    assert metrics.escapes(pol, led, MON, at(168))["by_repeat"][cls] == {"issue": "WX-50", "fixes": 2, "back": 2,
+                                                                         "engine_lines": None}
+    assert metrics.escapes(pol, led, MON, at(5))["by_repeat"][cls]["back"] == 0     # what came back by then
+
+
 def test_learning_counts_new_rule_versions_merged_proposals_and_changes_after_a_run(pol, two_weeks):
     week = metrics.learning(pol, two_weeks, MON, at(168))
     assert [v["version"] for v in week["versions"]] == ["1b23c45d"]     # the first version on the ledger is no change

@@ -21,9 +21,9 @@ import pytest
 import yaml
 
 from mandately.cli import admin
-from mandately.core import checks, metrics, plans, policy, projects, watch, words, zoom
+from mandately.core import checks, metrics, outcomes, plans, policy, projects, watch, words, zoom
 from mandately.core.events import Event
-from mandately.core.ledger import SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.playbooks import Block, block_text
 from mandately.core.playbooks import block as read_block
 from stack_page import open_view, word_said
@@ -92,8 +92,8 @@ def issue(b: Board, key: str, h: float, project: str, who=PERSON, **md) -> None:
           metadata={"ledger_kind": "build" if "parent" in extra else "request", **md}, **extra)
 
 
-def fill(led, pol) -> Board:
-    b = Board()
+def fill(led, pol, b: Board | None = None) -> Board:
+    b = b or Board()
     issue(b, "APP-1", 0, APP, kind="feature", outcomes_block=block(LIST))
     issue(b, "APP-2", 0.5, APP, PLANNER, parent="APP-1", playbook="change")
     issue(b, "APP-3", 0.5, APP, PLANNER, parent="APP-1", playbook="change", waiting_on="Acme's API keys")
@@ -411,6 +411,110 @@ def test_a_change_to_a_project_no_request_carries_is_written_and_shown_as_the_pe
                                "reason": "Ann changed the outcome list on the page: 1. One; 2. Two."}]
 
 
+# --- the issues' numbers follow a changed list (STK-5528) ---------------------------------------------------------------
+class Numbering(Board):
+    """A board that takes an issue's metadata, as Multica does (`set_metadata`), and refuses it while it is `down`."""
+    capabilities = Board.capabilities | frozenset({"issues"})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.metadata: list[tuple[str, dict]] = []
+        self.down: str | None = None
+
+    def set_metadata(self, ref, metadata):
+        if self.down:
+            raise RuntimeError(self.down)
+        self.metadata.append((ref, dict(metadata)))
+
+
+def numbered(pol):
+    """The filled ledger with three more requests of App that name their item by `serves`: APP-4 item 3 and APP-5
+    item 2, open, and APP-6 item 1, done; on a board that takes their metadata."""
+    led, b = SQLiteLedger(), Numbering()
+    fill(led, pol, b)
+    b.blocks[APP] = block(MORE)
+    for key, n in (("APP-4", "3"), ("APP-5", "2"), ("APP-6", "1")):
+        issue(b, key, 31, APP, serves=n)
+    b.add("issue.status", "APP-6", 31.2, PERSON, **{"from": "todo", "to": "done"})
+    watch.run_once(pol, led, b, now=at(31.4))
+    return led, b
+
+
+def _serves(led, *keys) -> dict:
+    return {k: (led.get(f"board:{k}").data.get("metadata") or {}).get("serves") for k in keys}
+
+
+def _renumbered(b: Numbering) -> list:
+    return [(ref, m["serves"]) for ref, m in b.metadata if "serves" in m]
+
+
+def test_a_removed_item_drops_its_issues_serves_and_the_items_after_it_move_up_open_or_closed(pol):
+    led, b = numbered(pol)
+    assert _serves(led, "APP-4", "APP-5", "APP-6") == {"APP-4": "3", "APP-5": "2", "APP-6": "1"}
+    projects.say(led, ANN, "Ann", *projects.check(pol, led, ANN, APP, MORE[1:], None), at=at(31.5))
+    assert watch.run_once(pol, led, b, now=at(32)).unfiled == []
+    assert _serves(led, "APP-4", "APP-5", "APP-6") == {"APP-4": "2", "APP-5": "1", "APP-6": ""}
+    assert _renumbered(b) == [("APP-4", "2"), ("APP-5", "1"), ("APP-6", "")] and led.marks(projects.SERVES) == {}
+    said = [(ref, text) for ref, text in b.posted if "outcome list of App" in text]
+    assert said == [
+        ("APP-4", 'Ann changed the outcome list of App on the page. "Store listing ready" is item 2 now, so this '
+                  "issue's `serves` is 2."),
+        ("APP-5", 'Ann changed the outcome list of App on the page. "Builds render" is item 1 now, so this issue\'s '
+                  "`serves` is 1."),
+        ("APP-6", 'Ann removed "Sign in works" from the outcome list of App on the page. This issue serves no item '
+                  "now: set its `serves` to the number of the item it serves.")]
+    watch.run_once(pol, led, b, now=at(33))                         # once: the next pass writes nothing again
+    assert len(_renumbered(b)) == 3
+
+
+def test_a_reorder_renumbers_each_issue_on_the_board_once_it_takes_it_and_a_plan_line_keeps_its_item(pol):
+    led, b = numbered(pol)
+    req = led.get("board:APP-1")
+    req.data["outcomes"].pop("served", None)        # a plan line with no words kept: read by its number alone
+    led.put(req)
+    turned = [MORE[2], MORE[1], MORE[0]]
+    projects.say(led, ANN, "Ann", *projects.check(pol, led, ANN, APP, turned, None), at=at(31.5))
+    b.down = "the board answered 500"
+    assert sorted(watch.run_once(pol, led, b, now=at(32)).unfiled) == [
+        "APP-4: its `serves` from a change to the outcome list, the board answered 500",
+        "APP-6: its `serves` from a change to the outcome list, the board answered 500"]
+    # the ledger reads the new numbers at once; the board takes them on the next pass that writes
+    assert _serves(led, "APP-4", "APP-5", "APP-6") == {"APP-4": "1", "APP-5": "2", "APP-6": "3"}
+    assert sorted(led.marks(projects.SERVES)) == [f"{projects.SERVES}APP-4", f"{projects.SERVES}APP-6"]
+    b.down = None
+    assert watch.run_once(pol, led, b, now=at(33)).unfiled == []
+    assert _renumbered(b) == [("APP-4", "1"), ("APP-6", "3")] and led.marks(projects.SERVES) == {}
+    oc = led.get("board:APP-1").data["outcomes"]
+    assert oc["agreed"] == turned and oc["served"] == {"APP-2": "Sign in works", "APP-3": "Builds render"}
+    (app, *_) = projects.read(pol, led, at(33))
+    served = {i["text"]: i["served_by"] for i in app["items"]}
+    assert "APP-2" in served["Sign in works"] and "APP-3" in served["Builds render"]
+
+
+def test_a_reworded_item_keeps_its_number_and_its_plan_lines(pol):
+    led, b = numbered(pol)
+    worded = [MORE[0], "Builds render in the app", MORE[2]]
+    projects.say(led, ANN, "Ann", *projects.check(pol, led, ANN, APP, worded, None), at=at(31.5))
+    watch.run_once(pol, led, b, now=at(32))
+    assert _serves(led, "APP-4", "APP-5", "APP-6") == {"APP-4": "3", "APP-5": "2", "APP-6": "1"}
+    assert _renumbered(b) == [] and led.marks(projects.SERVES) == {}
+    assert led.get("board:APP-1").data["outcomes"]["served"]["APP-3"] == "Builds render in the app"
+
+
+def test_a_plan_line_for_the_request_itself_serves_what_its_own_serves_names():
+    """STK-4451's shape: a request planned onto itself, its line saying one item and its own `serves` another, done."""
+    pol = dataclasses.replace(policy.load(policy.DEFAULT_PACK), owner=[ANN])
+    led = SQLiteLedger()
+    led.put(Row("board:APP-7", "request", "done", at(0), at(2), closed=at(2), data={
+        "project": APP, "metadata": {"serves": "2"}, "outcomes": {"agreed": LIST},
+        "plan": [{"key": "APP-7", "title": "APP-7", "role": "Planner", "order": 1, "serves": "1"}]}))
+    checks.note(Event("board", "issue.comment", at(0), "APP-7", PERSON, {"project": APP,
+                                                                         "outcomes_block": block(LIST)}), led)
+    line = outcomes.outcome_items(pol, led, at(-1), at(3), outcomes.Scope(APP, True), at(3))
+    assert [(i["item"], i["state"], i["served_by"]) for i in line["value"]["items"]] == [
+        ("Sign in works", "not served", []), ("Builds render", "true", ["APP-7"])]
+
+
 # --- a move between stages: core.projects (STK-3055) ----------------------------------------------------------------------
 DAN = "dan@wexby.example"
 
@@ -551,6 +655,31 @@ def test_a_block_still_headed_initiative_reads_the_same_and_is_named_until_it_is
 
 
 # --- how long a project may stay at a stage, and each stage's evidence (STK-3108) ----------------------------------------
+def test_at_the_last_stage_an_item_no_done_issue_serves_reads_dropped_by_the_move_and_flags_nothing(pol, board):
+    led, b = board
+    (app, site, _) = projects.read(pol, led, at(31.4))
+    assert (app["flagged"], site["flagged"], [i["state"] for i in site["items"]]) == (1, 1, ["no path"])
+    # a stage before the last with no `exit` is a dead end (playbooks `stuck`), not the end: it drops nothing
+    first, *rest = pol.playbooks.projects
+    dead = dataclasses.replace(pol, playbooks=dataclasses.replace(pol.playbooks, projects=(
+        dataclasses.replace(first, exit=(), who=None), *rest)))
+    assert dead.playbooks.stuck(first.name)
+    assert [i["state"] for i in projects.read(dead, led, at(31.4))[1]["items"]] == ["no path"]
+    for project, word, h in ((SITE, "live", 31.5), (SITE, "retire", 32.5), (APP, "retire", 33.5)):
+        p, w, m = projects.check_move(pol, led, ANN, project, word)
+        projects.say(led, ANN, "Ann", p, None, None, at=at(h), word=w, move=m)
+        watch.run_once(pol, led, b, now=at(h + 0.5))
+    (app, site, _) = projects.read(pol, led, at(34.5))
+    assert (site["stage"], [i["state"] for i in site["items"]], site["flagged"]) == ("retire", ["dropped"], 0)
+    assert [(i["text"], i["state"]) for i in app["items"]] == [(LIST[0], "true"), (LIST[1], "dropped")]
+    assert app["flagged"] == 0
+    line = outcomes.outcome_items(pol, led, at(0), at(34.5), outcomes.Scope(SITE, True), at(34.5))
+    assert line["value"]["items"][0]["by"] == ("Ann said `retire` on the page: Site moves from business as usual to "
+                                               "retire.")
+    assert "by" not in outcomes.outcome_items(pol, led, at(0), at(34.5), outcomes.Scope(APP, True),
+                                              at(34.5))["value"]["items"][0]
+
+
 class Filing(Board):
     """A board that files an issue for an ask of Mandately's own, as a key's rotation does (evidence.rotation)."""
     capabilities = Board.capabilities | frozenset({"issues"})
@@ -711,6 +840,27 @@ def test_the_page_reads_the_projects_signed_in_and_names_what_is_not_built(stack
         laptop.server_close()
 
 
+def test_a_project_and_each_of_its_sections_is_its_own_read_of_the_one_kept(stack, repo):  # noqa: F811
+    """STK-5472: Projects' one stored read served in parts: the list without each project's matrices and changes (one
+    project's matrices were 1,721 KB of the stack's 1,818), a project's page with its fields at the top (so it fills
+    from the list's row), and its Progress and Changes each a read of their own; a name no project has is refused."""
+    h, _ = sign_in(stack, "tok-ann")
+    whole = call(stack, "GET", "/api/projects", headers=h)[2]
+    assert not {"matrices", "changes"} & {k for p in whole["projects"] for k in p}
+    status, _, app = call(stack, "GET", "/api/project?name=" + APP.replace(" ", "+"), headers=h)
+    listed = next(p for p in whole["projects"] if p["name"] == APP)
+    assert status == 200 and "matrices" not in app and app["changes"] is not None and app["as_of"] == whole["as_of"]
+    assert {k: app[k] for k in listed} == listed and app["change"] == whole["change"] and app["stages"] == whole["stages"]
+    progress = call(stack, "GET", "/api/project-progress?name=" + APP.replace(" ", "+"), headers=h)[2]
+    assert set(progress) - {"read", "at_stage", "evidence", "stages", "change", "rules", "currency", "as_of",
+                            "reading"} == {"name", "burnup", "findings", "items", "flagged", "matrices", "listed"}
+    changes = call(stack, "GET", "/api/project-changes?name=" + APP.replace(" ", "+"), headers=h)[2]
+    assert changes["changes"] == app["changes"] and "items" not in changes
+    status, _, none = call(stack, "GET", "/api/project?name=Nowhere", headers=h)
+    assert status == 200 and none["missing"] == ("Mandately reads no project named Nowhere on your board yet. Open "
+                                                 "Projects to choose one.") and "items" not in none
+
+
 def test_the_page_keeps_a_change_as_the_signed_in_person_and_refuses_one_without_the_right(stack, repo):  # noqa: F811
     h, _ = sign_in(stack, "tok-ann")                                      # the owner holds release
     assert call(stack, "GET", "/api/projects", headers=h)[2]["change"] == {"may": True, "why": ""}
@@ -803,7 +953,9 @@ def test_projects_shows_each_project_its_stage_its_items_and_the_checks(stack, b
         assert page.evaluate("location.pathname") == f"/projects/{APP}"
         assert page.locator(".side [data-view='area:projects']").get_attribute("aria-current") == "page"
         assert page.locator(".studio h1").inner_text() == APP
-        assert page.locator("[data-main] [data-fact=requests] a[data-issue=APP-1]").get_attribute("href") == ISSUES + "APP-1"
+        # a request opens beside the project's page (STK-5472), its own page and the board one press on from there
+        assert page.locator("[data-main] [data-fact=requests] a[data-beside-open=APP-1]").get_attribute("href") == \
+            f"/projects/{APP}?open=APP-1"
         assert page.locator("[data-item-actions] a[data-out=projects]").get_attribute("href") == \
             "https://multica.example/wexby/projects"                  # the page's action, in its header
 
@@ -828,7 +980,7 @@ def test_projects_shows_each_project_its_stage_its_items_and_the_checks(stack, b
         second, first = items.nth(0), items.nth(1)
         for row in (second, first):
             row.locator(".orow-chev").click()
-        assert first.locator("[data-side]").inner_text() == "1 issue" and first.locator("a[data-issue=APP-2]").count() == 1
+        assert first.locator("[data-side]").inner_text() == "1 issue" and first.locator("a[data-beside-open=APP-2]").count() == 1
         assert first.locator("[data-phases=change]").inner_text() == (
             "Change playbook: release done, plan done, build done, review done, merge done and follow ups done. "
             "Off at this stage: design.")
@@ -842,8 +994,8 @@ def test_projects_shows_each_project_its_stage_its_items_and_the_checks(stack, b
         assert page.locator("[data-outcomes] [data-not-built], [data-outcomes] .nb").count() == 0
         assert page.locator("[data-outcomes] [data-edit=outcomes]").is_enabled()
 
-        # the checks (Progress), the zoom (Settings), the changes (Changes): each a tab, kept in the address and replaced,
-        # so Back still leaves the project
+        # the checks (Progress), the zoom (Settings), the changes (Changes): each a section, its own address (STK-5472),
+        # so Back walks back through them, then leaves the project
         for tab in ("progress", "settings", "changes"):
             page.locator(f"[data-tab={tab}]").click()
             page.wait_for_selector(f"[data-panel={tab}] [data-shown-project='{APP}']")
@@ -862,6 +1014,9 @@ def test_projects_shows_each_project_its_stage_its_items_and_the_checks(stack, b
                     "The list changed on the board"
 
         # Site: its one item has no path; Ops has no list, and says how to give it one: Back to the list, then each
+        for tab in ("settings", "progress", "overview"):              # back through the sections it opened
+            page.go_back()
+            page.wait_for_selector(f"[data-panel={tab}] [data-shown-project='{APP}']")
         page.go_back()                                                # back to the list
         page.wait_for_selector("[data-main][data-shown='area:projects'] [data-project]")
         page.locator(f"[data-project='{SITE}'] a[data-go-project]").click()

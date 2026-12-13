@@ -61,11 +61,28 @@ review. Ported from the control plane's `approve --why` with no repository and n
 no commit; it closes the build" (its cp/request.py:26, :885-886, and cp/closing.py:12-14 `unfinished`, read for "an
 approve with nothing to land"). Before, nothing closed such work: STK-5010 and STK-5121 stood in review until the
 watch's `machine_held` found them, and STK-4075, STK-3725 and STK-3720 closed only on a person's answer to an ask.
+
+A change for a repeat request (core.repeats: its work, or an ancestor's, carries the `signature` mark `repeat:<class>`,
+`repeat_of`) fixes its class, not the times its request listed. A repeated class becomes a rule row, and engine code
+is only for a new kind, an adapter, a reply binding or a verifier (AGENTS.md, "Keeping the engine general and lean",
+item 2). So a pass of one that adds lines to the files lifecycle.yml `repeats.engine` names (`engine_lines`, read with
+git where the commit is) is refused until its builder's end note says which in one line, `Class fix: <rule row |
+new kind | adapter | reply binding | verifier>`, with what it covers beyond the times listed (`fix_of`, the `note`
+tool's `class_fix`); a line that says `rule row` is refused beside engine code, and a change of tests, docs and rules
+alone needs none (`class_fix`).
+Where the commit is in no repository the server reads, a line that names a fix other than `rule row` stands. STK-5622:
+of the 39 repeat requests not cancelled from 3 to 12 December 2026, 29 were fixed with engine code (2,068 lines), 5
+with rule rows alone, and nothing checked which a fix was. FIXES is the control plane's list of what stays code, beside
+the rule rows a repeated escape becomes (its docs/clean-sweep/review-2026-10-29/design.md:539-547, "What a repeated
+escape becomes"); it triaged each fix by hand and had no check of one, so the check is new.
 """
 from __future__ import annotations
 
 import re
+import subprocess
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path
 
 from mandately.core.events import Actor
 from mandately.core.ledger import Row
@@ -80,6 +97,9 @@ _FIRST = re.compile(r"^[\s*_>]*review\s+(?P<word>passed|asks\s+for\s+changes)\s+
 _NONE = re.compile(r"^[\s*_>]*review\s+passed\s+with\s+nothing\s+to\s+land(?:\s+at\s+`?(?P<sha>[0-9a-f]{40})`?)?"
                    r"[*_]*\.?[\s*_]*$", re.I)
 RULE = "reviewer"           # the rule prefix: reviewer.pass, reviewer.changes
+FIXES = ("rule row", "new kind", "adapter", "reply binding", "verifier")    # a class fix (`class_fix`)
+_FIX = re.compile(r"^[ \t*_-]*class fix\s*:[*_]*[ \t]*(?P<says>[^\n]*)$", re.I | re.M)
+MAINS = ("refs/heads/main", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/heads/master")
 ROUNDS = "classes.review_rounds"    # the rule of a `changes` round past the cap: it asks a holder of `release`
 
 
@@ -126,6 +146,69 @@ def by_release_reviewer(actor: Actor, policy) -> bool:
     The agent of a role people.yml `release_by` names, as `by_reviewer` reads it; without the key, of every role that
     may review, whatever `review_by` names."""
     return actor.type == "agent" and policy.is_release_reviewer(actor.id)
+
+
+def fix_of(text: str) -> tuple[str, str] | None:
+    """The class fix the last line of `text` that opens `Class fix:` names, as (one of FIXES, what it covers beyond
+    the times its request listed); None when no line opens so, or the line names none of FIXES."""
+    lines = list(_FIX.finditer(text or ""))
+    says = lines[-1]["says"].strip(" *_`") if lines else ""
+    kind = next((f for f in FIXES if says.lower().startswith(f)), None)
+    return (kind, says[len(kind):].strip(" \t:-,.;`*_")) if kind is not None else None
+
+
+def repeat_of(row: Row, policy, ledger) -> str | None:
+    """The key of the repeat request (core.repeats) `row`'s work is for: itself or an ancestor whose `signature` mark
+    opens `repeat:` (core.repeats `signature`); None for any other work."""
+    from mandately.core import engine, selection        # each reads the engine, which reads this module
+    mark = selection.marks_of(policy)["signature"]
+    for rid in engine.lineage(row.id, row.data.get("parent"), ledger):
+        r = ledger.get(rid)
+        if r is not None and str((r.data.get("metadata") or {}).get(mark) or "").startswith("repeat:"):
+            return rid.removeprefix("board:").upper()
+    return None
+
+
+def engine_lines(folders, sha: str, engine: list[str]) -> int | None:
+    """The lines commit `sha` adds to the files `engine` names (lifecycle.yml `repeats.engine`) against its base, the
+    newest commit it shares with a main branch (MAINS), read with git in the first of `folders` that holds it; None
+    when none does, or none has a main branch."""
+    for f in folders:
+        def git(*args: str) -> str | None:
+            try:
+                p = subprocess.run(["git", "-C", str(f), *args], capture_output=True, text=True, timeout=60,
+                                   stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            return p.stdout if p.returncode == 0 else None
+        if not Path(f).is_dir() or git("cat-file", "-e", f"{sha}^{{commit}}") is None:
+            continue
+        mains = [m for m in MAINS if git("rev-parse", "--verify", "--quiet", m) is not None]
+        base = git("merge-base", sha, *mains) if mains else None
+        stat = git("diff", "--numstat", "--no-renames", base.strip(), sha) if base else None
+        if stat is None:
+            return None
+        return sum(int(n) for n, _, path in (ln.split("\t", 2) for ln in stat.splitlines() if ln.count("\t") >= 2)
+                   if n.isdigit() and any(fnmatchcase(path, p) for p in engine))
+    return None
+
+
+def class_fix(key: str, request: str, sha: str, lines: int | None, fix: tuple[str, str] | None) -> str:
+    """Why a pass of `key`, work for the repeat request `request`, is refused at `sha`, in words; "" when it stands. A
+    repeated class becomes a rule row; engine code only for a new kind, an adapter, a reply binding or a verifier
+    (AGENTS.md, "Keeping the engine general and lean", item 2), so a change that adds `lines` of engine code (None:
+    unread) names which in its builder's line `Class fix:` (`fix`, `fix_of`), and what it covers beyond the times
+    listed (STK-5622: 29 of 39 such fixes added engine code, and nothing checked which one each was)."""
+    kind, covers = fix or ("", "")
+    why = "" if lines == 0 else "no line of its builder names its class fix" if not kind else \
+        "its line says `rule row`, and a rule row adds no engine code" if kind == "rule row" else \
+        f"its line says `{kind}` and not what it covers beyond the times {request} listed" if not covers else ""
+    how = (f"its engine code is unread here: {sha[:7]} is in no repository this server reads, so fetch it into one"
+           if lines is None else f"it adds {lines} lines of engine code")
+    return why and (f"Refused, nothing posted: {key} is work for the repeat request {request}, {how}, and {why}. Its "
+                    "builder adds one line to its end note: `Class fix: <new kind | adapter | reply binding | "
+                    "verifier>: <what it covers beyond the times listed>` (`note`'s `class_fix`), or makes it a rule "
+                    "row with no engine code. Then call review again.")
 
 
 def rounds_ask(ref: str, v, who: list[str]):

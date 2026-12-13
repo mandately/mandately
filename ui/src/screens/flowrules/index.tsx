@@ -15,6 +15,7 @@ import { RulesTable } from "@/kit/setting-fields";
 import { Stages, type Stage, type StageCard } from "@/kit/stages";
 import { holderText, useWhoOf, waitSays, klassName, OWN, stageTitle } from "@/lib/flows";
 import { useKept } from "@/lib/kept";
+import { useRead } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useSession } from "@/lib/session";
 import { andList, clockOrDay } from "@/lib/words";
@@ -27,8 +28,10 @@ export default function FlowRules({ view }: ScreenProps) {
 // --- what they share -------------------------------------------------------------------------------------------------
 // What Flows > Pull requests and Flows > Incidents share (today's flowrules.js `frSet`, `frHolder`, `frWhoIs`,
 // `frWaits`, `frHeld`, `frEnds`, `frStateMore`, `frOpened`): each value one setting in place, with the stack's answer
-// that came with the screen's read (`settings`), so a redraw asks nothing; who holds a state and who that is; when nobody
-// answers; whether a state ends the work; and the rest of a state's keys under Advanced.
+// its tab reads as it opens (`/api/flows-<screen>-settings?part=<tab>`, `d.part`, the screen's by whether `d` has its
+// events), so a redraw asks nothing; who holds a
+// state and who that is; when nobody answers; whether a state ends the work; and the rest of a state's keys under
+// Advanced.
 const LC = "lifecycle.yml", SHIFT = "shift.yml";
 type Rule = { file: string; key: string };
 type St = {
@@ -36,16 +39,17 @@ type St = {
   escalate_to?: string | null; events?: string[]; now?: number;
   from: Record<"owner" | "timeout_h" | "repeat_h" | "escalate_to" | "terminal", From> & { held_by: From | null; escalated: From | null };
 };
-type Read = Kept & { read: boolean; states: St[]; settings?: Record<string, Where>; rules: Record<string, Rule> };
+type Read = Kept & { read: boolean; states: St[]; rules: Record<string, Rule>; part?: string };   // the tab it is drawn on
 
 /** A state's name as a title: `in_review` reads "In review". */
 
-/** One setting in place: the stack's answer from the screen's read where it came with it, else the setting asks for
- *  its own (a key the read has none for: an event or a service being added). */
+/** One setting in place: the stack's answer from its tab's read (drawn reading until it is in), else the setting
+ *  asks for its own (a key the read has none for: an event or a service being added). */
 function FrSet({ d, file, at, ...opts }: { d: Read; file: string; at: string[] } & Omit<SettingProps, "file" | "at">) {
-  const k = JSON.stringify([file, ...at]);
-  const version = Object.values(d.settings || {}).find((w) => w.file === file)?.hash;    // the file as the read saw it
-  return <Setting file={file} at={at} where={d.settings?.[k]} version={version} keep={`fr ${k}${opts.start !== undefined ? " add" : ""}`} {...opts} />;
+  const k = JSON.stringify([file, ...at]), route = "/api/flows-" + ("events" in d ? "pull-requests" : "incidents") + "-settings";
+  const sets = useRead<Kept & { settings: Record<string, Where> }>(route, { part: d.part || "" }).data?.settings;
+  const version = Object.values(sets || {}).find((w) => w.file === file)?.hash;    // the file as the read saw it
+  return <Setting file={file} at={at} where={sets ? sets[k] : null} version={version} keep={`fr ${k}${opts.start !== undefined ? " add" : ""}`} {...opts} />;
 }
 
 
@@ -191,13 +195,13 @@ function PullsRead({ d }: { d: Change }) {
   const add = (state: string, e: string, on: boolean) => setAdding((a) => ({ ...a, [state]: [...(a[state] || []).filter((x) => x !== e), ...(on ? [e] : [])] }));
   const open = (k: string, pr: Opened) => setOpened((o) => ({ ...o, [k]: pr }));
   const stages: Stage[] = [...main, ...others].map((st) => ({ value: st.name, label: stageTitle(st.name),
-    card: changeCard({ d, st, starts, add, opened, open, adding: (adding[st.name] || []).filter((e) => (d.events.find((x) => x.event === e) || {}).to !== st.name) }),
-    more: <StateMore d={d} kind="change" st={st} /> }));
+    card: changeCard({ d: { ...d, part: st.name }, st, starts, add, opened, open, adding: (adding[st.name] || []).filter((e) => (d.events.find((x) => x.event === e) || {}).to !== st.name) }),
+    more: <StateMore d={{ ...d, part: st.name }} kind="change" st={st} /> }));
   return (
     <Stages label="The states of a change" notRead={d.read ? undefined : { "data-fr-local": "" }}
       paths={[{ label: "The states of a change", steps: main.map(step) }, ...(others.length ? [{ label: "The other states", mini: true, steps: others.map(step) }] : [])]}
-      stages={[...stages, { value: CHECK, label: "Merge check", more: <><Holds d={d} /><ChangeCore d={d} /></> },
-        { value: CHECKS, label: "Checks and reviews", more: <><Stalls d={d} /><Review d={d} /></> }]} />
+      stages={[...stages, { value: CHECK, label: "Merge check", more: <><Holds d={{ ...d, part: CHECK }} /><ChangeCore d={d} /></> },
+        { value: CHECKS, label: "Checks and reviews", more: <><Stalls d={{ ...d, part: CHECKS }} /><Review d={d} /></> }]} />
   );
 }
 
@@ -439,9 +443,9 @@ function IncidentsRead({ d }: { d: Incident }) {
         kind: s.terminal ? "An end" : "State", name: stageTitle(s.name), title: ABOUT[s.name] || null,
         sub: s.terminal ? "the end" : [holder(s.owner).says, s.timeout_h ? `${s.timeout_h} h` : null].filter(Boolean).join(" · "),
         ev: d.read ? `${s.now} now` : null })) }]}
-      stages={[...d.states.map((st) => ({ value: st.name, label: stageTitle(st.name), card: incidentCard(d, st), more: <StateMore d={d} kind="incident" st={st} /> })),
-        { value: MARKS, label: "Fixes and asks", more: <><Fix d={d} /><Asks d={d} /></> },
-        { value: SHIFTS, label: "Shift and services", more: <ShiftCard d={d} /> }]} />
+      stages={[...d.states.map((st) => ({ value: st.name, label: stageTitle(st.name), card: incidentCard({ ...d, part: st.name }, st), more: <StateMore d={{ ...d, part: st.name }} kind="incident" st={st} /> })),
+        { value: MARKS, label: "Fixes and asks", more: <><Fix d={{ ...d, part: MARKS }} /><Asks d={{ ...d, part: MARKS }} /></> },
+        { value: SHIFTS, label: "Shift and services", more: <ShiftCard d={{ ...d, part: SHIFTS }} /> }]} />
   );
 }
 

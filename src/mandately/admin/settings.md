@@ -95,14 +95,19 @@ browser, and the page says so.
 <!-- in docs/workspace-management/the-app.md: files 10 -->
 ## Files
 
-Files, the last item of Setup, lists every rules file by what it decides, each with its title, whose it is (yours,
+Files, the last item of Setup, lists every rules file by what it decides, one section at a time: Who decides
+(`/settings/files`), How work moves (`?tab=how-work-moves`), Who does the work, Connections and costs and Other, each
+at its own address and its own read. Each file shows its title, whose it is (yours,
 changed from the default pack or the same, or the default pack's that applies), its schema or "no schema yet", how many
 versions it has with the last one's day and author, and Read its docs. A file the docs have no page for says so, by
 name: "No docs page for `standards.yml` yet." A file with a schema also names the screens
 that hold its keys, such as Settings > Company > People and rights for `people.yml`, each a link, and counts its keys
-marked Files only: the keys no screen holds, which only its form here changes. Open a file by its name for four tabs:
-Overview (a form for the file), Text, Default pack (the lines where your file differs from the pack's) and Versions
-(each commit that changed it, with what it changed). The form is where you start; Text, Default pack and Versions are
+marked Files only: the keys no screen holds, which only its form here changes. Open a file by its name and its page
+opens at once from its row, then reads its own part: four sections, each at its own address and its own read, Overview
+(`/settings/files/lifecycle.yml`, a form for the file), Text (`?tab=text`), Default pack (`?tab=pack`, the lines where
+your file differs from the pack's) and Versions (`?tab=versions`, each commit that changed it, with what it changed).
+So a big file's text, the default pack's and its versions are read only when you open their section, and a change you
+made in one section waits while you look at another. The form is where you start; Text, Default pack and Versions are
 the advanced view. Use them for what no screen shows.
 
 Every screen links a rules file it names to its docs page: the rule that decides a row, where a value comes from, and a

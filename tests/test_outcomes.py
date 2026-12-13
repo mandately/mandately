@@ -459,3 +459,43 @@ def test_without_an_intent_the_mix_says_not_set(tmp_path):
 def test_the_private_pack_states_the_owners_intent():
     from conftest import private_pack
     assert policy.load(private_pack()).playbooks.intent == {"feature": 60.0}
+
+
+def test_a_request_counts_in_its_project_now_and_by_its_own_serves_when_its_plan_names_no_item(pol):
+    """A request moved to another project counts there, not in the one its list was shaped in (STK-3126 and STK-4351
+    kept their first project and put its list's items on that project's page as unserved); and a released or done
+    request whose plan serves no item is the path of the item its own `serves` names (STK-809, STK-4029), while a
+    request nobody released is not."""
+    b, led = Board(), SQLiteLedger()
+    issue(b, "APP-1", 0, APP, kind="feature", serves="2", outcomes_block=block(LIST))
+    b.add("issue.created", "APP-7", 0, PERSON, title="APP-7: work", status="todo", impact="B", project=APP,
+          creator=ANN, first_line="Ready to release",
+          metadata={"ledger_kind": "request", "kind": "feature", "serves": "1"})
+    b.add("issue.comment", "APP-1", 1, text="release")
+    for h in (0.6, 2):
+        watch.run_once(pol, led, b, start=hours(-60) if h == 0.6 else None, now=hours(h))
+
+    def items() -> dict:
+        return {i["item"]: (i["state"], i["served_by"]) for i in outcomes.outcome_items(
+            pol, led, SINCE, UNTIL, outcomes.Scope(APP, True), hours(3))["value"]["items"]}
+    assert led.get("board:APP-1").data["outcomes"]["agreed"] == LIST
+    assert items() == {"Sign in works": (outcomes.NOT_SERVED, []), "Builds render": ("in work", ["APP-1"])}
+
+    # APP-1 moves to Ops, which has a list of its own: the app's page loses it, and until a person agrees Ops's list
+    # the one it kept is not Ops's either (STK-3054 kept the control plane's list in Mandately)
+    ops = ["Ships reach prod"]
+    b.add("issue.comment", "APP-1", 3, PLANNER, text="moved", project="Ops", outcomes_block=block(ops))
+    watch.run_once(pol, led, b, now=hours(4))
+
+    def ops_items() -> list:
+        return [(i["item"], i["state"]) for i in outcomes.outcome_items(
+            pol, led, SINCE, UNTIL, outcomes.Scope("Ops", True), hours(7))["value"]["items"]]
+    line = outcomes.outcome_items(pol, led, SINCE, UNTIL, outcomes.Scope(APP, True), hours(4))
+    assert line["value"] is None and line["not_measured"] == outcomes.NO_LIST
+    assert ops_items() == []
+    # Ann agrees Ops's list: the request keeps it as Ops's, and its `serves` (2) names no item of a one-item list
+    b.add("issue.comment", "APP-1", 5, text="release")
+    watch.run_once(pol, led, b, now=hours(6))
+    assert {k: led.get("board:APP-1").data["outcomes"][k] for k in ("project", "agreed")} == {
+        "project": "Ops", "agreed": ops}
+    assert ops_items() == [("Ships reach prod", outcomes.NOT_SERVED)]

@@ -53,10 +53,8 @@ def data(ledger: Ledger, key: str, now) -> dict | None:
 
 def api_finding(call) -> dict:
     """GET /api/finding?key=late:board:WX-3: one finding and its history (`data`), as of now."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A finding's page reads your ledger, on your stack's page, where you sign in with Multica. "
-                           "Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
+    pg = call.stack("A finding's page reads your ledger, on your stack's page, where you sign in with Multica. "
+                    "Here, mand admin shows your rules only.")
     key = call.query.get("key", "").strip()
     if not key:
         raise page.Refused("Name the finding, such as late:board:WX-3.")

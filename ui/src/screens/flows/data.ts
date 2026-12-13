@@ -1,7 +1,8 @@
 // Flows · Issues' words and the facts it reads from the rules (today's flows.js and the studio.js parts it uses:
-// GATES, DECISIONS, LIFECYCLES, the phase's gate, whose word, its states, the loops on it, the selection tables).
+// GATES, the phase's gate, whose word, its states, the loops on it, the selection tables; their words the schemas').
 import { holdersIn, rightsIn } from "@/lib/rules";
-import { LOOP_FACT, loopDoes, whoNames } from "@/lib/flows";
+import { loopDoes, loopFact, whoNames } from "@/lib/flows";
+import { ruleWords } from "@/lib/session";
 import { andList, pluralOf } from "@/lib/words";
 
 import { isObj, type Obj } from "@/lib/obj";
@@ -60,10 +61,6 @@ export const GATES = {
 };
 export const gateWord = (c: Obj | undefined, gate: string) => ((c || {})[gate] as string) || "alone";
 
-export const LIFECYCLES: Record<string, [string, string]> = { build: ["Builds", "One piece of a request's work, a sub-issue on your board."],
-  run: ["Agent runs", "One agent working on one issue, from its start to its finish."],
-  step: ["Steps for a person", "Something only a person can do, such as a secret or a grant."],
-  ship: ["Ships", "A release on its way out: its deploys, from the first to the last."] };
 export const LC_KINDS = [["request", "Requests"], ["build", "Builds"], ["run", "Agent runs"], ["step", "Steps"]] as const;
 export const LC_EVENTS: Record<string, [string, string[] | null][]> = {
   run: [["run.queued", null], ["run.started", null], ["run.refused", null], ["run.finished", ["ok", "failed", "cancelled", "timed_out"]]],
@@ -92,30 +89,12 @@ export { holderText } from "@/lib/flows";
 
 // --- selection.yml's tables ------------------------------------------------------------------------------------------
 export const SEL = "selection.yml";
-export const DECISIONS: Record<string, [string, string]> = {
-  admission: ["Holds a slot", "Who holds a slot, who gave one up, and who waits for one."],
-  candidate: ["May be admitted", "Whether released work may be admitted, from its own row on the ledger."],
-  admit: ["Starts now", "Start it now, in the order below, or wait."],
-  class: ["Its class", "The class every table here reads."],
-  auto_pass: ["The pass", "Whether the auto-release proposes one this pass, or settles the one waiting."],
-  auto_rule: ["By which rule", "Why the auto-release may take it."],
-  auto_candidate: ["Who it may propose", "Which work the auto-release may propose, in one lane."],
-  expedite_ask: ["Expedite", "One release ask at once for a request filed as expedite."],
-  train_departs: ["Departs", "When the day's trains form."],
-  train_board: ["Who boards", "Which ship boards the day's train."],
-  train_wait: ["Ask or wait", "Whether a ship asks alone or waits for the train."],
-  filing: ["What a filing names", "Which kind of filing an issue is, so its playbook's template says what it names."],
-  widen: ["Widening on evidence", "Whether a class's start is proposed to go ahead alone, from how often it was compared."],
-  rework: ["Rework line", "Whether a playbook's rework asks a person if its plan changes reach them."],
-  rollup: ["Sensitive roll-up", "Whether work reads as a higher class by its items merged on a sensitive path."],
-  loop: ["Loop breaker", "Whether an agent started too often on one issue is woken there again."],
-  stalled: ["Work a wake did not move", "Whether a person is asked once about work its state's limits woke an agent on."],
-  refused: ["Refused merges", "What happens to a change whose checks passed when your forge still refuses to merge it."],
-  train_file: ["Where a train's issue is filed", "A board project for each place's train issue, or none."],
-  train_reuse: ["A train's issue taken again", "Whether a place's open train issue is taken again when its train forms."],
-  train_ask: ["Which train issue asks", "Whether a place's issue carries the departure's ask."],
-  train_close: ["When a train's issue closes", "Whether a train issue closes when its place moves on."],
-};
+/** A table's title, what it decides and the facts it reads from other rules (selection.yml's schema, its `x-words`). */
+export const tableWords = (n: string) => ruleWords<unknown>(SEL, n) as { title?: string; about?: string; facts?: Record<string, string> };
+/** What a filing must name, by its part (selection.yml's schema, `params.filing.needs`). */
+export const filingAsk = (part: string) => ruleWords(SEL, "params.filing.needs.[].request.[]")[part];
+/** A kind of work's lifecycle block: its title and what it is (lifecycle.yml's schema). */
+export const lifecycleWords = (b: string) => ruleWords<unknown>("lifecycle.yml", b) as { title?: string; about?: string };
 export const SEL_AT: Record<string, string[]> = { start: ["auto_pass", "auto_rule", "auto_candidate", "expedite_ask", "filing", "widen"],
   plan: ["admission", "candidate", "admit", "class", "rework", "rollup"], build: ["loop", "stalled"], merge: ["refused"],
   ship: ["train_departs", "train_board", "train_wait", "train_file", "train_reuse", "train_ask", "train_close"] };
@@ -132,16 +111,9 @@ export const SEL_PARAMS: Record<string, string[][]> = {
   widen: [["params", "widen", "compared"], ["params", "widen", "unexplained"]],
   loop: [["params", "loop", "runs"], ["params", "loop", "window_min"]],
 };
-export const SEL_FACTS: Record<string, [string, string][]> = {
-  auto_rule: [["delegation_on", "holds when Delegation names every class that starts alone, by its key with a slash between"],
-    ["impact_alone", "holds when the work's class starts alone"]],
-  auto_candidate: [["impact_on_word", "holds when the work's class starts on a person's word"]],
-};
 export const SEL_SHUT = "Read-only. Edit rules opens it for a change.";
 
 // --- the request template ------------------------------------------------------------------------------------------
-export const FILING_ASKS: Record<string, string> = { project: "Which project is it in?", playbook: "Which playbook runs it?", class: "Which impact class is it?",
-  outcome: "Which outcome item does it serve?", consent: "What may it change, with which keys?", check: "Which box check proves it?" };
 export const FILING_KINDS = [["request", "Questions the Planner asks"], ["item", "An item released with its request names"],
   ["item_alone", "An item released alone names"]] as const;
 
@@ -153,18 +125,18 @@ const LOOP_ON: Record<string, string[] | null> = { "review.changes": ["review", 
   "train.repin": ["pin", "verify"], "train.ship": ["ship"], "train.after_shipped": ["ship"], "train.after_failed": ["ship"],
   "train.after_stopped": ["ship"], "train.deploy_failed": ["ship", "live_check"], "train.smoke_failed": ["live_check"] };
 /** A reaction row (`when / then / why`, or `rows` whose last is the act's) as the keys these loops read. */
-export function rowKeys(r: Obj): Obj & { states?: string[]; work?: string[]; on?: string } {
+function rowKeys(r: Obj): Obj & { states?: string[]; work?: string[]; on?: string } {
   const row = (Array.isArray(r.rows) ? (r.rows as Obj[])[(r.rows as Obj[]).length - 1] || {} : r) as Obj;
   const out: Obj & { states?: string[]; work?: string[]; on?: string } = { ...r };
   for (const t of Array.isArray(row.when) ? (row.when as string[]) : []) {
     const m = /^(state|work) (is|in) (.*)$/.exec(String(t));
     if (m) out[m[1] === "state" ? "states" : "work"] = m[3].replace(/[[\]]/g, "").split(",").map((x) => x.trim());
-    else if (LOOP_FACT[String(t).replace("_", ".")]) out.on = String(t).replace("_", ".");
+    else if (loopFact(String(t).replace("_", "."))) out.on = String(t).replace("_", ".");
   }
   for (const a of ([] as unknown[]).concat(row.then || [])) { const [k, ...v] = String(a).split(" "); if (k !== "nobody") out[k] = v.join(" "); }
   return out;
 }
-export type LoopLine = { name: string; says: string; file: string; key: string };
+type LoopLine = { name: string; says: string; file: string; key: string };
 export function loopsOf(lc: Lifecycle, pb: Obj | null, b: string, ph: Phase): [LoopLine[], LoopLine[]] {
   const reactions = (isObj(lc.doc?.reactions) ? lc.doc!.reactions : isObj(lc.pack?.reactions) ? lc.pack!.reactions : {}) as Record<string, unknown>;
   const run = (isObj(lc.doc?.run) ? lc.doc!.run : isObj(lc.pack?.run) ? lc.pack!.run : {}) as Obj;
@@ -173,7 +145,7 @@ export function loopsOf(lc: Lifecycle, pb: Obj | null, b: string, ph: Phase): [L
     if (!isObj(raw)) continue;
     const r = rowKeys(raw);
     const named = [...(r.states || []), ...(r.work || [])], at = LOOP_ON[r.on || ""];
-    const fact = r.on === "state.entered" && (r.states || []).length ? `it enters ${andList(r.states!)}` : LOOP_FACT[r.on || ""] || r.on || "";
+    const fact = r.on === "state.entered" && (r.states || []).length ? `it enters ${andList(r.states!)}` : loopFact(r.on || "") || r.on || "";
     const loop = { name, says: `${fact}${r.after_min ? `, after ${r.after_min} min` : ""}: ${loopDoes(r)}`, file: "lifecycle.yml", key: `reactions.${name}` };
     if (named.length) { if (named.some((st) => mine.includes(st))) here.push(loop); }
     else if (at === null || at === undefined) every.push(loop);

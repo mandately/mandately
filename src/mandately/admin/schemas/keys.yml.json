@@ -3,6 +3,10 @@
   "type": "object",
   "title": "Keys",
   "description": "Optional: the keys your team holds, by name only, each with the day it is due to be rotated and who holds it. You are asked once when that day comes. Never a key's value.",
+  "x-files-only": {
+    "keys.[].made": "how the stack makes one of its own keys: the default pack's rows only, never a team's (evidence.rotation `over`)",
+    "keys.[].name": "a key's name, its key in `keys`: Add a key names a new one, and a new name is a new key"
+  },
   "properties": {
     "keys": {
       "type": "array",

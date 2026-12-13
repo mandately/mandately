@@ -16,7 +16,7 @@ import pytest
 
 from conftest import FakeForge
 from mandately.adapters.http import HttpError
-from mandately.cli import inbox as inbox_cli
+from stack_page import ask_items
 from mandately.core import asks, closing, cracks, inboxes, policy, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
@@ -130,7 +130,7 @@ def test_a_release_decision_and_host_work_that_blocks_nothing_stay_off_the_board
     assert board.filed == [] and asked(board) == []         # the release decision: on the stack's Inbox alone
     (row,) = led.rows(kind="ask")
     assert (row.state, row.data["quiet"], row.data["child"]) == ("open", True, None)
-    now, _ = inbox_cli.ask_items(pol, led, ANN, mins(3), set(), None)
+    now, _ = ask_items(pol, led, ANN, mins(3), set(), None)
     assert [i["id"] for i in now] == [row.id]
     assert list(led.transitions(row.id))[0].reason == (
         f"Waits for a `release` from {ANN}, {BO} on the stack's Inbox, not posted on the board (lifecycle.yml "

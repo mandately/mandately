@@ -53,7 +53,8 @@ the repository under `deploy_workflows` in the git connection. Read [Connections
    [The ship path](#the-ship-path). A plane that waits stops the train and asks its holders once.
    Their `go` starts the deploy on the next pass, and a `hold` ends the train there. A plane whose row says
    `word: go` waits for its own `go`: the `ship` that started the train does not pass it. A red preflight fails the
-   train, and the people who hold `ship` are asked. With a `candidate` row, the commit is checked on a test box
+   train, and the people who hold `ship` are asked. When a person answered that ask and the new train fails the same
+   way, the new ask opens with "Asked again:", their answer and its time. With a `candidate` row, the commit is checked on a test box
    first: the word stands, and the deploy starts on the box's pass. With `in_flight: wait`, the deploy waits while
    another run of the same workflow is in flight. With `preflight.runs`, your own machine runs each command first,
    as your schedule's `mand preflight` job, and the deploy starts once it passed. Read

@@ -7,7 +7,7 @@ import type { ComponentType } from "react";
 /** A menu item's place: its area, its words and its order there (on a phone `phoneAt` where it has one). `icon`, the
  *  drawing a top link carries (shell/Menu.tsx `ICONS`). */
 export type Menu = { area: string; label: string; at: number; phoneAt?: number; icon?: MenuIcon };
-export type MenuIcon = "grid" | "tray" | "folder" | "person";
+type MenuIcon = "grid" | "tray" | "folder" | "person";
 export type ViewDecl = {
   path: string;
   menu?: Menu;
@@ -28,13 +28,13 @@ export type ViewDecl = {
   /** the first-run note's Open goes here (shell.js `setupHome`) */
   setupHome?: boolean;
 };
-export type ScreenDecl = { name: string; views: Record<string, ViewDecl> };
+type ScreenDecl = { name: string; views: Record<string, ViewDecl> };
 export type ScreenProps = { view: string; decl: ViewDecl; screen: string };
 
 const found = import.meta.glob<ScreenDecl>("../screens/*/screen.json", { eager: true, import: "default" });
 export const drawers = import.meta.glob<{ default: ComponentType<ScreenProps> }>("../screens/*/index.tsx");
 
-export const SCREENS: ScreenDecl[] = Object.values(found).sort((a, b) => a.name.localeCompare(b.name));
+const SCREENS: ScreenDecl[] = Object.values(found).sort((a, b) => a.name.localeCompare(b.name));
 export const VIEWS: Record<string, ViewDecl & { screen: string }> = Object.fromEntries(
   SCREENS.flatMap((s) => Object.entries(s.views).map(([v, d]) => [v, { ...d, screen: s.name }])));
 export const PATHS: Record<string, string> = Object.fromEntries(Object.entries(VIEWS).map(([v, d]) => [v, d.path]));
@@ -51,7 +51,7 @@ export const UNDER_SETTINGS = ["Settings", "Setup", "Company"];
 const SETTINGS_AREAS = new Set(AREAS.slice(AREAS.findIndex(([a]) => a === SETTINGS)).map(([a]) => a));
 
 export type Which = "work" | "settings";
-export type Item = { view: string; label: string };
+type Item = { view: string; label: string };
 /** The menu as the screens place themselves, the work menu or the settings menu: [heading, items, area] for each of its
  *  areas. On a phone an area is ordered by each item's `phoneAt` where it has one (Inbox before Overview). */
 export function menu(phone = false, which?: Which): [string, Item[], string][] {

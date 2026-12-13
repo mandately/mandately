@@ -79,9 +79,14 @@ def record_srv(request, tmp_path, monkeypatch, multica, made_weeks):  # noqa: F8
 
 
 def _record(srv, query: str = "", token: str | None = None) -> dict:
-    status, _, data = current(srv, f"/api/record{query}", headers=sign_in(srv, token or srv.token)[0])
-    assert status == 200, data
-    return data
+    """Record's six tabs read as one (cli/record.py `TABS`, STK-5473), `query` the ledger's (a find, a page), each tab's
+    settings beside the others'."""
+    h, out = sign_in(srv, token or srv.token)[0], {"settings": {}}
+    for tab, route in record.TABS.items():
+        status, _, data = current(srv, route + (query if tab == "ledger" else ""), headers=h)
+        assert status == 200, data
+        out.update({**data, "settings": {**out["settings"], **data.get("settings", {})}})
+    return out
 
 
 def _record_rules(d: dict) -> list[dict]:
@@ -96,25 +101,25 @@ def _record_rules(d: dict) -> list[dict]:
 def test_record_reads_each_board_scenario_with_the_rule_and_file_on_every_row(record_srv):
     from test_reads import RECORD_SIGNER
     d = _record(record_srv)
-    assert d["read"] and datetime.datetime.fromisoformat(d["as_of"])
+    assert datetime.datetime.fromisoformat(d["as_of"])
     assert all(r["file"] and r["key"] for r in _record_rules(d)), _record_rules(d)
     assert (d["signer"], d["owner"]) == {"Owner": (RECORD_SIGNER, True), "No signing key": (None, True),
                                          "Not the owner": (RECORD_SIGNER, False)}[record_srv.name]
     assert d["rules"]["export"] == {"file": "people.yml", "key": "owner"}
     # named as Multica named her at her sign-in; where nobody signed in as Ann, by her people.yml id (AGENTS.md)
     assert [e["by"] for e in d["exports"]] == [OWNER if record_srv.name == "Not the owner" else "Ann Smith"]
-    assert len(d["page"]["rows"]) == record.PAGE and d["page"]["next"] is not None and len(d["chain"]) == 4
-    assert [r["seq"] for r in d["page"]["rows"]] == sorted((r["seq"] for r in d["page"]["rows"]), reverse=True)
-    assert d["chain"][-1]["seq"] == d["page"]["rows"][0]["seq"]                   # the chain ends at the newest row
-    older = _record(record_srv, f"?before={d['page']['next']}")["page"]
-    assert older["rows"][0]["seq"] < d["page"]["rows"][-1]["seq"]
-    found = _record(record_srv, "?by=key&q=wx-3")["page"]
+    assert len(d["rows"]) == record.PAGE < d["total"] and d["page"] == 1 and len(d["chain"]) == 4
+    assert [r["seq"] for r in d["rows"]] == sorted((r["seq"] for r in d["rows"]), reverse=True)
+    assert d["chain"][-1]["seq"] == d["rows"][0]["seq"]                   # the chain ends at the newest row
+    older = _record(record_srv, "?page=2")
+    assert older["rows"][0]["seq"] < d["rows"][-1]["seq"] and older["total"] == d["total"] and older["page"] == 2
+    found = _record(record_srv, "?by=key&q=wx-3")
     assert found["rows"] and {r["row"] for r in found["rows"]} == {"board:WX-3"}
     sign_in(record_srv, "tok-bo")                       # the page knows Bo by the name Multica gave at his sign-in
-    assert {r["by"] for r in _record(record_srv, "?by=person&q=Bo%20Lind")["page"]["rows"]} == {"Bo Lind"}
+    assert {r["by"] for r in _record(record_srv, "?by=person&q=Bo%20Lind")["rows"]} == {"Bo Lind"}
     h = sign_in(record_srv, record_srv.token)[0]
     assert call(record_srv, "GET", "/api/record?by=title&q=x", headers=h)[0] == 400
-    assert call(record_srv, "GET", "/api/record?before=abc", headers=h)[0] == 400
+    assert call(record_srv, "GET", "/api/record?page=abc", headers=h)[2]["page"] == 1     # a page that is no number: the first
 
 
 @pytest.mark.parametrize("record_srv", ["Not the owner"], indirect=True)
@@ -144,7 +149,7 @@ def test_record_refuses_the_export_to_one_without_the_right_and_says_who_has_it(
 def test_record_shows_each_key_by_name_only_never_its_value(record_srv, browser):
     """keys.yml names STRIPE_SECRET_KEY, held outside the stack, and the stack's own environment holds its value: the
     read and the Keys tab give its name, state, holders and rule, and the value nowhere."""
-    status, _, raw = call(record_srv, "GET", "/api/record", headers=sign_in(record_srv, "tok-ann")[0])
+    status, _, raw = call(record_srv, "GET", "/api/record-keys", headers=sign_in(record_srv, "tok-ann")[0])
     assert status == 200 and RECORD_SECRET not in json.dumps(raw)
     (key,) = [k for k in _record(record_srv)["keys"]["keys"] if k["name"] == "STRIPE_SECRET_KEY"]
     assert (key["state"], key["held_by"], key["rule"]) == ("held", ["outside:product"],
@@ -188,14 +193,14 @@ def test_record_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(reco
                 view = "area:record" if tab == "ledger" else f"area:record:{tab}"
                 frames.show(view)
                 p, main = frames.page, frames.page.locator("[data-main]")
-                assert p.get_by_role("tablist", name="The ledger and its evidence").locator(
-                    "[aria-selected=true]").get_attribute("data-tab") == tab
-                assert main.locator("[data-as-of]").count() >= 1
+                assert p.get_by_role("navigation", name="The ledger and its evidence").locator(
+                    "[aria-current=page]").get_attribute("data-tab") == tab
+                assert main.locator("[data-as-of]").count() >= (tab != "standards")      # the rules alone: no "as of"
                 if tab != "standards":
                     assert main.locator("[data-rule]").count() >= 1, tab
                 if tab == "ledger":
                     assert main.locator("[data-chain] [data-link]").count() == 4
-                    assert main.locator("tr[data-seq]").count() == record.PAGE
+                    assert main.locator("[data-pager]").inner_text().startswith(f"1 to {record.PAGE} of ")
                 elif tab == "export":
                     why, says = RECORD_SEEN[record_srv.name]
                     assert main.locator(f"[data-rec-why={why}]").inner_text() == says
@@ -231,10 +236,10 @@ ROW_MOST = 170                      # px: five short lines (a key's longest name
 
 def _record_fits(p, width: int, tab: str) -> list[str]:
     wrong = []
-    sel = p.get_by_role("tablist", name="The ledger and its evidence").locator("[aria-selected=true]").bounding_box()
+    sel = p.get_by_role("navigation", name="The ledger and its evidence").locator("[aria-current=page]").bounding_box()
     if sel is None or sel["x"] < 0 or sel["x"] + sel["width"] > width:
         wrong.append(f"the open tab is out of view: {sel}")
-    rows = {"ledger": "tr[data-seq]", "export": "tr[data-export]", "retention": "tr[data-kind-row], tr[data-removal]",
+    rows = {"ledger": "[data-seq]", "export": "tr[data-export]", "retention": "tr[data-kind-row], tr[data-removal]",
             "keys": "li[data-key]"}.get(tab)
     if rows:
         tall = p.locator(f"[data-main] {rows}").evaluate_all(
@@ -262,30 +267,31 @@ def test_record_finds_by_key_rule_and_person_and_pages_older_and_newer(record_sr
     try:
         frames.show("area:record")
         p, main = frames.page, frames.page.locator("[data-main]")
-        newest = main.locator("tr[data-seq]").first.get_attribute("data-seq")
-        main.locator("[data-record-older]").click()
-        _until(lambda: main.locator("tr[data-seq]").first.get_attribute("data-seq") != newest, "older")
-        assert int(main.locator("tr[data-seq]").first.get_attribute("data-seq")) < int(newest)
-        main.locator("[data-record-newer]").click()
-        _until(lambda: main.locator("tr[data-seq]").first.get_attribute("data-seq") == newest, "newer")
+        newest = main.locator("[data-seq]").first.get_attribute("data-seq")
+        main.get_by_role("button", name=f"Next {record.PAGE}").click()            # the kit's paged list, 50 a page
+        _until(lambda: main.locator("[data-seq]").first.get_attribute("data-seq") != newest, "older")
+        assert int(main.locator("[data-seq]").first.get_attribute("data-seq")) < int(newest)
+        assert "page=" in p.evaluate("location.search")                            # the page in the address
+        main.get_by_role("button", name=f"Previous {record.PAGE}").click()
+        _until(lambda: main.locator("[data-seq]").first.get_attribute("data-seq") == newest, "newer")
         box = main.locator("[data-record-q]")
         box.fill("WX-3")
         main.locator("[data-record-find]").click()
         main.locator("[data-record-clear]").wait_for()
-        _until(lambda: {t.strip() for t in main.locator("tr[data-seq] td:nth-child(2) [data-issue]").all_inner_texts()}
+        _until(lambda: {t.strip() for t in main.locator("[data-seq] [data-issue]").all_inner_texts()}
                == {"WX-3"}, "found WX-3")
         main.get_by_role("radio", name="Person").click()
         main.locator("[data-record-q]").fill("Bo Lind")
         main.locator("[data-record-q]").press("Enter")
-        _until(lambda: main.locator("tr[data-seq]").count() > 0 and {t.strip() for t in main.locator(
-            "tr[data-seq] .who-n").all_inner_texts()} == {"Bo Lind"}, "found Bo")
+        _until(lambda: main.locator("[data-seq]").count() > 0 and {t.strip() for t in main.locator(
+            "[data-seq] [data-by]").all_inner_texts()} == {"Bo Lind"}, "found Bo")
         main.get_by_role("radio", name="Rule").click()
         main.locator("[data-record-q]").fill("no.such.rule")
         main.locator("[data-record-find]").click()
         main.locator("[data-found-none]").wait_for()
         assert main.locator("[data-found-none]").inner_text() == "Nothing on the ledger matches no.such.rule."
         main.locator("[data-record-clear]").click()
-        _until(lambda: main.locator("tr[data-seq]").first.get_attribute("data-seq") == newest, "all again")
+        _until(lambda: main.locator("[data-seq]").first.get_attribute("data-seq") == newest, "all again")
         assert frames.check("area:record") == []
     finally:
         frames.page.close()
@@ -353,13 +359,14 @@ def test_record_tabs_in_each_inventory_scenario(scenario, browser, tmp_path):
             assert frames.check(view) == [], view
             assert _record_fits(p, width, tab) == [], (view, width)
             on_laptop(scenario, p)
-            assert p.get_by_role("tablist", name="The ledger and its evidence").locator(
-                "[aria-selected=true]").get_attribute("data-tab") == tab
+            assert p.get_by_role("navigation", name="The ledger and its evidence").locator(
+                "[aria-current=page]").get_attribute("data-tab") == tab
             if tab == "ledger" and scenario.name == "First run":        # day 1: the `watch` word and little else
                 links = main.locator("[data-chain] [data-link]").count()
-                assert 0 < links <= 4 and main.locator("tr[data-seq]").count() < record.PAGE, links
+                assert 0 < links <= 4 and main.locator("[data-seq]").count() < record.PAGE, links
             elif tab == "ledger":
-                assert main.locator("[data-chain] [data-link]").count() == 4 and main.locator("tr[data-seq]").count() == record.PAGE
+                assert main.locator("[data-chain] [data-link]").count() == 4 and \
+                    main.locator("[data-pager]").inner_text().startswith(f"1 to {record.PAGE} of ")
             if tab == "export":                                            # the scenario's stack has a signing key
                 button = main.get_by_role("button", name="Export the signed record")   # after its first run
                 assert button.is_disabled() is (scenario.name in ("First run", "No right"))
@@ -394,10 +401,10 @@ def test_record_names_an_agents_account_as_agents_does_and_finds_it_by_that_name
     finally:
         led.db.close()
     h, _ = sign_in(frame, "tok-bo")
-    rows = current(frame, "/api/record", headers=h)[2]["page"]["rows"]
+    rows = current(frame, "/api/record", headers=h)[2]["rows"]
     assert [(r["by"], r["by_id"], r["by_kind"]) for r in rows] == [
         (BARE_AGENT, BARE_AGENT, "agent"), ("Builder", NAMED_AGENT, "agent"), ("Ann", OWNER, "person")]
-    found = call(frame, "GET", "/api/record?by=person&q=Builder", headers=h)[2]["page"]["rows"]
+    found = call(frame, "GET", "/api/record?by=person&q=Builder", headers=h)[2]["rows"]
     assert [(r["by"], r["key"]) for r in found] == [("Builder", "WX-5")]
 
 

@@ -31,7 +31,7 @@ Its panel holds the keys of its connections.yml entry as settings in place (STK-
 setting pattern (shell.js `setting`, STK-4063) with where its value comes from (UI30), whose change opens as a pull
 request; a card the rules leave out connects through the same pattern (UI28), and the page's check refuses a kind this
 version has no connection for and a deploy workflow's repository `repos` lacks (`lacking`). `FIELDS` names every key
-of connections.yml it draws, `FILES_ONLY` each it draws as no field, with why. The Library's Connections, the editor of
+of connections.yml it draws; each it draws as no field is in the schema's `x-files-only`, with why. The Library's Connections, the editor of
 the same keys before it, has no address since mandately d65db2f9 (STK-4288, after outcome 2's parity read, STK-4077):
 each panel's Advanced > Edit rules opens connections.yml's page in Settings > Files. The read is stored by
 the Keeper (core.reads, UI17): `data` reads the marks and rows once, keeping them as `facts`, and `said_on` reads on
@@ -53,11 +53,13 @@ status, never a secret's value; `/api/integrations/test` and `/api/integrations/
 token, `/api/integrations/protect` makes main require the merge check, and an owner's Use its own token
 (`/api/integrations/own`, STK-3116) is kept on the ledger as them, once the token that waits on the stack tests clean;
 the next mand up on the server moves the stack to it. One setup check runs at a time on a page (`api_ready`).
-`/api/integrations` also carries what the panels change (`edits`), read beside the stored read while connections.yml
-says the same: the stored read is kept by the rules' version, which leaves connections.yml out.
+`/api/connection?key=` is one card's panel, read as its drawer opens (STK-5474): what the watch keeps for it (`facts`)
+and what it changes (`edits`, read beside the stored read while connections.yml says the same: the stored read is kept
+by the rules' version, which leaves connections.yml out); `/api/integrations` carries the list alone.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -141,6 +143,9 @@ CATEGORIES = (
                                "group."))),
 )
 CARDS = {key: (cat, name, named, about) for cat, cards in CATEGORIES for key, name, named, about in cards}
+# the connections of each section, by kind, the picks a kind's field offers: {section: [kind, ...]}
+KINDS = {s: [n[1] for _, _, n, _ in CARDS.values() if n and n[0] == s] for s in dict.fromkeys(
+    n[0] for _, _, n, _ in CARDS.values() if n)}
 # The variables each connection reads where Mandately runs, by name: the page says whether each is set, never its value.
 SECRETS = {
     "multica": ("MULTICA_TOKEN",), "github_app": ("MANDATELY_GITHUB_APP_ID", "MANDATELY_GITHUB_APP_KEY"),
@@ -239,7 +244,7 @@ def facts(ledger, now: datetime) -> dict:
            "spend": {}, "beat": None, "notices": {}}
     if ledger is None:
         return out
-    from mandately.core import incidents, notify, passes, spend
+    from mandately.core import incidents, notify, passes, said, spend
     seen = stack_reads.watch_passed(ledger)
     out["watched"] = seen.isoformat() if seen else None
     for _, cards in CATEGORIES:
@@ -258,18 +263,18 @@ def facts(ledger, now: datetime) -> dict:
         out["unpushed"][m["chat"]] = {"since": m.get("at"), "last": m.get("last"), "why": m.get("error") or ""}
     out["notices"] = integration_reads.notices(ledger)
     for name, raw in ledger.marks(spend.READ).items():
-        try:
-            d = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(d, dict):
+        if d := said._read(raw):
             out["spend"][name.removeprefix(spend.READ)] = {"ok": d.get("ok"), "tried": d.get("tried")}
-    try:
-        beat = json.loads(ledger.marks(notify.BEAT).get(notify.BEAT) or "null")
-    except ValueError:
-        beat = None
-    out["beat"] = beat if isinstance(beat, dict) and beat.get("beat") else None
+    out["beat"] = beat(ledger)
     return out
+
+
+def beat(ledger) -> dict | None:
+    """The scheduler's beat and its last gap (core.notify BEAT), or None before a job of the schedule ran. A beat moves
+    no screen (core.reads BEATS), so `said_on` reads it on top of the stored `facts`."""
+    from mandately.core import notify, said
+    d = said._read(ledger.marks(notify.BEAT).get(notify.BEAT))
+    return d if d and d.get("beat") else None
 
 
 def notice_rules(conns: dict) -> dict:
@@ -422,8 +427,7 @@ def _status(key: str, cfg: dict | None, first: dict | None, conns: dict, *, sour
         st, err = _from_check(first, PROVEN)
         return st, "Claude refused the sign-in" if first.get("reason") == "refused" else "", err   # ready.REASONS
     if key == "hatchet":
-        beat = f["beat"]
-        jobs = links.get("hatchet") or ""
+        beat, jobs = f["beat"], links.get("hatchet") or ""
         if beat and beat.get("gap") and not beat["gap"].get("resumed"):
             return FIX, jobs, {"why": "no job of your schedule started since then", "since": beat["gap"]["since"],
                                "by": "watch"}
@@ -441,16 +445,13 @@ def _status(key: str, cfg: dict | None, first: dict | None, conns: dict, *, sour
     if section == "cloud":
         err = _down(f, "cloud")
         st, from_check = checked or (UNCHECKED, None)       # the same: built by the watch, proven by the check
-        boxes = f["boxes"]
-        return (FIX if err else st), f"{boxes} {'box' if boxes == 1 else 'boxes'} up", err or from_check
+        return (FIX if err else st), f"{f['boxes']} {'box' if f['boxes'] == 1 else 'boxes'} up", err or from_check
     err = _down(f, where, f"{where}.server")
     if section == "spend":
         read = f["spend"].get(key) or f["spend"].get(where) or {}
         if err is None and read.get("tried") and not read.get("ok"):
             err = {"why": "no bill was read yet", "since": read["tried"], "by": "watch"}
-        if err:
-            return FIX, "", err
-        return (CONNECTED, "", None) if read.get("ok") else (UNCHECKED, "", None)
+        return (FIX, "", err) if err else (CONNECTED, "", None) if read.get("ok") else (UNCHECKED, "", None)
     n = (f.get("opened") or {}).get(key, 0)    # this source's own incidents opened this week (`facts`)
     sub = f"{n} {'incident' if n == 1 else 'incidents'} this week"
     if err:
@@ -505,7 +506,7 @@ ADDS = {"steps": "Add a step mark", "metadata": "Add a field", "budgets": "Add a
 LISTED = ("alerts", "spend")            # a section of one source or a list of them: each source its own card
 
 # Every key of connections.yml a card's panel draws as a setting, a row of a list as `[]` and an entry of a map as `*`
-# (cli/admin.py `FIELDS`, guard 5.4), and each it draws as no field, with why (`FILES_ONLY`).
+# (cli/admin.py `FIELDS`, guard 5.4); each it draws as no field is in the schema's `x-files-only`, with why.
 _SOURCE = (ROW,)
 FIELDS = tuple(page.Field(CONNECTIONS, k, VIEW, part="drawer") for k in (     # each in its connection's drawer
     *(("board", k) for k in ("kind", "workspace", "server", "project", "profile", "control", "adopt", "writes")),
@@ -521,20 +522,6 @@ FIELDS = tuple(page.Field(CONNECTIONS, k, VIEW, part="drawer") for k in (     # 
     *(("spend", *_SOURCE, k) for k in ("kind", "url", "writes", "workspace", "subscription", "currency", "count",
                                        "max_requests_month", "query", "leave_out", "repos", "table", "streak")),
     *(("spend", *_SOURCE, k, ANY) for k in ("budgets", "tokens", "databases", "runners", "services", "parts"))))
-_CLOUD_NAMES = "a cloud's own name for it, one or a list of them, the first that has room used"
-FILES_ONLY = {
-    (CONNECTIONS, "git.deploy_workflows.*.[].inputs"): "a deploy workflow's inputs: a table inside the workflow's row",
-    (CONNECTIONS, "alerts.[].probes"): "the addresses an uptime probe checks, each an address or an address and its "
-                                       "answer: a list of two shapes",
-    (CONNECTIONS, "alerts.[].control"): "the address a probe reads to know your network is up, an address or an "
-                                        "address and its answer",
-    (CONNECTIONS, "cloud.reruns.[].times"): "how often a check runs again, a number or `every`",
-    **{(CONNECTIONS, f"cloud.{k}"): _CLOUD_NAMES for k in ("type", "location", "subnet", "security_group", "firewall",
-                                                           "network", "subscription", "resource_group", "size")},
-    (CONNECTIONS, "cloud.image"): "the image a box starts from: a name, a list of names or a selector",
-    (CONNECTIONS, "cloud.region"): "the cloud's region, a name or a number",
-    (CONNECTIONS, "cloud.address"): "how Mandately reaches a box, a name or a number",
-}
 
 
 def own_keys(section: str, kind: str) -> list[str]:
@@ -663,16 +650,12 @@ def edits(admin, folder: Path) -> dict:
         cards_ = panels(doc)
         settings = {page.key_of(CONNECTIONS, k): admin.where(CONNECTIONS, list(k)) for k in drawn(doc)}
         connect = {key: connect_where(admin, p["connect"]) for key, p in cards_.items() if "connect" in p}
-        kinds: dict[str, list[str]] = {}
-        for _, _, named, _ in CARDS.values():
-            if named:
-                kinds.setdefault(named[0], []).append(named[1])
         sensitive = (page.yaml_of(page.text_of(folder, "sensitive.yml")) or {}).get("keys")
         names = (sensitive or {}).get("names") if isinstance(sensitive, dict) else None
         secrets = list(dict.fromkeys([*(str(n) for n in names or ()), *(n for v in SECRETS.values() for n in v)]))
         _EDITS.clear()
         _EDITS.update(text=(id(admin), text, page.text_of(folder, "sensitive.yml")),
-                      out={"cards": cards_, "settings": settings, "connect": connect, "kinds": kinds,
+                      out={"cards": cards_, "settings": settings, "connect": connect, "kinds": KINDS,
                            "secrets": secrets})
     return _EDITS["out"]
 
@@ -685,11 +668,7 @@ def lacking(folder: Path, paths: list[str] | None = None) -> str | None:
     from mandately.adapters.github import _flows, _ship_workflows
     from mandately.adapters.http import NotConnected
     doc = page.yaml_of(page.text_of(folder, CONNECTIONS)) or {}
-    kinds: dict[str, list[str]] = {}
-    for _, _, named, _ in CARDS.values():
-        if named:
-            kinds.setdefault(named[0], []).append(named[1])
-    for section, have in kinds.items():
+    for section, have in KINDS.items():
         value = doc.get(section)
         for i, e in enumerate(value if isinstance(value, list) else [value] if isinstance(value, dict) else []):
             kind = e.get("kind") if isinstance(e, dict) else None
@@ -745,8 +724,7 @@ def test(conns: dict, key: str, build=None) -> dict:
             {"alerts": local.connect_alerts, "cloud": local.connect_cloud, "notify": local.connect_notify,
              "git": lambda c, b: local.connect(c, build=b)}[section]({section: cfg}, build)
     except Exception as e:  # noqa: BLE001 - every adapter says what is missing in its own words
-        why = str(e).strip().rstrip(".") or type(e).__name__
-        return {"key": key, "state": "missing", "text": f"{why}."}
+        return {"key": key, "state": "missing", "text": f"{str(e).strip().rstrip('.') or type(e).__name__}."}
     return {"key": key, "state": "ok", "text": f"Its settings load, and Mandately finds what {card[1]} needs where it "
                                                "runs. The watch reads it on its next pass."}
 
@@ -765,18 +743,15 @@ def own_token(conns: dict, environ, env_file: Path | None = None, transport=None
     token = (own or environ.get("GITHUB_TOKEN") or filed.get("GITHUB_TOKEN") or "").strip()
     out = {"secret": "GITHUB_TOKEN", "found": bool(token), "waiting": bool(own), "login": None, "rows": []}
     if not token:
-        out["text"] = (f"No GITHUB_TOKEN where Mandately runs. Put the token in {SECRET_HOME} on your server and run "
-                       f"{FINISH} there, then test it.")
-        return out
+        return {**out, "text": f"No GITHUB_TOKEN where Mandately runs. Put the token in {SECRET_HOME} on your server "
+                               f"and run {FINISH} there, then test it."}
     if not git.get("repos"):
-        out["text"] = "Your rules name no repositories to test it on. Name them in connections.yml, `git.repos`."
-        return out
+        return {**out, "text": "Your rules name no repositories to test it on. Name them in connections.yml, `git.repos`."}
     try:
         forge = GitHubForge([str(r) for r in git["repos"]], api=str(git.get("api") or API), token=token,
                             transport=transport)
     except NotConnected as e:
-        out["text"] = f"{str(e).rstrip('.')}."
-        return out
+        return {**out, "text": f"{str(e).rstrip('.')}."}
     from mandately.adapters import needs
     rows = {r["key"]: {**r, "state": "ok", "text": ""} for r in needs.rows("github", git, "token")}
 
@@ -809,8 +784,7 @@ def own_token(conns: dict, environ, env_file: Path | None = None, transport=None
         if r["state"] == "ok":
             r["text"] = "read works; write is proven by the first merge check" if r["level"] != "read" else "read works"
     try:
-        me = forge.http.get("/user")
-        out["login"] = me.get("login") if isinstance(me, dict) else None
+        out["login"] = me.get("login") if isinstance(me := forge.http.get("/user"), dict) else None
     except (HttpError, TransportError):
         pass
     out["rows"] = list(rows.values())
@@ -883,10 +857,10 @@ def person(out: dict, can_run: bool, may_switch: str, may_protect: str) -> dict:
 def said_on(v: dict, ledger, folder: Path, *, environ=None, links: dict | None = None,
             control_issue: str | None = None, now: datetime | None = None) -> dict:
     """The stored screen `v` with what the page's own acts wrote since it was read on top: the setup check (Run the
-    check, Check again, Require it on main) and Use its own token, read from their marks alone; the watch's marks and
-    the rows stay as stored (`facts`)."""
+    check, Check again, Require it on main) and Use its own token, read from their marks alone; the scheduler's beat,
+    which moves no screen (`beat`); the watch's other marks and the rows stay as stored (`facts`)."""
     return {**data(folder, ledger, environ=environ, links=links, control_issue=control_issue, now=now,
-                   kept=v.get("facts")), "at": v["at"]}
+                   kept={**v["facts"], "beat": beat(ledger)}), "at": v["at"]}
 
 
 def _keys(folder: Path):
@@ -945,16 +919,21 @@ OWNER_PROTECTS = "Only an owner in people.yml makes main require the merge check
 # rights (`person`).
 KEPT = page.Kept(route="/api/integrations", key="integrations", control=True,
                  compute=lambda pg, policy, snap, now: data(pg.folder, snap, control_issue=pg.control(snap), now=now,
-                                                            links=pg.team.links if pg.team is not None else {}))
+                                                            links=pg.team.links if pg.team is not None else {}),
+                 reads=("box", "incident", "mark:github:", "mark:notify:", "mark:ready:", "mark:spend:",
+                        "mark:unconnected:"))
 
 
-def api_integrations(call) -> dict:
+ROUTES = ("/api/integrations", "/api/connection")
+
+
+def api_integrations(call, route: str = "/api/integrations") -> dict:
     """GET /api/integrations: every connection with its status, and the setup check (`data`), as stored, with the setup
-    check and Use its own token read on top (`said_on`), for the signed-in person (`person`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Integrations reads your setup check, on your stack's page, where you sign in with Multica. "
-                           "Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
+    check and Use its own token read on top (`said_on`), for the signed-in person (`person`), each card with the place
+    of its entry that Go to opens (`at`). GET /api/connection?key= is one card's panel (STK-5474), read as it opens:
+    the card, what the watch keeps (`facts`, the card's own notices) and what its panel changes (`edits`, its keys)."""
+    pg = call.stack("Integrations reads your setup check, on your stack's page, where you sign in with Multica. "
+                    "Here, mand admin shows your rules only.")
     policy = pg.team.rules()
     owner = call.who(policy) in policy.owner
     mine = KEPT.of(pg, policy)
@@ -962,8 +941,22 @@ def api_integrations(call) -> dict:
         ci = pg.control(led)
         out, at = call.screen(led, mine, page.read_with(policy, ci),
                               said=lambda v, led_, _: said_on(v, led_, pg.folder, links=pg.team.links, control_issue=ci))
-    out = person(out, not call.person.read_only, "" if owner else OWNER_SWITCHES, "" if owner else OWNER_PROTECTS)
-    return {**out, "as_of": at, "reading": pg.keeper.reading(mine[0]), "edits": edits(pg.admin, pg.folder)}
+    out = {**person(out, not call.person.read_only, "" if owner else OWNER_SWITCHES, "" if owner else OWNER_PROTECTS),
+           "as_of": at, "reading": call.reading(mine[0])}
+    facts_, key = out.pop("facts"), call.query.get("key")
+    if route == "/api/integrations":
+        cards_ = panels(page.yaml_of(page.text_of(pg.folder, CONNECTIONS)) or {})
+        return {**out, "cats": [{**c, "items": [{**i, "at": cards_.get(i["key"], {}).get("at")} for i in c["items"]]}
+                                for c in out["cats"]]}
+    ed, item = edits(pg.admin, pg.folder), next((i for c in out["cats"] for i in c["items"] if i["key"] == key), None)
+    if item is None:
+        raise page.Refused(f"Mandately has no connection {key}.", HTTPStatus.NOT_FOUND)
+    where = (ed["cards"].get(key) or {}).get("at") or [None]
+    return {"item": item, "facts": {**facts_, "notices": {key: facts_["notices"].get(key, [])}}, "as_of": at,
+            "reading": out["reading"], "edits": {
+                "kinds": ed["kinds"], "secrets": ed["secrets"], **{k: {key: ed[k][key]} if key in ed[k] else {}
+                                                                   for k in ("cards", "connect")},
+                "settings": {k: w for k, w in ed["settings"].items() if json.loads(k)[1:len(where) + 1] == where}}}
 
 
 def api_ready(call, body: dict) -> dict:
@@ -971,10 +964,7 @@ def api_ready(call, body: dict) -> dict:
     ran it; then Integrations as it reads now. It holds the watch's lock, so it never fetches the rules while a pass
     does, and one check runs at a time: a second waits and is answered by the first."""
     import threading
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("The setup check runs on your stack's page, or as mand ready in a terminal.",
-                           HTTPStatus.FORBIDDEN)
+    pg = call.stack("The setup check runs on your stack's page, or as mand ready in a terminal.", HTTPStatus.FORBIDDEN)
     call.read_only()
     asked = datetime.now(timezone.utc)
     with pg.kept.setdefault("integrations.checking", threading.Lock()):
@@ -997,8 +987,7 @@ def api_ready(call, body: dict) -> dict:
 
 def api_test(call, body: dict) -> dict:
     """POST /api/integrations/test {key}: build the connection as the watch does (`test`)."""
-    if call.team is None:
-        raise page.Refused("A connection is tested on your stack's page.", HTTPStatus.FORBIDDEN)
+    call.stack("A connection is tested on your stack's page.", HTTPStatus.FORBIDDEN)
     key = body.get("key")
     if not isinstance(key, str):
         raise page.Refused("Send the connection.")
@@ -1011,8 +1000,7 @@ def api_test(call, body: dict) -> dict:
 def api_token(call, body: dict) -> dict:
     """POST /api/integrations/token: each permission of the GitHub token named GITHUB_TOKEN, read with it
     (`own_token`). Never its value."""
-    if call.team is None:
-        raise page.Refused("A token is tested on your stack's page.", HTTPStatus.FORBIDDEN)
+    call.stack("A token is tested on your stack's page.", HTTPStatus.FORBIDDEN)
     try:
         conns = local.load_connections(call.page.folder)
     except CliError as e:
@@ -1024,9 +1012,7 @@ def api_own(call, body: dict) -> dict:
     """POST /api/integrations/own: an owner's Use its own token, kept on the ledger as them (`choose`), once the token
     of Mandately's own that waits on the stack tests clean here again. Nothing moves here: the next mand up on the
     server replaces the stack's GITHUB_TOKEN with it. Then Integrations as it reads now."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Mandately's token is switched on your stack's page.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("Mandately's token is switched on your stack's page.", HTTPStatus.FORBIDDEN)
     policy, actor = pg.team.rules(), call.actor
     if policy.person(actor) not in policy.owner:
         raise page.Refused(OWNER_SWITCHES, HTTPStatus.FORBIDDEN)
@@ -1056,9 +1042,7 @@ def api_protect(call, body: dict) -> dict:
     from mandately.adapters import base as adapters_base
     from mandately.adapters.base import WritesOff
     from mandately.adapters.http import HttpError, NotConnected, TransportError
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Main is protected from your stack's page.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("Main is protected from your stack's page.", HTTPStatus.FORBIDDEN)
     policy = pg.team.rules()
     if call.who(policy) not in policy.owner:
         raise page.Refused(OWNER_PROTECTS, HTTPStatus.FORBIDDEN)
@@ -1092,9 +1076,10 @@ def counted(call, ledger) -> dict:
 
 SCREEN = page.Screen("integrations", counted=counted, paths={"area:integrations": "/settings/integrations",
                                                          "area:integrations:<key>": "/settings/integrations/<key>"},
-                     views=("area:integrations",), get={"/api/integrations": api_integrations},
+                     views=("area:integrations",), get={r: functools.partial(api_integrations, route=r) for r in ROUTES},
+                     reads={"/api/connection": KEPT.reads},
                      post={"/api/ready": api_ready, "/api/integrations/test": api_test,
                            "/api/integrations/token": api_token, "/api/integrations/own": api_own,
                            "/api/integrations/protect": api_protect},
                      kept=(KEPT,),
-                     fields=FIELDS, files_only=FILES_ONLY, checks={CONNECTIONS: lacking})
+                     fields=FIELDS, checks={CONNECTIONS: lacking})

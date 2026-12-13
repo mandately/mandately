@@ -19,9 +19,9 @@ import pytest
 
 from mandately import cli
 from mandately.cli import admin, inbox, overview
-from mandately.core import asks, engine, health, metrics, policy, shipper, words
+from mandately.core import asks, engine, health, metrics, passes, policy, reads, shipper, words
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import Row, SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core import lines as core_lines
 from mandately.core import overview_reads
 from mandately.core import names as core_names
@@ -85,11 +85,18 @@ def train(led, at: datetime, pol, carried=()) -> Row:
     return row
 
 
+READS = ("/api/overview-off", "/api/overview-numbers", "/api/overview-sits", "/api/overview-controls", "/api/overview")
+
+
 def read(srv, token="tok-ann") -> dict:
+    """Overview's reads as one: its own and each section's (STK-5472), What is off once it is built behind the page."""
     h, _ = sign_in(srv, token)
-    status, _, data = current(srv, "/api/overview", headers=h)     # a test writes the ledger itself between reads
-    assert status == 200, data
-    return data
+    out: dict = {}
+    for route in READS:
+        status, _, data = current(srv, route, headers=h)     # a test writes the ledger itself between reads
+        assert status == 200 and data["as_of"], data
+        out.update(data)
+    return out
 
 
 def control(data: dict, key: str) -> dict:
@@ -222,6 +229,68 @@ def test_the_numbers_this_week_last_week_and_the_baseline_and_ships_ask_how_you_
         stack.server_close()
     assert data["ship_question"] is None and data["baseline"]["recorded"] is True      # ships measured: no question
     assert data["numbers"][0]["sub"].endswith("baseline 31 h") and data["numbers"][0]["base"] == "31 h"
+
+
+def test_a_past_weeks_numbers_are_made_once_and_kept_and_this_weeks_on_each_read(team):
+    """STK-5472: last week's measures and the baseline's never change once the week settled (overview `settled`), so
+    the numbers ask the page to keep them once (`keep`, read_store's `once:` keys), never read again however far the
+    ledger moves; this week's are measured on each read. Before the week settled, nothing is kept."""
+    pol, led = policy.load(team.rules), ledger(team)
+    try:
+        monday = now().astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        monday -= timedelta(days=monday.weekday())
+        asked: list[str] = []
+        keep = lambda key, make: asked.append(key) or make()            # noqa: E731
+        reads.set_aside(led, passes.LAST, {"at": (monday + overview.SETTLED / 2).isoformat()})
+        overview.numbers(pol, led, None, monday + overview.SETTLED / 2, keep)
+        assert asked == []                                              # last week ended half an hour ago
+        reads.set_aside(led, passes.LAST, {"at": (monday + overview.SETTLED * 2).isoformat()})
+        overview.numbers(pol, led, None, monday + overview.SETTLED * 2, keep)
+        assert asked and all(k.startswith("once:") for k in asked) and asked[-1].startswith("once:baseline:")
+    finally:
+        led.db.close()
+    h, _ = sign_in(team, "tok-ann")
+    assert current(team, "/api/overview-numbers", headers=h)[0] == 200
+    watch_pass(team)                            # the read tables' first build dropped the pass record: one after it
+    assert current(team, "/api/overview-numbers", headers=h)[0] == 200
+
+    def once() -> dict:
+        led_ = ledger(team)
+        try:
+            return dict(led_.db.execute("SELECT key, at FROM read_store WHERE key LIKE 'once:%'").fetchall())
+        finally:
+            led_.db.close()
+    kept = once()
+    assert kept                                                         # the made week's baseline, kept
+    watch_pass(team)                                                    # the ledger moved
+    assert current(team, "/api/overview-numbers", headers=h)[0] == 200 and once() == kept     # never read again
+
+
+def test_a_past_week_is_kept_only_once_a_pass_ran_settled_after_it_so_merges_recorded_late_count(team):
+    """STK-5472's review: events are recorded at their own time (core.engine), so a watch down over a week's end
+    records that week's last merges on its first pass back, past SETTLED. The clock alone settles nothing: a week is
+    kept once a pass ran SETTLED after its end (core.passes `last`), and what it keeps holds the merge recorded late."""
+    pol, led = policy.load(team.rules), ledger(team)
+    try:
+        monday = now().astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        monday -= timedelta(days=monday.weekday())
+        back, week = monday + overview.SETTLED * 3, f"once:week:{(monday - timedelta(days=7)).isoformat()}"
+        store: dict = {}
+        keep = lambda key, make: store[key] if key in store else store.setdefault(key, make())   # noqa: E731
+        reads.set_aside(led, passes.LAST, {"at": (monday - timedelta(minutes=5)).isoformat()})   # then the watch stops
+        overview.numbers(pol, led, None, back, keep)
+        assert store == {}                                  # three hours past the week's end, and no pass since it
+        merged = monday - timedelta(hours=2)                # last week's merge, recorded on the first pass back
+        before = metrics.measure(pol, led, monday - timedelta(days=7), monday)["merged_changes"]
+        led.put(Row(id="git:wexby/api#77", kind="land", state="merged", opened=merged, updated=merged, closed=merged,
+                    data={"repo": "wexby/api"}))
+        led.record(Transition("git:wexby/api#77", merged, pol.change_state("pr.merged"), "dev", "person",
+                              event="late-merge-77"))
+        reads.set_aside(led, passes.LAST, {"at": back.isoformat()})
+        overview.numbers(pol, led, None, back, keep)
+        assert store[week]["merged_changes"] == before + 1  # kept with the late merge in it
+    finally:
+        led.db.close()
 
 
 def test_what_is_off_says_each_finding_as_mand_health_does_with_where_it_is_cleared(team):
@@ -412,7 +481,7 @@ def test_overview_fires_every_control_and_names_the_issue_of_each_switched_off_o
         # here a ship failed, so it is not the first run.
         assert ov.locator("[data-headline=failed]").count() == 1 and ov.locator("[data-off=setup_check]").count() == 0
         ov_tab(ov, "sits")
-        read = call(team, "GET", "/api/overview", headers=sign_in(team, "tok-ann")[0])[2]
+        read = call(team, "GET", "/api/overview-sits", headers=sign_in(team, "tok-ann")[0])[2]
         assert ov.locator("[data-path-state]").evaluate_all("els => els.map((e) => e.dataset.pathState)") == [
             st["state"] for st in read["path"] if st["n"]]                  # the bar's parts: a state with none left out
         ov.locator("[data-open-issues]").click()                          # where work sits opens Issues
@@ -574,7 +643,8 @@ def test_each_word_said_says_it_once_with_the_person_by_name(team):
 
 
 def _sections(ov) -> list[str]:
-    return ov.locator(".ov-main > section").evaluate_all("els => els.map((e) => e.getAttribute('aria-label'))")
+    return ov.locator(".ov-main > section, .ov-main > [data-section] > section").evaluate_all(   # a part reads on its own
+        "els => els.map((e) => e.getAttribute('aria-label'))")
 
 
 def test_overview_puts_the_status_card_and_the_numbers_first_and_the_rest_in_tabs_kept_in_the_address(team, browser):
@@ -589,10 +659,10 @@ def test_overview_puts_the_status_card_and_the_numbers_first_and_the_rest_in_tab
         ov.locator("[data-panel=off]").wait_for()                       # something is off: What is off first
         assert _sections(ov)[:3] == ["Is everything all right?", "A question, so a number can be measured",
                                      "The three numbers"]          # how do you ship, while it applies, between them
-        tabs = ov.locator("[role=tab]")
+        tabs = ov.locator("[data-sections] [data-tab]")                  # the sections' links, each an address
         assert tabs.evaluate_all("els => els.map((e) => e.dataset.tab)") == ["off", "sits", "controls", "said", "adoption"]
         ov.locator("[data-tab=said] .count").wait_for()                  # the words' count, once read
-        labels = tabs.evaluate_all("els => els.map((e) => e.innerText)")
+        labels = tabs.evaluate_all("els => els.map((e) => e.innerText.replace(/\\s+/g, ' '))")    # its count beside
         assert re.fullmatch(r"What is off \d+", labels[0]) and re.fullmatch(r"Said, 2 weeks \d+", labels[3]), labels
         assert labels[1:3] + labels[4:] == ["Where work sits", "Controls", "Adoption"]          # no count of 0
         assert all(not t.endswith(" 0") for t in labels)
@@ -628,7 +698,7 @@ def test_a_control_card_on_what_is_off_opens_the_controls_tab(team, browser):
     try:
         _view(page, "area:overview")
         ov = page.locator("[data-overview]")
-        ov.locator("[data-off] a[href='#controls']").first.click()
+        ov.locator("[data-off] a[href^='/overview?tab=controls']").first.click()       # Controls' own address
         ov.locator("[data-panel=controls] [data-control='work']").wait_for()
         row = ov_control(ov, "capacity:planner.md")
         assert row.locator(".adv-h").get_attribute("aria-expanded") == "true" and row.locator("[data-n]").inner_text() == "2"

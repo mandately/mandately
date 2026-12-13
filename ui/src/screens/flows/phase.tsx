@@ -8,23 +8,27 @@ import { Button } from "@/kit/controls";
 import { EvidenceRow, WeekBars } from "@/kit/figures";
 import { FormingPanel } from "@/kit/forming";
 import { AppLink } from "@/kit/link";
-import { AsOf, Breaks, Card, Chip, Hint, Label, NotRead, Row, RuleRef, Says, Skeleton, Status } from "@/kit/parts";
+import { AsOf, Bone, Breaks, Card, Chip, Hint, Label, NotRead, Row, RuleRef, Says, Status, WIDE } from "@/kit/parts";
+import { Part } from "@/kit/section";
+import { ChartSkeleton } from "@/kit/shapes";
 import { useWheres, type Where } from "@/kit/setting";
 import { useRights } from "@/lib/rights";
 import { WHO_EACH, whoPick } from "@/lib/flows";
 import { mayRoles } from "@/lib/rules";
 import { andList, dayOf, orList, pluralOf } from "@/lib/words";
-import { FlSet, useCtx } from "./ctx";
+import { FlSet, More, useCtx, useRoles, type FlowsRead } from "./ctx";
 import { PhaseSet } from "./core";
-import { books, classesOf, FILING_ASKS, FILING_KINDS, FL_MARKS, gateOf, isObj, loopsOf, phaseName, RUN_PHASES, SEL, stageSays,
+import { books, classesOf, filingAsk, FILING_KINDS, FL_MARKS, gateOf, isObj, loopsOf, phaseName, RUN_PHASES, SEL, stageSays,
   WHAT, whoOf, whoSays, type Obj, type Phase } from "./data";
 
 const formingRight = (gate: string | null) => (gate === "start" || gate === "merge" || gate === "ship" ? gate : null);
 const phaseKey = (pb: Obj | null, b: string, ph: Phase) => ["playbooks", b, "phases", String(((books(pb)[b]?.phases as unknown[]) || []).indexOf(ph))];
 const flDay = (d: Date) => dayOf(d.toISOString(), { month: "short" });
 const flDays = (z: string) => `Week to ${flDay(new Date(z))}`;       // the window's weeks run back from now, not by the calendar
+/** A part's shape while the files it reads are read: its heading's line and `n` lines. */
+const lines = (n: number) => <><Bone type="subheading" w="w-2/5" />{Array.from({ length: n }, (_, i) => <Bone key={i} w={WIDE[i % 3]} />)}</>;
 /** Where a value comes from: your rules or the default pack, its file and its key. */
-export function FlFrom({ file, k }: { file: string; k: string }) {
+function FlFrom({ file, k }: { file: string; k: string }) {
   const ctx = useCtx();
   return <p className="from m-0 font-code text-label text-muted [overflow-wrap:break-word]" data-from={`${file} ${k}`}>
     {`${ctx.files[file]?.in_folder ? "your rules" : "the default pack"} · `}<Breaks text={file} />{" · "}<Breaks text={k} /></p>;
@@ -53,38 +57,39 @@ export function PhaseDetail({ ph }: { ph: Phase }) {
       <Card className="detail gap-0 p-0 wide:p-0">
         <Cols cols={[<><Layer kind="decide" /><BudgetSet ph={ph} /></>, <><Layer kind="decide" /><WordSet ph={ph} /></>, <><Layer kind="connect" /><Doer ph={ph} /></>]} />
       </Card>
-      <Loops ph={ph} />
-      <Card className="detail gap-0 p-0 wide:p-0"><DetailWide className="fl-core border-t-0"><PhaseSet ph={ph} /></DetailWide></Card>
+      <More shape={<Card className="fl-card">{lines(4)}</Card>}>{() => <><Loops ph={ph} />
+        <Card className="detail gap-0 p-0 wide:p-0"><DetailWide className="fl-core border-t-0"><PhaseSet ph={ph} /></DetailWide></Card></>}</More>
     </div>
   );
 }
 
-// Each phase's last 14 days, from the ledger (core.phases `evidence`), each week as a bar.
+// Each phase's last 14 days, from the ledger (core.phases `evidence`), each week as a bar: built behind the page, so
+// its shape until kept.
 function Evidence({ ph }: { ph: Phase }) {
-  const ctx = useCtx(), b = ctx.book, f = ctx.flows;
-  const head = <Layer kind="ev">How this performs · last 14 days</Layer>;
-  const box = (kids: React.ReactNode, none = false) => <div className="ev-panel grid gap-gap" data-evidence={none ? "none" : ""}>{head}{kids}</div>;
-  if (!ctx.team) return box(<NotRead />);
-  if (f.error) return box(<Status tone="bad">{f.error}</Status>);
-  if (!f.data) return box(<Skeleton lines={3} />);
-  const d = f.data, ev = d.playbooks?.[b]?.[ph.name];
-  const untyped = d.untyped ? <Hint data-untyped="">{`${pluralOf(d.untyped, "item", "items")} of the last 14 days ${d.untyped === 1 ? "carries" : "carry"} no playbook, so no phase counts ${d.untyped === 1 ? "it" : "them"}.`}</Hint> : null;
-  const foot = <Row><RuleRef rule={{ file: "core/phases.py", key: "evidence" }} />{d.as_of ? <AsOf iso={d.as_of} /> : null}</Row>;
-  if (!ev || !ev.length || d.recorded?.[b]?.[ph.name] === false) {
-    return box(<><Hint data-evidence-none="">Nothing recorded for this phase in the last 14 days.</Hint>{untyped}{foot}</>, true);
-  }
-  const counts = d.by_week?.[b]?.[ph.name];
-  const top = Math.max(1, ...(counts || []));
-  return box(
-    <>
-      {counts && d.weeks && d.weeks.length ? (
-        <WeekBars className="fl-weeks" label="Items that ended this phase, per week" bars={d.weeks.map(([, z], i) => ({
-          key: z, label: flDays(z), value: String(counts[i]), share: counts[i] / top, title: `${flDays(z)}: ${pluralOf(counts[i], "item", "items")} ended it`,
-          hooks: { "data-week": flDays(z) } }))} />
-      ) : null}
-      <EvidenceRow facts={ev} />
-      {untyped}{foot}
-    </>,
+  const ctx = useCtx(), b = ctx.book;
+  const none = (d?: FlowsRead) => !!d?.as_of && (!d.playbooks?.[b]?.[ph.name]?.length || d.recorded?.[b]?.[ph.name] === false);
+  const facts = (d: FlowsRead) => {
+    const counts = d.by_week?.[b]?.[ph.name], top = Math.max(1, ...(counts || []));
+    const untyped = d.untyped ? <Hint data-untyped="">{`${pluralOf(d.untyped, "item", "items")} of the last 14 days ${d.untyped === 1 ? "carries" : "carry"} no playbook, so no phase counts ${d.untyped === 1 ? "it" : "them"}.`}</Hint> : null;
+    const foot = <Row><RuleRef rule={{ file: "core/phases.py", key: "evidence" }} />{d.as_of ? <AsOf iso={d.as_of} /> : null}</Row>;
+    if (none(d)) return <><Hint data-evidence-none="">Nothing recorded for this phase in the last 14 days.</Hint>{untyped}{foot}</>;
+    return (
+      <>
+        {counts && d.weeks && d.weeks.length ? (
+          <WeekBars className="fl-weeks" label="Items that ended this phase, per week" bars={d.weeks.map(([, z], i) => ({
+            key: z, label: flDays(z), value: String(counts[i]), share: counts[i] / top, title: `${flDays(z)}: ${pluralOf(counts[i], "item", "items")} ended it`,
+            hooks: { "data-week": flDays(z) } }))} />
+        ) : null}
+        <EvidenceRow facts={d.playbooks![b][ph.name]} />
+        {untyped}{foot}
+      </>
+    );
+  };
+  return (
+    <div className="ev-panel grid gap-gap" data-evidence={none(ctx.flows.data) ? "none" : ""}>
+      <Layer kind="ev">How this performs · last 14 days</Layer>
+      {ctx.team ? <Part name="evidence" read={ctx.flows} shape={<><ChartSkeleton /><Bone w="w-3/5" /></>}>{facts}</Part> : <NotRead />}
+    </div>
   );
 }
 
@@ -147,7 +152,7 @@ function WordSet({ ph }: { ph: Phase }) {
   const className = (k: string) => (cls[k]?.name as string) || k;
   const whoKeys = isObj(ph.who) ? ["*", ...Object.keys(cls)].map((k) => [...at, "who", k]) : [[...at, "who"]];
   const w = useWheres("playbooks.yml", editing ? [[...at, "exit"], ...(exit.length ? whoKeys : [])] : []);
-  const pick = whoPick(ctx.people.doc, ctx.roleNames);
+  const pick = whoPick(ctx.people.doc, useRoles().roleNames);
   const said = (k: string) => (v: unknown) => (v ? `For ${k === "*" ? "every other class" : `${className(k)} work`}, ${whoSays(ctx.people, String(v))} ${v === "alone" ? "" : `says ${exit.join(" or ")} `}to end ${name}.`.replace(/\s+/g, " ")
     : k === "*" ? WHO_EACH : `${className(k)} work reads every other class's line: ${whoSays(ctx.people, whoOf(ph, "*"))}.`);
   return (
@@ -184,8 +189,8 @@ function WordSet({ ph }: { ph: Phase }) {
 
 // Connect: who does the work, as the register has it, and the agent behind each role as Agents reads it.
 function Doer({ ph }: { ph: Phase }) {
-  const ctx = useCtx(), verb = WHAT.verbs[ph.name];
-  const agents = verb ? [...new Set(mayRoles(ctx.roles, verb).map((r) => (isObj(r.front.identity) ? String(r.front.identity.agent) : null)).filter((x): x is string => !!x))] : [];
+  const verb = WHAT.verbs[ph.name], { roles } = useRoles();
+  const agents = verb ? [...new Set(mayRoles(roles, verb).map((r) => (isObj(r.front.identity) ? String(r.front.identity.agent) : null)).filter((x): x is string => !!x))] : [];
   return (
     <>
       <p className="col-h m-0 font-semibold">Who does the work</p>
@@ -204,7 +209,7 @@ export function TemplateCard() {
     <Card className="fl-card">
       <Fold id="fl-template" as="h2" title="The request template" hooks={{ "data-template-fold": "" }}
         sub="What a request of this playbook starts with. A person still types a wish; the Planner fills the rest from here.">
-        {() => <Template />}
+        {() => <More shape={lines(4)}>{() => <Template />}</More>}
       </Fold>
     </Card>
   );
@@ -229,7 +234,7 @@ function Template() {
         : FILING_KINDS.filter(([kind]) => Array.isArray(mine[kind])).map(([kind, label]) => {
           const parts = mine[kind] as string[];
           return <React.Fragment key={kind}>{row(label, <FlFrom file={SEL} k={`params.filing.needs.${b}.${kind}`} />, parts.length
-            ? <ul className="fl-asks m-0 grid gap-px pl-card">{parts.map((x) => <li key={x} data-part={x}>{FILING_ASKS[x] || x}</li>)}</ul>
+            ? <ul className="fl-asks m-0 grid gap-px pl-card">{parts.map((x) => <li key={x} data-part={x}>{filingAsk(x) || x}</li>)}</ul>
             : <Hint as="span">No part.</Hint>, { "data-filing": kind })}</React.Fragment>;
         })}
       {row("Consent lines, by class", <FlFrom file="classes.yml" k="classes.<class>.consent" />, (
@@ -255,7 +260,7 @@ function Template() {
 // The loops that act in this phase, each a link into Flows > Loops (a lifecycle.yml row's own loop chosen).
 function Loops({ ph }: { ph: Phase }) {
   const ctx = useCtx();
-  const [here, every] = loopsOf(ctx.lc, ctx.pb, ctx.book, ph);
+  const [here, every] = loopsOf(ctx.lc!, ctx.pb, ctx.book, ph);
   const item = (l: { name: string; says: string; file: string; key: string }) => (
     <li key={`${l.file} ${l.key}`} className="fl-loop grid gap-px" data-loop={l.name}>
       <AppLink to={l.file === "lifecycle.yml" ? `/flows/loops/${encodeURIComponent(`event:${l.key}`)}` : "/flows/loops"} className="strong justify-self-start font-semibold">{l.name}</AppLink>

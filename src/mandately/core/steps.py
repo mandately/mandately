@@ -17,8 +17,10 @@ contains when it worked. `returns` names the files the command makes that its fi
 run that worked their runner attaches those files, and only those, to the request the step serves (`sends_back`). A
 command never attaches a file itself (lifecycle.yml `step.refuse`): 4 of 160 steps did, so the person pressed Run on a
 card that never said what left their machine (STK-4645, STK-4710, STK-4796, STK-4837). `reply`
-is the word the person answers with to close it (`done` unless the step says otherwise). The person runner (`mand
-runner steps`) shows it, runs the command on the person's yes, checks the output and posts the reply.
+is the word the person answers with to close it (`done` unless the step says otherwise). `action: yes` says the step
+carries out the act an `action:` line of its work's consent names (`does_action`): only such a step, done, lets that
+work close (core.closing `_action`, STK-5512). The person runner (`mand runner steps`) shows it, runs the command on
+the person's yes, checks the output and posts the reply.
 
 A reply typed on the board, with the command's output pasted under it, is checked the same way (`lacks`, STK-4126): on
 a step with `expect`, the reply word closes it only when the reply holds the expected text, or is the runner's own reply
@@ -78,7 +80,8 @@ from mandately.core.ledger import VIA, Ledger, Row, Transition
 from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
 
-KEYS = {"do": "what", "run": "command", "expect": "expected", "returns": "returns", "reply": "reply"}
+KEYS = {"do": "what", "run": "command", "expect": "expected", "returns": "returns", "reply": "reply",
+        "action": "action"}
 UNMATCHED = "step.unmatched"    # the reply word, without the text `expect` names: data step_id, request, reply, expected
 PERSON = "step.person"          # its person set on the board after it was filed: data as `step.opened`'s; the
 #                                 step stays where it is, and its row names them (core.engine, STK-5344)
@@ -96,6 +99,7 @@ class Step:
     expected: str | None = None
     reply: str = "done"
     returns: str | None = None
+    action: str | None = None
 
 
 def _value(raw: str) -> str:
@@ -124,6 +128,13 @@ def parse(text: str | None) -> Step | None:
     if "what" not in fields:
         return None
     return Step(**fields)
+
+
+def does_action(row: Row) -> bool:
+    """Does the step on `row` say it carries out its work's action (its `action` field, `yes`)? Any other step, a dry
+    run or a setup step before the act included, does not: STK-5494, the dry run that blocked STK-5373, was done after
+    its merge, and the publish its consent named was still to come."""
+    return str(row.data.get("action") or "").strip().lower() in ("yes", "true")
 
 
 def returned(raw: str | None) -> list[str]:

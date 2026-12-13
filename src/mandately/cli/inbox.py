@@ -75,6 +75,8 @@ tests/test_inbox.py lists each line (STK-3714's review: a made-up `<stem>.yml` n
 """
 from __future__ import annotations
 
+import dataclasses
+import functools
 from datetime import datetime, timedelta
 from http import HTTPStatus
 
@@ -300,15 +302,6 @@ def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime,
     if item["forming"] is not None:
         item["forming"]["klass"] = item["klass"]
     return item
-
-
-def ask_items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, skip: set[str],
-              control_issue: str | None) -> tuple[list[dict], list[dict]]:
-    """The asks open for `person` (core.needs_you `asked`): (those that block until they answer, those that settle on their
-    own)."""
-    make = items(policy, ledger, person, now, control_issue)
-    now_, settles = needs_you.asked(policy, ledger, person, skip)
-    return [make(n) for n in now_], [make(n) for n in settles]
 
 
 def _release(row: Row, key: str, policy: PolicySet) -> dict:
@@ -724,13 +717,6 @@ def _ship(row: Row, ask: Row, policy: PolicySet, ledger: Ledger) -> dict:
                  words=f["words"])
 
 
-def ship_items(policy: PolicySet, ledger: Ledger, person: str) -> tuple[list[dict], set[str]]:
-    """Each ship that failed while its ask stands, for whoever holds `ship`; and the ids of the asks they stand for, so
-    those are not listed twice (core.needs_you `ships`)."""
-    failed, skip = needs_you.ships(policy, ledger, person)
-    return [_ship(n["row"], n["ask"], policy, ledger) for n in failed], skip
-
-
 def items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control_issue: str | None):
     """What makes each of core.needs_you's items into the row the Inbox draws, by its kind."""
     repeated = _repeated(ledger)
@@ -895,25 +881,25 @@ def asks_setup(policy: PolicySet, ledger: Ledger) -> dict:
 # --- the page -----------------------------------------------------------------------------------------------------------
 def data(policy: PolicySet, ledger: Ledger, *, person: str, control_issue: str | None, now: datetime) -> dict:
     """Everything the Inbox shows, for `person` (their id under people.yml): what waits on them as core.needs_you `found`
-    reads it, ranked."""
+    reads it, ranked, over what every person's Inbox shares, read once on a snapshot (cli/page.py `team`)."""
     found = needs_you.found(policy, ledger, person, now, control_issue, items(policy, ledger, person, now, control_issue))
-    blocked = needs_you.waiting_on(policy, ledger)
+    blocked, names, agents, said, setup = page.team(ledger, ("inbox", policy.version, control_issue), now, lambda: (
+        needs_you.waiting_on(policy, ledger), (n := core_names.names(policy, ledger)),
+        core_names.agent_names(policy, ledger), levers(policy, ledger, control_issue, n), asks_setup(policy, ledger)))
     now_ = needs_you.rank(found.now, blocked, now, list(policy.classes))
     inbox_reads.ahead(now_, policy, ledger, control_issue)
     coming = inbox_reads.coming(found.later, blocked, now, list(policy.classes))
     settles = needs_you.aged(inbox_reads.settled_order([*delegated_items(policy, ledger, person),
                                              *after_items(policy, ledger, person), *found.settles]), now)
-    names, agents = core_names.names(policy, ledger), core_names.agent_names(policy, ledger)
     mine = deputy_items(policy, ledger, person, now) if deputies.of_person(policy, person) is not None else None
     for part in (now_, settles, coming, mine or []):
         named(part, names, agents)
-    said = levers(policy, ledger, control_issue, names)
     watching = {**said["watch"], "line": watch_line(len(now_))} if said["watch"] else None
     return {"at": now.isoformat(), "person": person, "name": names.get(person) or person, "now": now_,
             "batch": batch(found.ready), "settles": settles, "coming": coming,
             "settles_line": settles_line(settles, policy),
             "counts": {"now": len(now_), "settles": len(settles)}, "watch": watching, "hold": said["hold"],
-            "clear": CLEAR if not now_ else None, "asks": asks_setup(policy, ledger),
+            "clear": CLEAR if not now_ else None, "asks": setup,
             "deputy": None if mine is None else {
                 "items": mine, "count": sum(i["deputy"] == deputies.LEFT and any("answer" in a for a in i["acts"])
                                             for i in mine)},
@@ -969,20 +955,41 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str, now: da
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-# The Inbox as the page keeps it for each person (core.reads), with the control issue.
+# The Inbox as the page keeps it for each person (core.reads), with the control issue: one read, served in its sections
+# (STK-5472), each at a route of its own (`SECTIONS`): what waits for you with the counts of every section, what settles
+# on its own, what ran from the page and your deputy's; and one issue's items alone (`?issue=`), which the page patches
+# into the list it holds (cli/events.py `rows`).
 KEPT = page.Kept(route="/api/inbox", key="inbox", people=True, control=True,
                  compute=lambda pg, policy, snap, now, person: data(policy, snap, person=person, now=now,
-                                                                    control_issue=pg.control(snap)))
+                                                                    control_issue=pg.control(snap)),
+                 reads=("agent", "ask", "build", "deputy", "incident", "land", "request", "rotation", "ship", "step",
+                        "mark:control:", "mark:initiative:", "mark:reactions:", "mark:step:", "mark:ui:", page.BY_ROWS))
+SECTIONS = {"/api/inbox-settles": ("settles", "coming", "settles_line"), "/api/inbox-ran": ("ran",),
+            "/api/inbox-deputy": ("deputy",)}
+APART = ("settles", "coming", "ran", "deputy")     # out of what waits for you; the line of what settles stays
 
 
-def api_inbox(call) -> dict:
-    """GET /api/inbox: what waits for the signed-in person, ranked, and what settles on its own (`data`). A person who
-    holds no right in people.yml also reads what waits for the owner, read only (`team`), so they see whom each item
-    asks (STK-3714, the canvas's Read only)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Inbox reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.NOT_FOUND)
+def _section(out: dict, route: str, issue: str | None) -> dict:
+    """The part of the Inbox `route` serves; with `issue`, that issue's items alone. What waits for you carries the
+    counts of every section, so its links say them before each is read."""
+    if route in SECTIONS:
+        out = {k: out.get(k) for k in SECTIONS[route]}
+    else:
+        n = len(out.get("ran") or [])
+        out = {**{k: v for k, v in out.items() if k not in APART}, "counts": {**out["counts"], "ran": n},
+               "deputy": {"count": out["deputy"]["count"]} if out.get("deputy") else None}
+    if issue:
+        out = {k: [i for i in v if i.get("issue") == issue] if k in ("now", "settles", "coming", "ran") else v
+               for k, v in out.items()}
+    return out
+
+
+def api_inbox(call, route: str = "/api/inbox") -> dict:
+    """GET /api/inbox: what waits for the signed-in person, ranked (`data`), and each section of the Inbox at its own
+    route (`SECTIONS`); `?issue=` one issue's items alone. A person who holds no right in people.yml also reads what
+    waits for the owner, read only (`team`), so they see whom each item asks (STK-3714, the canvas's Read only)."""
+    pg = call.stack("Inbox reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
+                    "admin shows your rules only.")
     policy = pg.team.rules()
     person = call.who(policy)
     mine = KEPT.of(pg, policy, person)
@@ -994,7 +1001,8 @@ def api_inbox(call) -> dict:
         if owner is not None and owner != person:
             theirs, _ = call.screen(led, KEPT.of(pg, policy, owner), with_control)
             out = {**out, "team": {k: theirs.get(k) for k in ("person", "name", "now", "batch", "counts")}}
-    return {**renamed(out, pg.names(policy)), "as_of": at, "reading": pg.keeper.reading(mine[0])}
+    return {**_section(renamed(out, pg.names(policy)), route, call.query.get("issue", "").strip().upper()), "as_of": at,
+            "reading": call.reading(mine[0])}
 
 
 def api_rerun(call, body: dict) -> dict:
@@ -1002,10 +1010,8 @@ def api_rerun(call, body: dict) -> dict:
     there, kept on the ledger as them (core.rerun `ask`). Nothing starts here: the setup check on the daemon's machine
     (`mand ready --rerun`) starts it once it proves the sign-in."""
     from mandately.core import rerun as core_rerun
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A rerun is asked on your stack's page, where you sign in with Multica. Here, mand admin "
-                           "shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("A rerun is asked on your stack's page, where you sign in with Multica. Here, mand admin "
+                    "shows your rules only.", HTTPStatus.FORBIDDEN)
     policy, actor = pg.team.rules(), call.actor
     if policy.person(actor) not in policy.owner:
         raise page.Refused("Rerun is for an owner in people.yml: the sign-in problem is on their Inbox.",
@@ -1028,10 +1034,8 @@ def api_step(call, body: dict) -> dict:
     `not_now`, STK-3110). Their Done is a word, through /api/word."""
     import threading
     from mandately.core import steps as core_steps
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Not now on a step is said on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("Not now on a step is said on your stack's page, where you sign in with Multica. Here, mand "
+                    "admin shows your rules only.", HTTPStatus.FORBIDDEN)
     ref, hours = body.get("step"), body.get("hours")
     if not isinstance(ref, str) or isinstance(hours, bool) or not isinstance(hours, int):
         raise page.Refused("Send the step and how many hours.")
@@ -1055,10 +1059,8 @@ def api_step_run(call, body: dict) -> dict:
     back their Run before their runner took it (core.steps `withdraw_run`)."""
     import threading
     from mandately.core import steps as core_steps
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Run on a step is pressed on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("Run on a step is pressed on your stack's page, where you sign in with Multica. Here, mand "
+                    "admin shows your rules only.", HTTPStatus.FORBIDDEN)
     ref = body.get("step")
     if not isinstance(ref, str) or not ref.strip():
         raise page.Refused("Send the step.")
@@ -1098,10 +1100,8 @@ def api_ask_retry(call, body: dict) -> dict:
     ask is for, or the owner, may; the answer says what it did (`retried`)."""
     import threading
     from mandately.core import watch as core_watch
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("An ask is posted again on your stack's page, where you sign in with Multica. Here, mand "
-                           "admin shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("An ask is posted again on your stack's page, where you sign in with Multica. Here, mand "
+                    "admin shows your rules only.", HTTPStatus.FORBIDDEN)
     ask = body.get("ask")
     if not isinstance(ask, str):
         raise page.Refused("Send the ask.")
@@ -1139,9 +1139,10 @@ def counted(call, ledger) -> dict:
 
 
 SCREEN = page.Screen("inbox", counted=counted, paths={"area:inbox": "/inbox"},
-                     views=("area:inbox",), get={"/api/inbox": api_inbox},
+                     views=("area:inbox",),
+                     get={r: functools.partial(api_inbox, route=r) for r in ("/api/inbox", *SECTIONS)},
                      post={"/api/rerun": api_rerun, "/api/step": api_step, "/api/step-run": api_step_run,
                            "/api/ask-retry": api_ask_retry},
-                     kept=(KEPT,),
+                     kept=(KEPT, *(dataclasses.replace(KEPT, route=r) for r in SECTIONS)),
                      verbs={"runner steps": "area:inbox"},
                      words={w: "area:inbox" for w in ("release", "go", "hold", "ship", "appetite", "project", "debt")})

@@ -402,3 +402,96 @@ def test_stk_5425_a_request_held_open_for_its_quiet_days_gives_its_slot_up_and_s
     assert dispatch.holds_slot(led.get("board:WX-7"), led) is not held
     assert slot_moves(led, "WX-7") == ["admit", *(["freed"] if held else [])]
     assert [f.units for f in slots(pol, led, 9)] == ([] if held else [["board:WX-7"]])
+
+
+# --- 6. STK-5505: a person's ask on a request with open work is read through that work ------------------------------
+ASKED = "WX-31: keep the card's assumption line, or drop it?"       # STK-5484's shape: about one item, on its request
+
+
+def _ask_on(led, on: str, what: str = ASKED, child: str | None = None, at=T0) -> None:
+    """An agent's open ask to Ann, posted from a run on `on` (core.tools `_ask`), its own issue `child` among its refs
+    as core.asks `_delivered` keeps it."""
+    led.put(Row(f"board:{on}/asks/c-ask", "ask", "open", at, at, owner="decide",
+                refs=[f"board:{on}", *([f"board:{child}"] if child else [])],
+                data={"needs": "decide", "who": [ANN.id], "what": what, "rule": "ask.agent", "comment": "c-ask",
+                      "asked_by": "multica-agent:a-planner", "waiting_since": at.isoformat()}))
+
+
+def _sub(led, key: str, kind: str = "build", **data) -> None:
+    """An open sub-issue of WX-7: an item (`build`) or its ask's own issue (`ask`)."""
+    at = T0 - timedelta(minutes=20)
+    led.put(Row(f"board:{key}", "request", "todo", at, at, impact="D",
+                data={"parent": "WX-7", "route": {"kind": "ask" if kind == "ask" else "request"},
+                      "metadata": {"ledger_kind": kind}, **data}))
+
+
+def _request(items: dict[str, dict], what: str = ASKED) -> SQLiteLedger:
+    """WX-7 planned onto WX-31, WX-32 and WX-33, building, with `items` of them open (each its row's data), its ask's
+    own issue WX-40 open, and Ann's ask on WX-7 about WX-31 alone, as STK-4609 was at 16:06Z on 2026-12-11."""
+    led = _family(False, "work")
+    led.put(dataclasses.replace(led.get("board:WX-7"), data={**led.get("board:WX-7").data, "plan": [
+        {"key": k, "role": "Lander"} for k in ("WX-31", "WX-32", "WX-33")]}))
+    for key, data in items.items():
+        _sub(led, key, **data)
+    _sub(led, "WX-40", "ask")
+    _ask_on(led, "WX-7", what, child="WX-40")
+    return led
+
+
+@pytest.mark.parametrize("what, named", [(ASKED, True), ("Keep the card's assumption line, or drop it?", False),
+                                         ("WX-31 and WX-32: keep the card's assumption line?", False)],
+                         ids=["about one item", "about no item", "about two items"])
+def test_stk_5505_a_persons_ask_on_a_request_with_open_work_holds_no_family_that_an_agent_can_move(rules, what, named):
+    """STK-4609 gave its slot up on an ask to the owner about STK-5476 alone, while STK-5477 to STK-5483 waited on
+    nobody and each read "Not given out: its request STK-4609 is not admitted now". The ask is the item's wait when it
+    names that item alone, and no wait of the request's own: its family holds the slot while an agent can move some of
+    it."""
+    pol, _ = selecting(rules, {"wip": 1})
+    led = _request({k: {} for k in ("WX-31", "WX-32", "WX-33")}, what)
+    mine = selection.open_below("WX-7", pol, led)
+    assert mine == frozenset({"WX-31", "WX-32", "WX-33", "WX-40"})
+    assert selection.row_wait("WX-7", T0, pol, led, mine) is None
+    assert selection.lineage_wait("WX-7", T0, pol, led) is None
+    assert selection.lineage_wait("WX-31", T0, pol, led) == (f"an ask to {ANN.id}" if named else None)
+    assert selection.lineage_wait("WX-32", T0, pol, led) is None
+    assert selection.lineage_wait("WX-40", T0, pol, led) == "a task for a person"
+
+
+def test_stk_5505_a_request_whose_every_open_item_waits_the_named_one_on_the_ask_gives_its_slot_up(rules):
+    pol, _ = selecting(rules, {"wip": 1})
+    later = {"start_date": "2099-01-05"}                # a day to come: no agent's
+    led = _request({"WX-31": {}, "WX-32": later, "WX-33": later})
+    why = selection.lineage_wait("WX-7", T0, pol, led)
+    assert why.startswith("every sub-issue waits: ") and f"WX-31 (an ask to {ANN.id})" in why
+    assert "WX-40 (a task for a person)" in why and "WX-32 (" in why
+
+
+@pytest.mark.parametrize("child", [None, "WX-40"], ids=["posted on the request", "on its own issue"])
+def test_stk_5505_a_request_with_no_open_work_still_waits_on_its_ask(rules, child):
+    """An ask's own issue is no work (core.asks `is_issue`): the request waits on the ask, in the same words."""
+    pol, _ = selecting(rules, {"wip": 1})
+    led = _family(False, "work")
+    if child:
+        _sub(led, child, "ask")
+    _ask_on(led, "WX-7", child=child)
+    assert selection.lineage_wait("WX-7", T0, pol, led) == f"an ask to {ANN.id}"
+    assert selection.row_wait("WX-7", T0, pol, led) == f"an ask to {ANN.id}"
+
+
+def test_stk_5505_the_live_admission_keeps_the_slot_gives_the_other_items_and_slots_counts_it_held(rules, released):
+    """The same reading in the live slot count (core.dispatch `admit`) and in `mand health` `slots`: before STK-5505 the
+    request was skipped (A9 `row_waits`, "an ask to ...") and none of its items was given out. WX-31, the item the ask
+    names, is given too: core.dispatch `gate` reads no ask, on the item or about it."""
+    pol, reg = selecting(rules, {"wip": 1, "slot_limit_h": 1})
+    b, led = released, SQLiteLedger()
+    planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS})
+    _ask_on(led, "WX-7", at=T0 + timedelta(minutes=b.clock))
+    pass_(pol, reg, b, led, first=True)
+    assert led.get("board:WX-7/asks/c-ask").closed is None
+    assert slot_moves(led, "WX-7") == ["admit"] and dispatch.holds_slot(led.get("board:WX-7"), led)
+    assert {k for k, _, _ in assigned(b)} == {"WX-31", "WX-32", "WX-33"}
+    assert selection.lineage_wait("WX-7", T0 + timedelta(minutes=b.clock), pol, led) is None
+    b.run("WX-7", "t-plan", "a-planner", done=True)
+    pass_(pol, reg, b, led)
+    assert slot_moves(led, "WX-7") == ["admit"]
+    assert [f.units for f in slots(pol, led, 9)] == [["board:WX-7"]]   # held, its family able to go on, nothing running

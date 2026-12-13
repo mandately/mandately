@@ -3,6 +3,9 @@
   "type": "object",
   "title": "Role",
   "description": "One role Mandately plays behind your board: what it may do, who acts as it, where it runs and on which model.",
+  "x-files-only": {
+    "name": "the role's name, which its file is named by: New role makes one"
+  },
   "properties": {
     "name": {
       "type": "string",

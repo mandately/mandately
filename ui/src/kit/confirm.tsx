@@ -10,14 +10,14 @@ import * as React from "react";
 import { Popover } from "@base-ui/react/popover";
 import { cn } from "@/lib/cn";
 import { useInPlace } from "@/lib/query";
-import { Button } from "./controls";
+import { Button, Key } from "./controls";
 import { space } from "@/lib/theme";
 import { Said, Status, type Hooks } from "./parts";
 
 export const QUESTION = "confirm word-q grid gap-gap rounded-card border border-solid border-accent bg-card p-card text-text";
 
 export function Confirm({ label, tone = "quiet", question, children, yes, no = "Cancel", onYes, busy, refused, disabled, open,
-  onOpenChange, title, className, askHooks, yesHooks, buttonHooks, "aria-describedby": describedBy, ...rest }: Hooks & {
+  onOpenChange, title, className, askHooks, yesHooks, buttonHooks, keys, "aria-describedby": describedBy, ...rest }: Hooks & {
   /** the button's words */
   label: React.ReactNode;
   tone?: "quiet" | "primary";
@@ -43,6 +43,8 @@ export function Confirm({ label, tone = "quiet", question, children, yes, no = "
   askHooks?: Hooks; yesHooks?: Hooks; buttonHooks?: Hooks;
   /** the line beside the button that says why it is off, for a screen reader (Use its own token, Require it on main) */
   "aria-describedby"?: string;
+  /** its Yes and Cancel show their keys, Enter and Esc (a word opened by its number key, kit/word.tsx `Words`) */
+  keys?: boolean;
   className?: string;
 }) {
   const holder = React.useRef<HTMLSpanElement>(null);
@@ -60,8 +62,8 @@ export function Confirm({ label, tone = "quiet", question, children, yes, no = "
               {children}
               <p className="q m-0 text-small"><Said text={question} /></p>
               <div className="flex flex-wrap items-center gap-gap">
-                <Button ref={first} tone="primary" busy={busy} onClick={onYes} {...yesHooks}>{yes}</Button>
-                <Popover.Close render={<Button tone="ghost" disabled={busy} />}>{no}</Popover.Close>
+                <Button ref={first} tone="primary" busy={busy} onClick={onYes} {...yesHooks}>{yes}{keys ? <Key>Enter</Key> : null}</Button>
+                <Popover.Close render={<Button tone="ghost" disabled={busy} />}>{no}{keys ? <Key>Esc</Key> : null}</Popover.Close>
               </div>
             </Popover.Popup>
           </Popover.Positioner>

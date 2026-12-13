@@ -6,15 +6,23 @@
 
 The Inbox lists what waits for you, and nothing else. It reads your ledger, so it comes from your stack, on its page or through `mand admin`, and
 says when it was read: "As of 10:42", with Read again. The count beside its name in the menu is how many items need
-you. It has four tabs, and a fifth for a person `people.yml` gives a deputy:
+you. It has four sections, each at its own address, such as `/inbox?tab=settles`, and a fifth for a person `people.yml`
+gives a deputy. Each reads on its own; the rules forming take longest, so they show their shape in grey until they land:
 
-| tab | what it shows |
+| section | what it shows |
 |---|---|
 | Blocked until you answer | each item that waits for your word, ranked: problems first, then what most open issues wait on, more impact, and the longest wait. Each says why it sits where it does, such as "blocks 2 issues". |
 | Settles on its own | what goes on without you, and when: work Mandately put to the Reviewer, a release by delegation (the Reviewer's agree starts it; an objection, or no answer by its time, asks you), work that comes after an open issue (it starts once that closes), and late work that closes on its own |
 | Rules forming | the rule changes your repeated answers are forming, as above. One Mandately proposed names its pull request, which Pull requests shows with its `go`. |
 | Ran from the page | what your runner did with each Run whose step has closed since, for a day |
 | Your deputy | each ask that went to your deputy in the last 7 days, any older one that still waits, and each word it said on no ask, newest first: what it said, or why it left the ask for you. A word it said carries Hold while the work is open: Hold holds the work and sets your deputy back until its row in people.yml changes, as the line over the cards says. Its count is the asks it left for you that still wait, shown only while one does. Older acts are on the Record, which the line links to. |
+
+Choose an item's title to open its issue beside the list (`/inbox?open=WX-7`): where it stands now, its state and
+class and its open asks, with Open the full page. On a phone it covers the list, and Back returns to the list where it
+was. On a keyboard, J and K move between cards, Enter opens the card's issue beside the list, and while it is open J
+and K open the next or the one before there. A reply's number opens that reply's question on the card the keyboard is
+on. When only one issue changed, the Inbox reads that issue's items alone and puts them in place, so the list keeps
+where you are.
 
 Each issue is listed once, and only while it is yours now. These stay off it:
 
@@ -92,7 +100,7 @@ An ask your board did not take says so, and Mandately posts it again on each pas
 through the watch's own board connection, and says what happened: posted, or why your board refused it again, in which
 case it stays here. It posts nothing twice: a second press, or the watch's next pass, finds the ask posted already.
 
-Below the tabs, how asks reach you: how your rules mark an ask issue (`asks` in `lifecycle.yml`), how long a closed
+Below the sections, how asks reach you: how your rules mark an ask issue (`asks` in `lifecycle.yml`), how long a closed
 ask is kept, and the asks your board did not take, which Mandately posts again on each pass. Edit on a release opens
 the Planner's draft on the issue page, ready to edit.
 

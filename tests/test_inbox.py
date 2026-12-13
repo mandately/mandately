@@ -23,7 +23,7 @@ from mandately.core import (asks, engine, health, issues, policy, reactions, sel
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_overview import TRAIN_WORD, train
-from stack_page import _until, menu_item, show_all, word_said
+from stack_page import _until, menu_item, ship_items, show_all, word_said
 from test_signin import PEOPLE, _menu, _signed_in, _view, call, current, multica, repo, sign_in  # noqa: F401
 from test_words import CONTROL, OWNER, Quiet, kept, team, watch_pass  # noqa: F401
 from conftest import FakeBoard
@@ -317,7 +317,7 @@ def test_a_failed_ship_offers_the_replies_the_shippers_own_ask_offers(tmp_path, 
     assert [(r, r == shape["recommended"]) for r, _ in shape["options"]] == replies         # the board's ask
     [card] = ship_reads.failed(led)
     assert [(w["word"], w["primary"]) for w in card["words"]] == replies                 # Overview's card
-    [item] = inbox.ship_items(pol, led, OWNER)[0]
+    [item] = ship_items(pol, led, OWNER)[0]
     assert [(w["word"], w["primary"]) for w in item["words"]] == replies                 # the Inbox's card
 
 
@@ -723,6 +723,25 @@ def test_the_api_reads_the_signed_in_persons_inbox_and_mand_admin_says_where_it_
         laptop.server_close()
 
 
+def test_each_section_of_the_inbox_is_its_own_read_and_an_issues_items_are_read_alone(team):
+    """STK-5472: the Inbox's one kept read served in its sections, each at its own route: what waits for you with the
+    counts of every section, what settles on its own, what ran from the page and your deputy's; with `?issue=`, one
+    issue's items alone with the counts whole, which the page patches into the list it holds (lib/events.ts)."""
+    team_seed(team)
+    h, _ = sign_in(team, "tok-ann")
+    now_ = call(team, "GET", "/api/inbox", headers=h)[2]
+    assert not {"settles", "coming", "ran"} & set(now_) and set(now_["counts"]) == {"now", "settles", "ran"}
+    settles = call(team, "GET", "/api/inbox-settles", headers=h)[2]
+    assert set(settles) == {"settles", "coming", "settles_line", "as_of", "reading"}
+    assert len(settles["settles"]) == now_["counts"]["settles"]
+    assert set(call(team, "GET", "/api/inbox-ran", headers=h)[2]) == {"ran", "as_of", "reading"}
+    assert call(team, "GET", "/api/inbox-deputy", headers=h)[2]["deputy"] is None          # Ann has no deputy here
+    issue = now_["now"][0]["issue"]
+    alone = call(team, "GET", f"/api/inbox?issue={issue}", headers=h)[2]
+    assert [i["id"] for i in alone["now"]] == [i["id"] for i in now_["now"] if i["issue"] == issue]
+    assert alone["counts"] == now_["counts"]
+
+
 def test_not_now_on_a_step_is_its_persons_alone_and_mand_admin_says_where_it_is(team, repo):  # noqa: F811
     team_seed(team)
     bo, _ = sign_in(team, "tok-bo")
@@ -836,7 +855,8 @@ def test_run_on_a_step_is_offered_while_its_persons_runner_watches_and_its_reply
     finally:
         led.db.close()
     data = current(team, "/api/inbox", headers=ann)[2]
-    assert "WX-17" not in {i["issue"] for i in data["now"]}
+    assert "WX-17" not in {i["issue"] for i in data["now"]} and data["counts"]["ran"] == 1    # the section's link says it
+    data = current(team, "/api/inbox-ran", headers=ann)[2]                  # What ran is a read of its own (STK-5472)
     assert [(r["issue"], r["result"]) for r in data["ran"]] == [("WX-17", "ok")]
     assert data["ran"][0]["says"].endswith("It replied `done`, and WX-17 closed.")
     card = data["ran"][0]                       # the feed's card (the owner's look, 2026-12-05)
@@ -1081,9 +1101,9 @@ def test_the_inbox_fires_every_control_and_names_the_issue_of_each_switched_off_
         box = page.locator("[data-inbox]")
         box.locator("[data-need]").first.wait_for()
         tabs = box.locator("[data-tab]")
-        assert tabs.evaluate_all("els => els.map((e) => [e.dataset.tab, e.getAttribute('aria-selected')])") == [
-            ["now", "true"], ["settles", "false"], ["forming", "false"], ["ran", "false"]]
-        assert tabs.nth(0).inner_text() == "Blocked until you answer 15"
+        assert tabs.evaluate_all("els => els.map((e) => [e.dataset.tab, e.getAttribute('aria-current')])") == [
+            ["now", "page"], ["settles", None], ["forming", None], ["ran", None]]     # the sections' links, each an address
+        assert " ".join(tabs.nth(0).inner_text().split()) == "Blocked until you answer 15"
         kinds = box.locator("[data-need]").evaluate_all("els => els.map((e) => e.dataset.kind)")
         assert kinds[:3] == ["ship_failed", "signin", "go"]                   # ranked: problems, then what blocks most
         assert len(kinds) == 5 and box.locator("[data-show-all]").inner_text() == "Show all 15"   # the first 5 at rest
@@ -1167,7 +1187,7 @@ def test_the_inbox_fires_every_control_and_names_the_issue_of_each_switched_off_
         assert re.fullmatch(r"WX-17 is out of your Inbox until \d\d:\d\d on \d+ \w+\. Its due time still counts\.",
                             note.inner_text()), note.inner_text()
         box.locator("[data-need]", has=page.locator("[data-issue='WX-17']")).wait_for(state="detached")
-        assert tabs.nth(0).inner_text() == "Blocked until you answer 14"
+        assert " ".join(tabs.nth(0).inner_text().split()) == "Blocked until you answer 14"
         unposted = need("WX-23")                                               # an ask the board did not take
         board.refuse = True
         unposted.locator("[data-retry]").click()
@@ -1199,7 +1219,7 @@ def test_the_inbox_fires_every_control_and_names_the_issue_of_each_switched_off_
         assert need("WX-14").locator("a[data-open='WX-14']").count() == 1
         tabs.nth(2).click()                                                    # the rules forming (STK-3074)
         box.locator("[data-forming-none]").wait_for()
-        assert tabs.nth(2).get_attribute("aria-selected") == "true"
+        assert tabs.nth(2).get_attribute("aria-current") == "page"
         tabs.nth(0).click()
         box.locator("[data-asks-setup] [data-open-file]").click()             # how asks reach you: the rules file
         page.wait_for_selector("[data-main][data-shown='file:lifecycle.yml']")

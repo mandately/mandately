@@ -31,8 +31,9 @@ through the watch's board connection under the lock its pass holds, kept on the 
 sending the team's skills that agent's file names when the board holds an older version, as `mand skills push` does.
 
 Its calls (cli/page.py): `/api/agents` is Agents (`data`, STK-3077): every agent of the team with its file, its roles,
-where it runs, its skills and its last 14 days (core.metrics `agent_runs`), the board read with the signed-in person's
-own Multica token (signin `board_reader`), never the watch's; its Roles and Skills tabs draw from the same read
+where it runs, its skills and its last 14 days (core.metrics `agent_runs`), the board's part as the watch keeps it after
+a pass with its own sign-in (`keep_board`, STK-5469), so an open calls the board nowhere; its Roles and Skills tabs draw
+from the same read
 (STK-3727: the register with the control issue's capacity word and routing.yml's seats, `register_rows` and
 `routing_rows`; each skill's folder and holders), and each setting the tabs draw (`settings`) with each role's and
 agent's text (`texts`), read in the call. Push to the board (`/api/agents/push`, STK-3122) does what `mand agents push` does for one agent
@@ -46,7 +47,7 @@ branch, never in the Library's shared draft.
 
 What it changes (STK-4071, outcome 2's item 9): each key of an agent's file, a role's file, a skill's SKILL.md and
 routing.yml is one setting (`FIELDS`, by the kind of file: `agents/<agent>.md`, `roles/<role>.md`,
-`skills/<name>/SKILL.md`; `FILES_ONLY` names each name, which its file is named by), opened through `/api/pull-request`
+`skills/<name>/SKILL.md`; each `name`, which its file is named by, is Files only, its schema's `x-files-only`), opened through `/api/pull-request`
 as any setting is (a skill's as a change of its files, cli/admin.py `_skill_setting`). A role's, an agent's and a
 skill's text is one pattern, its text below the front matter (a skill's files whole, as today's Change its text), and a
 new file is /api/setting's `create` from `starters`. The page's check refuses a changed role's or agent's model that
@@ -64,9 +65,13 @@ place.
 """
 from __future__ import annotations
 
+import functools
+import json
+import time
 from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
+from typing import Callable
 
 from mandately.adapters.base import offers, refusal
 from mandately.cli import page
@@ -306,7 +311,7 @@ def board_read(board) -> dict:
     could not be read; the rest is what was."""
     from mandately.adapters.http import HttpError, TransportError
     from mandately.cli import mcp
-    out = {"read": False, "error": "", "agents": [], "runtimes": {}, "skills": [], "tools": None}
+    out = dict(UNREAD)
     try:
         live = board.agents()
         runtimes = board.runtimes()
@@ -376,7 +381,7 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
     from mandately.cli import local
     from mandately.cli import skills as skills_cli
     from mandately.cli.local import CliError
-    from mandately.core import agents, health, metrics, roles, skills
+    from mandately.core import agents, health, metrics, roles, said, skills
     from mandately.core.ledger import Row
     from mandately.core.policy import PolicyError
     problems = []
@@ -440,14 +445,10 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
                for s in team_skills}
     pushed_skills = {s.name: (ledger.get(skills.row_id(s.name)) or Row("", "skill", "", now, now)).data.get("version")
                      for s in team_skills}
-    raw = ledger.marks(health.ISOLATION).get(health.ISOLATION)
-    try:
-        iso = json.loads(raw) if raw else None
-    except ValueError:
-        iso = None
+    iso = said._read(ledger.marks(health.ISOLATION).get(health.ISOLATION))
     return {
         "agents": out, "days": DAYS, "problems": problems, "currency": getattr(policy, "currency", "") or "",
-        "board": {"read": b["read"], "error": b["error"]},
+        "board": {"read": b["read"], "error": b["error"], "failed": b.get("failed"), "board": b.get("board", True)},
         "mandately": [_role(r) for r in register if not r.agent],
         "may": dict(roles.MAY), "person_words": list(roles.PERSON),
         "skills": [{"name": s.name, "description": s.description, "version": s.version, "path": s.path,
@@ -459,8 +460,8 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
         "board_skills": sorted(n for n in on_board if n not in team),
         "runtimes": [{**_runtime(r), "agents": sorted(a["name"] for a in b["agents"] if a.get("runtime") == r["id"])}
                      for r in sorted(b["runtimes"].values(), key=lambda r: r["name"].lower())],
-        "isolation": None if not isinstance(iso, dict) else {"at": iso.get("at"), "findings": int(iso.get("findings") or 0),
-                                                             "zones": iso.get("zones"), "containers": iso.get("containers")},
+        "isolation": None if not iso else {"at": iso.get("at"), "findings": int(iso.get("findings") or 0),
+                                           "zones": iso.get("zones"), "containers": iso.get("containers")},
         "roles": register_rows(register, ledger, control),
         "retired": retired_rows(folder),
         "routing": routing_rows(policy, ledger, now),
@@ -704,53 +705,93 @@ def kept(pg, policy):
     return "agents.days", lambda snap, now: core_metrics.agent_runs(policy, snap, now - timedelta(days=DAYS), now)
 
 
-def api_agents(call) -> dict:
-    """GET /api/agents: every agent of the team, with its definition, its roles, where it runs, what differs from the
-    board and what it did in the last 14 days (`data`). The board is read with the signed-in person's own Multica
-    sign-in (signin.Team `reader`), never the watch's, so a read never waits for a pass; what it cannot read is said,
-    and the rest still shows."""
-    from mandately.adapters.http import HttpError, NotConnected, TransportError
+BOARD = "agents:board"               # the mark the watch keeps the board's agents in for the page (`keep_board`)
+BOARD_EVERY = 300.0                 # seconds between two of the watch's reads of them
+UNREAD = {"read": False, "error": "", "agents": [], "runtimes": {}, "skills": [], "tools": None}   # nothing read
+
+
+def keep_board(board, ledger, last: float, say: Callable[[str], None]) -> float:
+    """The watch after a pass, for the stack's page (STK-5469): the board's agents as `board_read` reads them with the
+    watch's sign-in, kept in the mark BOARD at most once every BOARD_EVERY seconds, so Agents and its count read them
+    and call the board on no open (about 30 calls an open); one the same as the last moves nothing. A read that failed
+    keeps the last one's agents with its `error` and since when (`failed`), and the watch says each new error once
+    (`say`, an error line); with no board in connections.yml, the mark says so (`board` False). When it read, else
+    `last`."""
+    if time.monotonic() - last < BOARD_EVERY:
+        return last
+    was = board_kept(ledger) or {}
+    try:
+        read = board_read(board) if board is not None else {**UNREAD, "board": False}
+    except Exception as e:  # noqa: BLE001 - a board that cannot be read keeps the last read, and never fails the pass
+        read = {**UNREAD, "error": f"Mandately could not read your board's agents ({str(e).strip() or 'no answer'})"}
+    if read["error"]:                   # the last read stands, with the error and when it began
+        read = {**UNREAD, **was, "error": read["error"], "failed": was["failed"] if was.get("error") == read["error"]
+                else datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if read["failed"] != was.get("failed"):
+            say(read["error"])
+    ledger.set_mark(BOARD, json.dumps(read, sort_keys=True))
+    return time.monotonic()
+
+
+def board_kept(ledger) -> dict | None:
+    """The board's agents as the watch last kept them (`keep_board`), None before it did."""
+    raw = ledger.marks(BOARD).get(BOARD) if ledger is not None else None
+    return json.loads(raw) if raw else None
+
+
+# Agents, Roles and Skills each a list, then an item, then its sections, each its own address and read (STK-5473): each
+# route answers its part of the screen's one read (`data`), {route: the keys it keeps}; an item's (`?path=`) holds its
+# own row whole and each other agent by name, and only a settings section reads the settings and texts of its file. Each
+# keeps the agents, the problems, the board's state and the rules beside its own keys.
+VIEWS = {"/api/agents": ("days", "currency", "accounts", "runtimes", "isolation", "starters"),
+         "/api/agent": ("days", "currency"), "/api/agent-work": ("days", "currency"),
+         "/api/agent-capabilities": ("roles", "may"),
+         "/api/agent-settings": ("skills", "board_skills", "routing", "choices"),
+         "/api/roles": ("roles", "retired", "routing", "mandately", "may", "person_words", "starters", "choices", "skills",
+                        "board_skills"),
+         "/api/role": ("roles", "may", "person_words"),
+         "/api/role-settings": ("roles", "retired", "routing", "choices", "skills", "board_skills"),
+         "/api/skills": ("skills", "board_skills", "pack_skills", "starters")}
+
+
+def api_agents(call, route: str = "/api/agents") -> dict:
+    """GET /api/agents and each route of `VIEWS`: its part of every agent of the team, with its definition, its roles,
+    where it runs, what differs from the board and what it did in the last 14 days (`data`). The board's part is what
+    the watch last kept (`board_kept`, STK-5469), so an open calls the board nowhere; until it kept one, the files and
+    the ledger show, and the screen says when the board's part comes."""
     from mandately.cli import ready as ready_cli
-    pg = call.page
-    team = pg.team
-    if team is None:
-        raise page.Refused("Agents reads your board and your ledger, on your stack's page, where you sign in with "
-                           "Multica. Here, mand agents check compares your agents with their files.",
-                           HTTPStatus.NOT_FOUND)
-    read = None
-    if team.reader is not None:
-        try:
-            read = board_read(team.reader(call.session.token))
-        except (HttpError, TransportError, NotConnected, ValueError) as e:
-            read = {"read": False, "error": f"Mandately could not read your board's agents "
-                    f"({str(e).strip().rstrip('.') or 'no answer'})", "agents": [], "runtimes": {},
-                    "skills": [], "tools": None}
-    policy = team.rules()
-    days = kept(pg, policy)
+    pg = call.stack("Agents reads your board and your ledger, on your stack's page, where you sign in with Multica. "
+                    "Here, mand agents check compares your agents with their files.")
+    policy = pg.team.rules()
+    days, names = kept(pg, policy), pg.names(policy)
     with pg.opened() as led:
+        read = board_kept(led) or dict(UNREAD)
         ran, at = call.screen(led, days, policy.version)
-        reading = pg.keeper.reading(days[0])
         out = data(pg.admin.root, pg.folder, policy, led, pg.register(), read, ready_cli.readings(led),
                    datetime.fromisoformat(at), ran=ran, control=pg.control(led))
-    names = pg.names(policy)
     for r in out["roles"]:              # who said a capacity word, as Multica names them (incidents.renamed)
         w = (r["at_once"] or {}).get("word")
         if w:
             w["by"] = names.get(policy.person(w["by"])) or policy.person(w["by"])
-    out["may_change"] = not call.person.read_only
-    out["as_of"], out["reading"] = at, reading
-    out["settings"] = settings(pg.admin, pg.folder, pg.register(), [f"{s['path']}/SKILL.md" for s in out["skills"]])
-    out["texts"] = texts(pg.folder, pg.register())
-    return out
+    path, mine = call.query.get("path", ""), route.endswith("-settings")
+    files = [path] if mine else [r["path"] for r in out["retired"]] + [ROUTING] if route == "/api/roles" else \
+        [f"{s['path']}/SKILL.md" for s in out["skills"]] if route == "/api/skills" else []
+    out.update(may_change=not call.person.read_only, as_of=at, reading=call.reading(days[0]), agents=[
+        a if a["path"] == path and route.startswith("/api/agent") else {
+            **a, "draft": None, "definition": a["definition"] and {**a["definition"], "instructions": ""}}
+        for a in out["agents"]], starters={k: v for k, v in out["starters"].items() if route.startswith(f"/api/{k}")})
+    found = settings(pg.admin, pg.folder, pg.register(), [f"{s['path']}/SKILL.md" for s in out["skills"]]) if files else {}
+    return {**{k: out[k] for k in ("agents", "problems", "board", "rules", "may_change", "as_of", "reading", *VIEWS[route])},
+            "settings": {k: v for k, v in found.items() if json.loads(k)[0] in files},
+            "texts": {k: v for k, v in texts(pg.folder, pg.register()).items() if k == path} if mine else {}}
 
 
 def api_skill(call) -> dict:
     """GET /api/skill?name=testing: one of the team's skills as merged on main, for Change its text (cli/admin.py
     `Admin.skill`)."""
     from mandately.core import skills as core_skills
-    if call.team is None:
-        raise page.Refused("A skill's text changes on your stack's page, where you sign in with Multica. Here, change "
-                           f"the files in {core_skills.DIR}/ and open a pull request.", HTTPStatus.NOT_FOUND)
+    call.stack("A skill's text changes on your stack's page, where you sign in with Multica. Here, change the files in "
+               f"{core_skills.DIR}/ and open a pull request.")
     return call.page.admin.skill(call.query.get("name", ""))
 
 
@@ -764,10 +805,8 @@ def api_push(call, body: dict) -> dict:
     from mandately.adapters.http import HttpError, TransportError
     from mandately.cli.local import CliError
     from mandately.core.events import Actor
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("An agent is pushed from your stack's page, where you sign in with Multica. Here, run mand "
-                           "agents push in a terminal.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("An agent is pushed from your stack's page, where you sign in with Multica. Here, run mand "
+                    "agents push in a terminal.", HTTPStatus.FORBIDDEN)
     call.read_only()
     name = body.get("agent")
     if not isinstance(name, str) or not name.strip():
@@ -804,10 +843,8 @@ def api_skill_push(call, body: dict) -> dict:
     from mandately.cli import skills as skills_cli
     from mandately.cli.local import CliError
     from mandately.core.events import Actor
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A skill is pushed from your stack's page, where you sign in with Multica. Here, run mand "
-                           "skills push in a terminal.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("A skill is pushed from your stack's page, where you sign in with Multica. Here, run mand "
+                    "skills push in a terminal.", HTTPStatus.FORBIDDEN)
     call.read_only()
     name = body.get("skill")
     if not isinstance(name, str) or not name.strip():
@@ -838,22 +875,14 @@ def api_skill_push(call, body: dict) -> dict:
 # drawn where the tab shows it: by the kind of file, `<agent>`, `<role>` and `<name>` standing for each one (the
 # registry's file; /api/where takes the file itself, `agents/builder.md`). A row's part is `[]`.
 AGENT, ROLE, SKILL, ROUTING = "agents/<agent>.md", "roles/<role>.md", "skills/<name>/SKILL.md", "routing.yml"
-AGENT_KEYS = ("role", "model", "skills", "zone")
-ROLE_KEYS = ("does", "may", "identity", "model", "zone", "capacity", "retired")
-SKILL_KEYS = ("description",)
+AGENT_KEYS, ROLE_KEYS = page.keys_at("agent.md"), page.keys_at("role.md")      # each key of its front matter
 ROW = "[]"
 ROUTING_KEYS = (("lane", "metadata"), ("lane", "titles", ROW), *(("routes", ROW, k) for k in ("when", "then", "why")),
                 ("seats", ROW), ("other_seat",), ("no_seat",), *(("lend", ROW, k) for k in ("from", "to", "max_hours")))
-FIELDS = (*(page.Field(AGENT, (k,), "area:agents", part="item") for k in AGENT_KEYS),
-          *(page.Field(ROLE, (k,), "area:roles", part="item") for k in ROLE_KEYS),
-          *(page.Field(SKILL, (k,), "area:skills", part="row") for k in SKILL_KEYS),
+FIELDS = (*(page.Field(AGENT, k, "area:agents", part="item") for k in AGENT_KEYS),
+          *(page.Field(ROLE, k, "area:roles", part="item") for k in ROLE_KEYS),
+          *(page.Field(SKILL, k, "area:skills", part="row") for k in page.keys_at("skill.md")),
           *(page.Field(ROUTING, k, "area:roles", part="row") for k in ROUTING_KEYS))
-FILES_ONLY = {
-    (AGENT, "name"): "the agent's name on the board, which its file is named by: New agent makes one, and a new name "
-                     "is a new agent on the next push",
-    (ROLE, "name"): "the role's name, which its file is named by: New role makes one",
-    (SKILL, "name"): "the skill's folder name, which `name` repeats: New skill makes one",
-}
 
 
 def _changed(folder: Path, paths: list[str], prices: list[str], zones: list[str], agents_named: set[str]) -> str | None:
@@ -899,10 +928,10 @@ def drawn(folder: Path, register: list) -> list[tuple[str, tuple[str, ...]]]:
     out: list[tuple[str, tuple[str, ...]]] = []
     d = Path(folder) / core_agents.DIR
     for p in sorted(d.glob("*.md")) if d.is_dir() else ():
-        out += [(f"{core_agents.DIR}/{p.name}", (k,)) for k in AGENT_KEYS]
+        out += [(f"{core_agents.DIR}/{p.name}", k) for k in AGENT_KEYS]
     for r in register:
         path = f"roles/{r.file.rsplit('/', 1)[-1]}"
-        out += [(path, (k,)) for k in ROLE_KEYS]
+        out += [(path, k) for k in ROLE_KEYS]
         out += [(path, ("model", str(lane))) for lane in (r.model if isinstance(r.model, dict) else {})]
     for r in retired_rows(folder):
         out.append((r["path"], ("retired",)))
@@ -954,47 +983,11 @@ def settings(admin, folder: Path, register: list, skill_names: list[str]) -> dic
                        texts, _SETTINGS, (page.Refused,))
 
 
-BOARD_FOR = 15.0                    # seconds a person's read of the board's agents serves the menu's count again
-COUNT_WAIT = 2.0                    # seconds each of that read's calls waits for the board, with no retry
-_BOARD: dict[str, tuple[float, list[dict]]] = {}
-
-
-def _board_agents(call) -> list[dict]:
-    """The board's agents as the signed-in person's own Multica sign-in reads them (signin.Team `reader`), as the
-    screen's read does, from the board's list alone; kept for BOARD_FOR seconds, since the count is asked on each pass.
-    /api/counts and the push's pass wait on it, so each call waits COUNT_WAIT seconds at most and is not tried again.
-    [] with no stack, no sign-in, or a board that did not answer in time: the count is then the files' and the
-    register's."""
-    import functools
-    import hashlib
-    import time
-    from mandately.adapters.http import HttpError, NotConnected, TransportError, urllib_transport
-    team, token = call.page.team, getattr(call.session, "token", None)
-    if team is None or team.reader is None or not token:
-        return []
-    now = time.monotonic()
-    for k in [k for k, (at, _) in _BOARD.items() if now - at >= BOARD_FOR]:   # a read past its time is dropped
-        del _BOARD[k]
-    key = hashlib.sha256(token.encode()).hexdigest()      # kept by a hash of the sign-in, never the token itself
-    kept = _BOARD.get(key)
-    if kept:
-        return kept[1]
-    try:
-        board = team.reader(token)
-        board.http.retries = 0
-        board.http.transport = functools.partial(urllib_transport, timeout=COUNT_WAIT)
-        live = board.agent_list()
-    except (HttpError, TransportError, NotConnected, ValueError):
-        live = []
-    _BOARD[key] = (now, live)
-    return live
-
-
 def counted(call, ledger=None) -> dict:
     """The numbers beside Agents, Roles and Skills in the menu (/api/counts, cli/page.py `Screen.counted`): every agent
-    the screen lists (core.agents `listed`: the agent files', the register's and the board's own, the board read with
-    the person's own sign-in), the register's roles (as Roles counted before its read, agents.js `agFiles`), and the
-    team's skills on main. With no stack, or a board that does not answer, the agents are the files' and the
+    the screen lists (core.agents `listed`: the agent files', the register's and the board's own, as the watch last kept
+    them, `board_kept`), the register's roles (as Roles counted before its read, agents.js `agFiles`), and the team's
+    skills on main. With no stack, or before the watch kept the board's agents, the agents are the files' and the
     register's."""
     from mandately.cli import local
     from mandately.cli import skills as skills_cli
@@ -1009,14 +1002,10 @@ def counted(call, ledger=None) -> dict:
     except PolicyError:
         defs = []
     register = pg.register()
-    live, aliases, known = _board_agents(call), {}, {}
+    live, aliases, known = (board_kept(ledger) or {}).get("agents") or [], {}, {}
     if live:
         aliases = getattr(pg.team.rules(), "aliases", None) or {}
-        if ledger is not None:
-            known = agents.pushed_ids(ledger)
-        else:
-            with pg.opened() as led:
-                known = agents.pushed_ids(led)
+        known = agents.pushed_ids(ledger)
     names, _ = agents.listed([d.name for d in defs], register, live, aliases, known)
     try:
         skills = len(skills_cli.team_names(pg.admin.root, False))
@@ -1025,10 +1014,12 @@ def counted(call, ledger=None) -> dict:
     return {"area:agents": len(names), "area:roles": len(register), "area:skills": skills}
 
 
+READS = ("agent", "request", "run", "seat", "skill", "mark:agents:board", "mark:ready:", "mark:runner:")
 SCREEN = page.Screen("agents", counted=counted, paths={"area:agents": "/agents", "area:roles": "/agents/roles", "area:skills": "/agents/skills", "lib:roles:roles/<file>": "/agents/roles/<file>", "lib:agents:agents/<file>": "/agents/<file>"},
                      views=("area:agents", "area:roles", "area:skills"),
-                     get={"/api/agents": api_agents, "/api/skill": api_skill},
+                     get={"/api/skill": api_skill, **{r: functools.partial(api_agents, route=r) for r in VIEWS}},
+                     reads={"/api/skill": (), **{r: READS for r in VIEWS if r != "/api/agents"}},
                      post={"/api/agents/push": api_push, "/api/skills/push": api_skill_push},
-                     kept=(page.Kept(kept, "/api/agents"),), fields=FIELDS, files_only=FILES_ONLY,
+                     kept=(page.Kept(kept, "/api/agents", reads=READS),), fields=FIELDS,
                      checks={"agents/*.md": checked, "roles/*.md": checked},
                      verbs={"agents": "area:agents", "skills": "area:skills"})

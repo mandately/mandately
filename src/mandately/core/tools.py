@@ -125,6 +125,7 @@ class Context:
                                         # count for it, as on the watch (core.brief `said_for`)
     actor: Actor | None = None          # whose call the watch runs (`answer`): the agent that sent it, in place of the
                                         # board's run
+    folders: tuple = ()                 # the repositories `review` reads a commit in (core.review `engine_lines`)
 
     def register(self) -> list:
         """The role register `plan` reads: who may plan, and the roles that take items."""
@@ -406,6 +407,8 @@ def _step(ctx: Context, args: dict) -> Result:
         lines.append(f"returns: `{', '.join(files)}`")
     # with `expect`, the reply word alone leaves the step open (core.steps `lacks`), so the footer asks for the output
     shows = f" with the output that shows {f'`{expect}`' if '`' not in expect else expect}" if expect else ""
+    if args.get("action"):
+        lines.append("action: yes")             # it does the work's action (core.steps `does_action`, core.closing)
     lines += [f"reply: {reply}", "", f"For {key}. Reply `{reply}`{shows} when it is done, or `failed` with what "
               "happened."]
     if files:
@@ -416,7 +419,7 @@ def _step(ctx: Context, args: dict) -> Result:
     return Result(f"Filed {ref} for {people[0]}: {args['do'].strip()} It shows in their Inbox, and closes on their "
                   f"`{reply}`.{back}",
                   {"issue": key, "step": ref, "person": people[0], "reply": reply,
-                   **({"returns": files} if files else {})})
+                   **({"returns": files} if files else {}), **({"action": True} if args.get("action") else {})})
 
 
 def _returns(raw: str | None, run: str) -> list[str]:
@@ -455,7 +458,12 @@ def _note(ctx: Context, args: dict) -> Result:
     key = ctx.issue(args)
     row, ledger = ctx.read(key)
     waits_on = " ".join(str(args.get("waits_on") or "").split())
-    texts = [args["summary"], waits_on, *args.get("changed", []), *args.get("checked", []), *args.get("unchecked", [])]
+    fix = " ".join(str(args.get("class_fix") or "").split())
+    if fix and review.fix_of(f"Class fix: {fix}") is None:
+        raise Refused(f"Refused, nothing posted: `class_fix` opens with one of {', '.join(review.FIXES)}, then what it "
+                      "covers beyond the times its request listed.")
+    texts = [args["summary"], waits_on, fix, *args.get("changed", []), *args.get("checked", []),
+             *args.get("unchecked", [])]
     leak = _secret(*texts)
     if leak:
         raise Refused(f"Refused, nothing posted: the note holds what looks like a credential ({', '.join(leak)}). "
@@ -470,6 +478,7 @@ def _note(ctx: Context, args: dict) -> Result:
         raise Refused(f"Refused, nothing posted: {e}") from e
     except heals.Failed as e:
         raise Again(f"Your board refused the write ({e}). Nothing was posted: call note again.") from e
+    parts += [f"Class fix: {fix}"] if fix else []      # its own line, which core.review `fix_of` reads
     for title, items in (("Changed", args.get("changed")), ("Checked", args.get("checked")),
                          ("Not checked", args.get("unchecked"))):
         if items:
@@ -1287,6 +1296,17 @@ def _set_cell(board, key: str, mark: str) -> str:
 
 
 # --- review -----------------------------------------------------------------------------------------------------------
+def _builder(ctx: Context, actor: Actor | None, row, me: Actor | None) -> bool:
+    """Is `actor` the builder of `row`'s work, whose end note's `Class fix:` line `_review` reads: its assignee, or the
+    agent of a role that writes a change (core.roles WRITES); never `me`, the agent calling `review`, nor a Reviewer,
+    so the review never passes on a line its own side wrote (STK-5624)."""
+    if actor is None or actor.type == "bot" or (me is not None and actor.id == me.id) or \
+            review.by_reviewer(actor, ctx.policy):
+        return False
+    return actor.id == row.data.get("assignee") or any(
+        set(r.may) & set(core_roles.WRITES) and plans.acts_as(actor, r, ctx.policy) for r in ctx.register())
+
+
 def _review(ctx: Context, args: dict) -> Result:
     """Post the Reviewer's or the Steward's review on `key`. A closed issue takes none: the Lander lands nothing on
     closed work (core.lander), so its pass would stand unlanded. Ported from the control plane's command table
@@ -1294,7 +1314,7 @@ def _review(ctx: Context, args: dict) -> Result:
     gated or merged), whose cp/request.py:369-371 refused either on a closed row. The Conductor's pass on closed
     STK-5240 at 10:03Z on 2026-12-10 was taken and never landed."""
     key = ctx.issue(args)
-    row, _ = ctx.read(key)
+    row, ledger = ctx.read(key)
     if row.closed is not None:
         raise Refused(f"Refused, nothing posted: {key} is closed (`{row.state}`), and the Lander lands nothing on "
                       "closed work, so a review of it counts for nothing. If more of it is to be done, file it as a new "
@@ -1313,6 +1333,12 @@ def _review(ctx: Context, args: dict) -> Result:
                       "commit to land is passed with `lands: none`.")
     if none and ctx.ledger is not None and (why := review.pending(key, ctx.policy, ctx.ledger)):
         raise Refused(f"Refused, nothing posted: something on {key} lands: {'; '.join(why)}. Review it at its head.")
+    if word == review.PASS and not none and (request := review.repeat_of(row, ctx.policy, ledger)):
+        said = [str(e.data.get("text") or "") for e in sorted(ctx.board.history(key), key=lambda e: e.at)
+                if e.kind == "issue.comment" and _builder(ctx, e.actor, row, ctx.who(key))]
+        lines = review.engine_lines(ctx.folders, sha, list(ctx.policy.repeats.get("engine") or ()))
+        if why := review.class_fix(key, request, sha, lines, review.fix_of("\n".join(said))):
+            raise Refused(why)
     leak = _secret(*findings)
     if leak:
         raise Refused(f"Refused, nothing posted: the findings hold what looks like a credential ({', '.join(leak)}). "
@@ -1589,7 +1615,9 @@ TOOLS = [
          "under your issue: what to do, the command that does it on their machine, the exact text its output holds "
          "when it worked, and the word they reply. Never put a secret in it: the command reads it on their machine. "
          "Set `blocks` only when other work or the running system cannot go on until the step is done: then the "
-         "person may be asked at once.",
+         "person may be asked at once. Set `action` only on the step that carries out the act an `action:` line of "
+         "the work's consent names (a publish, a release run), never on a rehearsal or a setup step before it: work "
+         "whose consent names an action closes after its merge only once such a step is done.",
          _obj({"issue": _issue_arg(), "do": {"type": "string", "minLength": 1, "maxLength": 300},
                "run": {"type": "string", "maxLength": 1000,
                        "description": "one line the person's shell runs, in a fresh checkout of the repository's "
@@ -1612,7 +1640,10 @@ TOOLS = [
                "blocks": {"type": "string", "maxLength": 200,
                           "description": "what cannot go on until the step is done: the keys of the issues that wait "
                                          "on it (WX-12, WX-13), or `live` when the running system needs it. Leave it "
-                                         "out when nothing waits on it"}}, ["do"]),
+                                         "out when nothing waits on it"},
+               "action": {"type": "boolean",
+                          "description": "true when this step carries out the action the consent of the work it is "
+                                         "on, or that `blocks` names, gives in an `action:` line"}}, ["do"]),
          _guard(_step)),
     Tool("note", "Leave your end note",
          "Post your end note on your issue: what you did, what you changed, what you checked, and what is still "
@@ -1620,13 +1651,19 @@ TOOLS = [
          "person, leaves no note. When a time limit woke you on work that waits, name what it waits on in `waits_on`. "
          "It goes into the work's waits_on mark, and nobody is asked about the work while it stands. Once it ends, the "
          "time limit wakes you again. Name what ends it: an issue by its key (its merge or its ask), a day still to "
-         "come, or a person of people.yml. A person it opens with is asked in the owner's place. It refuses a wait that "
-         "names none of them, only the work or the issues above it, or only closed issues.",
+         "come, a time in UTC still to come (such as 2026-12-14T07:30Z, for a wakeup later today), or a person of "
+         "people.yml. A person it opens with is asked in the owner's place. It refuses a wait that names none of "
+         "them, only the work or the issues above it, or only closed issues.",
          _obj({"issue": _issue_arg(), "summary": {"type": "string", "minLength": 1, "maxLength": 1000},
                "changed": ITEMS, "checked": ITEMS, "unchecked": ITEMS,
                "waits_on": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": r"^[^\n]+$",
                             "description": "what the work waits on, naming what ends it, like WX-7's merge, "
-                                           "2026-12-14, or ann"}}, ["summary"]),
+                                           "2026-12-14, 2026-12-14T07:30Z, or ann"},
+               "class_fix": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": r"^[^\n]+$",
+                             "description": "work for a repeat request: which class fix it is (rule row, new kind, "
+                                            "adapter, reply binding or verifier), then what it covers beyond the "
+                                            "times listed, like verifier: every escape line on a code file. The "
+                                            "review of one that adds engine code needs it"}}, ["summary"]),
          _guard(_note)),
     Tool("propose", "Propose a change to a skill or a doc",
          "Propose new text for one file under skills/ or docs/: Mandately opens a pull request with it on a new "
@@ -1657,7 +1694,9 @@ TOOLS = [
          "nothing to land (a read: no commit, no change) is passed with `lands: none`, `sha` left out or the head the "
          "read was made at: it closes once nothing on it is open, and it is refused while a change names the issue or "
          "an agent's branch of it has a commit main lacks. A closed issue takes no review: file more work as a new "
-         "request with plan's `request`, or ask a person to reopen it.",
+         "request with plan's `request`, or ask a person to reopen it. A pass of work for a repeat request that adds "
+         "engine code is refused until its builder's end note names its class fix, in a line `Class fix:`. Only the "
+         "builder's comments count: its assignee's, or a building role's, never yours.",
          _obj({"issue": _issue_arg(),
                "sha": {"type": "string", "pattern": "^[0-9a-fA-F]{40}$",
                        "description": "the commit you reviewed, the change's latest: its full 40-character hash, as "

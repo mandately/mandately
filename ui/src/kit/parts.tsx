@@ -137,6 +137,9 @@ export function Status({ tone, children, className, ...rest }: React.HTMLAttribu
   return <p role={tone === "bad" ? "alert" : "status"} className={cn("status m-0 whitespace-pre-wrap break-words", tone, TONE_TEXT[tone], className)} {...rest}>{children}</p>;
 }
 
+/** A line that says what a person's act did, kept or opened (a word said, a pull request opened), in the accent: a status. */
+export const Posted = (p: React.HTMLAttributes<HTMLParagraphElement> & Hooks) => <p role="status" className="posted m-0 text-small text-accent" {...p} />;
+
 /** A banner: a heading and its lines. Quiet ones are a status, the rest an alert (shell.js `BANNERS`, `QUIET`). */
 export function Banner({ tone = "neutral", title, children, quiet, className, ...rest }: Omit<React.HTMLAttributes<HTMLDivElement>, "title"> & Hooks & {
   tone?: Tone; title: React.ReactNode; quiet?: boolean;
@@ -234,10 +237,13 @@ export function Table({ head, children, caption, className, ...rest }: React.HTM
   );
 }
 
-/** The rows a table shows while it reads, when it has none and when its read failed: one row across every column. */
-export function TableState({ columns, state, children }: { columns: number; state: "loading" | "empty" | "error"; children?: React.ReactNode }) {
+/** The rows a table shows while it reads (its skeleton: `rows` lines of its cells' type), when it has none and when its
+ *  read failed: one row across every column. */
+export function TableState({ columns, state, rows = 3, children }: { columns: number; state: "loading" | "empty" | "error"; rows?: number;
+  children?: React.ReactNode }) {
   if (state === "loading") {
-    return <>{[0, 1, 2].map((r) => <tr key={r} aria-hidden="true">{Array.from({ length: columns }, (_, c) => <td key={c}><Skeleton className="w-full" /></td>)}</tr>)}</>;
+    return <>{Array.from({ length: rows }, (_, r) => <tr key={r} aria-hidden="true">{Array.from({ length: columns }, (_, c) =>
+      <td key={c}><Bone w={c ? "w-1/2" : WIDE[r % 3]} /></td>)}</tr>)}</>;
   }
   return <tr><td colSpan={columns}>{children}</td></tr>;
 }
@@ -253,6 +259,16 @@ export function Skeleton({ className, lines = 1 }: { className?: string; lines?:
     </span>
   );
 }
+
+/** One line of a type, empty and pulsing at that type's own line height: the piece every shaped skeleton is made of
+ *  (kit/shapes.tsx), so what lands in its place is the same height. */
+export function Bone({ type = "small", w = "w-3/5", className }: {
+  type?: "small" | "label" | "body" | "number" | "subheading"; w?: string; className?: string;
+}) {
+  return <span aria-hidden="true" data-bone="" className={cn("block rounded-control bg-muted/20 animate-pulse", `text-${type}`, w, className)}>{"\u00a0"}</span>;
+}
+/** The widths of a list's lines, so a skeleton's lines are not all one length. */
+export const WIDE = ["w-3/5", "w-3/4", "w-2/5"];
 
 /** What a screen says when it has nothing to show: its words, and what to do next if there is something. */
 export function Empty({ children, action, className, ...rest }: React.HTMLAttributes<HTMLDivElement> & Hooks & { action?: React.ReactNode }) {

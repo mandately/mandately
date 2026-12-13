@@ -85,12 +85,14 @@ A check your main branch requires can end red on main itself, after a merge. Man
 1. **It runs again once.** Mandately runs the failed jobs of that run again, the same way after a job that was
    cancelled, such as one that ran into its time limit. On GitHub this needs read and write access to actions.
    Without it the red is real at once, and its note names the run's page and the command a person runs.
-2. **Green on the re-run is a flake.** The ledger keeps the check, the jobs and the tests that failed, and
-   `mand health` counts it. From its second flake in 14 days, each one is one comment on the issue your rules name for
+2. **Green on the re-run is a flake.** The ledger keeps the check, the jobs and the tests that failed, each test with
+   the line of its log that names it, and `mand health` counts it. From its second flake in 14 days, each one is one comment on the issue your rules name for
    that check, never an issue for each test.
 3. **Red again is real.** Mandately wakes the agent of the role your rules name, once for that red. The note names the
    check, its run, the commit and the changes that wait for it. Under it, each job of that run that went red, as on a
-   pull request: how it ended, its failed step and the end of its log. It asks for an open issue for main's red. With no
+   pull request: how it ended, its failed step and the end of its log. A job that names failed tests in its log lists
+   each one with that line instead, such as pytest's `FAILED <test> - AssertionError: ...`, so the reason comes with
+   it. It asks for an open issue for main's red. With no
    role named, each pass of `mand watch` says it once, and `mand health` lists it.
 4. **Still red past its time limit** asks the person your rules name. Read [Timeouts](../reference/rules/lifecycle.md#timeouts).
 

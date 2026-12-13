@@ -3,6 +3,24 @@
   "type": "object",
   "title": "Connections",
   "description": "The board and the repositories Mandately reads, and the cloud your test boxes run in. It holds no credentials.",
+  "x-files-only": {
+    "alerts.[].control": "the address a probe reads to know your network is up, an address or an address and its answer",
+    "alerts.[].probes": "the addresses an uptime probe checks, each an address or an address and its answer: a list of two shapes",
+    "cloud.address": "how Mandately reaches a box, a name or a number",
+    "cloud.firewall": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.image": "the image a box starts from: a name, a list of names or a selector",
+    "cloud.location": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.network": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.region": "the cloud's region, a name or a number",
+    "cloud.reruns.[].times": "how often a check runs again, a number or `every`",
+    "cloud.resource_group": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.security_group": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.size": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.subnet": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.subscription": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "cloud.type": "a cloud's own name for it, one or a list of them, the first that has room used",
+    "git.deploy_workflows.*.[].inputs": "a deploy workflow's inputs: a table inside the workflow's row"
+  },
   "properties": {
     "board": {
       "type": "object",

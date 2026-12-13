@@ -653,10 +653,8 @@ def _merge(base: dict, own: dict) -> dict:
         b = out.get(k)
         if isinstance(b, list) and isinstance(v, list):
             out[k] = b + [x for x in v if x not in b]
-        elif isinstance(b, dict) and isinstance(v, dict):
-            out[k] = {**b, **v}
         else:
-            out[k] = v
+            out[k] = {**b, **v} if isinstance(b, dict) and isinstance(v, dict) else v
     return out
 
 

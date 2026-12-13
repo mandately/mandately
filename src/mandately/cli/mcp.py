@@ -69,10 +69,8 @@ def context(args):
         raise CliError(f"No git repository in {start} or the folders below it. Start the server in the repository "
                        "that holds your rules, or give it -C <folder>")
     state = _state(args, root)
-    if args.unmerged:
-        rules = local.rules_dir(root, True, root / local.DIR)
-    else:
-        rules = local.merged_rules(root, state / "mcp-rules", warn=_fetch_warning)
+    rules = (local.rules_dir(root, True, root / local.DIR) if args.unmerged else
+             local.merged_rules(root, state / "mcp-rules", warn=_fetch_warning))
     policy, conns = local.load_rules(rules), local.load_connections(rules)
     if "board" not in conns:
         raise CliError("Your connections name no board, so there is no issue to read")
@@ -90,7 +88,19 @@ def context(args):
     return tools.Context(policy=policy, board=board, env=dict(os.environ), repo=local.github_repo(root),
                          branch_issue=brief.issue_key(branch, prefix), on=conns["board"].get("writes") is True,
                          forge=forge, no_forge=None if forge else no_forge, ledger=ledger, no_ledger=no_ledger,
-                         roles=local.roles(root, args.unmerged), keys=key_names(rules, policy), control=control)
+                         roles=local.roles(root, args.unmerged), keys=key_names(rules, policy), control=control,
+                         folders=tuple(folders(start, root)))
+
+
+def folders(start: Path, root: Path) -> list[Path]:
+    """The repositories `review` reads a commit in (core.review `engine_lines`): the server's own, those one and two
+    folders below where it started (where Multica's daemon clones each), and those beside the clone the server's own is
+    a worktree of (an agent's other clones, STK-5622)."""
+    from mandately.cli import local
+    near = [p.parent for pattern in ("*/.git", "*/*/.git") for p in sorted(start.glob(pattern))]
+    common = local.git(root, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)
+    near += sorted(p.parent for p in Path(common).parent.parent.glob("*/.git")) if common else []
+    return list(dict.fromkeys([root, *near]))
 
 
 def key_names(rules: Path, policy) -> list[str] | None:

@@ -11,13 +11,17 @@ import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ValueFrom, type From } from "@/kit/advanced";
 import { Button, Input, linkLook, Segmented, Switch } from "@/kit/controls";
-import { PageTabs, ReadScreen } from "@/kit/page";
+import { Page, ReadScreen } from "@/kit/page";
 import { ReadOnlySays } from "@/kit/people";
 import { AppLink, FileLink, OutLink, useGo } from "@/kit/link";
 import { Badge, Card, Diff, Hint, NotRead, Row, RuleRef, Status, Table, TitledCard, type Rule, type Tone } from "@/kit/parts";
+import { Part, sectionsAt } from "@/kit/section";
+import { RowsSkeleton } from "@/kit/shapes";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { sessionStore } from "@/lib/session";
+import { useRead } from "@/lib/reads";
+import { useSearchParam } from "@/lib/search";
 import { pieceState, readAt, type Piece } from "@/lib/setup";
 import { applyTheme, keepLocalTheme, localTheme, type Theme } from "@/lib/theme";
 import { agoInFull, when, whenShort } from "@/lib/words";
@@ -271,11 +275,12 @@ function NotReadText() {
 }
 
 // --- Files -------------------------------------------------------------------------------------------------------------
-type FileRow = { path: string; title: string; in_folder: boolean; differs: boolean | null; new?: boolean; schema?: string | null;
-  versions: { count: number; last?: { at: string; author: string } }; screens: { place: string }[]; files_only: number; uncommitted?: boolean;
-  from: From; docs?: string | null; section: string };
-type Files = { reading?: boolean; as_of?: string; sections: string[]; files: FileRow[]; git: boolean; cut?: boolean; max?: number;
-  rules: { list: Rule; schema: Rule; docs: Rule; held: Rule; files_only: Rule } };
+export type FileRow = { path: string; title: string; in_folder: boolean; in_pack: boolean; differs: boolean | null; new: boolean; schema?: string | null;
+  versions: { count: number; last?: { at: string; author: string } }; screens: { place: string }[]; files_only: number; uncommitted?: boolean | null;
+  from: From; docs?: string | null; section: string; capability: string | null };
+/** Files' read (/api/files?tab=, cli/settings.py `files`): one section's files, and the sections that hold one. */
+export type Files = { reading?: boolean; as_of?: string; sections: string[]; section: string | null; files: FileRow[]; git: boolean; cut?: boolean;
+  max?: number; capabilities: Record<string, string>; rules: { list: Rule; schema: Rule; docs: Rule; held: Rule; files_only: Rule } };
 
 /** A place of the menu in words, by the view a field names (`area:company:people`: Settings > Company > People and rights,
  *  the settings menu's areas under Settings, `UNDER_SETTINGS`); a view with no menu item of its own, by the item it is
@@ -328,42 +333,50 @@ function FileListRow({ f }: { f: FileRow }) {
   );
 }
 
-function FilesView() {
-  return (
-    <ReadScreen<Files> route="/api/files" kicker="Settings" title="Files" everywhere
-      lead="Each rules file with its form, its text, its versions and the default pack beside it.">
-      {(d) => (
-        <>
-          <Hint>Open a file for its form: each key says where its value comes from and which screen holds it. A key no screen holds is changed here only. Its text, versions and the default pack's file are the advanced view. A change opens as a pull request.</Hint>
-          {d.git ? null : <Hint data-no-git="">This folder is not in a git repository, so its files have no versions.</Hint>}
-          <FileSections d={d} />
-          {d.cut ? <Hint>{`Counted over the last ${d.max} commits of your rules.`}</Hint> : null}
-          <div className="set-rules grid gap-inline">
-            {[d.rules.list, d.rules.schema, d.rules.docs, d.rules.held, d.rules.files_only].map((r, i) => <RuleRef key={i} rule={r} as="p" />)}
-          </div>
-        </>
-      )}
-    </ReadScreen>
-  );
+/** A file's row in a read of the Files list held now, with that read: its page draws its header from it at once. */
+export function useFileRow(path: string): [Files, FileRow] | undefined {
+  const client = useQueryClient();
+  for (const [, d] of client.getQueriesData<Files>({ queryKey: ["/api/files"] })) {
+    const f = d?.files.find((x) => x.path === path);
+    if (f) return [d!, f];
+  }
 }
 
-/** The files by what they decide, one section at a time (STK-4287's final sweep): each section a tab (`?tab=`), the
- *  first at the plain address, its name the tab's. */
+/** A section of Files as its address names it (cli/settings.py `tab_of`): "How work moves" is how-work-moves. */
 const tabOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-function FileSections({ d }: { d: Files }) {
-  const secs = d.sections.map((s) => [s, d.files.filter((f) => f.section === s)] as const).filter(([, fs]) => fs.length);
-  if (!secs.length) return null;
+
+/** Files, one section at a time (STK-4287's final sweep): each section an address (`?tab=`, the first the plain one) and
+ *  its own read (/api/files?tab=, STK-5474), its links from the sections the read names, kept while the next one reads. */
+function FilesView() {
+  const [at] = useSearchParam("tab");
+  const read = useRead<Files>("/api/files", at ? { tab: at } : {}, true, true);
+  const names = Object.fromEntries((read.data?.sections ?? []).map((s) => [tabOf(s), s]));
+  const first = Object.keys(names)[0];
+  const [, links] = sectionsAt(at, "Files", "/settings/files", names, first,
+    (t) => ({ ahead: [["/api/files", t === first ? {} : { tab: t }] as [string, Record<string, string>]], hooks: { "data-file-tab": names[t] } }));
   return (
-    <PageTabs label="Files" tabs={secs.map(([s]) => ({ value: tabOf(s), label: s, hooks: { "data-file-tab": s } }))}>
-      {(tab) => {
-        const [s, fs] = secs.find(([x]) => tabOf(x) === tab) || secs[0];
-        return (
-          <Sec label={s} data-file-section={s}>
-            <Card className="set-files gap-0 p-0 wide:p-0">{fs.map((f) => <FileListRow key={f.path} f={f} />)}</Card>
-          </Sec>
-        );
-      }}
-    </PageTabs>
+    <Page kicker="Settings" title="Files" lead="Each rules file with its form, its text, its versions and the default pack beside it.">
+      <Hint>Open a file for its form: each key says where its value comes from and which screen holds it. A key no screen holds is changed here only. Its text, versions and the default pack's file are the advanced view. A change opens as a pull request.</Hint>
+      {read.data?.git === false ? <Hint data-no-git="">This folder is not in a git repository, so its files have no versions.</Hint> : null}
+      <div className="grid min-w-0 gap-card">
+        {links}
+        <Part name="files" read={read} shape={<Card className="gap-0 p-0 wide:p-0"><RowsSkeleton n={6} /></Card>}>
+          {(d) => (
+            <>
+              {d.section ? (
+                <Sec label={d.section} data-file-section={d.section}>
+                  <Card className="set-files gap-0 p-0 wide:p-0">{d.files.map((f) => <FileListRow key={f.path} f={f} />)}</Card>
+                </Sec>
+              ) : null}
+              {d.cut ? <Hint>{`Counted over the last ${d.max} commits of your rules.`}</Hint> : null}
+              <div className="set-rules grid gap-inline">
+                {[d.rules.list, d.rules.schema, d.rules.docs, d.rules.held, d.rules.files_only].map((r, i) => <RuleRef key={i} rule={r} as="p" />)}
+              </div>
+            </>
+          )}
+        </Part>
+      </div>
+    </Page>
   );
 }
 

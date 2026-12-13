@@ -8,7 +8,9 @@ Pull requests, under Flows, shows how a pull request, or a push to main, moves f
 check holds beside it, from `lifecycle.yml`, `sensitive.yml`, `classes.yml` and `selection.yml`, and each value changes
 here, in place. Work · Pull requests shows each open change; this screen shows the rules they follow. The path across
 the top is a change's states up to its first end, with its other ends beside it, each with the events that move a
-change there and, on your stack, how many changes are in it now. Choose a state; its settings open underneath.
+change there and, on your stack, how many changes are in it now. Choose a state; its settings open underneath. Each
+state, Merge check and Checks and reviews is a tab at its own address, such as
+`/flows/pull-requests?tab=merge-check`, and reads its own settings as it opens, each in its shape until it lands.
 
 | part | what it shows and changes | the rule |
 |---|---|---|
@@ -28,7 +30,8 @@ Incidents, under Flows, shows how an alert or a filed incident moves from open t
 `connections.yml` and `shift.yml`, and each value of `lifecycle.yml` and `shift.yml` changes here, in place. Work ·
 Incidents shows each incident; this screen shows the rules they follow. The path across the top is an incident's five
 states, each with who holds it and how long it may wait, and on your stack how many incidents are in it now. Choose a
-state; its settings open underneath.
+state; its settings open underneath. Each state, Fixes and asks and Shift and services is a tab at its own address, such
+as `/flows/incidents?tab=shift-and-services`, and reads its own settings as it opens.
 
 | part | what it shows and changes | the rule |
 |---|---|---|

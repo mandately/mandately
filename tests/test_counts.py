@@ -17,7 +17,7 @@ from mandately.core import asks, needs_you, reads
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.policy import load
-from stack_page import _history_pass, made_weeks, scenario, scenario_files  # noqa: F401 - fixtures
+from stack_page import NOT_SCREENS, _history_pass, made_weeks, scenario, scenario_files  # noqa: F401 - fixtures
 from test_signin import call, multica, sign_in  # noqa: F401 - fixtures
 
 
@@ -28,7 +28,7 @@ def _asked(keeper, monkeypatch) -> list[tuple[str, str]]:
         real = getattr(keeper, name)
 
         def spy(*a, _name=name, _at=at, _real=real, **k):
-            if a[_at] not in reads.NOT_SCREENS:
+            if a[_at] not in NOT_SCREENS:
                 asked.append((_name, a[_at]))
             return _real(*a, **k)
         monkeypatch.setattr(keeper, name, spy)
@@ -152,7 +152,7 @@ def test_a_decision_in_the_pass_moves_the_inbox_count_on_the_next_ask(scenario):
 
 @contextlib.contextmanager
 def _held(keeper):
-    """The keeper's lock held on another thread, as a screen's read holds it, for up to 60 s."""
+    """The keeper's lock held on another thread, as a move of its snapshot holds it, for up to 60 s."""
     held, done = threading.Event(), threading.Event()
 
     def hold() -> None:

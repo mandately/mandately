@@ -43,7 +43,7 @@ export default function LookScreen({ view }: ScreenProps) {
   const [ask] = useSearchParam("ask");
   if (!key) return null;
   return (
-    <ReadScreen<LookRead> route="/api/look" query={{ key, ...(ask ? { ask } : {}) }} kicker="Inbox · Look"
+    <ReadScreen<LookRead> route="/api/look" query={{ key, ...(ask ? { ask } : {}) }} keep kicker="Inbox · Look"
       title={`The look on ${key}`} hook="look-page" hookValue={key} errorHook="look-error" again="look-read"
       lead="Each frame beside its frame before, what the box measured on it, and the reference the work was agreed against."
       isEmpty={(d) => !d.ask} empty={<Said text={`No look was asked on ${key}. A look is an agent's \`test\` ask, and its kit opens here from its row in the Inbox.`} />}>
@@ -114,8 +114,8 @@ type AllOf = { pending: boolean; error?: string; got?: Compared } | null;
 // frame before included; else on Compare.
 function FrameRow({ f, d, k, all }: { f: Frame; d: Asked; k: string; all: AllOf }) {
   const q = { key: k, ask: d.ask.id, name: f.name };
-  const now = useRead<Shown & Kept>("/api/look-frame", q, !f.missing);
-  const before = useRead<Shown & Kept>("/api/look-frame", { ...q, before: "1" }, Boolean(f.before));
+  const now = useRead<Shown & Kept>("/api/look-frame", q, !f.missing, true);         // another ask's frame: the last kept
+  const before = useRead<Shown & Kept>("/api/look-frame", { ...q, before: "1" }, Boolean(f.before), true);
   const [asked, setAsked] = React.useState(false);
   const one = useRead<Compared & Kept>("/api/look-compare", q, !all && asked && Boolean(f.before));
   const compared: { isPending: boolean; error: { message: string } | null; data?: Compared } = all

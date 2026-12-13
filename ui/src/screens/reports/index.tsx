@@ -9,24 +9,33 @@
 // three numbers, merged changes per week beside the baseline's, time in each state, what the rules said, delivery,
 // every number core.metrics counts (`data-measure`) and each report section (`data-report`), each with its Grafana
 // dashboard; every number names its definition as its rule, and oversight hours their caps' source, Mandately's own
-// default core/metrics.py OVERSIGHT_CAPS, with the caps in words (`data-own-default`, read-only). Everything comes from
-// /api/reports (cli/reports.py), read from the ledger as of the time it says; mand admin with no stack says it is not read.
+// default core/metrics.py OVERSIGHT_CAPS, with the caps in words (`data-own-default`, read-only). The head comes from
+// /api/reports (cli/reports.py), and each card or table from its own read (STK-5473: /api/reports-<part>, `PARTS`),
+// so the head draws at once and each part fills in its place with its shaped skeleton; the numbers and the outcome
+// lines are built behind the page. Each tab is an address (`?tab=`) that keeps the week and the slice; mand admin with
+// no stack says it is not read.
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ValueFrom, type From } from "@/kit/advanced";
 import { Button, NativeSelect } from "@/kit/controls";
 import { BarList, Metric, Metrics, WeekBars } from "@/kit/figures";
-import { PageTabs, ReadScreen, type Kept } from "@/kit/page";
+import { ReadScreen, type Kept } from "@/kit/page";
 import { AppLink, OutLink } from "@/kit/link";
 import { Badge, Banner, Card, Hint, Label, NotBuiltSays, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
+import { Part, sectionsAt } from "@/kit/section";
+import { ChartSkeleton, FeedSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { Word } from "@/kit/word";
 import { api } from "@/lib/api";
+import { useRead } from "@/lib/reads";
 import { minutes } from "@/lib/findings";
 import { useRights } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
 import { clockOf, clockOrDay, pluralOf } from "@/lib/words";
-import type { ScreenProps } from "@/shell/screens";
+import { VIEWS, type ScreenProps } from "@/shell/screens";
+
+// a section's head: its title, and what it is beside it
+const HEAD_ROW = "flex flex-wrap items-center justify-between gap-gap";
 
 type Measure = { key: string; label: string; value: number | null; text: string; sub: string | null; why: string | null;
   last: string | null; baseline: string | null; headline: boolean; definition: string; rule: Rule;
@@ -48,20 +57,12 @@ type Again = { key: string; job: string | null; right: string; rule: Rule; run_n
   asked: { name: string; at: string } | null; running: string | null;
   last: { name: string; at: string; state: string; said: string } | null };
 type IdleDay = { day: string; agents: { agent: string; role: string; idle: number; held: { reason: string; says: string; min: number }[] }[] };
+// the head (/api/reports), then each part's read, `/api/reports-<part>` (cli/reports.py `PARTS`)
 type Data = Kept & {
-  idle?: { days: IdleDay[]; rule: Rule };
   week: { iso: string; label: string; so_far: boolean; recorded: boolean; last_recorded: boolean };
   weeks: { iso: string; label: string }[];
   baseline: { recorded: boolean; says: string | null; rule: Rule; again: Again };
-  measures: Measure[];
-  merged: { weeks: { week: string; label: string; n: number | null }[]; baseline: number | null; rule: Rule };
-  flow: { states: { state: string; median_h: number | null; n: number }[]; wip: number; rows: Row[]; rule: Rule; states_rule: Rule };
-  verdicts: { rows: { verdict: string; label: string; n: number }[]; asks: number; agreed: number; rule: Rule;
-    differed: { rule: string; times: string; units: string[]; more: boolean }[] };
-  delivery: { rows: Row[]; notes: string[] } | null;
-  outcomes: { title: string; scopes: Scope[]; rule: Rule; not_sliced: NotSliced };
   dashboards: { rows: Dashboard[]; rule: Rule };
-  reports: Section[];
   watch: { decisions: number; asks: number; agreed: number; rule: Rule; watch_rule: Rule } | null;
   grafana: Record<string, Grafana>;
   slicing: { facts: Fact[]; by: { fact: string; key: string; label: string; says: string } | null; rule: Rule;
@@ -69,22 +70,43 @@ type Data = Kept & {
   issue_age: { key: string };
   rules: { baseline: Rule; recorded: Rule };
 };
+type Parts = {
+  numbers: { measures: Measure[]; idle?: { days: IdleDay[]; rule: Rule };
+    seen?: { rows: { view: string; opens: number; within: number; p95: number | null }[]; within_ms: number; rule: Rule } };
+  merged: { merged: { weeks: { week: string; label: string; n: number | null }[]; baseline: number | null; rule: Rule } };
+  flow: { flow: { states: { state: string; median_h: number | null; n: number }[]; wip: number; rows: Row[]; rule: Rule; states_rule: Rule } };
+  verdicts: { verdicts: { rows: { verdict: string; label: string; n: number }[]; asks: number; agreed: number; rule: Rule;
+    differed: { rule: string; times: string; units: string[]; more: boolean }[] } };
+  delivery: { delivery: { rows: Row[]; notes: string[] } | null };
+  sections: { sections: Section[] };
+  outcomes: { outcomes: { title: string; scopes: Scope[]; rule: Rule; not_sliced: NotSliced } };
+};
+type Q = Record<string, string>;
+/** A part of Reports with its own read over the week and slice shown, each keeping its last data under "Updating" while
+ *  another week or slice is read. */
+function Of<P extends keyof Parts>({ part, q, n = 6, shape = <Card><RowsSkeleton n={n} /></Card>, children }: {
+  part: P; q: Q; n?: number; shape?: React.ReactNode; children: (p: Parts[P] & Kept) => React.ReactNode;
+}) {
+  return <Part name={part} read={useRead<Parts[P] & Kept>(`/api/reports-${part}`, q, true, true)} shape={shape}>{children}</Part>;
+}
 
 const LEAD = "The week beside last week and your baseline. Every number is read from the ledger with one definition; nothing is typed by hand.";
 
-// The page in four tabs under the week, the slice and what is said about them (the sweep's Reports row): the week's
-// three numbers and four cards (the plain address), every number with Flow, the report sections with where your team and
-// the rules differed and the Grafana pages, and the outcome layer's lines.
-const TABS = [{ value: "week", label: "The week" }, { value: "numbers", label: "Every number" },
-  { value: "reports", label: "More reports" }, { value: "outcomes", label: "By outcome" }];
+// The page in four sections under the week, the slice and what is said about them (the sweep's Reports row), each an
+// address: the week's three numbers and four cards (the plain address), every number with Flow, the report sections with
+// where your team and the rules differed and the Grafana pages, and the outcome layer's lines.
+const TABS = { week: "The week", numbers: "Every number", reports: "More reports", outcomes: "By outcome" };
 
 export default function Reports(_: ScreenProps) {
   const { session } = useSession();
   const [week, setWeek] = useSearchParam("week");
   const [by, setBy] = useSearchParam("by");
+  const [at] = useSearchParam("tab");
+  const q: Q = { ...(week ? { week } : {}), ...(by ? { by } : {}) }, g = session?.links?.grafana;
+  const [tab, links] = sectionsAt<keyof typeof TABS>(at, "Reports", `/reports${week || by ? `?${new URLSearchParams(q)}` : ""}`, TABS);
   return (
-    <ReadScreen<Data> route="/api/reports" query={{ ...(week ? { week } : {}), ...(by ? { by } : {}) }} kicker="Reports" title="Reports"
-      lead={LEAD} localLead="The week beside last week and your baseline." again="reports-read" skeleton={8}>
+    <ReadScreen<Data> route="/api/reports" query={q} keep kicker="Reports" title="Reports"
+      lead={LEAD} localLead="The week beside last week and your baseline." again="reports-read" shape={<TilesSkeleton n={4} />}>
       {(d) => (
         <div className="reports grid min-w-0 gap-card" data-reports="">
           <Filters d={d} grafana={session?.links?.grafana}
@@ -104,18 +126,26 @@ export default function Reports(_: ScreenProps) {
               <RuleRef rule={d.rules.recorded} />
             </Banner>
           )}
-          <PageTabs label="Reports" tabs={TABS}>
-            {(tab) => tab === "numbers" ? (
+          {links}
+          {/* a section's parts each its own: another section's last data is never drawn in a part's place */}
+          <div key={tab} className="grid min-w-0 gap-card" data-panel={tab}>
+            {tab === "numbers" ? (
               <>
-                <Measures d={d} grafana={session?.links?.grafana} />
-                <FlowNumbers d={d} grafana={session?.links?.grafana} />
-                {d.idle ? <IdleMinutes idle={d.idle} /> : null}
+                <Of part="numbers" q={q} n={8}>{(n) => (
+                  <>
+                    <Measures d={d} n={n} grafana={g} />
+                    {n.idle ? <IdleMinutes idle={n.idle} /> : null}
+                    {n.seen ? <TimeToContent seen={n.seen} /> : null}
+                  </>
+                )}</Of>
+                <Of part="flow" q={q}>{(f) => <FlowNumbers d={d} f={f.flow} grafana={g} />}</Of>
               </>
-            ) : tab === "outcomes" ? <Outcomes d={d} /> : tab === "reports" ? (
+            ) : tab === "outcomes" ? <Of part="outcomes" q={q} shape={<FeedSkeleton n={2} />}>{(o) => <Outcomes o={o.outcomes} />}</Of>
+            : tab === "reports" ? (
               <>
-                {d.reports.map((s) => <ReportSection key={s.name} s={s} d={d} grafana={session?.links?.grafana} />)}
-                <Differed d={d} grafana={session?.links?.grafana} />
-                <Dashboards d={d} grafana={session?.links?.grafana} />
+                <Of part="sections" q={q}>{(r) => r.sections.map((s) => <ReportSection key={s.name} s={s} d={d} grafana={g} />)}</Of>
+                <Of part="verdicts" q={q} n={3}>{(v) => <Differed d={d} v={v.verdicts} grafana={g} />}</Of>
+                <Dashboards d={d} grafana={g} />
                 <Card data-issue-age="">
                   <h2 className="m-0 text-subheading">Issue age and burn-up</h2>
                   <Hint>How long open work has waited, and a project's outcome items over time.</Hint>
@@ -124,16 +154,24 @@ export default function Reports(_: ScreenProps) {
               </>
             ) : (
               <>
-                <Headline d={d} />
+                <Of part="numbers" q={q} shape={<TilesSkeleton />}>{(n) => <Headline d={d} n={n} />}</Of>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,var(--container-dialog)),1fr))] items-start gap-stack">
-                  <Merged d={d} />
-                  <Flow d={d} grafana={session?.links?.grafana} />
-                  <Verdicts d={d} grafana={session?.links?.grafana} />
-                  <Delivery d={d} grafana={session?.links?.grafana} />
+                  <TitledCard data-part="merged" title="Merged changes per week">
+                    <Of part="merged" q={q} shape={<ChartSkeleton />}>{(m) => <Merged d={d} m={m.merged} />}</Of>
+                  </TitledCard>
+                  <TitledCard data-part="flow" title="Time in each state · median hours" label="Time in each state">
+                    <Of part="flow" q={q} shape={<RowsSkeleton n={5} />}>{(f) => <Flow d={d} f={f.flow} grafana={g} />}</Of>
+                  </TitledCard>
+                  <TitledCard data-part="verdicts" title="What the rules said">
+                    <Of part="verdicts" q={q} shape={<RowsSkeleton n={4} />}>{(v) => <Verdicts d={d} v={v.verdicts} grafana={g} />}</Of>
+                  </TitledCard>
+                  <TitledCard data-part="delivery" title="Delivery">
+                    <Of part="delivery" q={q} shape={<RowsSkeleton n={5} />}>{(x) => <Delivery d={d} x={x.delivery} grafana={g} />}</Of>
+                  </TitledCard>
                 </div>
               </>
             )}
-          </PageTabs>
+          </div>
         </div>
       )}
     </ReadScreen>
@@ -213,11 +251,11 @@ function Watching({ w }: { w: NonNullable<Data["watch"]> }) {
 }
 
 // The three numbers (core.metrics HEADLINE), each with its count, last week, the baseline and its definition.
-function Headline({ d }: { d: Data }) {
+function Headline({ d, n }: { d: Data; n: Parts["numbers"] }) {
   return (
     <section className="grid gap-stack" aria-label="The three numbers">
       <Metrics>
-        {d.measures.filter((m) => m.headline).map((m) => (
+        {n.measures.filter((m) => m.headline).map((m) => (
           <Metric key={m.key} data-headline={m.key} label={m.label.replace(", median hours", "")}
             value={m.value === null ? "Not measured" : m.text} none={m.value === null}
             sub={[m.value === null ? m.why : m.sub, m.last !== null ? `last week ${m.last}` : null,
@@ -233,27 +271,26 @@ function Headline({ d }: { d: Data }) {
 }
 
 // Merged changes per week, the last four up to the one shown, beside the baseline's line.
-function Merged({ d }: { d: Data }) {
-  const ws = d.merged.weeks, base = d.merged.baseline;
+function Merged({ d, m }: { d: Data; m: Parts["merged"]["merged"] }) {
+  const ws = m.weeks, base = m.baseline;
   const top = Math.max(1, base || 0, ...ws.map((w) => w.n || 0));
   return (
-    <TitledCard data-part="merged" title="Merged changes per week">
+    <>
       <WeekBars label="Merged changes per week"
         baseline={base !== null ? { share: base / top, label: `baseline ${base}`, hooks: { "data-baseline-line": "" } } : null}
         bars={ws.map((w) => ({ key: w.week, label: w.label, value: w.n === null ? "-" : String(w.n), share: (w.n || 0) / top,
           aria: `${w.label}: ${w.n === null ? "not measured" : w.n}`, hooks: { "data-week": w.week } }))} />
       {d.slicing.baseline ? <Hint data-not-sliced="baseline">Baseline: {d.slicing.baseline.says}.</Hint> : null}
-      <Row><RuleRef rule={d.merged.rule} said="merged change" /><RuleRef rule={d.slicing.baseline?.rule} /></Row>
-    </TitledCard>
+      <Row><RuleRef rule={m.rule} said="merged change" /><RuleRef rule={d.slicing.baseline?.rule} /></Row>
+    </>
   );
 }
 
 // Time in each state: the median hours of the spells that ended this week, in lifecycle.yml's order.
-function Flow({ d, grafana }: { d: Data; grafana?: string }) {
-  const f = d.flow;
+function Flow({ d, f, grafana }: { d: Data; f: Parts["flow"]["flow"]; grafana?: string }) {
   const top = Math.max(0, ...f.states.map((s) => s.median_h || 0));
   return (
-    <TitledCard data-part="flow" title="Time in each state · median hours" label="Time in each state">
+    <>
       {f.states.length ? (
         <BarList label="Median hours in each state" bars={f.states.map((s) => ({ key: s.state, label: s.state.replace(/_/g, " "),
           value: `${s.median_h} h`, share: top ? (s.median_h || 0) / top : 0, title: pluralOf(s.n, "spell", "spells"),
@@ -261,34 +298,33 @@ function Flow({ d, grafana }: { d: Data; grafana?: string }) {
       ) : <Hint>No spell in a state ended this week.</Hint>}
       <Hint data-wip="">Work in progress at the end of the week: {f.wip}.</Hint>
       <Row><RuleRef rule={f.rule} /><RuleRef rule={f.states_rule} /><GrafanaLink base={grafana} g={d.grafana.flow} /></Row>
-    </TitledCard>
+    </>
   );
 }
 
 // What the rules said: each verdict's count, and how many asks agreed with what happened.
-function Verdicts({ d, grafana }: { d: Data; grafana?: string }) {
-  const v = d.verdicts;
+function Verdicts({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]; grafana?: string }) {
   const top = Math.max(0, ...v.rows.map((r) => r.n));
   return (
-    <TitledCard data-part="verdicts" title="What the rules said">
+    <>
       <BarList label="Each verdict's count" bars={v.rows.map((r) => ({ key: r.verdict, label: r.label, value: r.n.toLocaleString("en-GB"),
         share: top ? r.n / top : 0, hooks: { "data-verdict": r.verdict } }))} />
       <Hint data-agreed="">{v.asks ? `${v.agreed} of the ${pluralOf(v.asks, "ask", "asks")} agreed with what happened.`
         : "No ask this week, so there is nothing to compare."}</Hint>
       <Row><RuleRef rule={v.rule} /><GrafanaLink base={grafana} g={d.grafana.verdicts} /></Row>
-    </TitledCard>
+    </>
   );
 }
 
 // Delivery: DORA's keys this week beside last week and the baseline, once the ledger holds a deploy.
-function Delivery({ d, grafana }: { d: Data; grafana?: string }) {
+function Delivery({ d, x, grafana }: { d: Data; x: Parts["delivery"]["delivery"]; grafana?: string }) {
   return (
-    <TitledCard data-part="delivery" title="Delivery">
-      {d.delivery ? <Numbers rows={d.delivery.rows} d={d} attr="data-dora" />
+    <>
+      {x ? <Numbers rows={x.rows} d={d} attr="data-dora" />
         : <Hint data-no-deploy="">Delivery is measured once your ledger holds a deploy. Work &gt; Ships says how your team ships.</Hint>}
-      {d.delivery?.notes.length ? <Notes notes={d.delivery.notes} hook="data-delivery-notes" /> : null}
+      {x?.notes.length ? <Notes notes={x.notes} hook="data-delivery-notes" /> : null}
       <Row><RuleRef rule={{ file: "core/metrics.py", key: "dora" }} /><GrafanaLink base={grafana} g={d.grafana.delivery} /></Row>
-    </TitledCard>
+    </>
   );
 }
 
@@ -333,13 +369,13 @@ function Numbers({ rows, d, attr, rule }: { rows: Numbered[]; d: Data; attr: str
 }
 
 // Every number core.metrics counts (MEASURES), each with its definition as its rule.
-function Measures({ d, grafana }: { d: Data; grafana?: string }) {
+function Measures({ d, n, grafana }: { d: Data; n: Parts["numbers"]; grafana?: string }) {
   return (
     <Card data-part="measures" aria-label="Every number">
-      <div className="flex flex-wrap items-center justify-between gap-gap">
+      <div className={HEAD_ROW}>
         <h2 className="m-0 text-subheading">Every number</h2><GrafanaLink base={grafana} g={d.grafana.headline} />
       </div>
-      <Numbers d={d} attr="data-measure" rows={d.measures.map((m) => ({ ...m, text: m.value === null ? "not measured" : m.text }))}
+      <Numbers d={d} attr="data-measure" rows={n.measures.map((m) => ({ ...m, text: m.value === null ? "not measured" : m.text }))}
         rule={(m) => <><RuleRef rule={m.rule} said={m.definition} /><OwnDefault o={m.own_default} /></>} />
     </Card>
   );
@@ -361,7 +397,7 @@ function OwnDefault({ o }: { o?: Measure["own_default"] }) {
 function ReportSection({ s, d, grafana }: { s: Section; d: Data; grafana?: string }) {
   return (
     <Card data-report={s.name} aria-label={s.title}>
-      <div className="flex flex-wrap items-center justify-between gap-gap">
+      <div className={HEAD_ROW}>
         <h2 className="m-0 text-subheading">{s.title}</h2>
         {s.not_sliced ? <Badge data-not-sliced={s.name}>{s.not_sliced.says}</Badge> : null}
         <GrafanaLink base={grafana} g={d.grafana[s.name]} />
@@ -427,21 +463,21 @@ function Baseline({ d }: { d: Data }) {
 
 // Flow, as `mand report` prints it: the work in progress and each state's median hours with the times measured, this
 // week beside last week and the baseline.
-function FlowNumbers({ d, grafana }: { d: Data; grafana?: string }) {
+function FlowNumbers({ d, f, grafana }: { d: Data; f: Parts["flow"]["flow"]; grafana?: string }) {
   return (
     <Card data-part="flow-numbers" aria-label="Flow">
-      <div className="flex flex-wrap items-center justify-between gap-gap">
+      <div className={HEAD_ROW}>
         <h2 className="m-0 text-subheading">Flow</h2><GrafanaLink base={grafana} g={d.grafana.flow} />
       </div>
-      <Numbers d={d} attr="data-flow" rows={d.flow.rows} />
-      <Row><RuleRef rule={d.flow.rule} /><RuleRef rule={d.flow.states_rule} /></Row>
+      <Numbers d={d} attr="data-flow" rows={f.rows} />
+      <Row><RuleRef rule={f.rule} /><RuleRef rule={f.states_rule} /></Row>
     </Card>
   );
 }
 
 // The minutes idle with work waiting, per day and per agent, beside the minutes each reason a person set held it
 // (core.idle, STK-4545): whole team, never sliced.
-function IdleMinutes({ idle }: { idle: NonNullable<Data["idle"]> }) {
+function IdleMinutes({ idle }: { idle: NonNullable<Parts["numbers"]["idle"]> }) {
   const rows = idle.days.flatMap((day) => day.agents.map((a) => ({ day: day.day, ...a })));
   return (
     <Card data-part="idle" aria-label="Idle with work waiting">
@@ -462,12 +498,34 @@ function IdleMinutes({ idle }: { idle: NonNullable<Data["idle"]> }) {
   );
 }
 
+// Each screen's time to content in the week shown, as the browsers that opened it measured it (lib/speed.ts, STK-5468):
+// how often it opened, the share within the aim's time, and the time 95 opens in 100 kept under.
+function TimeToContent({ seen }: { seen: NonNullable<Parts["numbers"]["seen"]> }) {
+  return (
+    <Card data-part="seen" aria-label="Time to content">
+      <h2 className="m-0 text-subheading">Time to content</h2>
+      <Hint>How long each screen took to show its content after it opened, in the browsers that opened it in the week shown.</Hint>
+      {seen.rows.length ? (
+        <Table head={["Screen", "Opens", `Within ${seen.within_ms} ms`, "95 in 100 within"]} caption="Time to content by screen">
+          {seen.rows.map((r) => (
+            <tr key={r.view} data-seen={r.view}>
+              <td>{VIEWS[r.view]?.menu?.label || <code className="font-code text-code">{r.view}</code>}</td>
+              <td>{r.opens}</td><td data-seen-within="">{`${Math.round(r.within * 100)}%`}</td>
+              <td>{r.p95 === null ? "over 5 s" : `${r.p95} ms`}</td>
+            </tr>
+          ))}
+        </Table>
+      ) : <Hint data-seen-none="">No times yet for the week shown. Each screen's time is kept as people open it.</Hint>}
+      <RuleRef rule={seen.rule} />
+    </Card>
+  );
+}
+
 // Where your team and the rules differed: each rule, how many times on how many units, and the first five units.
-function Differed({ d, grafana }: { d: Data; grafana?: string }) {
-  const v = d.verdicts;
+function Differed({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]; grafana?: string }) {
   return (
     <Card data-differed="" aria-label="Where your team and the rules differed">
-      <div className="flex flex-wrap items-center justify-between gap-gap">
+      <div className={HEAD_ROW}>
         <h2 className="m-0 text-subheading">Where your team and the rules differed</h2>
         <GrafanaLink base={grafana} g={d.grafana.verdicts} />
       </div>
@@ -512,12 +570,11 @@ function Dashboards({ d, grafana }: { d: Data; grafana?: string }) {
 
 // By the outcome layer's rules (core.outcomes), as `mand headline` and `mand report` print them: the shifts for every
 // project, then each project's lines, each with what lies behind it, its window and source, and its rule.
-function Outcomes({ d }: { d: Data }) {
-  const o = d.outcomes;
+function Outcomes({ o }: { o: Parts["outcomes"]["outcomes"] }) {
   return (
     <>
       <Card data-outcomes="">
-        <div className="flex flex-wrap items-center justify-between gap-gap">
+        <div className={HEAD_ROW}>
           <h2 className="m-0 text-subheading">{o.title}</h2>
           {o.not_sliced ? <Badge data-not-sliced="outcomes">{o.not_sliced.says}</Badge> : null}
         </div>

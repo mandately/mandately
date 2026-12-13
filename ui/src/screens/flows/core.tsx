@@ -15,9 +15,9 @@ import { pathOf } from "@/lib/paths";
 import { rightsIn } from "@/lib/rules";
 import { andList, pluralOf } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
-import { FlSet, useCtx, type Ctx } from "./ctx";
-import { CHECK_OF, CHECK_SAYS, CHECK_THEN, classesOf, DECISIONS, GATES, gateOf, gateWord, holderText, isObj, lcBlock, LC_EVENTS, LC_KINDS,
-  LIFECYCLES, phaseName, SEL, SEL_AT, SEL_FACTS, SEL_PARAMS, SEL_SHUT, statesOf, type Obj, type Phase } from "./data";
+import { FlSet, useCtx, useRoles, type Ctx } from "./ctx";
+import { CHECK_OF, CHECK_SAYS, CHECK_THEN, classesOf, GATES, gateOf, gateWord, holderText, isObj, lcBlock, LC_EVENTS, LC_KINDS,
+  lifecycleWords, phaseName, SEL, SEL_AT, tableWords, SEL_PARAMS, SEL_SHUT, statesOf, type Obj, type Phase } from "./data";
 
 type Table_ = { id: string; label: string; file: string; about: string; body: () => React.ReactNode };
 const selHas = (ctx: Ctx, n: string) => [ctx.sel, ctx.selPack].some((d) => isObj(d) && Array.isArray(d[n]));
@@ -26,7 +26,7 @@ function tablesOf(ctx: Ctx, b: string, ph: Phase): Table_[] {
   const out: Table_[] = [], gate = gateOf(ctx.pb, b, ph);
   const own = (k: "build" | "merge") => out.push({ id: `own-${k}`, label: OWN[k][0], file: "Mandately's own", about: OWN[k][1],
     body: () => <RulesTable caption={OWN[k][0]} numbered rows={OWN[k][2]} /> });
-  const sels = (at: string) => { for (const n of SEL_AT[at]) if (selHas(ctx, n)) out.push({ id: n, label: (DECISIONS[n] || [n])[0], file: SEL, about: (DECISIONS[n] || [n, ""])[1], body: () => <SelBody n={n} /> }); };
+  const sels = (at: string) => { for (const n of SEL_AT[at]) if (selHas(ctx, n)) out.push({ id: n, label: tableWords(n).title || n, file: SEL, about: tableWords(n).about || "", body: () => <SelBody n={n} /> }); };
   if (gate) out.push({ id: `gate-${gate}`, label: "Whose word, by class", file: "classes.yml",
     about: `${GATES[gate].q}, for each impact class: what the engine asks before work moves on.`, body: () => <GateTable gate={gate} /> });
   if (gate === "start") sels("start");
@@ -39,8 +39,8 @@ function tablesOf(ctx: Ctx, b: string, ph: Phase): Table_[] {
   }
   if (gate === "ship") {
     sels("ship");
-    out.push({ id: "lc-ship", label: LIFECYCLES.ship[0], file: "lifecycle.yml", about: LIFECYCLES.ship[1],
-      body: () => <StatesView states={(lcBlock(ctx.lc, "ship").states as Record<string, Obj>) || {}} /> });
+    out.push({ id: "lc-ship", label: lifecycleWords("ship").title || "ship", file: "lifecycle.yml", about: lifecycleWords("ship").about || "",
+      body: () => <StatesView states={(lcBlock(ctx.lc!, "ship").states as Record<string, Obj>) || {}} /> });
   }
   return out;
 }
@@ -59,7 +59,7 @@ export function PhaseSet({ ph }: { ph: Phase }) {
 function Body({ ph, T, k }: { ph: Phase; T: Table_[]; k: string }) {
   const ctx = useCtx();
   const cur = T.find((t) => t.id === ctx.edit.dec[k]) || T[0];
-  const [kind, states] = statesOf(ctx.lc, ctx.pb, ctx.book, ph), editing = ctx.edit.rules;
+  const [kind, states] = statesOf(ctx.lc!, ctx.pb, ctx.book, ph), editing = ctx.edit.rules;
   const mine = LC_KINDS.some(([x]) => x === kind);
   const edit = <EditRules editing={editing} onToggle={() => ctx.setEdit((e) => ({ ...e, rules: !e.rules }))} opens="" />;
   const pick = (v: string) => ctx.setEdit((e) => ({ ...e, dec: { ...e.dec, [k]: v } }));
@@ -120,13 +120,13 @@ function OwnerPaths() {
 
 // selection.yml's table and the values it reads, each a setting read-only until Edit rules.
 function SelBody({ n }: { n: string }) {
-  const ctx = useCtx(), shut = ctx.edit.rules ? null : SEL_SHUT, compared = ctx.selMeta.compared.includes(n);
+  const ctx = useCtx(), shut = ctx.edit.rules ? null : SEL_SHUT, { selMeta } = useRoles(), compared = !!selMeta?.compared.includes(n);
   const keys = [[n], ...(SEL_PARAMS[n] || []), ...(n === "filing" ? [["params", "filing", "needs", ctx.book]] : [])];
   const w = useWheres(SEL, keys);
   const orderOf = (x: Where | null): Where | null => (x && x.control && x.control.options ? { ...x, control: { kind: "order", options: x.control.options } } : x);
   return (
     <div className="fl-sel grid min-w-0 gap-stack" data-sel={n}>
-      {n in ctx.selMeta.tables ? <Row><Badge tone={compared ? "ok" : "neutral"}>{compared ? "The watch compares it with your control plane" : "Loaded, not compared yet"}</Badge></Row> : null}
+      {selMeta && n in selMeta.tables ? <Row><Badge tone={compared ? "ok" : "neutral"}>{compared ? "The watch compares it with your control plane" : "Loaded, not compared yet"}</Badge></Row> : null}
       <Setting file={SEL} at={[n]} shut={shut} keep={`sel:${n}`} where={w.of([n])} error={w.error} />
       {keys.length > 1 ? <Label>The values it reads</Label> : null}
       {keys.slice(1).map((k) => <Setting key={k.join(".")} file={SEL} at={k} shut={shut} keep={`sel:${k.join(".")}`}
@@ -137,7 +137,7 @@ function SelBody({ n }: { n: string }) {
 }
 // What the facts that read classes.yml read: each class by whether it starts alone, with the rule.
 function SelFacts({ n }: { n: string }) {
-  const ctx = useCtx(), facts = SEL_FACTS[n];
+  const ctx = useCtx(), facts = tableWords(n).facts && Object.entries(tableWords(n).facts!);
   if (!facts) return null;
   const cls = classesOf(ctx.cls), alone = Object.keys(cls).filter((k) => cls[k]?.start === "alone");
   const name = (k: string) => (cls[k]?.name as string) || k;
@@ -221,13 +221,13 @@ function StatesView({ states }: { states: Record<string, Obj> }) {
 const CAT_FROM: Record<string, string> = { team: "Set in your rules", "default pack": "Set in the default pack" };
 function inState(ctx: Ctx, kind: string, st: string) {
   if (!ctx.team) return "read on your stack";
-  if (!ctx.flows.data) return "reading…";
+  if (!ctx.flows.data?.as_of) return "reading…";
   return String(ctx.flows.data.states?.[kind]?.[st] || 0);
 }
 // Each state's category (UI30, STK-3899), read-only, as the server categorises it; in the lifecycle editor each state is
 // a choice, with how many sit in it now.
 function Categories({ kind, names, chosen = null, pick }: { kind: string; names: string[]; chosen?: string | null; pick?: (n: string) => void }) {
-  const ctx = useCtx(), cats = ctx.lc.categories[kind] || {};
+  const ctx = useCtx(), cats = ctx.lc!.categories[kind] || {};
   return (
     <div className="lc grid min-w-0 gap-gap" data-category={kind}>
       <Label>{pick ? "Each state, its category and how many sit in it now" : "Each state's category · read-only"}</Label>
@@ -256,7 +256,7 @@ function Categories({ kind, names, chosen = null, pick }: { kind: string; names:
 // is on.
 function LifecycleEditor({ k, first, mine }: { k: string; first: string; mine: string[] }) {
   const ctx = useCtx();
-  const kind = ctx.edit.lcKind[k] || first, block = lcBlock(ctx.lc, kind);
+  const kind = ctx.edit.lcKind[k] || first, block = lcBlock(ctx.lc!, kind);
   const states = (isObj(block.states) ? block.states : {}) as Record<string, Obj>, names = Object.keys(states);
   const at = `${k}.${kind}`, want = ctx.edit.lcState[at];
   const chosen = want && names.includes(want) ? want : (kind === first && mine.find((n) => names.includes(n))) || names[0];
@@ -276,15 +276,15 @@ function LifecycleEditor({ k, first, mine }: { k: string; first: string; mine: s
 
 // The chosen state: read-only in words, or each of its keys a setting while Edit rules is on.
 function StateCard({ kind, n, st, names, states }: { kind: string; n: string; st: Obj; names: string[]; states: Record<string, Obj> }) {
-  const ctx = useCtx();
+  const ctx = useCtx(), { roleNames } = useRoles();
   const key = (...x: string[]) => [kind, "states", n, ...x], ends = names.filter((x) => states[x]?.terminal);
   const more = ["ask", "ask_routes", "ask_held", "ask_replies", "unless"].map((x) => key(x)).concat([key("review", "by"), key("review", "rounds")]);
   const main = ["terminal", "category", ...(st.terminal ? [] : ["owner", "timeout_h", "repeat_h", "escalate_to", "close_after_h", "close_to"])].map((x) => key(x));
   const w = useWheres("lifecycle.yml", ctx.edit.rules ? [...main, ...(st.terminal ? [] : more)] : []);
-  const head = <p className="col-h m-0 font-semibold">{ctx.team && ctx.flows.data ? `${n} · ${inState(ctx, kind, n)} in it now` : n}</p>;
+  const head = <p className="col-h m-0 font-semibold">{ctx.team && ctx.flows.data?.as_of ? `${n} · ${inState(ctx, kind, n)} in it now` : n}</p>;
   if (!ctx.edit.rules) return <div className="lc-state grid gap-gap" data-state={n}>{head}<StatesView states={{ [n]: st }} /></div>;
   const rights = rightsIn(ctx.people.doc);
-  const holders = [...new Set(["owner", "assignee", "team", "reviewer", ...rights, ...ctx.roleNames])];
+  const holders = [...new Set(["owner", "assignee", "team", "reviewer", ...rights, ...roleNames])];
   const picks: Record<string, string[]> = { owner: holders, escalate_to: ["owner", ...rights], close_to: ends, ask: ["owner", ...rights] };
   const set = (k: string[]) => <FlSet key={k.join(".")} file="lifecycle.yml" at={k} pick={picks[k[k.length - 1]]} where={w.of(k)} error={w.error} />;
   return (

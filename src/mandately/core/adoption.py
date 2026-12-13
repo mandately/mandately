@@ -297,10 +297,6 @@ def _answer(name: str, args: tuple, kwargs: dict, n: int) -> Any:
     return None
 
 
-# Each kind of action the preview names, by the rule of the transition or the write that is it.
-HOLD_EVENT = "appetite.hold:"
-
-
 @dataclass
 class Pass:
     """What one pass would do: `asks` by rule ({rule: [issue keys]}), the ledger's own actions by rule (`acts`, every

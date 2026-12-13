@@ -1,43 +1,43 @@
 {
  "frames": {
   "agents-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "168358e33098990b205e621edd8da95e2b7a5311901809cb817871dfbefd394f",
+   "sha256": "efdd639bd01d05a76c25fab0528f0cd50ef8760472ae9819fa5cd686cd00feed",
    "steps": [],
    "version": "0.1.1",
    "view": "area:agents",
    "width": 1280
   },
   "agents-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "a71843f5f971dd9535b5cae26d06f843331a66dd3f22975ca85f02c13868c730",
+   "sha256": "824629e0bfad99d959ab669b313ca1f23c6c453ef393f4187ef4b964da2b1caf",
    "steps": [],
    "version": "0.1.1",
    "view": "area:agents",
    "width": 1280
   },
   "company-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "3ecf979cb71d61d0c632069075c7dd81ea936dbb743b25d916aa468112f72da1",
+   "sha256": "695366440627e202810a7878d6b8a8a65573e5711046b523fb3db796c8796624",
    "steps": [],
    "version": "0.1.1",
    "view": "area:company",
    "width": 1280
   },
   "company-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "3ca908d268cf614ba34f2caafe4cd66ed0f523c77b39916fd90b9020d30b9cd0",
+   "sha256": "5098d19b8923e2eb03e004c4be35553556ff5149ae4b3fb5f7d56d654e3a27cc",
    "steps": [],
    "version": "0.1.1",
    "view": "area:company",
    "width": 1280
   },
   "day-one-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "First run",
    "sha256": "e4459e25d2621a08d201074cb3a7fce223009eee15d749f8a620edb6d0307c09",
    "steps": [],
@@ -46,7 +46,7 @@
    "width": 1280
   },
   "day-one-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "First run",
    "sha256": "9e7c8d0734704a35c42067744102a48dde9c2b81fd04cfd9dc0ceb0c2f789e04",
    "steps": [],
@@ -55,25 +55,25 @@
    "width": 1280
   },
   "files-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "a9f90e7bb772f85a08c93e6b1060f5211a7e27a88141eb7bbd186b1bccc46a76",
+   "sha256": "10d891834cf5a0ff7a52fe678d6894d89cf562969d0518033afbbdb349d88be9",
    "steps": [],
    "version": "0.1.1",
    "view": "area:files",
    "width": 1280
   },
   "files-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "54097f056c02936d96c2002fa89c0ced1b0febc631006df5bc3afc15b489667a",
+   "sha256": "ace074ab5fc7fcc2bc9442b260270a856fea0eb4617a88087f48ddfd82fd5c79",
    "steps": [],
    "version": "0.1.1",
    "view": "area:files",
    "width": 1280
   },
   "flows-pull-requests-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "19f9979cfc4ec7f78421ce2ceff28b6f92516565a5dcc7b6f8739c8399b1a715",
    "steps": [],
@@ -82,7 +82,7 @@
    "width": 1280
   },
   "flows-pull-requests-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "917ee763506f443260834efc9d0156ac91656859e43bcd1a90b453ff6b1be9ba",
    "steps": [],
@@ -91,25 +91,25 @@
    "width": 1280
   },
   "inbox-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "1e658c0effb3f726ff258e7869f85dd28ec4ac2cef790a5827ae2c6d7c7427d7",
+   "sha256": "608799ff2006b9669a14f074b7908df961e3f18f969d9ff86b64a21df2171e74",
    "steps": [],
    "version": "0.1.1",
    "view": "area:inbox",
    "width": 1280
   },
   "inbox-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "39f6b6017f7db8a14f7a25214a030d66cc7789164347425ac8d564210ed155fb",
+   "sha256": "2fad941d121a40ac5ff28b40b0184139e12d94604575b158ae4415fb086cfd9a",
    "steps": [],
    "version": "0.1.1",
    "view": "area:inbox",
    "width": 1280
   },
   "incidents-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
    "sha256": "084a21fa37ea9e31f445f6c9af8e1b28fe9c81addd18bdb7440d918053fb7564",
    "steps": [],
@@ -118,7 +118,7 @@
    "width": 1280
   },
   "incidents-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
    "sha256": "bb7b76cabde59e272805261ec250dfd64fe8c27838e26820eafad15862006a16",
    "steps": [],
@@ -127,7 +127,7 @@
    "width": 1280
   },
   "integrations-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "ee0387249d7c83e850296f07352a883b3cab508915a8de823c060db627e16ef8",
    "steps": [],
@@ -136,7 +136,7 @@
    "width": 1280
   },
   "integrations-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "4020d44a5e871530475d68414a1cef54f7ae6efa7b51900de2f4b783c5ddaff9",
    "steps": [],
@@ -145,25 +145,25 @@
    "width": 1280
   },
   "issue-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "8f947aa496f3c73d4b6d52c3247831607a089ba171aced7aa17bfca9fe9ed2d1",
+   "sha256": "77158b7286fcf4455065bbbc91635c165113204ee6f3e0952cb5223a1eefa133",
    "steps": [],
    "version": "0.1.1",
    "view": "issue:page",
    "width": 1280
   },
   "issue-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "fbfe56afdc95d86ca9462af1b800cdcb0754d2bc43d4104a58dbce6f6af2c42f",
+   "sha256": "a9251de92e84af6e84203a0f20c6ca62bcbc51ce2ca4e5d7cbf198c4332404e7",
    "steps": [],
    "version": "0.1.1",
    "view": "issue:page",
    "width": 1280
   },
   "loops-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "929f8d8c8dd5e7ec22bfb4a18439cce693f5eb09795521c7f0f02c414af0fbfa",
    "steps": [],
@@ -172,7 +172,7 @@
    "width": 1280
   },
   "loops-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "723b2ba1a016fc717ec974bdf88a71921d90ea8130a4c7a80b0c4602a7bf4bab",
    "steps": [],
@@ -181,7 +181,7 @@
    "width": 1280
   },
   "merge-check-holds-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "79383cfbcb49e68f13b7d3f6de8c0418e808c8d01b57ef173e97ed21076d8fd3",
    "steps": [
@@ -203,7 +203,7 @@
    "width": 1280
   },
   "merge-check-holds-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "ffeabcf8ae99a830ea5789e93ec71aa725ed2ce540f9f4b8aabd6fa442c7a803",
    "steps": [
@@ -225,25 +225,25 @@
    "width": 1280
   },
   "overview-busy-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
-   "sha256": "2b34a58db91c4c161637b56b154c967ac4d5bdffaacef09271036746d3be5bcd",
+   "sha256": "71b992c25442bdc6d7752034140a53e8482a1badb3b4654d03166fec4f0ad589",
    "steps": [],
    "version": "0.1.1",
    "view": "area:overview",
    "width": 1280
   },
   "overview-busy-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
-   "sha256": "cd91c4881a314e4a7039b66c446c03a5e82937e0ee00420b54bb5d4350f4a719",
+   "sha256": "fa2cdbaedfcb2f1d0e9e28bd40afe7590c5dbca8bb8d53536ed5361fa5b21aba",
    "steps": [],
    "version": "0.1.1",
    "view": "area:overview",
    "width": 1280
   },
   "overview-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "fe4ce8fffc22c0eeeb8b58582f5a9d00552d38055617b20470f0b925f0464989",
    "steps": [],
@@ -252,7 +252,7 @@
    "width": 1280
   },
   "overview-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "e811337d8a459ce695699f108c0e6ed60c48a3d59e6041d3859ff12e2bd1bace",
    "steps": [],
@@ -261,9 +261,9 @@
    "width": 1280
   },
   "overview-numbers-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "d2296bf3798e8ab46fdd12ac9d642ddeee0ffab45f2c4018381903cdb43d5dac",
+   "sha256": "6e9074624a44ee3144fbf364c596acee148186496bb66da510bf0e313b0ef0f9",
    "steps": [
     [
      "show",
@@ -275,9 +275,9 @@
    "width": 1280
   },
   "overview-numbers-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "5599ce9ab96ca8d9c0c63bcfd4c108d37b8e185bd33bb09182a5b2048c768eb3",
+   "sha256": "ef866c608b5d8c12ed4053217fdbe942de947769d35e0582e27901ca719f02f6",
    "steps": [
     [
      "show",
@@ -289,7 +289,7 @@
    "width": 1280
   },
   "owners-paths-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "a167619a9c074501f17862dce87713dcddaf9d074558162caec1bdcf6476f8d7",
    "steps": [
@@ -311,7 +311,7 @@
    "width": 1280
   },
   "owners-paths-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "1c6364ddf53dcb4f76f32e1e48deceb581e7b32ee9640f6783c2670ba5ef2ac1",
    "steps": [
@@ -333,7 +333,7 @@
    "width": 1280
   },
   "projects-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "593ec67691be723c527446946f85b65a1f76b5ada34ae47c078932f2dd423c8e",
    "steps": [],
@@ -342,7 +342,7 @@
    "width": 1280
   },
   "projects-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "d0b13d09c58a2b1712375b050142b9ba8b3f3d4a1459b33ffea276af3c3e67ee",
    "steps": [],
@@ -351,7 +351,7 @@
    "width": 1280
   },
   "pull-requests-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "4851a0170f592a487a2da6e614876dd9db6b16ccf397c14b1e5a959b7ba3adc9",
    "steps": [],
@@ -360,7 +360,7 @@
    "width": 1280
   },
   "pull-requests-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "7211ff46684215f99cade9137bf9320f05c6683e495528cfbb340490c2502740",
    "steps": [],
@@ -369,36 +369,36 @@
    "width": 1280
   },
   "record-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "74d32404b570458e2927fa56435638c309bf2e8a8ddcbb7774f21b9dc81f6a77",
+   "sha256": "c52ba9a7f4b1c9690c2544f2b86607b8374f7634238d2e3229457918a4753822",
    "steps": [],
    "version": "0.1.1",
    "view": "area:record",
    "width": 1280
   },
   "record-export-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "93662807ac784e3514a4dc8cd47cbba3790bf4ad0840351f3e84d29380289823",
+   "sha256": "c8b1f4cf2d3f92fd7b864e5b935443602a1493de7129048fe84ba0073d593bca",
    "steps": [],
    "version": "0.1.1",
    "view": "area:record:export",
    "width": 1280
   },
   "record-export-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "14715376caa3778a7c35b64880851f96efc02f030007e2348429a88423af9430",
+   "sha256": "fd5ca62ad1accc1bcf96946a65d39a08609fddb4a6669c9e86fed801f76c78f0",
    "steps": [],
    "version": "0.1.1",
    "view": "area:record:export",
    "width": 1280
   },
   "record-keys-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "735f035efbf72e4c0789eb58bd031b31620818da40f15bf9be7ea262288c25fc",
+   "sha256": "d14e27536556e5c20fbe8b1bd09506d0bb2ac255bd92107746f47459910b0d90",
    "steps": [
     [
      "click",
@@ -414,9 +414,9 @@
    "width": 1280
   },
   "record-keys-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "103ac2ac35c985c832498701fe24f66ee976c348d409d1e1c6c6fc42d596fa4f",
+   "sha256": "6dbee170b1d3086e245b22c96089ebe81666b09a87569b311463e91d180ba4f3",
    "steps": [
     [
      "click",
@@ -432,18 +432,18 @@
    "width": 1280
   },
   "record-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "778e83d4bb1649521215008c14ef9789cbdf0ef0b2613fadc99a977b491f6a06",
+   "sha256": "424fc3b24e7e5e8e8a15f20af73f6dc9d2d0ba20ff56cec6e50b9522a291be55",
    "steps": [],
    "version": "0.1.1",
    "view": "area:record",
    "width": 1280
   },
   "record-retention-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "e9d789ec251fd389269043bb3ac74f68c9f96794b9d12633ae6c74ce5dafd63b",
+   "sha256": "f9afcc6d18cf32d06396c0c9664dc2d4024f795e818022b35db595019077be15",
    "steps": [
     [
      "click",
@@ -459,9 +459,9 @@
    "width": 1280
   },
   "record-retention-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "51ec014d88c7ae77503cee42ce1f9e5ebd884fe6d06b1cce0a8cb9e0b3b9d603",
+   "sha256": "6ea5ec779642e83de20dcc5969a4d50652c3e7a1de5c526605728aa5b252e43c",
    "steps": [
     [
      "click",
@@ -477,9 +477,9 @@
    "width": 1280
   },
   "record-training-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "3085c7c58a3ca037ba7db29f5421453600a43c96728d42437ba713f737e950ec",
+   "sha256": "85d50dbf8c082afd833d30102d2f118ff6d1130a97f8d9564e89791cba54d85b",
    "steps": [
     [
      "click",
@@ -495,9 +495,9 @@
    "width": 1280
   },
   "record-training-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "af79d96756f1d939345c3dfd0c8e4d8ebc831500c73810207d495dc5ce5be13e",
+   "sha256": "b46e402457adf27b995d809d5feec0df95609c00e2d7523edb553281ea482b14",
    "steps": [
     [
      "click",
@@ -513,9 +513,9 @@
    "width": 1280
   },
   "reports-baseline-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "659055b445d5b9b550889cf17268ff84d6a8e73d7d39ef21baec72a2d1ed4c4b",
+   "sha256": "05c987df6dbf90a5dc02dc757a8ad88d3e601f056ea14f83def574b5d7964330",
    "steps": [
     [
      "show",
@@ -527,9 +527,9 @@
    "width": 1280
   },
   "reports-baseline-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "b9e456f4b713d89b2cee8396cb0d546726852671f29e32fb7e74244da8d7d788",
+   "sha256": "d41ea2939eb4839a3a1fc82fe8eba64a33d1e58d2444af07d6a61faa73cb8e45",
    "steps": [
     [
      "show",
@@ -541,18 +541,18 @@
    "width": 1280
   },
   "reports-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "46285605dd167a3f9b4af2fa6178e7ea983ebb60c372f24d1c85c8411bd2466a",
+   "sha256": "9b3855a06a9869ed1f37a1ed07e10a2698b596c8775ccb47f99dffaa59c29afd",
    "steps": [],
    "version": "0.1.1",
    "view": "area:reports",
    "width": 1280
   },
   "reports-grafana-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "2967028d92bc1024f530697bad7e82049c80d3d5cc2038b9bd8489333cf27a69",
+   "sha256": "08eb56e1a8e89369670f9b6bed6e6c4e767bc7fb9f975553a5e39cddadfaa88c",
    "steps": [
     [
      "click",
@@ -568,9 +568,9 @@
    "width": 1280
   },
   "reports-grafana-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "3a0cfe6bc21c0cf85743f5c2eb490fbd586e80269cbf8d8f489d83f796ac20e8",
+   "sha256": "cdaddd6d50d755d0835d5b4bb2fbd7ff3f348dc450723347603f21be2265c6ff",
    "steps": [
     [
      "click",
@@ -586,18 +586,18 @@
    "width": 1280
   },
   "reports-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "f818686eaf6a08241a17376ad391134bbf0723c9929ae5daab1f11dd8d145f4b",
+   "sha256": "5d3ec661a7af2d08197ce8889007d82856397da0c7826cf47bd6be238823aa93",
    "steps": [],
    "version": "0.1.1",
    "view": "area:reports",
    "width": 1280
   },
   "reports-numbers-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "df60b00de575b1990cf6473cc54f615a4d1f7d5cbaa5b41f2094cc2c8dd46185",
+   "sha256": "19fb531241e0fb5e07852ce98373153aa551eb79eba92d4c2b9192f114fc7bef",
    "steps": [
     [
      "show",
@@ -609,9 +609,9 @@
    "width": 1280
   },
   "reports-numbers-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "264b8ab39c1f11e6335112c6a8b1f4f9c2b497fa91a7743fb6ff9f3ca0ec0c9d",
+   "sha256": "e3cfddf284c77e99c9ce65edf141ee8e8caf573985a0dac18189cc2f319137ca",
    "steps": [
     [
      "show",
@@ -623,43 +623,43 @@
    "width": 1280
   },
   "roles-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "f8ae8650d7d87c01e473ef05c2fd563dcf1a7f7af075b51d0371282c4d7e315d",
+   "sha256": "b98742f538424ff278ebe87a764575f900366fe7900f2fc1e97eba4ad43cfb59",
    "steps": [],
    "version": "0.1.1",
    "view": "area:roles",
    "width": 1280
   },
   "roles-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "22843f8d2d2a949e21d7b78de5a0761ba10d0895b84b0afa0da99e2e83e584e8",
+   "sha256": "834446070062dfb8e5b88bea73dabd86b23c2623c14d7019aeb51df171a9be7e",
    "steps": [],
    "version": "0.1.1",
    "view": "area:roles",
    "width": 1280
   },
   "runner-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "df8060ebb2244c4c7bfc999f07b620cff60aab1189ba3d7b0cff66a1c52cc120",
+   "sha256": "a44b9bcd0b9f79b543ec285f72a7413937acef24e2c15ad2dc8b3c8242b305d9",
    "steps": [],
    "version": "0.1.1",
    "view": "area:runner",
    "width": 1280
   },
   "runner-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "3a180d9269de63d085a8f15b8019b4324f19a4b6fc348ef6838afc101f6868e3",
+   "sha256": "8d8317bab2e36ea11da8f70f2d14656d989c90d8184210c5449dffb3ceb109b5",
    "steps": [],
    "version": "0.1.1",
    "view": "area:runner",
    "width": 1280
   },
   "setting-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "db9c7e507840784642bf77c901b2a5f69366acfe4dc6dd185ee592fd7c51fe6b",
    "steps": [
@@ -686,7 +686,7 @@
    "width": 1280
   },
   "setting-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "4255e9e2b4fe074e8ccd25cbb205dc3438274cd57087a2903c46ab9c82898a6b",
    "steps": [
@@ -713,7 +713,7 @@
    "width": 1280
   },
   "setup-check-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "First run",
    "sha256": "b5268b3ff8568e03d2df79eac8f5eacc9e5e9b11d1c014731f145ffce22635b8",
    "steps": [],
@@ -722,7 +722,7 @@
    "width": 1280
   },
   "setup-check-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "First run",
    "sha256": "cb86811d3cd17976db94f0a138dbfa5b4132462fddbf97e7a97f49c52654e9fa",
    "steps": [],
@@ -731,7 +731,7 @@
    "width": 1280
   },
   "ships-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "0a0be1fdadbc8f3e7378416c858c4fbbfbb9980dea84be7cd6a63f43ee08c8ce",
    "steps": [],
@@ -740,7 +740,7 @@
    "width": 1280
   },
   "ships-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "f7640aaf4a0f61cdb006faa16f7313984596f14b9630b5f7ef52f596d78b7c70",
    "steps": [],
@@ -749,25 +749,25 @@
    "width": 1280
   },
   "skills-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "cc49d125842ee2aee8d497e88dafb02672df85cbdb8d816d2167ad897aad8dbf",
+   "sha256": "83e08862f822bc65677b3640292af77e4a49c8bb689acd6229e5a02f8a86eeb7",
    "steps": [],
    "version": "0.1.1",
    "view": "area:skills",
    "width": 1280
   },
   "skills-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
-   "sha256": "74ef9a9df451d9c1ed2c6904855643925694ee6d7a7d4346e7e62ec139db9748",
+   "sha256": "8f26d9473e2ce1927fec36ff4c809c42e90300a5e6df5d105eb4b8d23e7d18a9",
    "steps": [],
    "version": "0.1.1",
    "view": "area:skills",
    "width": 1280
   },
   "spend-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
    "sha256": "cbd2b9fca2c7cd7f757f5b8a22d71ea3b20f9b1898eab62911f600ded73a49e1",
    "steps": [],
@@ -776,7 +776,7 @@
    "width": 1280
   },
   "spend-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Busy",
    "sha256": "eb3abf827679eb62f6065b1c2e6afa718494fcc825c556e42ca1c8c2c48bf6b3",
    "steps": [],
@@ -785,7 +785,7 @@
    "width": 1280
   },
   "starting-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "8ba7994282903845c66f2ad5b10594c04c76f1432d8c3ddbe1a3e8bb5f66d8b8",
    "steps": [],
@@ -794,7 +794,7 @@
    "width": 1280
   },
   "starting-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "2634c4149462e1f3b1380ff0d093a4b7c34f8eb76c41fd06340f62a12ff3566a",
    "steps": [],
@@ -803,7 +803,7 @@
    "width": 1280
   },
   "upgrade-dark.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "e95e596ee43ccd08da1f052e249d8517f65b3fabcca9b7cab1bfe579fe4af8b0",
    "steps": [],
@@ -812,7 +812,7 @@
    "width": 1280
   },
   "upgrade-light.png": {
-   "app": "b80461e80f9ccb43",
+   "app": "9236dc07bcbba046",
    "scenario": "Watch week",
    "sha256": "7f32b184264ee35a49f42330d422a46c3b15050004873d073d2161326fb50c79",
    "steps": [],

@@ -3,17 +3,22 @@
 // every card has the same parts in the same order, its kind, key, asker, class and age, its title, what it asks, the
 // one box its kind needs, "If no answer: ...", and its replies with the reason for its place, its rule behind an info
 // mark and whom it waits on; the releases ready together are one more card on top, and the watch week, a hold, an ask
-// your board did not take and a person with no right each say so above the feed. Four tabs, kept in the address (`?tab=`): blocked until you answer, what settles on
-// its own and when, the rules your answers are forming, and what your runner did with each Run whose step has closed
-// since, kept a day; a fifth, Your deputy, for a person people.yml gives a deputy: each ask that went to it over the
-// last 7 days, what it said or why it left it for you, the feed's card each (STK-4985). Each reply is a person's word (kit/word.tsx), kept on the
+// your board did not take and a person with no right each say so above the feed. Its sections, each an address (`?tab=`)
+// behind a section link and its own read (STK-5472): blocked until you answer (/api/inbox, which counts every
+// section), what settles on its own and when (/api/inbox-settles), the rules your answers are forming (/api/forming,
+// built behind the page), and what your runner did with each Run whose step has closed since, kept a day
+// (/api/inbox-ran); a fifth, Your deputy, for a person people.yml gives a deputy (/api/inbox-deputy): each ask that went
+// to it over the last 7 days, what it said or why it left it for you, the feed's card each (STK-4985). An issue opens
+// beside the list (`?open=`, kit/panel.tsx), from its title; J and K move the keyboard's card, Enter opens it beside, and
+// a reply's number key opens its question on that card. A move of an issue's rows reads its items alone and patches
+// them into the list (lib/events.ts). Each reply is a person's word (kit/word.tsx), kept on the
 // ledger as you; several releases are one word; a step is handed to `mand runner steps` on your own machine, where its
 // secret stays, and while that runner watches, Run asks it to run the step's command as your yes (POST /api/step-run),
 // its reply shown on the step when it lands; Not now takes a step out of the Inbox until a time you choose (POST
 // /api/step); a run that failed on the
 // model's sign-in says what broke and how to fix it, and Rerun starts it again once the sign-in is proven (POST
-// /api/rerun); an ask your board did not take can be posted again at once (POST /api/ask-retry). Everything comes from
-// /api/inbox (cli/inbox.py) and /api/forming; what the system cannot do yet is drawn off with the issue that builds it.
+// /api/rerun); an ask your board did not take can be posted again at once (POST /api/ask-retry). What the system cannot
+// do yet is drawn off with the issue that builds it.
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fold } from "@/kit/advanced";
@@ -22,15 +27,19 @@ import { FeedCard, FeedDue, RuleTip } from "@/kit/feed-card";
 import { Button, NativeSelect } from "@/kit/controls";
 import { FirstRows } from "@/kit/first-rows";
 import { FormingCount, FormingPanel, formingN, useForming, type Forming } from "@/kit/forming";
-import { AppLink, FileLink, LinkButton, OutLink } from "@/kit/link";
+import { AppLink, FileLink, LinkButton } from "@/kit/link";
 import { toasts } from "@/kit/overlays";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Banner, Card, ClassBadge, Hint, IssueRef, NotBuilt, NotRead, Row, Said, Status, Tabs, type Rule } from "@/kit/parts";
+import { useKeyRows } from "@/kit/paged";
+import { besideAt, IssueBeside, usePanel } from "@/kit/panel";
+import { Banner, Card, ClassBadge, Hint, IssueRef, NotBuilt, NotRead, Posted, Row, Said, Status, type Hooks, type Rule } from "@/kit/parts";
 import { Who } from "@/kit/people";
-import { Allow, Word } from "@/kit/word";
+import { Part, sectionsAt } from "@/kit/section";
+import { FeedSkeleton } from "@/kit/shapes";
+import { Allow, Word, Words } from "@/kit/word";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { useInPlace } from "@/lib/query";
+import { useRead } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
@@ -38,69 +47,66 @@ import { clockOf, orList } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Reply = { word: string; text: string; label: string; does?: string; issue: string; primary?: boolean; said_at?: string | null };
-type Act = { label: string; open?: string; not_built?: string; rerun?: string; does?: string; form?: string;
-  later?: { hours: number; label: string; until_text: string }[]; retry?: string; off?: string; show?: string;
-  run?: string; runner?: string; asked_at?: string; said?: string; withdraw?: string; look?: string; answer?: string };
-type Need = {
-  id: string; kind: string; tag: string; tone: string; issue: string; title?: string | null; klass?: string | null;
-  klass_name?: string | null; age?: string | null; text?: string | null; sub?: string | null;
-  by?: { name: string; kind?: "person" | "agent" } | null; none?: string | null; waits_on?: { name: string }[];
-  notes?: string[]; code?: string | null; command?: string | null; fix?: string | null; words: Reply[];
-  appetite?: { issue: string; does: string } | null; acts: Act[]; rank?: string; when_text?: string; rule?: Rule | null;
+// an item's controls: each but its label and Not now's choices a line or a key, there when it offers the control
+type Act = { [k in "open" | "not_built" | "rerun" | "does" | "form" | "retry" | "off" | "show" | "run" | "asked_at" | "said"
+  | "withdraw" | "look" | "answer"]?: string } & { label: string; later?: { hours: number; label: string; until_text: string }[] };
+// an item's lines, each there when it has something to say
+type Lines = { [k in "title" | "klass" | "klass_name" | "age" | "text" | "sub" | "none" | "code" | "command" | "fix" | "summary_at"
+  | "decided" | "checked" | "also" | "sends" | "rank" | "when_text"]?: string | null };
+type Need = Lines & {
+  id: string; kind: string; tag: string; tone: string; issue: string; by?: { name: string } | null; waits_on?: { name: string }[];
+  notes?: string[]; words: Reply[]; appetite?: { issue: string; does: string } | null; acts: Act[]; rule?: Rule | null;
   forming?: { word: string; klass: string } | null;
   state?: { state: string; label: string; says: string; rule: Rule } | null;
   deadline?: { text: string; rule: Rule; none?: boolean } | null; repeated?: { says: string; rule: Rule } | null;
-  summary?: string[] | null; summary_at?: string | null;
-  decided?: string | null; checked?: string | null; also?: string | null;
-  failed?: { title: string; says: string; see: string } | null;
-  sends?: string | null;
+  summary?: string[] | null; failed?: { title: string; says: string; see: string } | null;
 };
+type Ran = Need & { result: string };
+/** What waits for you (/api/inbox), with the counts of every section. */
 type Data = Kept & {
-  counts: { now: number; settles: number };
-  now: Need[]; settles: Need[]; clear?: string | null; settles_line: string;
+  counts: { now: number; settles: number; ran: number };
+  now: Need[]; clear?: string | null; settles_line: string;
   watch?: { line: string } | null; hold?: { by: string; at: string } | null;
   batch?: { head?: string; hint: string; label: string; does: string; on: string; text: string; issues: string[];
     drafted?: boolean; rule?: Rule } | null;
   team?: { person: string; name: string; now: Need[] } | null;
-  ran?: (Need & { result: string; at: string; says: string })[];
-  deputy?: { items: Need[]; count: number } | null;
+  deputy?: { count: number } | null;
   asks: { file: string; shape?: string; marked?: string; kept?: string; unposted?: string };
   rules?: { watch?: Rule; hold?: Rule; rank?: Rule };
 };
 type Retried = { outcome: string; text: string };
+// what an item's controls hand back: the sentence said over the list, and what Try again now did
+type Back = { onNote?: (says: string) => void; onRetried?: (id: string, r: Retried) => void };
+type ActProps = Back & { a: Act; n: Need };
 
-const TAB = ["now", "settles", "forming", "ran", "deputy"] as const;
-type Tab = typeof TAB[number];
 const FIRST = 5;                         // the asks and problems shown at rest, the most urgent first (the sweep's rule 4)
-const NAMES: Record<Tab, string> = { now: "Blocked until you answer", settles: "Settles on its own", forming: "Rules forming",
+const NAMES = { now: "Blocked until you answer", settles: "Settles on its own", forming: "Rules forming",
   ran: "Ran from the page", deputy: "Your deputy" };
 const LEAD = "Ranked, so the top blocks work first. Each reply is a button: your word is kept on the ledger as you, and Mandately records it on its next pass. Nothing is posted on your board.";
+const ITEMS = "in-items grid min-w-0 gap-card";
+const SAID = "word grid justify-items-start gap-inline";   // a control said: its button, off, and the sentence under it
+type Tab = keyof typeof NAMES;
+const routeOf = (t: Tab) => (t === "forming" ? "/api/forming" : t === "now" ? "/api/inbox" : `/api/inbox-${t}`);
 
 export default function Inbox(_: ScreenProps) {
   const forming = useForming();
-  const [tabParam, setTab] = useSearchParam("tab");
-  const [askParam, setAsk] = useSearchParam("ask");
-  const picked: Tab = (TAB as readonly string[]).includes(tabParam || "") ? tabParam as Tab : "now";
+  const [tabParam] = useSearchParam("tab");
+  const [askParam] = useSearchParam("ask");
   const [note, setNote] = React.useState("");
   const [retried, setRetried] = React.useState<Record<string, Retried>>({});
   return (
     // the read and its Read again in one box, as today's `[data-inbox]` held them
     <ReadScreen<Data> route="/api/inbox" kicker="Inbox" title="What waits for you" lead={LEAD}
       localLead="Ranked, so the top blocks work first. Each reply is a button." notRead={<><NotRead card /><FormingPanel /></>}
-      hook="inbox" className="inbox" again="in-read" skeleton={8}>
+      hook="inbox" className="inbox" again="in-read" shape={<FeedSkeleton n={3} />}>
       {(d, read) => {
-        const tab: Tab = picked === "deputy" && !d.deputy ? "now" : picked;
-        const n = formingN(forming.data);
-        const tabs = [
-          { value: "now" as const, label: NAMES.now, count: d.counts.now },
-          { value: "settles" as const, label: NAMES.settles, count: d.counts.settles },
-          { value: "forming" as const, label: <>{NAMES.forming}<span className="count text-muted" data-forming-n="">{n === null ? "" : ` ${n}`}</span></> },
-          { value: "ran" as const, label: NAMES.ran, count: d.ran?.length ?? 0 },
-          ...(d.deputy ? [{ value: "deputy" as const, label: NAMES.deputy, count: d.deputy.count || undefined }] : []),   // a count only while one it left waits on you (the owner, 2026-12-06)
-        ];
+        // the deputy's count only while one it left waits on you (the owner, 2026-12-06)
+        const counts = { ...d.counts, forming: formingN(forming.data), deputy: d.deputy?.count || null };
+        const [tab, links] = sectionsAt<Tab>(tabParam, "Your inbox", "/inbox", d.deputy ? NAMES : { ...NAMES, deputy: "" }, "now",
+          (t) => ({ count: counts[t] ?? undefined, ahead: [routeOf(t)] }));
         return (
           <div className="grid min-w-0 gap-card">
-            {note ? <p className="posted m-0 text-small text-accent" role="status" data-in-note="">{note}</p> : null}
+            {note ? <Posted data-in-note="">{note}</Posted> : null}
             {d.watch ? (
               <Card className="in-state" data-in-watch="">
                 <h2 className="m-0 text-subheading">It is your watch week, so Mandately posts nothing.</h2>
@@ -115,16 +121,15 @@ export default function Inbox(_: ScreenProps) {
             ) : null}
             <Unposted items={d.now} />
             <section className="in-sec grid min-w-0 gap-stack" aria-label="Your inbox">
-              <Tabs label="Your inbox" value={tab} onValueChange={(v) => { setAsk(null); setTab(v === "now" ? null : v); }} tabs={tabs}>
-                <div className="in-panel grid min-w-0 gap-stack" role="tabpanel" aria-label={NAMES[tab]} data-panel={tab}>
-                  {tab === "settles" ? <Settles d={d} />
-                    : tab === "forming" ? <div className="in-forming-tab"><FormingPanel /></div>
-                    : tab === "ran" ? <Ran ran={d.ran ?? []} />
-                    : tab === "deputy" && d.deputy ? <Deputy items={d.deputy.items} onNote={setNote} />
-                    : <Now d={d} retried={retried} forming={forming.data?.forming} onNote={setNote} ask={askParam}
-                        onRetried={(id, r) => void read.refetch().then(() => setRetried((x) => ({ ...x, [id]: r })))} />}
-                </div>
-              </Tabs>
+              {links}
+              <div className="in-panel grid min-w-0 gap-stack" aria-label={NAMES[tab]} data-panel={tab}>
+                {tab === "settles" ? <Settles />
+                  : tab === "forming" ? <div className="in-forming-tab"><FormingPanel /></div>
+                  : tab === "ran" ? <Ran />
+                  : tab === "deputy" ? <Deputy onNote={setNote} />
+                  : <Now d={d} retried={retried} forming={forming.data?.forming} onNote={setNote} ask={askParam}
+                      onRetried={(id, r) => void read.refetch().then(() => setRetried((x) => ({ ...x, [id]: r })))} />}
+              </div>
             </section>
             {d.team ? <TeamList t={d.team} /> : null}
             <AsksSetup a={d.asks} />
@@ -136,12 +141,19 @@ export default function Inbox(_: ScreenProps) {
 }
 
 // --- blocked until you answer: the ranked list, and one release for several ----------------------------------------------
-function Now({ d, retried, forming, onNote, onRetried, ask }: { d: Data; retried: Record<string, Retried>; forming?: Forming[];
-  onNote: (says: string) => void; onRetried: (id: string, r: Retried) => void; ask?: string | null }) {
+// An issue opens beside the list from its card's title (`?open=`); J and K move the keyboard's card, Enter opens it
+// beside, and with the panel open J and K open the next one there.
+function Now({ d, retried, forming, onNote, onRetried, ask }: Back & { d: Data; retried: Record<string, Retried>; forming?: Forming[];
+  ask?: string | null }) {
+  const [open, setOpen] = usePanel();
   const at = ask ? d.now.findIndex((n) => n.id === ask) : -1;      // Answer it on Your deputy: its card, shown and in view
+  const [keyed] = useKeyRows(d.now.length, (i) => setOpen(d.now[i].issue), open !== null);
   React.useEffect(() => {
     if (at >= 0) document.querySelector(`[data-need="${CSS.escape(ask!)}"]`)?.scrollIntoView({ block: "start" });
   }, [ask, at]);
+  React.useEffect(() => {                                           // the keyboard's card kept in view
+    if (keyed >= 0) document.querySelector(`[data-need][data-place="${keyed + 1}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [keyed]);
   const gone = Object.keys(retried).filter((id) => !d.now.some((n) => n.id === id))
     .map((id) => <RetriedLine key={id} r={retried[id]} />);                     // its ask closed since
   if (!d.now.length) {
@@ -156,41 +168,41 @@ function Now({ d, retried, forming, onNote, onRetried, ask }: { d: Data; retried
     );
   }
   return (
-    <>
-      {gone}
-      {d.batch ? <Batch b={d.batch} /> : null}
-      <Hint className="in-order" data-in-order="">
-        Ranked: problems first, then what blocks the most work, then the impact class and the longest wait. <RuleTip rule={d.rules?.rank} />
-      </Hint>
-      <FirstRows rows={d.now} first={Math.max(FIRST, at + 1)}>
-        {(shown, more) => (
-          <>
-            <div className="in-items grid min-w-0 gap-card" data-in-list="">
-              {shown.map((n, i) => <NeedRow key={n.id} n={n} place={i + 1} retried={retried[n.id]} forming={forming}
-                onNote={onNote} onRetried={onRetried} />)}
-            </div>
-            {more}
-          </>
-        )}
-      </FirstRows>
-    </>
+    <IssueBeside back="Your inbox" title={(k) => d.now.find((n) => n.issue === k)?.title} list={<div className="grid min-w-0 gap-stack">
+        {gone}
+        {d.batch ? <Batch b={d.batch} /> : null}
+        <Hint className="in-order" data-in-order="">
+          Ranked: problems first, then what blocks the most work, then the impact class and the longest wait. <RuleTip rule={d.rules?.rank} />
+          {" "}Keys: J and K move between cards. Enter opens a card's issue beside the list, and a reply's number opens that reply.
+        </Hint>
+        <FirstRows rows={d.now} first={Math.max(FIRST, at + 1, keyed + 1)}>
+          {(shown, more) => (
+            <>
+              <div className={ITEMS} data-in-list="">
+                {shown.map((n, i) => <NeedRow key={n.id} n={n} place={i + 1} retried={retried[n.id]} forming={forming}
+                  onNote={onNote} onRetried={onRetried} keyed={i === keyed} />)}
+              </div>
+              {more}
+            </>
+          )}
+        </FirstRows>
+      </div>} />
   );
 }
 
 function RetriedLine({ r }: { r: Retried }) {
-  const bad = r.outcome === "refused" || r.outcome === "error";
-  return bad ? <Status tone="bad" data-retried={r.outcome}>{r.text}</Status>
-    : <p className="posted m-0 text-small text-accent" role="status" data-retried={r.outcome}>{r.text}</p>;
+  return r.outcome === "refused" || r.outcome === "error" ? <Status tone="bad" data-retried={r.outcome}>{r.text}</Status>
+    : <Posted data-retried={r.outcome}>{r.text}</Posted>;
 }
 
 // An ask your board did not take: posted again on each pass, or now.
 function Unposted({ items }: { items: Need[] }) {
-  const keys = items.filter((n) => n.acts.some((a) => a.retry)).map((n) => n.issue);
+  const keys = items.filter((n) => n.acts.some((a) => a.retry)).map((n) => n.issue), one = keys.length === 1;
   if (!keys.length) return null;
   return (
     <Banner tone="warn" data-in-unposted="" aria-label="Asks your board did not take"
-      title={keys.length === 1 ? "Your board did not take this ask, so it is only here." : `Your board did not take ${keys.length} asks, so they are only here.`}>
-      <Hint small={false}>Mandately posts {keys.length === 1 ? "it" : "each"} again on each pass, or press Try again now on {orList(keys)}.</Hint>
+      title={one ? "Your board did not take this ask, so it is only here." : `Your board did not take ${keys.length} asks, so they are only here.`}>
+      <Hint small={false}>Mandately posts {one ? "it" : "each"} again on each pass, or press Try again now on {orList(keys)}.</Hint>
     </Banner>
   );
 }
@@ -205,38 +217,39 @@ function Unposted({ items }: { items: Need[] }) {
 // right); on the right the reason for its place (left out where it is only the age the head shows), its rule behind an
 // info mark and whom it waits on. A reply switched off says why in the box, or under what it asks. `settles`: the time
 // or the event it settles by stands for the reason. `ro`: read only, every reply off.
-function NeedRow({ n, place, settles, ro, retried, forming, onNote, onRetried }: {
+function NeedRow({ n, place, settles, ro, retried, forming, onNote, onRetried, keyed }: Back & {
   n: Need; place?: number; settles?: boolean; ro?: boolean; retried?: Retried; forming?: Forming[];
-  onNote?: (says: string) => void; onRetried?: (id: string, r: Retried) => void;
+  /** the card the keyboard is on (J and K): ringed, and its replies' number keys open them */
+  keyed?: boolean;
 }) {
   const rights = useRights();
   const notes = n.notes || [];
   const state = n.state && n.state.state !== "open" && !notes.includes(n.state.says) ? n.state : null;
   const why = settles ? n.when_text : n.rank === `waiting ${n.age}` ? "" : n.rank;
-  const title = n.title || n.text || "";
+  const title = n.title || n.text || "", named = title !== n.issue && title;   // a title other than the key
   const ask = n.title && n.text !== n.title ? n.text || "" : "";
   const sub = n.sub && !(n.by && n.sub === `Asked by ${n.by.name}.`) ? n.sub : "";   // an agent's ask: its asker, in the head
   const f = formingOf(n, forming);
   const due = n.deadline && !n.deadline.none ? n.deadline : null;
-  const offs = ro ? [] : n.acts.filter((a) => a.off);
+  const acts = ro ? [] : n.acts, offs = acts.filter((a) => a.off);
   const offWhy = offs.map((a) => <Hint key={a.label} id={offId(n, a)} data-off-why=""><Said text={a.off!} /></Hint>);
   const act = (a: Act, i: number) => <Action key={i} a={a} n={n} onNote={onNote} onRetried={onRetried} />;
   const line = "need-s m-0 text-small text-muted";
   return (
-    <FeedCard tag={n.tag} tone={n.tone === "prob" ? "bad" : "accent"}
-      hooks={{ "data-need": n.id, "data-kind": n.kind, "data-place": place ? String(place) : undefined }}
-      label={`${n.tag} ${n.issue}${title && title !== n.issue ? `: ${title}` : ""}`}
+    <FeedCard tag={n.tag} tone={n.tone === "prob" ? "bad" : "accent"} className={keyed ? "ring-2 ring-accent" : ""}
+      hooks={{ "data-need": n.id, "data-kind": n.kind, "data-place": place, "data-at": keyed ? "" : undefined }}
+      label={`${n.tag} ${n.issue}${named ? `: ${title}` : ""}`}
       head={<><IssueRef issue={n.issue} className="text-small font-semibold" />{n.also ? <IssueRef issue={n.also} className="text-small" /> : null}</>}
       aside={<>
         {n.by ? <Hint as="span" data-by="">from {n.by.name}</Hint> : null}
         {n.klass_name ? <ClassBadge name={n.klass_name} letter={n.klass} /> : null}
         {n.age ? <Hint as="span" data-age="">{n.age}</Hint> : null}
       </>}
-      title={title && title !== n.issue ? <Said text={title} /> : null}
+      title={named ? (place && !ro ? <AppLink to={besideAt(n.issue)}
+        className="text-text no-underline" data-beside-open={n.issue}><Said text={title} /></AppLink> : <Said text={title} />) : null}
       banner={n.failed ? (                   // a step's last run that did not work: it stands out, over the command to run
         <Banner quiet tone="bad" className="need-failed max-w-reading" data-failed={n.issue} title={n.failed.title}>
-          <p className="m-0"><Said text={n.failed.says} /></p>
-          <p className="m-0"><Said text={n.failed.see} /></p>
+          {[n.failed.says, n.failed.see].map((t, i) => <p key={i} className="m-0"><Said text={t} /></p>)}
         </Banner>
       ) : null}
       box={n.code || n.fix || n.summary?.length || f || n.decided || n.checked ? (   // the one box its kind needs
@@ -266,14 +279,16 @@ function NeedRow({ n, place, settles, ro, retried, forming, onNote, onRetried }:
         </>
       ) : null}
       acts={<>
-        {ro ? null : n.acts.filter((a) => a.run).map(act)}
-        {n.words.map((w) => (ro
-          ? <div key={w.text} className="word" data-word={w.word}><Button disabled>{w.label}</Button></div>
-          : <Word key={w.text} word={w.text} label={w.label} target={n.issue} does={w.does} issue={w.issue} text={w.text}
-            primary={w.primary} right={rights.rightOf(w.word)} said={w.said_at} keep={`inbox ${n.id}`} />))}
-        {n.appetite && !ro ? <Allow issue={n.appetite.issue} does={n.appetite.does} target={n.issue} keep="inbox appetite" /> : null}
+        {acts.filter((a) => a.run).map(act)}
+        {ro ? n.words.map((w) => <div key={w.text} className="word" data-word={w.word}><Button disabled>{w.label}</Button></div>)
+          : n.words.length ? (
+            // the reply's label, does, issue, text and primary as they are; the word the confirm names its text
+            <Words keys={keyed}>{n.words.map((w, i) => <Word key={w.text} {...w} word={w.text} target={n.issue}
+              right={rights.rightOf(w.word)} said={w.said_at} keep={`inbox ${n.id}`} n={i + 1} />)}</Words>
+          ) : null}
+        {n.appetite && !ro ? <Allow {...n.appetite} target={n.issue} keep="inbox appetite" /> : null}
         {offs.map((a) => <Button key={a.label} disabled aria-describedby={offId(n, a)} data-off="">{a.label}</Button>)}
-        {ro ? null : n.acts.filter((a) => !a.off && !a.run).map(act)}
+        {acts.filter((a) => !a.off && !a.run).map(act)}
       </>}
       why={<>
         <span className="need-rules flex min-w-0 items-center gap-inline">
@@ -307,7 +322,7 @@ function ShipSummary({ lines, at }: { lines: string[]; at?: string | null }) {
   return (
     <div className="need-s grid gap-inline" data-ship-summary="">
       <span className="strong text-small font-semibold" data-summary-at={at || ""}>
-        {at ? `What this ship deploys, as the ledger read at ${clockOf(at)}` : "What this ship deploys"}
+        What this ship deploys{at ? `, as the ledger read at ${clockOf(at)}` : ""}
       </span>
       <ul className="m-0 grid gap-inline pl-card text-small">
         {lines.map((t, i) => <li key={i} data-summary-line=""><Said text={t.replace(/^- /, "")} /></li>)}
@@ -318,11 +333,11 @@ function ShipSummary({ lines, at }: { lines: string[]; at?: string | null }) {
 
 // Whom it waits on: their marks, at the card's foot, the sentence for a screen reader and on hover.
 function WaitsOn({ n }: { n: Need }) {
-  const names = (n.waits_on || []).map((p) => p.name);
+  const names = (n.waits_on || []).map((p) => p.name), says = `Waits on ${orList(names)}.`;
   if (!names.length) return null;
   return (
-    <span className="need-on may-who inline-flex shrink-0 gap-inline" data-waits-on={names.join(", ")} title={`Waits on ${orList(names)}.`}>
-      <span className="sr-only">Waits on {orList(names)}.</span>
+    <span className="need-on may-who inline-flex shrink-0 gap-inline" data-waits-on={names.join(", ")} title={says}>
+      <span className="sr-only">{says}</span>
       {names.map((name) => <Who key={name} name={name} mark />)}
     </span>
   );
@@ -330,18 +345,18 @@ function WaitsOn({ n }: { n: Need }) {
 
 // The rule forming from your answers that the item's word would count toward, or none: one never proposed counts
 // nothing.
-function formingOf(n: Need, forming?: Forming[]): Forming | null {
-  if (!n.forming || !forming) return null;
-  const f = forming.find((x) => !x.evidence && !x.playbook && x.word === n.forming!.word && x.klass === n.forming!.klass);
+function formingOf(n: Need, forming?: Forming[]) {
+  const f = n.forming && forming?.find((x) => !x.evidence && !x.playbook && x.word === n.forming!.word && x.klass === n.forming!.klass);
   return f && f.state !== "never" ? f : null;
 }
 
 // A rule forming from your answers, in the box of the item whose word would count toward it.
 function FormingNote({ f }: { f: Forming }) {
+  const left = f.of - f.count;
   const text = f.state === "open" ? `Proposed: ${f.title}. Its pull request waits for the owner's go.`
     : f.state === "ready" ? `Mandately proposes this on its next pass: ${f.title}.`
     : f.state === "deferred" ? `You said not now on ${f.title}. Your next same answer proposes it.`
-    : `${f.count} of ${f.of} same answers: ${f.of - f.count === 1 ? "one more" : `${f.of - f.count} more`} and Mandately proposes the rule.`;
+    : `${f.count} of ${f.of} same answers: ${left === 1 ? "one more" : `${left} more`} and Mandately proposes the rule.`;
   return (
     <div className="need-s in-forming flex flex-wrap items-center gap-gap text-small text-muted" data-forming-note={f.rule}>
       <FormingCount f={f} words={f.state !== "forming"} /><span>{text}</span>
@@ -372,26 +387,21 @@ function RunnerLine({ n }: { n: Need }) {
 
 // The other things an item offers: open it on the board, show its fix, rerun it, edit the Planner's draft on the issue
 // page, Not now on a step, a control the page leaves to another place, or a control not built yet with its issue.
-function Action({ a, n, onNote, onRetried }: { a: Act; n: Need;
-  onNote?: (says: string) => void; onRetried?: (id: string, r: Retried) => void }) {
-  const { session } = useSession();
+function Action(p: ActProps) {
+  const { a } = p, { session } = useSession();
   if (a.not_built) return <NotBuilt label={a.label} keyName={a.not_built} tone="quiet" />;
   if (a.rerun) return <Rerun a={a} />;
-  if (a.form) {
-    // the issue page opens its Planner's form ready to edit (`?edit=form`, today's `editIssue`), then drops the word
-    return <AppLink to={`/issues/${encodeURIComponent(a.form)}?edit=form`} data-edit-form={a.form}
-      className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text">{a.label}</AppLink>;
-  }
-  if (a.later) return <Later a={a} n={n} onNote={onNote} />;
+  // the issue page opens its Planner's form ready to edit (`?edit=form`, today's `editIssue`), then drops the word
+  if (a.form) return <LinkButton to={`/issues/${encodeURIComponent(a.form)}?edit=form`} data-edit-form={a.form}>{a.label}</LinkButton>;
+  if (a.later) return <Later {...p} />;
   if (a.look) return <LinkButton to={`/looks/${encodeURIComponent(a.look)}`} data-look={a.look}>{a.label}</LinkButton>;
-  if (a.run) return <RunStep a={a} n={n} onNote={onNote} />;
-  if (a.retry) return <Retry a={a} n={n} onRetried={onRetried} />;
+  if (a.run) return <RunStep {...p} />;
+  if (a.retry) return <Retry {...p} />;
   if (a.answer) return <Answer a={a} />;
   if (a.show) return null;                // its steps are the row's Fold, The steps
   const link = session?.issue_link;
   return link
-    ? <OutLink className="btn inline-flex min-h-control items-center rounded-button border border-solid border-input-border bg-card px-card text-small font-medium text-text no-underline hovered:border-text"
-      href={link.replace("{ref}", encodeURIComponent(a.open || ""))} data-open={a.open}>{a.label}</OutLink>
+    ? <LinkButton href={link.replace("{ref}", encodeURIComponent(a.open || ""))} data-open={a.open}>{a.label}</LinkButton>
     : <Hint as="span" data-open={a.open}>{a.label}: {a.open}</Hint>;
 }
 
@@ -402,12 +412,12 @@ function Action({ a, n, onNote, onRetried }: { a: Act; n: Need;
 function Rerun({ a }: { a: Act }) {
   const saidId = React.useId();
   const { m, ask } = useAsk(() => api<{ said: string; at: string }>("/api/rerun", { issue: a.rerun }), (r) => {
-    const i = r.said.indexOf(". ");                   // its first sentence the title, the rest under it
-    toasts.add({ title: i > 0 ? r.said.slice(0, i + 1) : r.said, description: i > 0 ? r.said.slice(i + 2) : undefined });
+    const i = r.said.indexOf(". ") + 1;               // its first sentence the title, the rest under it
+    toasts.add(i > 1 ? { title: r.said.slice(0, i), description: r.said.slice(i + 1) } : { title: r.said });
   });
   if (m.data) {
     return (
-      <div className="word grid justify-items-start gap-inline" data-rerun={a.rerun}>
+      <div className={SAID} data-rerun={a.rerun}>
         <Button disabled data-said={clockOf(m.data.at)} aria-describedby={saidId}>{a.label}</Button>
         <span id={saidId} className="sr-only" data-rerun-said="">{m.data.said}</span>
       </div>
@@ -423,9 +433,9 @@ function Rerun({ a }: { a: Act }) {
 
 // Try again now on an ask your board did not take: posted at once through the watch's own board connection (POST
 // /api/ask-retry), then the Inbox is read again. What it did stays on the item, or above the list when the ask closed.
-function Retry({ a, n, onRetried }: { a: Act; n: Need; onRetried?: (id: string, r: Retried) => void }) {
-  const m = useInPlace(() => api<{ outcome: string; text: string }>("/api/ask-retry", { ask: a.retry }),
-    (r) => onRetried?.(n.id, { outcome: r.outcome, text: r.text }), [], (e) => onRetried?.(n.id, { outcome: "error", text: e.message }));
+function Retry({ a, n, onRetried }: ActProps) {
+  const m = useInPlace(() => api<Retried>("/api/ask-retry", { ask: a.retry }),
+    (r) => onRetried?.(n.id, r), [], (e) => onRetried?.(n.id, { outcome: "error", text: e.message }));
   return <Button data-retry={a.retry} disabled={m.isPending} onClick={() => m.mutate()}>{a.label}</Button>;
 }
 
@@ -433,7 +443,7 @@ function Retry({ a, n, onRetried }: { a: Act; n: Need; onRetried?: (id: string, 
 // on the ledger as you (POST /api/step-run). Your runner takes it as your yes on its next look; this page runs nothing.
 // Once asked, the button stays, off, with the sentence beside it, until your runner's reply lands on the step or the
 // Run lapses; Take back withdraws it before your runner takes it (POST /api/step-run {withdraw}).
-function RunStep({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) => void }) {
+function RunStep({ a, n, onNote }: ActProps) {
   const client = useQueryClient();
   const [open, setOpen] = React.useState(false);
   const saidId = React.useId();
@@ -447,7 +457,7 @@ function RunStep({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) =>
   const asked = w.isSuccess ? undefined : a.asked_at || m.data?.at;
   if (asked) {
     return (
-      <div className="word grid justify-items-start gap-inline" data-run={n.issue}>
+      <div className={SAID} data-run={n.issue}>
         <Row>
           <Button disabled data-said={clockOf(asked)} aria-describedby={saidId}>{a.label}</Button>
           <Button data-run-withdraw={n.issue} disabled={w.isPending} onClick={() => w.mutate()}>{a.withdraw}</Button>
@@ -470,16 +480,36 @@ function RunStep({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) =>
 // What your runner did with each Run whose step has closed since, kept a day: one card each, the feed's own (`NeedRow`),
 // its tag (Ran, Did not work, Not run), the step, its class, where and when it ran, the step's title, what the run did,
 // the command that ran and Open on the board. A tab of the Inbox, so it never stands above what waits for you.
-function Ran({ ran }: { ran: NonNullable<Data["ran"]> }) {
+function Ran() {
   return (
-    <div className="grid min-w-0 gap-stack" data-in-ran="">
-      <Hint as="p" className="m-0" data-ran-keep="">
-        {ran.length ? "Runs whose step has closed. Each stays here for a day after it ran."
-          : "No Run from the page has closed a step in the last day."}
-      </Hint>
-      {ran.length ? (
-        <div className="in-items grid min-w-0 gap-card">
-          {ran.map((r) => <div key={r.id} className="contents" data-ran={r.issue} data-result={r.result}><NeedRow n={r} /></div>)}
+    <Feed tab="ran">
+      {({ ran }: { ran: Ran[] }) => (
+        <Cards name="ran" items={ran}
+          hooksOf={(r) => ({ "data-ran": r.issue, "data-result": r.result })}>
+          {ran.length ? "Runs whose step has closed. Each stays here for a day after it ran."
+            : "No Run from the page has closed a step in the last day."}
+        </Cards>
+      )}
+    </Feed>
+  );
+}
+
+// A section's own read (/api/inbox-<tab>), its skeleton the feed's.
+function Feed<T>({ tab, children }: { tab: Tab; children: (d: T) => React.ReactNode }) {
+  return <Part name={tab} read={useRead<Kept & T>(routeOf(tab))} shape={<FeedSkeleton n={2} />}>{children}</Part>;
+}
+
+// Ran from the page's cards and your deputy's: the line that says what the section keeps, then a card each, the feed's
+// own (`NeedRow`) in its own hooks. Hooks: `[data-in-ran]` and `[data-ran-keep]`, `[data-in-deputy]` and
+// `[data-deputy-keep]`.
+function Cards<T extends Need>({ name, items, hooksOf, onNote, children }: Back & { name: "ran" | "deputy"; items: T[];
+  hooksOf: (n: T) => Hooks; children: React.ReactNode }) {
+  return (
+    <div className="grid min-w-0 gap-stack" {...{ [`data-in-${name}`]: "" }}>
+      <Hint {...{ [`data-${name}-keep`]: "" }}>{children}</Hint>
+      {items.length ? (
+        <div className={ITEMS}>
+          {items.map((n) => <div key={n.id} className="contents" {...hooksOf(n)}><NeedRow n={n} onNote={onNote} /></div>)}
         </div>
       ) : null}
     </div>
@@ -498,28 +528,29 @@ function Answer({ a }: { a: Act }) {
 // the ask's own issue, when and the class, the ask's head line, the line that decided it and what it checked, folded,
 // then Open on the board, `hold` on a counted word while the work is open, and Answer it on an ask it left for you. The
 // line over them says what Hold does and links the Record, which keeps the older acts (the owner's look of 2026-12-07).
-function Deputy({ items, onNote }: { items: Need[]; onNote: (says: string) => void }) {
+function Deputy({ onNote }: Back) {
   return (
-    <div className="grid min-w-0 gap-stack" data-in-deputy="">
-      <Hint as="p" className="m-0" data-deputy-keep="">
-        {items.length ? "Each ask that went to your deputy in the last 7 days, and any older one that still waits, newest first. "
-          + "Hold, on a word it said, holds that work and sets your deputy back until its row in people.yml changes. It shows "
-          + "while the work is open. "
-          : "No ask went to your deputy in the last 7 days. "}
-        Older acts are on the <AppLink to="/record/ledger?by=rule&q=deputy." data-deputy-record="">Record</AppLink>.
-      </Hint>
-      {items.length ? (
-        <div className="in-items grid min-w-0 gap-card">
-          {items.map((n) => <div key={n.id} className="contents" data-deputy={n.issue} data-state={n.tag}><NeedRow n={n} onNote={onNote} /></div>)}
-        </div>
-      ) : null}
-    </div>
+    <Feed tab="deputy">
+      {({ deputy }: { deputy: { items: Need[] } | null }) => {
+        const items = deputy?.items || [];
+        return (
+          <Cards name="deputy" items={items} onNote={onNote}
+            hooksOf={(n) => ({ "data-deputy": n.issue, "data-state": n.tag })}>
+            {items.length ? "Each ask that went to your deputy in the last 7 days, and any older one that still waits, newest first. "
+              + "Hold, on a word it said, holds that work and sets your deputy back until its row in people.yml changes. It shows "
+              + "while the work is open. "
+              : "No ask went to your deputy in the last 7 days. "}
+            Older acts are on the <AppLink to="/record/ledger?by=rule&q=deputy." data-deputy-record="">Record</AppLink>.
+          </Cards>
+        );
+      }}
+    </Feed>
   );
 }
 
 // Not now on a step: choose when it comes back, confirm, and it leaves the Inbox until then. Kept on the ledger as you;
 // its due time still counts, so a late step is still asked about.
-function Later({ a, n, onNote }: { a: Act; n: Need; onNote?: (says: string) => void }) {
+function Later({ a, n, onNote }: ActProps) {
   const choices = a.later || [];
   const [hours, setHours] = React.useState(choices[0]?.hours ?? 0);
   const pick = choices.find((c) => c.hours === hours) || choices[0];
@@ -546,7 +577,8 @@ function Batch({ b }: { b: NonNullable<Data["batch"]> }) {
     <FeedCard className="batch" tag="Release" hooks={{ "data-batch": "" }} label={head}
       head={b.issues.map((k) => <IssueRef key={k} issue={k} className="text-small font-semibold" />)}
       aside={b.drafted ? <Hint as="span" data-by="">from Planner</Hint> : null} title={head}
-      acts={<Word word="release" label={b.label} target={`${b.issues.length} issues`} does={b.does} issue={b.on} text={b.text}
+      // its label, does and text as they are
+      acts={<Word {...b} word="release" target={`${b.issues.length} issues`} issue={b.on}
         primary right={rights.rightOf("release")} keep={`inbox batch ${b.text}`} />}
       why={<RuleTip rule={b.rule} />}>
       <Hint small={false} className="need-x max-w-reading text-text"><Said text={b.hint} /></Hint>
@@ -555,28 +587,33 @@ function Batch({ b }: { b: NonNullable<Data["batch"]> }) {
 }
 
 // --- settles on its own ------------------------------------------------------------------------------------------------
-function Settles({ d }: { d: Data }) {
+function Settles() {
   return (
-    <>
-      <Hint data-settles-line="">{d.settles_line}</Hint>
-      {d.settles.length ? <div className="in-items grid min-w-0 gap-card">{d.settles.map((n) => <NeedRow key={n.id} n={n} settles />)}</div> : null}
-    </>
+    <Feed tab="settles">
+      {(d: { settles: Need[]; settles_line: string }) => (
+        <>
+          <Hint data-settles-line="">{d.settles_line}</Hint>
+          {d.settles.length ? <div className={ITEMS}>{d.settles.map((n) => <NeedRow key={n.id} n={n} settles />)}</div> : null}
+        </>
+      )}
+    </Feed>
   );
 }
 
 // A person who holds no right reads what waits for the owner, every reply switched off, each row naming whom it asks.
 function TeamList({ t }: { t: NonNullable<Data["team"]> }) {
+  const head = `What waits for ${t.name}`;
   return (
-    <section className="in-sec grid min-w-0 gap-stack" data-in-team={t.person} aria-label={`What waits for ${t.name}`}>
+    <section className="in-sec grid min-w-0 gap-stack" data-in-team={t.person} aria-label={head}>
       <div className="in-team-h grid gap-inline">
-        <h2 className="m-0 text-subheading">What waits for {t.name}</h2>
+        <h2 className="m-0 text-subheading">{head}</h2>
         <Hint data-in-read-only="">
           You hold no right in people.yml, so every reply is read only. Each item names whom it asks. <RuleTip rule={{ file: "people.yml", key: "roles" }} />
         </Hint>
       </div>
       {t.now.length ? (
         <FirstRows rows={t.now} first={FIRST}>
-          {(shown, more) => <><div className="in-items grid min-w-0 gap-card">{shown.map((n, i) => <NeedRow key={n.id} n={n} place={i + 1} ro />)}</div>{more}</>}
+          {(shown, more) => <><div className={ITEMS}>{shown.map((n, i) => <NeedRow key={n.id} n={n} place={i + 1} ro />)}</div>{more}</>}
         </FirstRows>
       ) : <Hint>Nothing waits for {t.name}.</Hint>}
     </section>
@@ -591,7 +628,7 @@ function AsksSetup({ a }: { a: Data["asks"] }) {
         <h2 className="m-0 text-subheading">How asks reach you</h2>
         <FileLink path={a.file} data-open-file={a.file} className="text-small">Open {a.file}</FileLink>
       </div>
-      <Card className={cn("stack-s")}>
+      <Card className="stack-s">
         {[a.shape, a.marked, a.kept, a.unposted].filter(Boolean).map((t, i) => <Hint key={i}><Said text={t!} /></Hint>)}
       </Card>
     </section>

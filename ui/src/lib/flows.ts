@@ -1,23 +1,20 @@
 // What the Flows screens and Projects say of a stage and of whose word (today's projects.js `STAGE_TITLE`,
-// `STAGE_ABOUT`; flows.js `WHO_EACH`, `whoPick`).
+// `STAGE_ABOUT`, now the schema's; flows.js `WHO_EACH`, `whoPick`).
 import { docOf, holdersIn, rightsIn, useRulesFile } from "./rules";
-import { useSession } from "./session";
-import { orList } from "./words";
+import { ruleWords, useSession } from "./session";
+import { capital, orList } from "./words";
 
 /** A stage's name as a title: `new_development` reads "New development". */
-export const stageTitle = (s: string | null | undefined) => { const t = String(s || "").replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
-export const STAGE_ABOUT: Record<string, string> = {
-  new_development: "New work: its outcome items are built, each by its playbook.",
-  business_as_usual: "The work runs as usual: each change follows its playbook, with the phases below on.",
-  retire: "The project ends: its last work follows its playbook, with the phases below on.",
-};
+export const stageTitle = (s: string | null | undefined) => { const t = String(s || "").replace(/_/g, " "); return capital(t); };
+/** What a stage is, in a line (playbooks.yml's schema, `projects.stages.[].name`). */
+export const stageAbout = (s: string) => ruleWords("playbooks.yml", "projects.stages.[].name")[s];
 /** What the `*` row unset means, on Issues and Projects alike: every class names its own. */
 export const WHO_EACH = "Only the classes named below have a word. The check refuses a class with none.";
 /** The words whose word may take: alone, the owner, each right and each role the register holds. */
 export const whoPick = (people: Record<string, unknown> | null, roles: string[]) =>
   ["alone", "owner", ...rightsIn(people), ...roles.filter((r) => !rightsIn(people).includes(r))];
 
-export type WhoIs = { says: string; people: string[]; agent: string | null };
+type WhoIs = { says: string; people: string[]; agent: string | null };
 /** Whose word a value names (stages.js `fpWho`): the people who hold it (on the stack as a sign-in names them, else as
  *  people.yml writes them), or a role's agent. */
 export function useWhoOf(): (w: string) => WhoIs {
@@ -35,7 +32,7 @@ export function useWhoOf(): (w: string) => WhoIs {
 }
 
 /** An impact class by its name and key, "Money (B)". */
-export const klassName = (c: { key: string; name: string }) => `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.key})`;
+export const klassName = (c: { key: string; name: string }) => `${capital(c.name)} (${c.key})`;
 /** The people who may say a word, or "nobody yet" (flows.js and projects.js `names`). */
 export const whoNames = (people: string[]) => (people.length ? orList(people) : "nobody yet");
 /** Who holds work in a state, in words (studio.js `holderText`). */
@@ -75,21 +72,9 @@ export const OWN: Record<"plan" | "build" | "merge", [string, string, OwnRow[]]>
     [[], "its class's word, under Whose word, by class", "A go counts only from a person, after the latest commit."]])],
 };
 
-// What a loop on an event starts on, in words (flows.js `LOOP_FACT`; core.policy FACTS, which tests/screens/test_flows.py
-// holds it to), and what it does (`loopDoes`).
-export const LOOP_FACT: Record<string, string> = { "review.changes": "a review asks for changes", "run.ended": "a run ends",
-  "run.committed": "a run ends with a new commit", "request.unplanned": "a released request has no plan",
-  "request.adoptable": "another system filed its sub-issues", "step.blocks": "a person's step blocks it", "change.waits": "its change waits",
-  "host.blocks": "host-session work is blocked", "after.closed": "what it waits on closes", "wait.replied": "a person replies to it",
-  "hold.stands": "a hold stands", "hold.lifted": "a hold is lifted", "state.entered": "it enters a state",
-  "agents.differ": "an agent's file differs from the board",
-  "train.passed": "a train's release candidate passes", "train.failed": "a train's release candidate fails",
-  "train.stalled": "a train's release candidate has no verdict in time",
-  "train.fixed": "a fix merges for a train's failed release candidate",
-  "train.after_shipped": "the deploy a train goes after ships", "train.after_failed": "the deploy a train goes after fails",
-  "train.after_stopped": "the deploy a train goes after stops", "train.deploy_failed": "a train's deploy fails",
-  "train.smoke_failed": "a train's smoke check fails", "train.repin": "a person says repin on a train",
-  "train.ship": "a person says ship on a train" };
+// What a loop on an event starts on, in words (lifecycle.yml's schema, a reaction's `when`; core.policy FACTS, which
+// tests/screens/test_flows.py holds it to), and what it does (`loopDoes`).
+export const loopFact = (on: string) => ruleWords("lifecycle.yml", "reactions.[].when")[on];
 export function loopDoes(r: Record<string, unknown>): string {
   const out: string[] = [];
   if (r.move) out.push(`move it to ${r.move}`);

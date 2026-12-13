@@ -13,7 +13,7 @@ import { Breaks, Hint } from "./parts";
 import { Label } from "./parts";
 
 const LAYERS = { decide: "Decide", connect: "Connect", core: "Core" } as const;
-export type LayerKind = keyof typeof LAYERS | "ev";
+type LayerKind = keyof typeof LAYERS | "ev";
 
 /** A layer's chip: its square and its name (`ev` takes its own words: "How this stage goes · last 90 days"). */
 export function Layer({ kind, children, className }: { kind: LayerKind; children?: React.ReactNode; className?: string }) {
@@ -58,8 +58,10 @@ type Hooks = { [k: `data-${string}`]: string | undefined };
  *  (lib/reveal.ts), a closed fold draws what it holds hidden, and opens if the setting is in it. Hooks: `.adv-h`
  *  (`aria-expanded`), `.adv-b` (what it holds, drawn only while open, or hidden while a setting
  *  is sought), and the screen's own on the fold. */
-export function Fold({ id, title, sub, as: Tag = "h3", mark, aside, hooks, open, onOpenChange, children }: {
+export function Fold({ id, title, count, sub, as: Tag = "h3", mark, aside, hooks, open, onOpenChange, children }: {
   id: string; title: string; sub?: React.ReactNode; as?: "h2" | "h3" | "h4";
+  /** how many it holds, after its title (a fold that reads on open, kit/section.tsx `ReadFold`) */
+  count?: number;
   /** beside the title, before Show: Advanced's Core chip */
   mark?: React.ReactNode;
   /** beside the head, outside its button: a row's own links (a train's issue) */
@@ -88,12 +90,12 @@ export function Fold({ id, title, sub, as: Tag = "h3", mark, aside, hooks, open,
   const head = (
     <Tag className={cn("m-0 [font:inherit] [text-wrap:inherit]", aside != null && "min-w-0 grow")}>
       <button type="button" className="adv-h group box-border flex w-full cursor-pointer items-start gap-gap border-0 bg-transparent p-0 text-left font-text text-text"
-        aria-expanded={shown} aria-controls={shown ? `adv-${uid}` : undefined} aria-label={title}
+        aria-expanded={shown} aria-controls={shown ? `adv-${uid}` : undefined} aria-label={count === undefined ? title : `${title} ${count}`}
         aria-describedby={sub ? `adv-s-${uid}` : undefined} onClick={flip}>
         <InLink.Provider value>
           <Chevron className={cn("chev mt-inline shrink-0 text-muted transition-transform", !shown && "-rotate-90")} />
           <span className="adv-t grid min-w-0 grow gap-px">
-            <span className="strong font-semibold group-hover:text-accent">{title}</span>
+            <span className="strong font-semibold group-hover:text-accent">{title}{count === undefined ? null : <span className="font-normal text-muted">{` ${count}`}</span>}</span>
             {sub ? <Hint as="span" id={`adv-s-${uid}`}>{sub}</Hint> : null}
           </span>
           {mark}
@@ -167,7 +169,7 @@ export function DetailFact({ label, children }: { label: string; children: React
 }
 
 /** Where a step's rules are kept: each file, opened in Settings > Files. */
-export function KeptIn({ files }: { files: readonly string[] }) {
+function KeptIn({ files }: { files: readonly string[] }) {
   return (
     <p className="kept m-0 text-small text-muted">
       Kept in {files.map((p, i) => (

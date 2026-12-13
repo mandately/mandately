@@ -1,11 +1,12 @@
-// Record (STK-3732; the canvas's AppRecord): the ledger and the evidence it gives an auditor, in six tabs, each its own
-// address (/record/ledger, Ledger at /record). Ledger: the chain's last links, then the browser, found by an issue's
-// key, a rule or a person (in the address) and paged 50 rows at a time, newest first. Export: the signed export (A's
+// Record (STK-3732; the canvas's AppRecord): the ledger and the evidence it gives an auditor, in six sections, each its
+// own address (/record/ledger, Ledger at /record) and its own read (STK-5473: /api/record, /api/record-<tab>, cli/record.py
+// `TABS`), with its shaped skeleton. Ledger: the chain's last links, then the browser, found by an issue's key, a rule or
+// a person and paged 50 rows at a time, newest first, on the kit's paged list (the find and the page in the address). Export: the signed export (A's
 // useRecordExport, POST /api/record), off until the stack has its signing key and for anyone but the owner, each saying
 // why, and the exports made before. Retention: the days each kind is kept, and tonight's removals. Keys: each key by
 // name only. Training: each person's record. Standards: standards.yml's rows as its loader reads them, read-only.
 // keys.yml and lifecycle.yml's retention are edited in place (STK-4073), the owner's alone. Every row names the rule
-// that decides it, with its file. Everything comes from /api/record (cli/record.py). Today's record.js is the spec.
+// that decides it, with its file. Today's record.js is the spec.
 // STK-4500: the chain's check as of the watch's last pass, the erasures and what the watch redacted (Ledger); `mand
 // verify` named for the auditor (Export); Remove now and Scan now, Run now on the schedule's job (`RunNow`, the kit's
 // Word, POST /api/jobs/<name>/run); the last leak scan (Keys); and Add a record (Training, POST /api/record/training,
@@ -14,30 +15,35 @@ import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { arrowTo, Button, Field, Input, Segmented } from "@/kit/controls";
 import { BarList } from "@/kit/figures";
-import { useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { useRecordExport } from "@/kit/links-out";
-import { Page, Read, type Kept } from "@/kit/page";
-import { Badge, Card, Hint, IssueRef, Label, Row, type Rule, RuleRef, Said, Status, Table, Tabs } from "@/kit/parts";
+import { Again, Page, type Kept } from "@/kit/page";
+import { PagedList, usePage } from "@/kit/paged";
+import { AsOf, Badge, Card, Hint, IssueRef, Label, NotRead, Row, type Rule, RuleRef, Said, Status, Table } from "@/kit/parts";
+import { Part, SectionLinks } from "@/kit/section";
+import { FactsSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { ReadOnlySays, Who } from "@/kit/people";
 import { Setting, type Where } from "@/kit/setting";
-import { Word } from "@/kit/word";
+import { JobWord, Word } from "@/kit/word";
 import { api, SignedOut } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useKept } from "@/lib/kept";
 import { useRead } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
-import { useSession } from "@/lib/session";
+import { useTeam } from "@/lib/session";
 import { clockOf, dayOf, pluralOf, whenShort } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Kind = { kind: string; title: string; noun: string; rule: Rule };
 type Key = { name: string; state: string; due?: string | null; held_by: string[]; from?: string; rule: Rule; state_rule: Rule };
+type Move = { seq: number; at: string; kind: string; row: string; key: string; from?: string | null; to: string; rule?: string | null;
+  verdict: string; by: string; by_kind: string; by_id?: string | null; hash: string };
+// One read's shape for every tab: each tab's read holds its own part of it (cli/record.py `api_record`), the ledger's
+// its page of the browser too (`rows`, `total`, `q`).
 type Rec = Kept & {
   chain: { seq: number; hash: string; kind: string; key: string; to: string }[]; ledger: { rows: number; transitions: number };
-  page: { rows: { seq: number; at: string; kind: string; row: string; key: string; from?: string | null; to: string; rule?: string | null;
-    verdict: string; by: string; by_kind: string; by_id?: string | null; hash: string }[]; q?: string | null; next: number | null };
+  rows: Move[]; total: number; q?: string | null;
   signer?: string | null; owner: boolean;
   exports: { file?: string; at: string; by: string; rows?: number; transitions?: number; signer?: string | null }[];
   retention: { kinds: { kind: string; days: number; closed: number; going: number; rule: Rule }[]; total: number;
@@ -58,6 +64,11 @@ type Job = { name: string; title: string; asked?: { by: string; at: string } | n
 
 const TABS = [["ledger", "Ledger"], ["export", "Export"], ["retention", "Retention"], ["keys", "Keys"], ["training", "Training"], ["standards", "Standards"]] as const;
 type Tab = (typeof TABS)[number][0];
+const routeOf = (t: Tab) => (t === "ledger" ? "/api/record" : `/api/record-${t}`);
+// each tab's skeleton, the shape of what lands in its place
+const SHAPES: Record<Tab, React.ReactNode> = { ledger: <FactsSkeleton n={4} />, export: <FactsSkeleton n={4} />,
+  retention: <Card><RowsSkeleton n={5} /></Card>, keys: <Card><RowsSkeleton n={4} /></Card>, training: <Card><RowsSkeleton /></Card>,
+  standards: <TilesSkeleton n={4} /> };
 const FINDS = [["key", "Issue"], ["rule", "Rule"], ["person", "Person"]] as const;
 const KEY_STATE: Record<string, [string, string]> = { current: ["ok", "current"], due: ["warn", "due"], held: ["", "not rotated here"], retired: ["", "retired"] };
 const LEAD = "Every unit of work and every decision on it, hash-chained. Export it signed for an auditor, check it, and keep it as long as your rules say.";
@@ -69,41 +80,38 @@ const keyOf = (file: string, key: string[]) => JSON.stringify([file, ...key]);
 
 export default function Record({ view }: ScreenProps) {
   const tab = ((view.split(":")[2] || "ledger") as Tab);
-  const go = useGo();
-  const team = useSession().session?.mode === "team";
-  const [by, setBy] = useSearchParam("by");
-  const [q, setQ] = useSearchParam("q");
-  const [back, setBack] = React.useState<(number | null)[]>([]);
-  const [before, setBefore] = React.useState<number | null>(null);
-  const query: Record<string, string> = {};
-  if (q && q.trim()) { query.by = by || "key"; query.q = q.trim(); }
-  if (before !== null) query.before = String(before);
-  const read = useRead<Rec>("/api/record", query, team);
+  const team = useTeam();
+  const read = useRead<Rec>(routeOf(tab), {}, team);
   const reread = React.useCallback(() => void read.refetch(), [read]);
   return (
-    <Page kicker="Record" title="Record" lead={LEAD}>
-      {team ? <Tabs label="The ledger and its evidence" value={tab} tabs={TABS.map(([value, label]) => ({ value, label }))}
-        onValueChange={(t) => { if (t !== tab) go(t === "ledger" ? "/record/ledger" : `/record/${t}`); }} /> : null}
+    <Page kicker="Record" title="Record" lead={LEAD}
+      actions={team ? <>{read.data?.as_of ? <AsOf iso={read.data.as_of} /> : null}<Again hook="record-read" /></> : undefined}>
+      {team ? <SectionLinks label="The ledger and its evidence" current={`/record/${tab}`}
+        links={TABS.map(([t, label]) => ({ to: `/record/${t}`, label, hooks: { "data-tab": t } }))} /> : null}
       <div className="record grid min-w-0 gap-card" data-record-tab={tab}>
-        <Read query={read} local={!team} run="mand export" empty="" isEmpty={() => false}
-          again={<Button tone="ghost" className="small-btn" data-record-read="" onClick={() => void read.refetch()}>Read again</Button>}>
-          {(d) => tab === "ledger" ? <Ledger d={d} by={by || "key"} q={q || ""} find={(b, t) => { setBy(b === "key" ? null : b); setQ(t || null); setBefore(null); setBack([]); }}
-            older={d.page.next === null ? null : () => { setBack((s) => [...s, before]); setBefore(d.page.next); }}
-            newer={back.length ? () => { setBefore(back[back.length - 1]); setBack((s) => s.slice(0, -1)); } : null} />
-            : tab === "export" ? <Export d={d} /> : tab === "retention" ? <><Retention d={d} reread={reread} /><Kinds d={d} /></>
-            : tab === "keys" ? <Keys d={d} reread={reread} /> : tab === "training" ? <Training d={d} reread={reread} /> : <Standards d={d} />}
-        </Read>
+        {!team ? <NotRead card run="mand export" /> : (
+          <Part name={tab} read={read} shape={SHAPES[tab]}>
+            {(d) => tab === "ledger" ? <Ledger d={d} /> : tab === "export" ? <Export d={d} />
+              : tab === "retention" ? <><Retention d={d} reread={reread} /><Kinds d={d} /></>
+              : tab === "keys" ? <Keys d={d} reread={reread} /> : tab === "training" ? <Training d={d} reread={reread} /> : <Standards d={d} />}
+          </Part>
+        )}
       </div>
     </Page>
   );
 }
 
 // --- Ledger: the chain, then the browser ---------------------------------------------------------------------------
-function Ledger({ d, by, q, find, older, newer }: { d: Rec; by: string; q: string; find: (by: string, q: string) => void;
-  older: (() => void) | null; newer: (() => void) | null }) {
-  const [typed, setTyped] = React.useState(q);
-  const [findBy, setFindBy] = React.useState(by);
-  const p = d.page;
+function Ledger({ d }: { d: Rec }) {
+  const [by, setBy] = useSearchParam("by");
+  const [q, setQ] = useSearchParam("q");
+  const [at, setAt] = usePage();
+  const [typed, setTyped] = React.useState(q || "");
+  const [findBy, setFindBy] = React.useState(by || "key");
+  const query: Record<string, string> = { ...(q?.trim() ? { by: by || "key", q: q.trim() } : {}), ...(at > 1 ? { page: String(at) } : {}) };
+  // the find and the page read the ledger's own read again over them, keeping the page drawn under "Updating"
+  const read = useRead<Rec>("/api/record", query, true, true);
+  const find = (b: string, t: string) => { setBy(b === "key" ? null : b); setQ(t.trim() || null); setAt(1); };
   return (
     <>
       <Card className="rc-card" data-chain="" aria-label="The chain">
@@ -125,35 +133,31 @@ function Ledger({ d, by, q, find, older, newer }: { d: Rec; by: string; q: strin
             placeholder={{ key: "WX-12", rule: "classes.yml", person: "A name or an email" }[findBy]} value={typed}
             onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") find(findBy, typed); }} />
           <Button data-record-find="" onClick={() => find(findBy, typed)}>Find</Button>
-          {q.trim() ? <Button tone="ghost" className="small-btn" data-record-clear="" onClick={() => { setTyped(""); find(findBy, ""); }}>Show all</Button> : null}
+          {q?.trim() ? <Button tone="ghost" className="small-btn" data-record-clear="" onClick={() => { setTyped(""); find(findBy, ""); }}>Show all</Button> : null}
         </Row>
-        {p.rows.length ? (
-          <Table head={["When", "Row", "Move", "Rule", "Verdict", "By", "Hash"]} caption="Each transition, newest first">
-            {p.rows.map((t) => (
-              <tr key={t.seq} data-seq={String(t.seq)}>
-                <td className="rc-when"><When iso={t.at} /></td>
-                {/* a row's id, such as an ask's, has no space in it: it wraps after its parts (STK-3997) */}
-                <td><Hint as="span" small={false}>{t.kind}</Hint>{" "}{t.kind === "row" ? <span className="[overflow-wrap:anywhere]">{t.row}</span> : <IssueRef issue={t.key} className="whitespace-normal [overflow-wrap:anywhere]" />}</td>
-                <td className="rc-move" data-move="">{t.from && t.from !== t.to ? `${t.from} → ${t.to}` : t.to}</td>
-                {/* a rule wraps at a readable width, never a letter a line; a hash stays on one line */}
-                <td><code className="rc-rule inline-block min-w-[14ch] font-code text-code [overflow-wrap:anywhere]">{t.rule || "-"}</code></td>
-                <td>{t.verdict}</td>
-                <td>{t.by_kind === "bot" ? <span>{t.by}</span> : <Who name={t.by} kind={t.by_kind === "agent" ? "agent" : "person"} id={t.by_id} />}</td>
-                <td><code className="rc-hash font-code text-code">{t.hash}</code></td>
-              </tr>
-            ))}
-          </Table>
-        ) : <Hint data-found-none="">{p.q ? `Nothing on the ledger matches ${p.q}.` : "The ledger holds no transition yet."}</Hint>}
-        {p.rows.length ? (
-          <Row className="rc-pager">
-            <Button className="small-btn" data-record-newer="" disabled={!newer} onClick={() => newer?.()}>Newer</Button>
-            <Button className="small-btn" data-record-older="" disabled={!older} onClick={() => older?.()}>Older</Button>
-          </Row>
-        ) : null}
+        <PagedList read={read} page={at} onPage={setAt} rowKey={(t) => String(t.seq)} label="Each transition, newest first"
+          hooks={{ "data-ledger": "" }} empty={<span data-found-none="">{q?.trim() ? `Nothing on the ledger matches ${q.trim()}.` : "The ledger holds no transition yet."}</span>}
+          head={<div className={cn(MOVE, "max-wide:hidden border-0 border-b border-solid border-border")}>{["When", "Row", "Move", "Rule", "Verdict", "By", "Hash"].map((h) => <Label key={h} as="span">{h}</Label>)}</div>}
+          row={(t) => (
+            <div className={MOVE} data-seq={String(t.seq)}>
+              <span className="rc-when truncate"><When iso={t.at} /></span>
+              {/* a row's id, such as an ask's, has no space in it: it is cut at the cell's end (STK-3997) */}
+              <span className="truncate"><Hint as="span" small={false}>{t.kind}</Hint>{" "}{t.kind === "row" ? t.row : <IssueRef issue={t.key} />}</span>
+              <span className="rc-move truncate" data-move="">{t.from && t.from !== t.to ? `${t.from} → ${t.to}` : t.to}</span>
+              <code className="rc-rule truncate font-code text-code">{t.rule || "-"}</code>
+              <span className="truncate">{t.verdict}</span>
+              {/* the name alone, never a mark: a mark is taller than the line, and every line of the list is as tall */}
+              <span className="truncate" data-by={t.by_id || ""}>{t.by}</span>
+              <code className="rc-hash truncate font-code text-code">{t.hash}</code>
+            </div>
+          )} />
       </section>
     </>
   );
 }
+// a transition's line: its seven cells across, in two columns on a phone, each cut to its cell so every line is as tall
+const MOVE = "grid min-w-0 grid-cols-2 items-center gap-x-gap px-card py-inline text-small "
+  + "wide:grid-cols-[var(--spacing-number)_minmax(0,3fr)_minmax(0,2fr)_minmax(0,3fr)_minmax(0,1fr)_minmax(0,2fr)_var(--spacing-number)]";
 
 // --- Export: the signed record ---------------------------------------------------------------------------------------
 function Export({ d }: { d: Rec }) {
@@ -460,15 +464,13 @@ function RunNow({ d, verb, label, does, reread }: { d: Rec; verb: "retention" | 
   const cmd = verb === "retention" ? "mand retention --apply" : "mand leaks";
   if (!job) return <Hint data-run-none={verb}><Said text={`No job of your schedule runs \`${cmd}\`, so it runs from a terminal only.`} /></Hint>;
   return (
-    <div className="rc-run grid min-w-0 gap-inline" data-run-job={job.name}>
-      <Word word="run now" label={label} target={job.title} does={does} right="release" said={job.asked?.at || null}
-        keep={`record run ${job.name}`} after="The scheduler runs it on its next beat." onSaid={reread}
-        say={() => api(`/api/jobs/${encodeURIComponent(job.name)}/run`, {})} />
-      {job.asked ? <Hint data-run-asked="">{`${job.asked.by} asked it at ${clockOf(job.asked.at)}. The scheduler runs it once, on its next beat.`}</Hint> : null}
+    <JobWord job={job.name} className="rc-run" hook={{ "data-run-job": job.name }} word="run now" label={label} target={job.title} does={does}
+      said={job.asked?.at || null} keep={`record run ${job.name}`} after="The scheduler runs it on its next beat." onSaid={reread}
+      asked={job.asked && `${job.asked.by} asked it at ${clockOf(job.asked.at)}. The scheduler runs it once, on its next beat.`}
+      rules={<Row><RuleRef rule={job.rule} /></Row>}>
       {job.last ? <Hint data-run-last={job.last.state}>{`Its last run ${RUN_STATE[job.last.state] || job.last.state}, started ${whenShort(job.last.started)}.`}</Hint>
         : <Hint data-run-last="">It has not run here yet.</Hint>}
-      <Row><RuleRef rule={job.rule} /></Row>
-    </div>
+    </JobWord>
   );
 }
 

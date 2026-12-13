@@ -3,6 +3,13 @@
   "type": "object",
   "title": "Ship path",
   "description": "What Mandately checks around a deploy a person's ship starts. It names the data planes the deploy carries, the checks before and after it, how its run must end, and the release candidate a test box checks first. Without this file a deploy waits for no plane and runs no check.",
+  "x-files-only": {
+    "deploy.steps.[].when": "which deploys read the row, as facts (`repo_`, `deploy_`, `rolled`, `nothing`, each maybe `not`): its Repository and Deploy workflow columns say the two most rows need",
+    "planes.[].name": "a plane's name, its key in `planes`: Add a plane names a new one, and a new name is a new plane",
+    "preflight.runs.[].when": "which deploys read the row, as facts (`repo_`, `deploy_`, `rolled`, `nothing`, each maybe `not`): its Repository and Deploy workflow columns say the two most rows need",
+    "smoke.[].json": "the values a live check's answer must hold: a table inside the check's row",
+    "smoke.[].when": "which deploys read the row, as facts (`repo_`, `deploy_`, `rolled`, `nothing`, each maybe `not`): its Repository and Deploy workflow columns say the two most rows need"
+  },
   "x-says": {
     "additionalProperties": "`{path}` is not a key here (planes, preflight, deploy, smoke, candidate, never_deploys, asks_again, pin, alone_wait_h, train)"
   },

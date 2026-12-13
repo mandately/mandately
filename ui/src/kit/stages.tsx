@@ -18,7 +18,7 @@ export type StageCard = React.ComponentProps<typeof Detail>;
 /** One tab: its words and hooks, its card, and what follows the card (or, with no card, the tab's sections). */
 export type Stage = { value: string; label: string; hooks?: Hooks; card?: StageCard; more?: React.ReactNode };
 /** The arrows: one path, or the main one and the states beside it (`mini`); a step never picks, so none is `on`. */
-export type StagePath = { label: string; steps: readonly Omit<Step, "pick" | "on">[]; mini?: boolean };
+type StagePath = { label: string; steps: readonly Omit<Step, "pick" | "on">[]; mini?: boolean };
 
 export function Stages({ warn, paths, froms = [], label, stages, notRead }: {
   /** the page's own warning, under who may change nothing (Ships: no ship.yml) */

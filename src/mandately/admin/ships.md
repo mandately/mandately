@@ -22,6 +22,9 @@ From the top:
 | Trains | every train, newest first, numbered in the order the ledger holds them, one row each: "Train 4 · 53 changes · 2 requests", its state with its time (riding, waits for ship, stopped and by what: a later train took it, held, or shipped by another deploy, failed and where, shipped) and its board issue, its own where `selection.yml`'s train tables file one, else the issue its `ship` was said on. A row opens to the issue that holds its exact list, its ask and the deploy's proof, who said `ship` and when, its first 6 changes with Show all, and each place, a repository or one of its deploy workflows, with its pin, its steps, why it stands as it does, and its own issue. A live check that finds a change not live fails its step, as a failed check does. | `core/shipper.py` `shipper.train`, `lifecycle.yml` `ship.states`, `selection.yml` `train_file` |
 | Deploys per week | the deploys that succeeded in each of the last 5 weeks, this one last | `core/metrics.py` `dora` |
 
+The trains draw at once. Deploys per week reads on its own, as it takes longest, so the chart shows its shape in grey
+until it lands. A change on your ledger updates the page in place, with no blank page between.
+
 Roll back, Roll forward, `ship`, Ship all, Repin and Hold follow the pattern for a word above: kept on the ledger as you, said on the
 train's issue, and recorded on the watch's next pass. A word you said shows as said at once. Only a person who holds
 `ship` in `people.yml` may say `ship`, `rollback`, `rollforward` or `repin`. For anyone else the buttons are switched off, naming

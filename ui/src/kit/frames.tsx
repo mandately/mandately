@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { Card, Hint, Skeleton, type Hooks } from "./parts";
 
 /** One picture of the pair: its address once read (a data address), else whether it is still read or why it is not. */
-export type Picture = { caption: string; src?: string | null; loading?: boolean; missing?: string | null };
+type Picture = { caption: string; src?: string | null; loading?: boolean; missing?: string | null };
 
 export function FramePair({ name, title, now, before, none, className, children, ...hooks }: Hooks & {
   /** the frame's file name, its hook */

@@ -3,6 +3,9 @@
   "type": "object",
   "title": "Agent",
   "description": "One of your team's agents. Its instructions follow this block, and mand agents push sends both to the board.",
+  "x-files-only": {
+    "name": "the agent's name on the board, which its file is named by: New agent makes one, and a new name is a new agent on the next push"
+  },
   "properties": {
     "name": {
       "type": "string",

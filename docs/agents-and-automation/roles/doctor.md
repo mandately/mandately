@@ -65,10 +65,10 @@ It calls Mandately's `heal` tool from its run, with one of 4 sorts:
 
 | sort | what it does |
 |---|---|
-| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words name what ends it: an issue by its key, a day still to come, or a person. |
+| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words name what ends it: an issue by its key, a day or a time in UTC still to come, or a person. |
 | `upkeep` | does one act the row's [`by_hand`](../../reference/rules/heals.md#by-hand) names, such as `clear wait` or `wake Conductor`, or `run <command>` under a grant ([below](#what-it-runs-under-its-grants)) |
 | `person` | says what a person must do: the next digest names the finding with these words |
-| `defect` | gives its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then its class after `->`, the part that failed: the next digest names it |
+| `defect` | gives its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then its class after `->`, the part that failed, a code or rules file with its key: the next digest names it |
 
 Each sort is recorded on the finding's row. Where the doctor's run holds no ledger, as in an agents' container, the
 tool posts the call on the issue and the watch's next pass sorts it, then says on the issue what it did

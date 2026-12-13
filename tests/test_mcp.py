@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import subprocess
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -479,6 +479,27 @@ def test_stk_5309_a_note_with_waits_on_records_what_the_work_waits_on_in_its_mar
         ("/api/issues/WX-7/metadata/waiting_on", {"value": "WX-9's merge", "type": "string"})]
     (body,) = posts(fake, "/api/issues/WX-7/comments")
     assert body["content"] == f"Note from claude: Nothing to move: it waits on WX-9.\n\n{did}"
+
+
+def test_stk_5555_a_note_s_wait_on_a_time_in_utc_is_recorded_opening_with_the_time(pol):
+    """STK-5452's Scout armed a wakeup for 07:24Z on 2026-12-12, and `waits_on` could name only its day, which ended at
+    midnight: the time limit woke the Conductor at 04:00Z, hours before the wakeup ran. A time in UTC still to come is a
+    wait now, recorded opening with the time as a day is (core.heals `_dated`); one gone by names nothing that ends
+    it and is refused, nothing written."""
+    b, fake = connect(timeline(), extra={("PUT", "/api/issues/WX-7/metadata/waiting_on"): {}})
+    now = datetime(2026, 12, 12, 4, 1, tzinfo=timezone.utc)
+    s = mcp.Server(tools.TOOLS, lambda: tools.Context(policy=pol, board=b, env=RUN, repo="wexby/api", on=True, now=now),
+                   tools.INSTRUCTIONS, "0.0.0")
+    r = call(s, "note", {"issue": "WX-7", "summary": "It waits.", "waits_on": "the wakeup at 2026-12-12T03:30Z"})
+    assert r["isError"] and text(r).startswith("Refused, nothing posted: a wait names what ends it")
+    assert [p for m, p, _, _ in fake.sent if m in ("PUT", "POST")] == []
+    words = "the Scout's wakeup at 2026-12-12 07:24 UTC"
+    r = call(s, "note", {"issue": "WX-7", "summary": "It waits for the wakeup.", "waits_on": words})
+    assert not r["isError"] and text(r) == (
+        f"Your note is on WX-7. Recorded what WX-7 waits on, in its `waiting_on` mark: 2026-12-12T07:24Z: {words} It "
+        "opens with the time, 2026-12-12T07:24Z, so the work waits until then and goes on it.")
+    assert [(p, body) for m, p, _, body in fake.sent if m == "PUT"] == [
+        ("/api/issues/WX-7/metadata/waiting_on", {"value": f"2026-12-12T07:24Z: {words}", "type": "string"})]
 
 
 def test_an_agent_ask_answered_by_someone_it_did_not_ask_stays_open_and_any_reply_of_one_who_may_closes_it(pol):

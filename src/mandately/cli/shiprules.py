@@ -30,16 +30,18 @@ as core/policy.py `ALONE`), its file, its key, and whether that key is set there
 decides it, with its file (`rule`, UI31). `ledger` None is mand admin on a laptop: the rules only, `read` False.
 
 Its calls (cli/page.py): `/api/flows-ships` is Flows > Ships (STK-3724): the ship path, the planes, the departure,
-preflight, deploy and live check, read-only, each value with where it comes from, and the trains in each state now.
+preflight, deploy and live check, read-only, each value with where it comes from, and the trains in each state now
+(`mand admin` on a laptop reads the rules alone, `read` False); `/api/flows-ships-settings?part=<tab>` a tab's settings.
 
 What it changes (`FIELDS`, a row's part as `[]`): a plane's paths, whose word, its note and its deploy workflow;
 the preflight's checks, waits and runs; a deploy's minutes, its words for an end, the rows its run must show, what is
 owed and what a failed live check recommends; each live check; the release candidates; never_deploys, pin, asks_again,
-alone_wait_h and the train's kinds; `FILES_ONLY` names each key of ship.yml it draws as no field, with why. A row of a table is
+alone_wait_h and the train's kinds; each key of ship.yml it draws as no field is in its schema's `x-files-only`, with why. A row of a table is
 one setting (cli/admin.py `control`: an `x-map` row, or a list's row by its place, `smoke.0`), Add a plane is the
 setting on a new key, and a new row of a list (Add a live check, a run, a step, a candidate) is the setting of that row
-whose change sets the whole list (`ops`). `settings` is what `/api/where` answers for each key the screen draws, read in
-the call and kept while ship.yml and connections.yml are the same, so the screen draws every field from one read. The
+whose change sets the whole list (`ops`). `settings` is what `/api/where` answers for each key the screen draws, kept
+while ship.yml and connections.yml are the same; each tab reads its own as it opens (`api_settings`, STK-5474), so the
+screen's first read carries only what it draws at rest. The
 page's check refuses a row that names a deploy workflow the git connection lacks (`lacking`, `page.Screen.checks`),
 which no loader reads: ship.yml and connections.yml load apart. The departure's time is schedule.yml's (Flows > Loops,
 item 8), each class's `ship` is Settings > Company's and the deploy workflows are Settings > Integrations': each links
@@ -55,7 +57,8 @@ alone.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import json
+from datetime import datetime
 from pathlib import Path
 
 import yaml
@@ -259,12 +262,6 @@ FIELDS = (*(("planes", ROW, k) for k in PLANE), *(k for k in ONE if k not in BLO
           *((*at, ROW, k) for at, cols in LISTS.items() for k in cols), ("train", "kinds", ROW))
 WHEN = ("which deploys read the row, as facts (`repo_`, `deploy_`, `rolled`, `nothing`, each maybe `not`): its "
         "Repository and Deploy workflow columns say the two most rows need")
-FILES_ONLY = {
-    (SHIP, "planes.[].name"): "a plane's name, its key in `planes`: Add a plane names a new one, and a new name is a "
-                              "new plane",
-    **{(SHIP, ".".join((*at, ROW, "when"))): WHEN for at in LISTS if "when" not in LISTS[at]},
-    (SHIP, "smoke.[].json"): "the values a live check's answer must hold: a table inside the check's row",
-}
 
 
 def lacking(folder: Path, paths: list[str] | None = None) -> str | None:
@@ -332,25 +329,23 @@ def settings(admin, folder: Path) -> dict:
 # Flows > Ships as the page keeps it (core.reads), with the rules' version alone, read through the watch's git
 # connection.
 KEPT = page.Kept(route="/api/flows-ships", key="flows-ships",
-                 compute=lambda pg, policy, snap, now: data(policy, pg.folder, pg.connections(), snap, now, pg.forge()))
+                 compute=lambda pg, policy, snap, now: data(policy, pg.folder, pg.connections(), snap, now, pg.forge()),
+                 reads=("land", "request", "ship", "mark:control:"))
 
 
-def api_flows_ships(call) -> dict:
-    """GET /api/flows-ships: Flows > Ships (`data`), the ship path read-only with where each value comes from, and on
-    the stack the trains in each state now and what waits for a `ship`, and each setting the screen draws (`settings`).
-    `mand admin` on a laptop reads the rules alone (`read` False)."""
-    pg = call.page
-    if pg.team is None:
-        return {**data(pg.rules_here(), pg.folder, pg.connections(), None, datetime.now(timezone.utc)),
-                "settings": settings(pg.admin, pg.folder)}
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        out = call.served(led, KEPT.of(pg, policy), policy.version)
-    return {**out, "settings": settings(pg.admin, pg.folder)}
+PARTS = {"planes": "word", "preflight": "before", "smoke": "after"}    # each key's tab by its first part; the rest Deploy
+
+
+def api_settings(call) -> dict:
+    """GET /api/flows-ships-settings `?part=<tab>`: what `settings` answers for each key one tab draws (`PARTS`), read as
+    the tab opens, never with the screen's first read."""
+    part = call.query.get("part", "")
+    return {"settings": {k: w for k, w in settings(call.page.admin, call.page.folder).items()
+                         if PARTS.get(json.loads(k)[1], "deploy") == part}}
 
 
 SCREEN = page.Screen("shiprules", paths={"area:flows-ships": "/flows/ships"},
-                     views=("area:flows-ships",), get={"/api/flows-ships": api_flows_ships},
-                     kept=(KEPT,),
-                     fields=tuple(page.Field(SHIP, k, VIEW, part="tab") for k in FIELDS), files_only=FILES_ONLY,
+                     views=("area:flows-ships",), get={"/api/flows-ships-settings": api_settings},
+                     kept=(KEPT,), reads={"/api/flows-ships-settings": ()},
+                     fields=tuple(page.Field(SHIP, k, VIEW, part="tab") for k in FIELDS),
                      checks={SHIP: lacking})

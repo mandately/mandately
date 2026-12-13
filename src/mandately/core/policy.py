@@ -249,7 +249,6 @@ STAND_KEYS = ("say", "rule", "clears", "word")
 # What reads as a credential's name in a change's added lines when sensitive.yml sets no `keys.pattern`: a word in
 # capitals ending in TOKEN, KEY, SECRET or PASSWORD, or with one of them inside (the control plane's CRED_NAME).
 CREDENTIAL = re.compile(r"\b[A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD)[A-Z0-9_]*\b")
-ISSUE_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*-\d+$")    # a board issue's key, such as WX-12
 FORMAT = "format"           # the top-level key that says which layout a rules file is written in
 RULES_FORMAT = 5            # 1: the pre-release, and every file without the key; 2: selection.yml's metadata facts as operator
                             # terms (core.old_rules); 3: lifecycle.yml's waits, landing and main lists as rows; 4:
@@ -1310,14 +1309,16 @@ def load(directory: str | Path) -> PolicySet:
     session_for = timedelta(minutes=cracks_block.get("session_min") or     # a block written before the key: the pack's
                             _default_block("lifecycle.yml", "cracks").get("session_min") or 480)
     repeats = docs["lifecycle.yml"].get("repeats") or _default_block("lifecycle.yml", "repeats")
-    for key in ("min_open_min", "normal", "quiet_days"):    # a block written before the key: the default pack's
+    for key in ("min_open_min", "normal", "quiet_days", "keyed", "engine"):  # a block written before the key: the pack's
         if key not in repeats:
             repeats = schema.over(repeats, **{key: _default_block("lifecycle.yml", "repeats")[key]})
     if wrong := _unknown_kinds(repeats.get("skip") or ()):
         raise PolicyError(f"lifecycle.yml: repeats.skip: `{wrong}` is no kind of finding: one of {', '.join(_kinds())}")
     repeat_sources = _repeat_sources(repeats, _default_block("lifecycle.yml", "repeats"))
-    holder_rows = _table(docs["lifecycle.yml"], "holders", _holder_fact, HOLDER_HELP)
-    adoption = _table(docs["lifecycle.yml"], "adoption", _adopt_fact, ADOPT_HELP)
+    holder_rows = _table(docs["lifecycle.yml"], "holders", lambda n: n in HOLDER_FACTS or n.startswith(SQUAD_FACT)
+                         and bool(n[len(SQUAD_FACT):].strip()), HOLDER_HELP)
+    adoption = _table(docs["lifecycle.yml"], "adoption", lambda n: n in ADOPT_FACTS or bool(META_FACT.match(n)),
+                      ADOPT_HELP)
     write_rows = _table(docs["lifecycle.yml"], "writes", WRITE_FACTS.__contains__, WRITE_HELP)
     test_command = docs["lifecycle.yml"].get("test_command")      # one line: the schema holds it
 
@@ -2127,14 +2128,6 @@ WRITE_FACTS = ("declared", "watching", "adopting", "stopped", "paused", "step_on
 WRITE_HELP = ("`writes` is a list of rows, the last with `when: []`, over the facts declared, watching, adopting, "
               "stopped, paused, step_on and every, such as [{when: [not declared], then: skip, why: the board's writes "
               "are off}, {when: [], then: write, why: every write is on}]")
-
-
-def _holder_fact(name: str) -> bool:
-    return name in HOLDER_FACTS or name.startswith(SQUAD_FACT) and bool(name[len(SQUAD_FACT):].strip())
-
-
-def _adopt_fact(name: str) -> bool:
-    return name in ADOPT_FACTS or bool(META_FACT.match(name))
 
 
 def _table(doc: dict, key: str, fact, help_: str) -> tuple[dict, ...]:
@@ -3229,13 +3222,14 @@ def _merged(block: dict, kind: str, states: dict) -> tuple[str, tuple[str, ...]]
 
 # What may hold the close of work whose change merged or whose items closed, and the work a merge never moves or
 # closes: the verdicts of lifecycle.yml's `landing` rows, over the facts core.closing supplies (`HOLDS`, `LEAVES`).
-LANDING_HOLDS = ("change", "pass", "more_lands", "sub_issue", "step", "ask", "run", "quiet", "exit_check")
-LANDING_FACTS = ("change_open", "pass_owed", "more_lands", "sub_issue_open", "step_open", "ask_open", "run_live",
-                 "quiet_time", "exit_waits")
+LANDING_HOLDS = ("change", "pass", "more_lands", "sub_issue", "step", "action", "ask", "run", "quiet", "exit_check")
+LANDING_FACTS = ("change_open", "pass_owed", "more_lands", "sub_issue_open", "step_open", "action_unstepped", "ask_open",
+                 "run_live", "quiet_time", "exit_waits")
 LEAVE_FACTS = ("host_work", "parked_stands", "planned", "epic", "released")
 # What undoes an agent's or a script's done (`keeps_open`): the holds but `exit_check`, a phase's rows waiting (STK-3605),
-# which holds Mandately's own close and never moves anyone's status back.
-KEEPS_OPEN = tuple(h for h in LANDING_HOLDS if h != "exit_check")
+# and `action`, a consent's action no person's step has carried out yet (STK-5512), each of which holds Mandately's own
+# close and never moves anyone's status back.
+KEEPS_OPEN = tuple(h for h in LANDING_HOLDS if h not in ("exit_check", "action"))
 LANDING_LEAVES = ("host", "parked", "planned", "epic", "unreleased")
 # The work the `plan` tool files no plan on: the names lifecycle.yml `plans.refuses` takes (core.tools `_plan`).
 PLAN_REFUSES = ("closed", "parked", "run")

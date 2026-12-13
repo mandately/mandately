@@ -330,11 +330,11 @@ def test_a_files_tab_and_the_lifecycle_shown_are_in_its_address(form):  # noqa: 
     open_, _, page = form
     page = open_("lifecycle.yml")
     assert "?" not in page.url.split("#")[0]
-    page.get_by_role("tab", name="Text").click()
+    page.locator("[data-tab=text]").click()                     # each section a link (STK-5474)
     page.wait_for_url(re.compile(r"[?&]tab=text"))
     page.reload()
-    page.get_by_role("tab", name="Text", selected=True).wait_for()
-    page.get_by_role("tab", name="Overview").click()
+    page.locator("[data-tab=text][aria-current=page]").wait_for()
+    page.locator("[data-tab=overview]").click()
     page.get_by_role("tab", name="The run").click()
     page.wait_for_url(re.compile(r"[?&]lifecycle=run"))
     assert "tab=" not in page.url

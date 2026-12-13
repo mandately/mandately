@@ -431,8 +431,15 @@ def test_the_api_gives_an_issue_and_its_trail_to_a_signed_in_person_only(stack, 
                  "read it."})
     assert call(stack, "GET", "/api/issue?key=nope", headers=h)[:3:2] == (400, {
         "error": "NOPE is no issue key. Name the issue as your board does, such as WX-7."})
+    assert "timeline" not in data                                   # What happened is a read of its own (STK-5472)
+    status, _, happened = call(stack, "GET", "/api/issue-history?key=WX-2", headers=h)
+    assert status == 200 and set(happened["timeline"]) == {"here", "lineage"} and happened["key"] == "WX-2"
     status, _, t = call(stack, "GET", "/api/trail?key=WX-1", headers=h)
-    assert status == 200 and t["format"] == issues.FORMAT and len(t["rows"]) == 7
+    assert status == 200 and (t["as_of"], t["reading"]) == (None, True)      # built behind the page, in the queue
+    stack.keeper.settle()
+    status, _, t = call(stack, "GET", "/api/trail?key=WX-1", headers=h)
+    assert status == 200 and t["format"] == issues.FORMAT and len(t["rows"]) == 7 and t["reading"] is False
+    assert call(stack, "GET", "/api/trail?key=WX-9", headers=h)[0] == 404          # nothing queued for it
     laptop = admin.serve(_repo, 0, token="t0ken", announce=lambda _: None)        # mand admin reads no ledger
     threading.Thread(target=laptop.serve_forever, daemon=True).start()
     try:

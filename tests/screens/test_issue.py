@@ -85,10 +85,14 @@ def _issues_stack(name: str, tmp_path, monkeypatch, multica, files: dict | None 
     srv.server_close()
 
 
-def _issue(srv, key: str, token: str = "tok-ann") -> dict:
-    status, _, data = call(srv, "GET", f"/api/issue?key={key}", headers=sign_in(srv, token)[0])
-    assert status == 200, data
-    return data
+def _issue(srv, key: str, token: str = "tok-ann", headers: dict | None = None) -> dict:
+    """The issue page's reads as one: the issue's and What happened's, a read of its own (STK-5472)."""
+    h, out = headers or sign_in(srv, token)[0], {}
+    for route in ("/api/issue-history", "/api/issue"):
+        status, _, data = call(srv, "GET", f"{route}?key={key}", headers=h)
+        assert status == 200, data
+        out.update(data)
+    return out
 
 
 def _issue_rules(data: dict) -> list:
@@ -340,6 +344,7 @@ def test_the_issue_page_reads_in_each_inventory_scenario(scenario):
         assert status == 404 and data["error"].startswith("Mandately has not read WX-3"), data
         return
     assert status == 200, data
+    data = _issue(scenario, "WX-3", headers=signed)
     assert data["stands"]["head"] and datetime.datetime.fromisoformat(data["as_of"])
     assert all(r and r["file"] and r["key"] for r in _issue_rules(data)), _issue_rules(data)
     assert data["form"]["may_release"] is (scenario.name != "No right")
@@ -783,8 +788,7 @@ def test_the_eleven_rows_draw_at_400_and_1280_px_light_and_dark(known, browser, 
 def test_the_issue_page_reads_its_lineage_by_index_and_shows_what_the_ledger_holds(team):
     seed(team)
     h, _ = sign_in(team, "tok-ann")
-    status, _, page = call(team, "GET", "/api/issue?key=WX-9", headers=h)
-    assert status == 200, page
+    page = _issue(team, "WX-9", headers=h)          # with What happened, a read of its own (STK-5472)
     pol = pytest.importorskip("mandately.core.policy").load(team.rules)
     led = SQLiteLedger(team.ledger)         # the page's read by index is the read of the whole ledger (cli/issue.py)
     # each person by name where the stack knows one (cli/page.py `Page.known`): Ann signed in, Cara did not

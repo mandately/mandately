@@ -5,42 +5,48 @@
 // is, the one picked saying what it turns on) and the move to the next as the person's word, its health, its progress,
 // its requests, its week so far, its next named event, its asks and the rules that decide them.
 import * as React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Confirm } from "@/kit/confirm";
 import { arrowTo, Button, Field, Input, NativeSelect } from "@/kit/controls";
+import { Metrics } from "@/kit/figures";
 import { ShowAll } from "@/kit/first-rows";
 import { OpenRow } from "@/kit/groups";
 import { AppLink } from "@/kit/link";
-import { Banner, Card, Hint, InlineConfirm, IssueRef, Label, Row, RuleRef, RuleRefs, Skeleton, type Rule } from "@/kit/parts";
+import type { Kept } from "@/kit/page";
+import { besideAt, IssueBeside } from "@/kit/panel";
+import { Banner, Bone, Card, Hint, InlineConfirm, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
+import { Part } from "@/kit/section";
+import { TilesSkeleton } from "@/kit/shapes";
 import { Word } from "@/kit/word";
-import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { STAGE_ABOUT, stageTitle, useWhoOf, whoNames } from "@/lib/flows";
+import { useRead } from "@/lib/reads";
+import { stageAbout, stageTitle, useWhoOf, whoNames } from "@/lib/flows";
 import { isObj, type Obj } from "@/lib/obj";
 import { docOf, useRulesFile } from "@/lib/rules";
-import { andList, clockOf, dayOf, orList, pluralOf, when } from "@/lib/words";
+import { andList, capital, clockOf, dayOf, orList, pluralOf, slug, when } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
 import { HealthLabel, PhaseDots, Progress, ProgressKey, Ring, StateDot, weeksSaid } from "./charts";
-import { changeTitle, EditButton, keys, kindOf, money, NEXT_PASS, RECORDS, shapeOf, stateOf, useProjectChange, waitSaid, WaitingSays, words,
-  type Data, type Item, type Move, type Phase, type Project, type Shape, type Stage } from "./model";
+import { changeTitle, doneSays, EditButton, FLUSH, kindOf, money, NEXT_PASS, NOTCH, outcomeItems, pageOf, RECORDS, shapeOf, stateOf, useProjectChange,
+  joined, waitSaid, WaitingSays, words, type Item, type Move, type Phase, type Project, type ProjectRead, type Stage } from "./model";
 
-export function Overview({ p, d }: { p: Project; d: Data }) {
-  const s = shapeOf(p);
+// An issue the page names (an outcome item's, a request) opens beside it (`?open=`, kit/panel.tsx).
+const besides = (ks: string[]) => joined(ks, (k) => <AppLink to={besideAt(k)} className="whitespace-nowrap font-code text-code" data-beside-open={k}>{k}</AppLink>);
+
+export function Overview({ p }: { p: ProjectRead }) {
   return (
-    <>
-      {p.stuck ? <Stuck p={p} d={d} /> : null}
-      <ReadOnly p={p} d={d} />
-      <div className="pj-over flex min-w-0 flex-wrap items-start gap-card-wide">
-        <div className="grid min-w-0 grow-[999] basis-[calc(var(--spacing-section)*20)] gap-card-wide">
-          {p.burnup && p.burnup.weeks.length ? <ProgressCard p={p} /> : null}
-          {d.as_of ? <LastWeek p={p} asOf={d.as_of} /> : null}
-          <Asks p={p} />
-          <Outcomes p={p} d={d} />
-          <Activity p={p} />
+    <IssueBeside back={p.name} list={<div className="grid min-w-0 gap-card">
+        {p.stuck ? <Stuck p={p} /> : null}
+        <ReadOnly p={p} />
+        <div className="pj-over flex min-w-0 flex-wrap items-start gap-card-wide">
+          <div className="grid min-w-0 grow-[999] basis-[calc(var(--spacing-section)*20)] gap-card-wide">
+            {p.burnup?.weeks.length ? <ProgressCard p={p} /> : null}
+            {p.as_of ? <LastWeek p={p} asOf={p.as_of} /> : null}
+            <Asks p={p} />
+            <Outcomes p={p} />
+            <Activity p={p} />
+          </div>
+          <Facts p={p} />
         </div>
-        <Facts p={p} d={d} s={s} />
-      </div>
-    </>
+      </div>} />
   );
 }
 
@@ -50,7 +56,7 @@ function ProgressCard({ p }: { p: Project }) {
   return (
     <Card className="pj-progress gap-gap" data-burnup-chart="" aria-label="Progress">
       <div className="flex flex-wrap items-baseline justify-between gap-x-card gap-y-gap">
-        <Label as="p">Progress, {weeksSaid(b.weeks)}</Label>
+        <Label>Progress, {weeksSaid(b.weeks)}</Label>
         <ProgressKey />
       </div>
       <Progress weeks={b.weeks} size="page" />
@@ -60,9 +66,9 @@ function ProgressCard({ p }: { p: Project }) {
 }
 
 // --- last week's three numbers, for this project's requests only -------------------------------------------------------
-type Measure = { key: string; label: string; value: number | null; text: string; n: number | null; sub: string | null;
-  why: string | null; last: string | null; headline: boolean; rule: Rule };
-type Reports = { week: { since: string; until: string }; measures: Measure[] };
+type Measure = { key: string; label: string; value: number | null; text: string; sub: string | null; why: string | null;
+  last: string | null; headline: boolean };
+type Reports = Kept & { window: { since: string; until: string }; measures: Measure[] };
 
 /** The ISO week a time falls in, as Reports names it: "2026-W49". */
 function isoWeek(t: Date): string {
@@ -74,42 +80,38 @@ function isoWeek(t: Date): string {
 
 // How a number compares with the week before: each of the three is better lower.
 function compared(key: string, v: number | null, before: number | null): string | null {
-  if (v === null || before === null || !v || !before) return null;
+  if (!v || !before) return null;
   const r = v / before, time = key.endsWith("_h");
   if (r > 0.9 && r < 1.1) return "About the same as the week before.";
   const n = Math.round(r < 1 ? 1 / r : r);
-  if (n < 2) return r < 1 ? `${time ? "Faster" : "Lower"} than the week before.` : `${time ? "Slower" : "Higher"} than the week before.`;
-  if (n === 2) return r < 1 ? "Half the week before." : "Twice the week before.";
+  if (n < 2) return `${r < 1 ? (time ? "Faster" : "Lower") : time ? "Slower" : "Higher"} than the week before.`;
+  if (n === 2) return `${r < 1 ? "Half" : "Twice"} the week before.`;
   return r < 1 ? `${n} times ${time ? "faster" : "lower"} than the week before.` : `${n} times the week before.`;
 }
 const numberIn = (text: string | null) => { const v = text ? parseFloat(text.replace(/,/g, "")) : NaN; return isNaN(v) ? null : v; };
 
-// Reports' three numbers for last week, sliced to this project (`?week=&by=project:<name>`, kept by the stack once
-// asked). Last week does not change, so it is read once while the page is open, not again on each pass.
+// Reports' three numbers for last week, sliced to this project (`?week=&by=project:<name>`), Reports' numbers' own read
+// (/api/reports-numbers, built behind its page): a past week, which the stack keeps once and never reads again
+// (cli/reports.py `api_reports`), its tiles' skeleton until it lands.
 function LastWeek({ p, asOf }: { p: Project; asOf: string }) {
   const week = isoWeek(new Date(new Date(asOf).getTime() - 7 * 86400000));
   const query = { week, by: `project:${p.name}` };
-  const key = ["/api/reports", query];
-  const had = useQueryClient().getQueryData(key) !== undefined;
-  const read = useQuery<Reports, Error>({ queryKey: key, enabled: !had,
-    queryFn: () => api<Reports>(`/api/reports?${new URLSearchParams(query)}`) });
+  const read = useRead<Reports>("/api/reports-numbers", query);
   const reports = `/reports?${new URLSearchParams(query)}`;
   const r = read.data;
-  const span = r ? `${dayOf(r.week.since, { timeZone: "UTC" })} to ${dayOf(new Date(new Date(r.week.until).getTime() - 86400000).toISOString(), { timeZone: "UTC" })}` : "";
+  const utc = (iso: string) => dayOf(iso, { timeZone: "UTC" });
+  const span = r?.window ? `${utc(r.window.since)} to ${utc(new Date(new Date(r.window.until).getTime() - 86400000).toISOString())}` : "";
   return (
     <section className="pj-three grid min-w-0 gap-gap" aria-label="Last week's three numbers" data-three="">
       <div className="flex flex-wrap items-baseline justify-between gap-x-card gap-y-inline">
-        <Label as="p">Last week{span ? `, ${span}` : ""}</Label>
+        <Label>Last week{span ? `, ${span}` : ""}</Label>
         <AppLink to={reports} className="text-small" data-reports-of={p.name}>All its numbers in Reports</AppLink>
       </div>
-      {read.isError ? <Hint data-three-error="">Last week's numbers could not be read: {read.error.message}</Hint>
-        : !r ? <div aria-busy="true" className="grid grid-cols-[repeat(auto-fit,minmax(min(var(--container-tile),100%),1fr))] gap-stack">
-            {[0, 1, 2].map((i) => <Card key={i}><Skeleton lines={3} /></Card>)}</div>
-        : (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(var(--container-tile),100%),1fr))] gap-stack">
-            {r.measures.filter((m) => m.headline).map((m) => <Tile key={m.key} m={m} />)}
-          </div>
+      <Part name="last-week" read={read} shape={<TilesSkeleton />}>
+        {(x) => (
+          <Metrics>{x.measures.filter((m) => m.headline).map((m) => <Tile key={m.key} m={m} />)}</Metrics>
         )}
+      </Part>
       <Hint>The three numbers Reports leads with, read for this project's requests only.</Hint>
       <RuleRefs rules={[{ file: "core/metrics.py", key: "HEADLINE" }, { file: "core/metrics.py", key: "Slice" }]} />
     </section>
@@ -121,7 +123,7 @@ function Tile({ m }: { m: Measure }) {
   const before = numberIn(m.last), top = Math.max(m.value || 0, before || 0) || 1;
   const [num, ...unit] = m.text.split(" ");
   const says = compared(m.key, m.value, before);
-  const bar = (v: number | null, look: string) => <span className="flex h-gap min-w-0"><span style={{ "--w": `${((v || 0) / top) * 100}%` } as React.CSSProperties} className={cn("w-[var(--w)] rounded-[calc(var(--radius-control)/3)]", look)} /></span>;
+  const bar = (v: number | null, look: string) => <span className="flex h-gap min-w-0"><span style={{ "--w": `${((v || 0) / top) * 100}%` } as React.CSSProperties} className={cn("w-[var(--w)]", NOTCH, look)} /></span>;
   return (
     <Card className="pj-tile content-start gap-gap" data-tile={m.key} aria-label={label}>
       <h3 className="m-0 text-small font-normal text-muted">{label}</h3>
@@ -145,21 +147,21 @@ function Tile({ m }: { m: Measure }) {
 
 // --- a stage with no exit, read only --------------------------------------------------------------------------------
 // A stage with no exit: nothing moves the project on, and the stages are changed in Flows > Projects.
-function Stuck({ p, d }: { p: Project; d: Data }) {
+function Stuck({ p }: { p: ProjectRead }) {
   return (
     <Banner tone="warn" data-stuck="" title="A stage with no exit: nothing moves it on.">
       <Hint small={false} data-stuck-why="">{p.stuck}.</Hint>
-      <Row><AppLink to={PATHS["area:flows-projects"]} data-go="area:flows-projects">Change your stages in Flows &gt; Projects</AppLink><RuleRef rule={d.rules?.stages} /></Row>
+      <Row><AppLink to={PATHS["area:flows-projects"]} data-go="area:flows-projects">Change your stages in Flows &gt; Projects</AppLink><RuleRef rule={p.rules?.stages} /></Row>
     </Banner>
   );
 }
 
 // Read only: a person who may change neither the list nor the zoom, nor say the word that moves the project on.
-function ReadOnly({ p, d }: { p: Project; d: Data }) {
-  if (d.change?.may || p.move?.may) return null;
+function ReadOnly({ p }: { p: ProjectRead }) {
+  if (p.change?.may || p.move?.may) return null;
   return (
     <Hint data-read-only="">
-      You may change nothing here: the outcome list and the zoom need the release right, and a move needs the word its stage names. <RuleRef rule={d.rules?.change} />
+      You may change nothing here: the outcome list and the zoom need the release right, and a move needs the word its stage names. <RuleRef rule={p.rules?.change} />
     </Hint>
   );
 }
@@ -171,7 +173,7 @@ function Asks({ p }: { p: Project }) {
   return (
     <div className="pj-card grid min-w-0 gap-gap" data-list-asks="" id="pj-asks">
       <Label>The list waits for your word</Label>
-      <Card className="gap-0 p-0 wide:p-0">
+      <Card className={FLUSH}>
         {p.asks.map((a) => (
           <div key={a.id} className="s-row grid min-w-0 gap-gap border-0 border-b border-solid border-border p-card last:border-b-0" data-ask={a.id}>
             <div className="s-row-l grid min-w-0 gap-inline">
@@ -180,7 +182,7 @@ function Asks({ p }: { p: Project }) {
               <p className="s-row-d m-0 text-small text-muted">If nobody answers: {a.if_no_answer}</p>
             </div>
             <div className="s-row-c said-c flex flex-wrap gap-gap">
-              {a.options.map(([w, does]) => <Word key={w} word={w} target={a.issue} does={`${does.charAt(0).toUpperCase()}${does.slice(1)}.`} issue={a.issue} text={w} keep={`projects ask ${a.id}`} />)}
+              {a.options.map(([w, does]) => <Word key={w} word={w} target={a.issue} does={`${capital(does)}.`} issue={a.issue} text={w} keep={`projects ask ${a.id}`} />)}
             </div>
           </div>
         ))}
@@ -193,12 +195,12 @@ function Asks({ p }: { p: Project }) {
 // The groups the items fall in, no path first: what needs a path leads.
 const GROUPS = ["no path", "in work", "waiting", "no request", "true", "dropped"];
 
-function Outcomes({ p, d }: { p: Project; d: Data }) {
+function Outcomes({ p }: { p: ProjectRead }) {
   const numbered = p.items.map((it, i) => ({ it, n: i + 1 }));
   const groups = GROUPS.map((g) => ({ g, rows: numbered.filter(({ it }) => stateOf(it) === g) })).filter((x) => x.rows.length);
   return (
     <div className="pj-card grid min-w-0 gap-gap" data-outcomes="">
-      <Card className="pj-oc gap-0 overflow-hidden p-0 wide:p-0" aria-label="Outcome items">
+      <Card className={cn("pj-oc overflow-hidden", FLUSH)} aria-label="Outcome items">
         <div className="flex flex-wrap items-center justify-between gap-x-card gap-y-inline border-0 border-b border-solid border-border px-card py-stack">
           <h2 className="m-0"><Label as="span">Outcome items</Label></h2>
           <Hint as="span">Every item needs a path: done, in work, or waiting on a named event.</Hint>
@@ -208,14 +210,14 @@ function Outcomes({ p, d }: { p: Project; d: Data }) {
             <h3 className={cn("m-0 flex items-center gap-gap border-0 border-b border-solid border-border bg-page px-card py-gap text-small font-semibold", g === "no path" ? "text-warning" : "text-text")}>
               {kindOf(g).words}<span className="font-normal text-muted tabular-nums">{rows.length}</span>
             </h3>
-            {rows.map(({ it, n }) => <ItemRow key={n} it={it} n={n} d={d} />)}
+            {rows.map(({ it, n }) => <ItemRow key={n} it={it} n={n} rule={p.rules?.item} />)}
           </section>
         ))}
       </Card>
       <BlockSays p={p} />
       {p.requests.length ? null : <Hint>No released request carries this list yet. A request takes it when it is released, and its plan then serves each item.</Hint>}
       <WaitingSays p={p} what="outcomes" />
-      <ListEditor p={p} d={d} />
+      <ListEditor p={p} />
     </div>
   );
 }
@@ -227,11 +229,12 @@ function Outcomes({ p, d }: { p: Project; d: Data }) {
 function BlockSays({ p }: { p: Project }) {
   const b = p.block;
   if (!b) return null;
+  const says = stageTitle(b.stage_name), to = stageTitle(p.stage_name);
   const moved = b.stage && p.stage && b.stage !== p.stage
-    ? (p.unwritten ? ` Its block still says ${stageTitle(b.stage_name)}: the project moved to ${stageTitle(p.stage_name)} on an exit word, and Mandately writes that in the block once the writes of your board are on.`
-      : ` Its block says ${stageTitle(b.stage_name)}, and the project moved to ${stageTitle(p.stage_name)} on an exit word. Once a project has started, only an exit word moves its stage.`)
+    ? (p.unwritten ? ` Its block still says ${says}: the project moved to ${to} on an exit word, and Mandately writes that in the block once the writes of your board are on.`
+      : ` Its block says ${says}, and the project moved to ${to} on an exit word. Once a project has started, only an exit word moves its stage.`)
     : "";
-  const read = `Read from the ## Outcomes block in its description on your board: ${pluralOf(p.listed.length, "outcome item", "outcome items")}${b.stage ? `, at ${stageTitle(b.stage_name)}` : ""}.`;
+  const read = `Read from the ## Outcomes block in its description on your board: ${outcomeItems(p.listed.length)}${b.stage ? `, at ${says}` : ""}.`;
   const old = b.old ? " Its block still has the heading from before projects, which reads the same." : "";
   return (
     <Row data-block="">
@@ -241,35 +244,35 @@ function BlockSays({ p }: { p: Project }) {
   );
 }
 
-const PLAYBOOK_OF = (pb: string) => `${words(pb, true)} playbook`;
+const PLAYBOOK_OF = (pb: string) => `${stageTitle(pb)} playbook`;
 const phasesWords = (ph: { playbook: string; phases: Phase[] }) =>
   `${PLAYBOOK_OF(ph.playbook)}: ${ph.phases.filter((x) => x.on).map((x) => `${words(x.name)} ${x.state}`).join(", ")}`;
 
 // An item on one line (its state's dot, its words, its phases as dots, how many issues serve it or that none does), and
 // what opens under it: its path in words (who serves it, what it waits on, why it has none), where its issues are in
 // their playbook's phases, and the rule that decides it.
-function ItemRow({ it, n, d }: { it: Item; n: number; d: Data }) {
+function ItemRow({ it, n, rule }: { it: Item; n: number; rule?: Rule }) {
   const st = stateOf(it), served = it.served_by.length;
-  const by = served ? <>Served by {keys(it.served_by)}</> : null;
-  const waits = (it.waits.length ? it.waits : ["an event"]).map((w, i) => <React.Fragment key={i}>{i ? "; " : ""}{waitSaid(w)}</React.Fragment>);
+  const by = served ? <>Served by {besides(it.served_by)}</> : null;
+  const waits = joined(it.waits.length ? it.waits : ["an event"], waitSaid, "; ");
   const path: React.ReactNode = it.state === "no path" ? <>{it.no_path} A request that names this item gives it a path.</>
     : it.no_path ? <>{it.no_path}{by ? <> {by}.</> : null}</>
     : it.state === "true" || it.state === "in work" ? by
     : it.state === "waiting" ? <>{by ? <>{by}. It </> : "It "}{waits}.</>
     : it.state === "dropped" ? "A person's word let it go." : null;
-  const side = st === "no path" ? (served ? pluralOf(served, "issue", "issues") : "No issue serves it")
-    : st === "no request" ? "No request yet" : st === "dropped" ? "Dropped" : served ? pluralOf(served, "issue", "issues") : "";
-  const rule = it.phases ? { file: "playbooks.yml", key: `playbooks.${it.phases.playbook}` } : d.rules?.item;
+  const side = st === "no request" || st === "dropped" ? kindOf(st).words
+    : served ? pluralOf(served, "issue", "issues") : st === "no path" ? "No issue serves it" : "";
+
   return (
     <OpenRow id={`item-${n}`} label={`How "${it.text}" is served`} data-item={String(n)} data-state={st} className="pj-item"
       lead={<><StateDot state={st} /><span className="s-row-t min-w-0">{it.text}</span></>}
       meta={<>
-        {it.phases && it.phases.phases.length ? <PhaseDots phases={it.phases.phases} says={phasesWords(it.phases)} /> : null}
+        {it.phases?.phases.length ? <PhaseDots phases={it.phases.phases} says={phasesWords(it.phases)} /> : null}
         {side ? <span className={st === "no path" ? "text-warning" : undefined} data-side="">{side}</span> : null}
       </>}>
       {path ? <p className="m-0 text-small" data-path="">{path}</p> : null}
       {it.phases ? <p className="pev m-0 text-small [&_.off]:text-muted [&_.off]:line-through" data-phases={it.phases.playbook}>{PLAYBOOK_OF(it.phases.playbook)}: <PhasesSaid steps={it.phases.phases} /></p> : null}
-      <RuleRef rule={rule} />
+      <RuleRef rule={it.phases ? { file: "playbooks.yml", key: `playbooks.${it.phases.playbook}` } : rule} />
     </OpenRow>
   );
 }
@@ -277,20 +280,20 @@ function ItemRow({ it, n, d }: { it: Item; n: number; d: Data }) {
 // "Epic playbook: shape done, plan done; now build; then check and ship", and the optional phases off after them.
 function PhasesSaid({ steps }: { steps: Phase[] }) {
   const span = (ph: Phase) => <span key={ph.name} className={ph.on ? "" : "off"} data-phase={ph.name} data-phase-state={ph.state}
-    title={ph.optional ? (ph.on ? "Optional, on at this stage" : "Optional, off at this stage") : undefined}>{words(ph.name)}</span>;
+    title={ph.optional ? `Optional, ${ph.on ? "on" : "off"} at this stage` : undefined}>{words(ph.name)}</span>;
   const list = (xs: Phase[], after = "") => xs.map((ph, i) => <React.Fragment key={ph.name}>{i ? (i === xs.length - 1 ? " and " : ", ") : ""}{span(ph)}{after}</React.Fragment>);
   const of = (state: string) => steps.filter((ph) => ph.on && ph.state === state);
   const [done, now, next, off] = [of("done"), of("now"), of("next"), steps.filter((ph) => !ph.on)];
   const parts = [done.length ? list(done, " done") : null, now.length ? <>now {span(now[0])}</> : null,
     next.length ? <>{now.length ? "then " : "closed before "}{list(next)}</> : null].filter(Boolean);
-  return <>{parts.map((x, i) => <React.Fragment key={i}>{i ? "; " : ""}{x}</React.Fragment>)}.{off.length ? <> Off at this stage: {list(off)}.</> : null}</>;
+  return <>{joined(parts, (x) => x, "; ")}.{off.length ? <> Off at this stage: {list(off)}.</> : null}</>;
 }
 
-function ListEditor({ p, d }: { p: Project; d: Data }) {
+function ListEditor({ p }: { p: ProjectRead }) {
   const [items, setItems] = React.useState<string[] | null>(null);
   const box = React.useRef<HTMLOListElement>(null);
   const change = useProjectChange((at) => [`You changed the outcome list at ${at}.`, NEXT_PASS], () => setItems(null));
-  if (!items) return <EditButton what="outcomes" label="Change the outcome list" d={d} onOpen={() => { change.reset(); setItems(p.listed.slice()); }} />;
+  if (!items) return <EditButton what="outcomes" label="Change the outcome list" d={p} onOpen={() => { change.reset(); setItems(p.listed.slice()); }} />;
   const n = items.length;
   const move = (i: number, by: number) => { const next = items.slice(); const [it] = next.splice(i, 1); next.splice(i + by, 0, it); setItems(next); };
   return (
@@ -325,18 +328,18 @@ function ListEditor({ p, d }: { p: Project; d: Data }) {
 // its Changes tab.
 const SHOWN = 8;
 function Activity({ p }: { p: Project }) {
-  const moved = p.moves.map((m) => ({ at: m.at, rule: m.rule, hooks: m.rule === "projects.moved" ? { "data-moved": m.verdict } : {},
+  const moved = p.moves.map((m) => ({ ...m, hooks: m.rule === "projects.moved" ? { "data-moved": m.verdict } : {},
     says: m.rule === "projects.started" ? `Started at ${words(m.to)}, as the watch read its block.`
       : m.verdict === "proceed" ? `${m.by} moved it to ${stageTitle(m.to)}.` : `${m.by}'s move was refused: ${m.reason}` }));
-  const changed = p.changes.map((c) => ({ at: c.at, rule: c.rule, hooks: { "data-changed": c.rule },
-    says: <>{changeTitle(c)}{c.request ? <> on <IssueRef issue={c.request} /></> : null}.</> }));
-  const rows = [...moved, ...changed].sort((a, b) => b.at.localeCompare(a.at));
+  const changed = p.changes.map((c) => ({ ...c, hooks: { "data-changed": c.rule },
+    says: <>{changeTitle(c)}{c.request ? <> on {besides([c.request])}</> : null}.</> }));
+  const all = [...moved, ...changed].sort((a, b) => b.at.localeCompare(a.at)), rows = all.slice(0, SHOWN);
   if (!rows.length) return null;
   return (
     <section className="grid min-w-0 gap-gap" aria-label="Activity" data-activity="">
-      <Label as="p">Activity</Label>
+      <Label>Activity</Label>
       <ol className="pj-moves m-0 grid list-none p-0" data-moves="">
-        {rows.slice(0, SHOWN).map((r, i) => (
+        {rows.map((r, i) => (
           <li key={i} className="grid grid-cols-[calc(var(--spacing-section)*2)_auto_minmax(0,1fr)] items-start gap-stack py-gap text-small" {...r.hooks}>
             <span className="tabular-nums text-muted" title={when(r.at)}>{dayOf(r.at, { month: "short" })}</span>
             <span aria-hidden="true" className="mt-gap inline-block size-gap rounded-full bg-muted/50" />
@@ -344,8 +347,8 @@ function Activity({ p }: { p: Project }) {
           </li>
         ))}
       </ol>
-      <RuleRefs rules={rows.slice(0, SHOWN).map((r) => ({ file: r.rule.startsWith("outcomes.") ? "core/outcomes.py" : "core/projects.py", key: r.rule }))} />
-      {rows.length > SHOWN ? <AppLink to={`/projects/${encodeURIComponent(p.name)}?tab=changes`} className="text-small">Every change on its Changes tab</AppLink> : null}
+      <RuleRefs rules={rows.map((r) => ({ file: r.rule.startsWith("outcomes.") ? "core/outcomes.py" : "core/projects.py", key: r.rule }))} />
+      {all.length > SHOWN ? <AppLink to={`${pageOf(p.name)}?tab=changes`} className="text-small">Every change on its Changes tab</AppLink> : null}
     </section>
   );
 }
@@ -358,8 +361,8 @@ function Activity({ p }: { p: Project }) {
 type Stages = { names: string[]; of: (s: string) => Stage; ready: boolean };
 function useStages(read: Stage[]): Stages {
   const file = useRulesFile("playbooks.yml");
-  const doc0 = docOf(file.data) || {};
-  const doc: Stage[] = isObj(doc0.projects) && Array.isArray((doc0.projects as Obj).stages) ? ((doc0.projects as Obj).stages as unknown[]).filter(isObj) as Stage[]
+  const doc0 = docOf(file.data) || {}, projects = (isObj(doc0.projects) ? doc0.projects : {}) as Obj;
+  const doc: Stage[] = Array.isArray(projects.stages) ? (projects.stages as unknown[]).filter(isObj) as Stage[]
     : read.map((s) => ({ ...s, turns_on: isObj(doc0.stages) ? ((doc0.stages as Obj)[s.name] as string[]) || [] : s.turns_on }));
   const names = read.length ? read.map((s) => s.name) : doc.map((s) => s.name);
   return { names, of: (s) => doc.find((x) => x.name === s) || read.find((x) => x.name === s) || { name: s }, ready: !file.isPending };
@@ -369,51 +372,52 @@ const exitOf = (st: Stage) => (Array.isArray(st.exit) ? st.exit : st.exit ? [st.
 const whoOf = (st: Stage, k: string) => { const w = st.who; return isObj(w) ? String((w[k] ?? w["*"]) ?? "") || null : typeof w === "string" ? w : null; };
 const onSays = (on: string[]) => (on.length ? `it turns on ${andList(on.map((x) => words(x)))} in every piece of work of a project at this stage.` : "it turns on no optional phase, so the work follows its playbook as written.");
 
-function Fact({ name, children, ...rest }: { name: string; children: React.ReactNode; [k: `data-${string}`]: string }) {
+// A fact of the side column, `data-fact` its name as a slug unless `fact` names it.
+function Fact({ name, fact = slug(name), children }: { name: string; fact?: string; children: React.ReactNode }) {
   return (
-    <div className="pj-fact grid grid-cols-[calc(var(--spacing-section)*3.25)_minmax(0,1fr)] items-start gap-x-stack gap-y-inline border-0 border-t border-solid border-border py-stack text-small" {...rest}>
+    <div data-fact={fact} className="pj-fact grid grid-cols-[calc(var(--spacing-section)*3.25)_minmax(0,1fr)] items-start gap-x-stack gap-y-inline border-0 border-t border-solid border-border py-stack text-small">
       <dt className="text-muted">{name}</dt><dd className="m-0 grid min-w-0 gap-gap">{children}</dd>
     </div>
   );
 }
 
-function Facts({ p, d, s }: { p: Project; d: Data; s: Shape }) {
-  const w = p.week, cur = d.week?.currency || "";
+function Facts({ p }: { p: ProjectRead }) {
+  const s = shapeOf(p), w = p.week, cur = p.currency || "";
   const [all, setAll] = React.useState(false);
   const few = p.requests.length <= 3;
-  const names = d.stages.map((x) => x.name), last = !!p.stage && names.indexOf(p.stage) === names.length - 1;
-  const ran = !w || !w.runs ? (w && w.unpriced ? `${pluralOf(w.unpriced, "agent run", "agent runs")} with no price yet.` : "No agent run so far.")
+  const names = p.stages.map((x) => x.name), last = !!p.stage && names.indexOf(p.stage) === names.length - 1;
+  const ran = !w?.runs ? (w?.unpriced ? `${pluralOf(w.unpriced, "agent run", "agent runs")} with no price yet.` : "No agent run so far.")
     : `${money(w.cost, cur)} over ${pluralOf(w.runs, "agent run", "agent runs")}, ${w.outcome >= w.cost ? "all" : w.outcome ? `${Math.round((w.outcome / w.cost) * 100)}%` : "none"} on its outcome items.`;
   return (
     <aside className="pj-facts grid min-w-0 grow basis-[calc(var(--spacing-section)*10)] content-start" aria-label="Its facts">
       <dl className="m-0 grid min-w-0">
-        <Fact name="Stage" data-fact="stage"><StagesPart p={p} d={d} /></Fact>
-        <Fact name="Moves on" data-fact="moves-on">
+        <Fact name="Stage"><StagesPart p={p} /></Fact>
+        <Fact name="Moves on">
           {p.move ? <EndsSays m={p.move} /> : p.stuck ? <span>Nothing moves it on: its stage has no exit.</span>
             : last ? <Hint data-move-end="">The last stage: nothing follows it.</Hint> : null}
           <MoveControl p={p} />
         </Fact>
-        <Fact name="Health" data-fact="health"><span className="flex min-w-0"><HealthLabel h={s.health} /></span></Fact>
-        <Fact name="Progress" data-fact="progress">
+        <Fact name="Health"><span className="flex min-w-0"><HealthLabel h={s.health} /></span></Fact>
+        <Fact name="Progress">
           <span className="flex items-center gap-gap"><Ring done={s.done} of={s.listed} className="size-[calc(var(--spacing-control)*0.75)]" />
-            {p.listed.length ? `${s.done} of ${pluralOf(s.listed, "outcome item", "outcome items")} done` : "No outcome list"}</span>
+            {p.listed.length ? doneSays(s) : "No outcome list"}</span>
         </Fact>
-        <Fact name="Requests" data-fact="requests">
+        <Fact name="Requests">
           <span>{pluralOf(p.requests.length, "request", "requests")}, {pluralOf(p.open, "open issue", "open issues")}</span>
-          {p.requests.length && !few ? (
-            <ShowAll n={p.requests.length} noun={p.requests.length === 1 ? "request" : "requests"} all={all} onClick={() => setAll(!all)} data-show-requests="" />
+          {!few ? (
+            <ShowAll n={p.requests.length} noun="requests" all={all} onClick={() => setAll(!all)} data-show-requests="" />
           ) : null}
-          {p.requests.length && (few || all) ? <span className="flex flex-wrap gap-x-stack gap-y-inline" data-requests="">{p.requests.map((k) => <IssueRef key={k} issue={k} />)}</span> : null}
+          {p.requests.length && (few || all) ? <span className="flex flex-wrap gap-x-stack gap-y-inline" data-requests="">{besides(p.requests)}</span> : null}
         </Fact>
-        <Fact name="This week so far" data-fact="week"><span>{ran}</span></Fact>
-        <Fact name="Next named event" data-fact="next">
+        <Fact name="This week so far" fact="week"><span>{ran}</span></Fact>
+        <Fact name="Next named event" fact="next">
           {s.next ? <span title={s.next.wait}>{s.next.day ? `${s.next.day}: ` : ""}{s.next.item}{s.next.day ? "" : `: ${s.next.wait}`}.</span> : <span className="text-muted">None ahead.</span>}
         </Fact>
-        <Fact name="Asks" data-fact="asks">
+        <Fact name="Asks">
           {p.asks.length ? <a href="#pj-asks">{pluralOf(p.asks.length, "ask waits", "asks wait")} for your word</a> : <span className="text-muted">None open</span>}
         </Fact>
-        <Fact name="Rules" data-fact="rules">
-          <RuleRefs rules={[d.rules?.stages, d.rules?.item, p.burnup?.rule, p.moves.some((m) => m.rule === "projects.moved") ? d.rules?.moved : null]} />
+        <Fact name="Rules">
+          <RuleRefs rules={[p.rules?.stages, p.rules?.item, p.burnup?.rule, p.moves.some((m) => m.rule === "projects.moved") ? p.rules?.moved : null]} />
         </Fact>
       </dl>
     </aside>
@@ -422,25 +426,25 @@ function Facts({ p, d, s }: { p: Project; d: Data; s: Shape }) {
 
 // The project's stages on the team's path, each a tab: the one it is at says "now", each says the word that ends it
 // and whose it is (or "done", "the end"), and the one picked says what it turns on.
-function StagesPart({ p, d }: { p: Project; d: Data }) {
-  const st = useStages(d.stages);
+function StagesPart({ p }: { p: ProjectRead }) {
+  const st = useStages(p.stages);
   const who = useWhoOf();
   const [picked, setPicked] = React.useState(p.stage || st.names[0]);
   const at = st.names.indexOf(p.stage || "");
-  const klass: string | null | undefined = p.move ? p.move.class : null;     // null still reads the path: today's `klass !== undefined`
+  const klass = p.move ? p.move.class : null;     // null still reads the path: today's `klass !== undefined`
+  const path = klass !== undefined && at >= 0;
   const short = (w: string | null) => {
-    if (!w) return "its result";
-    if (w === "alone") return "alone";
+    if (!w || w === "alone") return w || "its result";
     const i = who(w);
-    return i.agent ? `the ${w}` : i.people.length ? i.people.join(", ") : "nobody yet";
+    return i.agent ? i.says : i.people.join(", ") || "nobody yet";
   };
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
   const steps = st.names.map((s, i) => {
-    const on = onOf(st.of(s)), exit = exitOf(st.of(s));
-    const sub = klass !== undefined && at >= 0 && i < at ? "done"
-      : klass !== undefined && at >= 0 && i > at ? (exit.length ? `${exit.join(" or ")}: ${short(whoOf(st.of(s), String(klass)) || "owner")}` : "the end")
+    const stage = st.of(s), on = onOf(stage), exit = exitOf(stage);
+    const sub = path && i < at ? "done"
+      : path && i > at ? (exit.length ? `${exit.join(" or ")}: ${short(whoOf(stage, String(klass)) || "owner")}` : "the end")
       : on.length ? `turns on ${on.length} ${on.length === 1 ? "phase" : "phases"}` : "turns on nothing";
-    return { s, now: s === p.stage, name: stageTitle(s), sub, on: s === picked, title: STAGE_ABOUT[s] || undefined };
+    return { s, now: s === p.stage, name: stageTitle(s), sub, on: s === picked, title: stageAbout(s) || undefined };
   });
   const key = (e: React.KeyboardEvent, i: number) =>      // arrow keys move along the path, as a tablist's do
     arrowTo(e, i, steps.length, (j) => { refs.current[j]?.focus(); setPicked(steps[j].s); });
@@ -460,7 +464,8 @@ function StagesPart({ p, d }: { p: Project; d: Data }) {
           </button>
         ))}
       </div>
-      {st.ready ? <Hint data-stage-says="">{stageTitle(picked)}{picked === p.stage ? ", where it is now" : ""}: {onSays(onOf(st.of(picked)))}</Hint> : null}
+      {st.ready ? <Hint data-stage-says="">{stageTitle(picked)}{picked === p.stage ? ", where it is now" : ""}: {onSays(onOf(st.of(picked)))}</Hint>
+        : <Bone w="w-5/6" />}
     </div>
   );
 }
@@ -470,12 +475,10 @@ function EndsSays({ m }: { m: Move }) {
   const who = useWhoOf();
   const says = (w?: string | null) => {
     if (!w) return "no word: it ends on its result";
-    if (w === "alone") return "nobody: it moves on alone";
-    const i = who(w);
-    if (w === "owner") return `the owner (${whoNames(i.people)})`;
-    return i.agent ? `the ${w}` : `whoever holds ${w} (${whoNames(i.people)})`;
+    const i = who(w);     // alone and an agent as lib/flows.ts `useWhoOf` says them
+    return w === "alone" || i.agent ? i.says : `${w === "owner" ? "the owner" : `whoever holds ${w}`} (${whoNames(i.people)})`;
   };
-  return <span data-ends={m.from}>{stageTitle(m.from)} ends when {m.holders && m.holders.length ? orList(m.holders) : says(m.who)} says {orList(m.words)}.</span>;
+  return <span data-ends={m.from}>{stageTitle(m.from)} ends when {m.holders?.length ? orList(m.holders) : says(m.who)} says {orList(m.words)}.</span>;
 }
 
 // A move to the next stage, as the person's word (STK-3055): its button names the stage it moves to, then the word and
@@ -487,28 +490,27 @@ function MoveControl({ p }: { p: Project }) {
   const [said, setSaid] = React.useState("");
   const saidId = React.useId();
   const change = useProjectChange((at) => [`You said ${word} at ${at}.`, RECORDS], (at) => { setSaid(clockOf(at)); setOpen(false); });
-  const notes = (
-    <>
+  // the move's control, then what waits for the next pass
+  const box = (control?: React.ReactNode) => (
+    <div className="grid gap-gap" data-move="">
+      {control}
       {waits.map((w) => <Hint key={w.word!} data-move-waits={w.word!}>{w.name} said {w.word} at {clockOf(w.at)} to move it to {stageTitle((w.move || [])[1])}. {RECORDS}</Hint>)}
       {p.unwritten ? <Hint data-unwritten="">Mandately writes {stageTitle(p.unwritten)} in the project's block on your board once its writes are on.</Hint> : null}
-    </>
+    </div>
   );
-  if (!m) return <div className="grid gap-gap" data-move="">{notes}</div>;
+  if (!m) return box();
   const label = `Move to ${stageTitle(m.to)}`;
   if (said && !waits.length) {          // said, until the read that says it waits comes in: the button off, as a word's
-    return (
-      <div className="grid gap-gap" data-move="">
-        <Row>
-          <Button disabled data-move-ask={m.to} data-said={said} aria-describedby={saidId}>{label}</Button>
-          <span id={saidId} className="sr-only" data-move-said="">You said {word} at {said}. {RECORDS}</span>
-        </Row>
-        {notes}
-      </div>
+    return box(
+      <Row>
+        <Button disabled data-move-ask={m.to} data-said={said} aria-describedby={saidId}>{label}</Button>
+        <span id={saidId} className="sr-only" data-move-said="">You said {word} at {said}. {RECORDS}</span>
+      </Row>,
     );
   }
   const off = !m.may || waits.length > 0;
-  return (
-    <div className="grid gap-gap" data-move="">
+  return box(
+    <>
       <Row>
         <Confirm label={label} disabled={off} aria-describedby={off && m.why ? "pj-why-move" : undefined} open={open} onOpenChange={(o) => { setOpen(o); if (o) change.reset(); }} title={label}
           buttonHooks={{ "data-move-ask": m.to }} askHooks={{ "data-move-edit": "" }} yesHooks={{ "data-say": word }}
@@ -518,7 +520,6 @@ function MoveControl({ p }: { p: Project }) {
         </Confirm>
       </Row>
       {off && m.why ? <Hint as="span" id="pj-why-move" data-no-right="">{m.why}</Hint> : null}
-      {notes}
-    </div>
+    </>,
   );
 }

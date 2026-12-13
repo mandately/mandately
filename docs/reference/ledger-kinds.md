@@ -222,7 +222,10 @@ They hold nothing the ledger does not. They are made from its rows and transitio
 again when they are missing or a newer Mandately reads them differently. Triggers on the ledger's tables write each
 changed row's id to a third table, `read_changes`, whoever writes it, so the page reads only what changed since it last
 read, and `read_lineage` follows it by id. An entry is kept 10 minutes. A write that leaves a row, a transition or a
-mark as it was adds nothing, and the watch's cursors are left out, so a pass that records nothing changes no screen.
+mark as it was adds nothing, and the watch's cursors are left out, so a pass that records nothing changes no screen. So
+are the marks that only say a clock moved (`core/reads.py` `BEATS`): the scheduler's beat, each job's last run and a
+run's minute, the stack's word that it takes a Run now, a person's runner's look and the Run it runs, the minutes idle
+and the dashboards' write. Every screen reads those as it is asked for, never from what was kept.
 
 A copy of the ledger needs none of them. `mand up`'s copy of a SQLite ledger into Postgres leaves them out, and the
 page makes them again on its first read. A backup keeps them, as it keeps every table of the database.

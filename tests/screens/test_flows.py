@@ -222,19 +222,16 @@ def test_flows_issues_template_says_where_each_value_comes_from_and_follows_both
 
 
 def test_flows_issues_loop_tables_name_every_fact_the_schema_allows():
-    """Guard 5.5's kind for Flows > Issues' loops (STK-3722 review): the app's LOOP_FACT (ui/src/lib/flows.ts) names each
-    fact a reaction reads (core.policy FACTS), and LOOP_ON (ui/src/screens/flows/data.ts) places each but
-    `state.entered` (placed by its states), so a fact the schema gains fails here by name; one the page still lacks is
-    drawn on every phase meanwhile."""
+    """Guard 5.5's kind for Flows > Issues' loops (STK-3722 review): the words of a reaction's `when` in lifecycle.yml's
+    schema (its `x-words`, which /api/session gives the app) name each fact a reaction reads (core.policy FACTS), and
+    LOOP_ON (ui/src/screens/flows/data.ts) places each but `state.entered` (placed by its states), so a fact the schema
+    gains fails here by name; one the page still lacks is drawn on every phase meanwhile."""
     ui = Path(__file__).resolve().parents[2] / "ui" / "src"
-
-    def keys(file: str, name: str) -> set[str]:
-        body = re.search(rf"const {name}\b[^=]*= \{{(.*?)\}};", (ui / file).read_text(), re.S)
-        assert body, name
-        return set(re.findall(r'"([a-z_.]+)":', body.group(1)))
+    body = re.search(r"const LOOP_ON\b[^=]*= \{(.*?)\};", (ui / "screens/flows/data.ts").read_text(), re.S)
+    assert body
     enum = set(policy.FACTS)             # the facts a reaction row's `when` names (`state_entered`), as the engine reads them
-    assert keys("lib/flows.ts", "LOOP_FACT") == enum
-    assert keys("screens/flows/data.ts", "LOOP_ON") | {"state.entered"} == enum
+    assert set(admin.rule_words()["lifecycle.yml"]["reactions.[].when"]) == enum
+    assert set(re.findall(r'"([a-z_.]+)":', body.group(1))) | {"state.entered"} == enum
 
 
 def test_a_phase_names_whose_word_ends_it_by_their_full_id_and_never_an_agent(server, repo, browser):

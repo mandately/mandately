@@ -11,16 +11,17 @@
 // it. Everything comes from /api/starting (cli/starting.py), read from the ledger as of the time it says; mand admin
 // with no stack says it is not read.
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Banner, Chip, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
+import { Banner, Card, Chip, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
 import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
 import { AppLink, FileLink } from "@/kit/link";
 import { Who } from "@/kit/people";
 import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
+import { RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { cn } from "@/lib/cn";
 import { findingPath } from "@/lib/findings";
 import { useRights } from "@/lib/rights";
-import { andList, clockOf, clockOrDay, dayOf, pluralOf } from "@/lib/words";
+import { andList, atShort, clockOf, dayOf, pluralOf } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type WhyRule = Rule & { why?: string | null };
@@ -56,7 +57,6 @@ const COLS = { klass: "w-control", holder: "w-number truncate", age: "wide:w-[ca
 // The rule a row reads, with its file, and why where the read says it: `selection.yml admit row 11: ...`.
 const StRule = ({ r }: { r?: WhyRule | null }) => <RuleRef rule={r} said={r?.why || undefined} sep=": " />;
 
-const at = (iso?: string | null) => clockOrDay(iso, { month: "short" }, " ");
 
 // What a row waits for, as its line says it: its why without the words every row that gave its slot up shares.
 const nextOf = (why: string) => why.replace(/^Gave its slot up while its work waits on no agent: /, "")
@@ -67,14 +67,14 @@ export default function Starting(_: ScreenProps) {
   return (
     <ReadScreen<Data> route="/api/starting" kicker="Work" title="Starting" localLead="Released work, in the order your rules start it."
       lead="Released work, in the order your rules start it. Each row names the rule that decides it, so a wait always has a reason."
-      hook="starting" className="starting" again="starting-read" skeleton={6}>
+      hook="starting" className="starting" again="starting-read" shape={<><TilesSkeleton n={4} /><Card><RowsSkeleton n={6} /></Card></>}>
       {(d) => (
         <>
           {d.hold ? <Hold hold={d.hold} /> : null}
           {d.mode ? (
             <Banner tone="warn" data-mode={d.mode.mode} aria-label="Mode"
-              title={d.mode.mode === "stop" ? "Stopped: nothing starts, expedite work included." : `Paused${d.mode.until ? ` until ${at(d.mode.until)}` : ""}: only expedite work starts.`}>
-              <Hint small={false}>{d.mode.by} said {d.mode.mode} at {at(d.mode.at)}. It lasts until someone says resume.</Hint>
+              title={d.mode.mode === "stop" ? "Stopped: nothing starts, expedite work included." : `Paused${d.mode.until ? ` until ${atShort(d.mode.until)}` : ""}: only expedite work starts.`}>
+              <Hint small={false}>{d.mode.by} said {d.mode.mode} at {atShort(d.mode.at)}. It lasts until someone says resume.</Hint>
               <StRule r={d.mode.rule} />
             </Banner>
           ) : null}
@@ -98,7 +98,7 @@ function Hold({ hold }: { hold: NonNullable<Data["hold"]> }) {
   const rights = useRights();
   return (
     <Banner tone="warn" className="st-hold" data-hold="" aria-label="Hold stands" title="Hold stands: agents get no new items.">
-      <Hint small={false}>{hold.by} said hold at {at(hold.at)}. Every row waits until someone says release.</Hint>
+      <Hint small={false}>{hold.by} said hold at {atShort(hold.at)}. Every row waits until someone says release.</Hint>
       {hold.issue ? <Word word="release" label="Release" target={hold.issue} does="Agents get new items again." issue={hold.issue}
         text="release" primary right={rights.rightOf("release")} said={hold.said_at} keep="starting hold" /> : null}
       <StRule r={hold.rule} />
@@ -153,7 +153,7 @@ function Slots({ d }: { d: Data }) {
           {slots.map((s) => <SlotMeter key={s.role} s={s} />)}
         </div>
       ) : <Hint>No role in your rules takes items, so no agent holds a slot.</Hint>}
-      {w?.split_set ? <Hint data-split-set="">{w.split_set.by} said split {w.split} at {at(w.split_set.at)}, in place of the split your rules set.</Hint> : null}
+      {w?.split_set ? <Hint data-split-set="">{w.split_set.by} said split {w.split} at {atShort(w.split_set.at)}, in place of the split your rules set.</Hint> : null}
       <Hint data-slots-from="">{words
         ? "From each role file, or the capacity word on your control issue where one stands; capacity is a control on Overview."
         : "From each role file's capacity; capacity is a control on Overview."}{over.length ? ` ${over.join(" ")}` : ""}</Hint>
@@ -183,7 +183,7 @@ function SlotMeter({ s }: { s: Slot }) {
           {s.holders.map((x) => <Chip key={x.key} title={x.how} data-holder={x.key}>{x.request ? `${x.key} of ${x.request}` : x.key}</Chip>)}
         </span>
       ) : null}
-      {s.set ? <><Hint as="span" data-slot-set="">Set by {s.set.by} at {at(s.set.at)}; its role file says {s.file_n}.</Hint><StRule r={s.rule} /></> : null}
+      {s.set ? <><Hint as="span" data-slot-set="">Set by {s.set.by} at {atShort(s.set.at)}; its role file says {s.file_n}.</Hint><StRule r={s.rule} /></> : null}
     </div>
   );
 }

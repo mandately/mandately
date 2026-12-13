@@ -56,9 +56,13 @@ def inbox(request, tmp_path, monkeypatch, multica):  # noqa: F811
 
 
 def _inbox(srv, token=None) -> dict:
-    status, _, data = current(srv, "/api/inbox", headers=sign_in(srv, token or srv.token)[0])
-    assert status == 200, data
-    return data
+    """The Inbox's reads as one: what waits for you and what settles on its own, each its own read (STK-5472)."""
+    h, out = sign_in(srv, token or srv.token)[0], {}
+    for route in ("/api/inbox-settles", "/api/inbox"):
+        status, _, data = current(srv, route, headers=h)
+        assert status == 200, data
+        out.update(data)
+    return out
 
 
 INBOX_KINDS = ["Problem", "Your go", "Ask", "Step", "Release", "Release", "Release", "Ship"]    # Five wait, ranked
@@ -126,7 +130,7 @@ def test_inbox_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(inbox
                 assert p.locator("[data-main] [data-place]").evaluate_all("els => els.map((e) => e.dataset.place)") == \
                     [str(i + 1) for i in range(rest)]
                 assert p.locator("[data-main] [data-show-all]").all_inner_texts() == ([f"Show all {n}"] if n > rest else [])
-                assert p.locator("[data-main] [data-tab=now]").inner_text() == \
+                assert " ".join(p.locator("[data-main] [data-tab=now]").inner_text().split()) == \
                     f"Blocked until you answer {0 if inbox.name in ('Nothing waits', 'Read only') else 8}"
                 frames.save("area-inbox")                           # at rest
                 found = frames.check("area:inbox")
@@ -266,7 +270,7 @@ def test_the_inbox_says_what_each_inventory_scenario_needs_and_counts_its_groups
         if scenario.name != "Signed out":
             show_all(p.locator("[data-main]"))
             rows = p.locator("[data-in-list] [data-need]")
-            tab = p.locator("[data-main] [data-tab=now]").inner_text()
+            tab = " ".join(p.locator("[data-main] [data-tab=now]").inner_text().split())     # its count beside it
             assert tab == f"Blocked until you answer {rows.count()}", tab
             assert p.locator("[data-in-list] [data-need] .need-rules [data-rule]").count() == rows.count()
         assert frames.check("area:inbox") == []
@@ -763,7 +767,7 @@ def test_your_deputys_tab_shows_no_count_while_nothing_it_left_waits_on_you(inbo
     pol, led, _, _ = five_states(tmp_path / "deputy")
     mine = inbox_cli.data(pol, led, person="ann", control_issue=None, now=at(20))
 
-    def held(route):
+    def held(route):           # the Inbox's own read counts it, Your deputy's holds its cards (STK-5472)
         got = route.fetch()
         route.fulfill(response=got, json={**got.json(), "deputy": {**mine["deputy"], "count": 0}})
     into = _shots(tmp_path)
@@ -792,10 +796,11 @@ def test_your_deputy_draws_each_state_as_the_feeds_card_and_answer_it_opens_the_
     mine = inbox_cli.data(pol, led, person="ann", control_issue=None, now=at(20))
     left = next(i for i in mine["now"] if i["id"] == rows["WX-3"].id)
 
-    def held(route):
+    def held(route):           # the Inbox's own read counts it, Your deputy's holds its cards (STK-5472)
         got = route.fetch()
         body = got.json()
-        route.fulfill(response=got, json={**body, "deputy": mine["deputy"], "now": [left, *body["now"]]})
+        route.fulfill(response=got, json={**body, "deputy": mine["deputy"], **({"now": [left, *body["now"]]}
+                                                                               if "now" in body else {})})
     into, wrong = _shots(tmp_path), {}
     for width in WIDTHS:
         for scheme in SCHEMES:

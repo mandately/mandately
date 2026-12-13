@@ -238,12 +238,27 @@ def test_a_defect_goes_to_the_digest_with_its_escape_class(tmp_path):
     led, board = ledger(), Clinic()
     issue(led, "WX-1", metadata={"waiting_on": "WX-4 to land"})
     rid = went_on(pol, reg, led, board, "cracks", "WX-1")
-    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="defect",
+    r = heal(pol, reg, led, board, 9, issue="WX-1", sort="defect",
              says="Escape class: repeated (WX-1, WX-8) -> heals.yml: a wait on a landed change")
+    assert r.error and "`heals.yml` is a whole file" in r.text      # STK-5622: a code or rules file names its key
+    assert not sorts(led, rid)
+    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="defect",
+             says="Escape class: repeated (WX-1, WX-8) -> heals.yml: `a wait on a landed change`")
     assert not r.error and r.text.startswith("Doctor sorted `cracks` as a defect: Escape class: repeated (WX-1, WX-8)")
     _, text = notify.digest(pol, led, mins(24 * 60))
     assert "Doctor says it is a defect: Escape class: repeated (WX-1, WX-8)" in text
-    assert sorts(led, rid)[-1].data[heals.CLASS] == "heals.yml"             # its class: core.repeats counts in it
+    assert sorts(led, rid)[-1].data[heals.CLASS] == "heals.yml: a wait on a landed change"   # core.repeats counts in it
+
+
+def test_a_sort_that_names_a_whole_file_records_no_class(tmp_path):
+    """STK-5622: a `wait` whose words name a code or rules file with no key keeps its finding's own class."""
+    pol, reg = team(tmp_path)
+    led, board = ledger(), Clinic()
+    issue(led, "WX-6")
+    issue(led, "WX-1", metadata={"waiting_on": "WX-4 to land"})
+    rid = went_on(pol, reg, led, board, "cracks", "WX-1")
+    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says="WX-6 lands first -> src/app/core/asks.py")
+    assert not r.error and heals.CLASS not in sorts(led, rid)[-1].data
 
 
 def test_a_wait_by_hand_keeps_its_class_and_whether_something_real_holds_it(tmp_path):
@@ -441,8 +456,7 @@ REPLAY = [
     ("12-07 22:09", "12-07 22:10", "own_item_waits", "STK-5129", "wait", "", "Waits on a person's look on STK-5184",
      "`wait` does not clear `own_item_waits`: its row `own_item_waits` clears it by `after own` and `clear wait`."),
     ("12-08 03:06", "12-08 03:07", "late", "STK-4677", "wait", "", "2026-12-08 09:00 UTC: waits on the factory's "
-     "passes to share STK-5200's builds", "every issue it names is closed, so the wait would end as it is written: "
-     "STK-5200. Name what it waits on now."),
+     "passes to share STK-5200's builds", None),           # a time still to come ends it (STK-5555), STK-5200 closed
     ("12-08 07:31", "12-08 07:32", "stuck", "STK-5216", "wait", "", "STK-5216 waits for STK-5214's change to merge "
      "to main", "`wait` does not clear `stuck`: its row `stuck` clears it by `wake Conductor`, `clear wait` and "
      "`drop above`."),
@@ -514,6 +528,8 @@ def test_the_records_23_doctor_wakes_each_take_a_sort_that_clears_or_are_refused
                                                       "Lander's weekly usage limit resets"}),
                           ("STK-5141", {"after": "STK-5142", "waiting_on": ""}),      # its own item its after
                           ("STK-5129", {"after": "STK-5184", "waiting_on": ""}),
+                          ("STK-4677", {"waiting_on": "2026-12-08 09:00 UTC: waits on the factory's passes to share "
+                                                      "STK-5200's builds"}),
                           ("STK-5216", {"after": ""}),       # its parent out of its after
                           ("STK-4677", {"waiting_on": "Waits on a person's `release` of STK-5235, then STK-5227"})]
     reactions.run(board, pol, led, reg, mins(at("12-08 23:00")), "wake", control_issue=CONTROL)

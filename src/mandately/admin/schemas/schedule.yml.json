@@ -3,6 +3,10 @@
   "type": "object",
   "title": "Schedule",
   "description": "Every job Mandately runs again and again, and how often, in the machine's time. Your own file replaces the default pack's whole.",
+  "x-files-only": {
+    "jobs.[].job": "a row's name, which other rules and the ledger know it by: a new name is a new row",
+    "jobs.[].must": "why a must-have job keeps its command: its loop shows it beside the command it locks"
+  },
   "properties": {
     "jobs": {
       "type": "array",

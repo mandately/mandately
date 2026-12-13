@@ -194,7 +194,10 @@ The check reads more than the words given. In this order, the first two only for
    [`update_keeps`](../reference/rules/classes.md#update-keeps) says. A push that changes what it adds or removes waits for a
    new look. With [`look_paths`](the-owners-paths.md#look-paths) set, only a change that touches one of those paths
    waits for its look. Any other change asks no look, and its check says so in one line naming `look_paths`. Read
-   [`check`](../intake/consent.md#the-lines).
+   [`check`](../intake/consent.md#the-lines). The builder asks the look with its frames. For host-session work
+   ([`hosts`](../reference/rules/lifecycle.md#hosts)) no agent can be woken to ask it, so the merge check asks it: one
+   `test` ask to the person whose work it is, on the issue, once while the change's lines stand. Their `ok` passes it,
+   as an `ok` to a builder's look does. A look the session asked itself stands, and the merge check asks none.
 
 When GitHub does not answer how large a change's files are, the change keeps its last check and nothing merges. The
 next pass judges it again.

@@ -23,7 +23,7 @@ from test_outcomes import rules
 from test_lander import World
 from test_proposals import REPO, Forge
 from stack_page import snap
-from test_signin import ENV, _signed_in, _view, call, multica, repo, sh, sign_in  # noqa: F401
+from test_signin import ENV, _signed_in, _view, call, current, multica, repo, sh, sign_in  # noqa: F401
 
 PACK_PLAYBOOKS = (policy.DEFAULT_PACK / "playbooks.yml").read_text()
 
@@ -329,6 +329,8 @@ def test_a_span_reads_as_minutes_hours_or_days(hours, said):
 def test_flows_reads_each_phase_for_a_signed_in_person(stack):
     h, _ = sign_in(stack, "tok-cara")                       # reading needs no right
     status, _, got = call(stack, "GET", "/api/flows", headers=h)
+    assert status == 200 and got["as_of"] is None and "playbooks" not in got    # built behind: nothing kept yet
+    status, _, got = current(stack, "/api/flows", headers=h)
     assert status == 200 and set(got["playbooks"]) == {"change", "epic", "measurement", "incident", "rollout"}
     assert got["playbooks"]["change"]["release"][1] == ["Released", "0"]
 

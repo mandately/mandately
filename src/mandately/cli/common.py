@@ -223,6 +223,9 @@ def _span(weeks: float) -> str:
     return f"{days} day{'s' if days != 1 else ''}" if days < 14 else f"{round(weeks)} weeks"
 
 
+SETTLED = timedelta(hours=1)    # how long after a week ends its numbers are taken as final: passes read each minute
+
+
 def _window(base: dict | None) -> tuple[datetime, datetime] | None:
     """The baseline's own window, from what capture recorded."""
     w = (base or {}).get("window") or {}

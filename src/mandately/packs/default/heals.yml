@@ -141,7 +141,7 @@ heals:
     title: Work that cannot close
     does: Wakes the Conductor in the pass that finds open work that cannot close, with what blocks it.
   machine_held:
-    when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, run, exit_check, unpassed, review]', not paused, not on_hold]
+    when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, action, run, exit_check, unpassed, review]', not paused, not on_hold]
     then: wake Conductor
     why: work that landed, or work in review no change names, has stood still in a state no person moves, and what holds its close is nothing a person must do
     text: "{work} has stood still in `{state}`, and no person's Inbox lists it, as the watch has found since {since}. {holds} Do what it names, or record what it waits on with your `note`'s `waits_on`."

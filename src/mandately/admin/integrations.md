@@ -31,7 +31,9 @@ Each card says one status, proven by a real check where Mandately has one:
 | Once your rules are on | it works once your rules are on, as in the watch week |
 | Not used by your rules | your rules leave it out, so a connection you need and lack stands out |
 
-Choose a card and its panel opens; the first card to fix opens first. The panel says what the connection reads, the
+Choose a card and its panel opens at its own address (`/settings/integrations/sentry`); the first card to fix opens
+first. The list holds each card's status alone, so the panel reads its own part as it opens, its settings and what the
+watch keeps for it, in its own shape in grey until it lands. The panel says what the connection reads, the
 last error in words where Mandately keeps them (a missing token, a notice a chat did not take, a check that failed),
 with when it was found, each secret by name with whether it is found where Mandately runs and who `keys.yml` says
 holds it, and the rules that decide its status (`connections.yml` and its section, the setup check's pieces, the

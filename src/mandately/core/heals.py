@@ -69,7 +69,9 @@ sort that could not clear them, and 11 a wait whose words nothing ended. The con
 Each sort is recorded on the finding row (SORTED, `escalated.sorted`); the finding stays `escalated` until a pass finds
 it no more, so a fix by hand that did not hold still reaches the digest. A sort whose words name a part after `->`, as
 an escape line does (core.repeats `escape_class`), records it as the finding's class (CLASS), and a `defect` that names
-none is refused (STK-5238). A `wait` or an `upkeep` is a fix by hand, and is also recorded as a heal on the finding's
+none is refused (STK-5238). A code or rules file with no key (lifecycle.yml `repeats.keyed`) is no class: a `defect`
+that names one is refused, saying what to add, and any other sort that names one records no class, so its spell counts
+under its finding's own kind and cause (STK-5622). A `wait` or an `upkeep` is a fix by hand, and is also recorded as a heal on the finding's
 spell (HEALING, `hand` in its data, as `healed` records a rule's heal, with its class), so core.repeats counts it as a
 time its class came back: only a heals.yml row's heal is a heal working. A `wait` on a day, a person of people.yml or
 open work other than the finding's own is a real wait (`real_wait`, REAL), which core.repeats leaves out. Before
@@ -551,7 +553,7 @@ def set_date(f, x) -> str:
     issue = _issue(f)
     if not issue:
         return _none(f)
-    marks, row, today = core_waits._marks(x.policy), f.data["issue"], x.now.date().isoformat()
+    marks, row, today = core_waits._marks(x.policy), f.data["issue"], checks.instant(x.now)    # as dispatch (STK-5555)
     after_key, until_key, on_key = marks["after"], marks["until"], marks["waits_on"]
     dates, values, said = checks.dates_of(row, x.policy), {}, []
     days, words = core_waits.dated(row, x.policy, x.ledger, today), core_waits.person_words(row, x.policy)
@@ -1017,13 +1019,14 @@ def sort(row: Row, how: str, act: str, says: str, by: Actor, role: Role, policy:
         _clears("wait", r, kind)
         act, did = "", _wait(f, x, says)
     elif how in ("person", "defect"):
-        act, did = "", _person(how, e, says, role, kind)
+        act, did = "", _person(how, e, says, role, kind, policy.repeats)
         if e.get("rights"):
             e["people_at"] = now.isoformat()
     else:
         raise Refusal(f"`{how}` is no way to sort a finding: {and_list(f'`{s}`' for s in SORTS)}.")
     from mandately.core import repeats          # it reads this module's records: imported here
-    named = {CLASS: part} if (part := repeats.escape_class(says)) else {}
+    part = repeats.escape_class(says)
+    named = {CLASS: part} if part and not repeats.keyless(part, policy.repeats) else {}     # a whole file: no class
     e["sorted"] = [*(e.get("sorted") or ()), {"at": now.isoformat(), "by": by.id, "role": role.name, "sort": how,
                                               "act": act, "says": says, "did": did}]
     row.data["escalated"], row.updated = e, now
@@ -1057,7 +1060,7 @@ def real_wait(says: str, f, x) -> str:
     not closed: a party outside the work); "" for none, a wait nothing outside the rules holds, which core.repeats
     counts as a fix by hand (STK-5238)."""
     own = _issue(f).upper()
-    if checks.DAY.match(_dated(says, x.policy, x.ledger, x.now.date().isoformat())):
+    if checks.DAY.match(words := _dated(says, x.policy, x.ledger, checks.instant(x.now))) or checks.opens_at(words):
         return "a day"
     return "a person" if checks._people(says, x.policy) else "open work" if any(
         (r := x.ledger.get(f"board:{k}")) is None or r.closed is None for k in checks.ISSUE.findall(says.upper())
@@ -1187,12 +1190,14 @@ def _wake(act: str, f, x, says: str) -> str:
 
 
 def _wait(f, x, says: str) -> str:
-    """A real wait, recorded in the issue's `waits_on` mark: a wait on a day (`_dated`) opens with it. Never one on the
-    work itself or above it (core.waits `on_itself`, STK-5240). It names what ends it, as core.health `stale_waits`
-    reads a wait (core.waits `reason`, `_ended`): an issue by its key (its merge or its ask included), a day still to
-    come, or a person or an agent of people.yml; else Refusal, as is one whose issues all closed already. 11 of the
-    doctor's waits from 2026-12-05 to 12-08 named nothing that ends them. An agent a time limit woke records its answer
-    the same way, through core.tools `note`'s `waits_on` (`f` there holds the issue's row alone, STK-5309)."""
+    """A real wait, recorded in the issue's `waits_on` mark: a wait on a day or a time (`_dated`) opens with it. Never
+    one on the work itself or above it (core.waits `on_itself`, STK-5240). It names what ends it, as core.health
+    `stale_waits` reads a wait (core.waits `reason`, `_ended`): an issue by its key (its merge or its ask included), a
+    day or a time in UTC still to come, or a person or an agent of people.yml; else Refusal, as is one whose issues all
+    closed already. 11 of the doctor's waits from 2026-12-05 to 12-08 named nothing that ends them. An agent a time
+    limit woke records its answer the same way, through core.tools `note`'s `waits_on` (`f` there holds the issue's row
+    alone, STK-5309). A time is read to the minute: STK-5452's wait on a wakeup at 07:24Z could name only its day, so
+    it ended at midnight and the time limit fired before the wakeup ran (STK-5555)."""
     issue = _issue(f)
     if not issue:
         raise Refusal(f"{_none(f)} Sort it `person` instead.")
@@ -1200,11 +1205,12 @@ def _wait(f, x, says: str) -> str:
         raise Refusal(f"the wait names {and_list(up)}: {issue} itself or work above it, open while {issue} is, so "
                       "the wait never ends and Mandately reads it as nothing. Name what it waits on outside its own "
                       "lineage.")
-    key, today = core_waits._marks(x.policy)["waits_on"], x.now.date().isoformat()
+    key, today = core_waits._marks(x.policy)["waits_on"], checks.instant(x.now)
     words = _dated(says, x.policy, x.ledger, today)
     if not checks.ISSUE.findall(words.upper()) and not core_waits.reason(words, x.policy, today):
         raise Refusal("a wait names what ends it, as the watch reads one: an issue by its key, its merge or its ask "
-                      "(such as WX-7, or WX-7's merge), a day still to come, or a person of people.yml. Name one.")
+                      "(such as WX-7, or WX-7's merge), a day or a time in UTC still to come (2026-12-14, or "
+                      "2026-12-14T07:30Z), or a person of people.yml. Name one.")
     if core_waits._ended(words, x.policy, x.ledger, today=today):
         raise Refusal(f"every issue it names is closed, so the wait would end as it is written: "
                       f"{and_list(checks.ISSUE.findall(words.upper()))}. Name what it waits on now.")
@@ -1212,25 +1218,29 @@ def _wait(f, x, says: str) -> str:
     if why:
         raise Refusal(f"{issue}'s `{key}` mark stays as it was, as {why}.")
     return f"Recorded what {issue} waits on, in its `{key}` mark: {words}" + (
-        f" It opens with the day, {words[:10]}, so the work waits until then and goes on it." if words != says else "")
+        f" It opens with the {'time' if (at := checks.opens_at(words)) else 'day'}, {at or words[:10]}, so the work "
+        "waits until then and goes on it." if words != says else "")
 
 
 def _dated(says: str, policy: PolicySet, ledger: Ledger, today: str) -> str:
     """The words a `wait` records: the latest day to come they name (core.checks `days_in`, ISO or in prose) first, as
-    YYYY-MM-DD, when they name one, no person of people.yml and no issue still open, so core.waits reads the wait as
+    YYYY-MM-DD, or a time in UTC (`times_in`) as YYYY-MM-DDTHH:MMZ, read against `today` (an `instant` where the
+    caller has the clock), when they name one, no person of people.yml and no issue still open, so core.waits reads the wait as
     that day (`day_to_come`) and lets the work go on it; as said else, a wait on a person or on open work. STK-4821's
     wait of 2026-12-06, "Waits on a date: ... resets 10 Dec 00:00 UTC ... (STK-5045) ...", was read as a wait on a
     person, its day unread, and found stale in the same minute as STK-5045 had closed (STK-5060)."""
-    if checks.DAY.match(says) or checks._people(says, policy):
+    if checks.DAY.match(says) or checks.opens_at(says) or checks._people(says, policy):
         return says
     if any((r := ledger.get(f"board:{k}")) is None or r.closed is None for k in checks.ISSUE.findall(says.upper())):
         return says
-    day = max((d for d in checks.days_in(says, today) if d > today), default="")
+    day = max((d for d in (*checks.days_in(says, today), *checks.times_in(says)) if checks.to_come(d, today)),
+              default="").removesuffix("T00:00Z")      # a day's start is the day
     return f"{day}: {says}" if day else says
 
 
-def _person(how: str, e: dict, says: str, role: Role, kind: str) -> str:
-    """A person's piece, or a defect by its escape class: said to the people it goes to, in the next digest."""
+def _person(how: str, e: dict, says: str, role: Role, kind: str, conf) -> str:
+    """A person's piece, or a defect by its escape class, which names a code or rules file with its key (`conf`:
+    lifecycle.yml `repeats`, core.repeats `keyless`): said to the people it goes to, in the next digest."""
     if how == "defect":
         first = says.removeprefix("Escape class:").strip().split(" ", 1)[0].strip(".,:").lower()
         if first not in ESCAPES:
@@ -1239,10 +1249,14 @@ def _person(how: str, e: dict, says: str, role: Role, kind: str) -> str:
         if first == "repeated" and len(set(checks.ISSUE.findall(says))) < 2:
             raise Refusal("a repeated class names its two real instances first, such as repeated (WX-3, WX-9).")
         from mandately.core import repeats      # it reads this module's records: imported here
-        if not repeats.escape_class(says):
+        if not (part := repeats.escape_class(says)):
             raise Refusal("a defect names its class, the part that failed, after `->`: a file and its rule key, such "
                           "as `repeated (WX-3, WX-9) -> .mandately/lifecycle.yml: reactions.red`. Mandately counts "
                           "each time the class comes back on one standing request for it.")
+        if repeats.keyless(part, conf):
+            raise Refusal(f"a defect names the part that failed, and `{part}` is a whole file, which groups defects "
+                          "that share nothing. Add the function, the rule key or the rule's words in a code span after "
+                          "it, such as `-> .mandately/lifecycle.yml: reactions.red`.")
     who = and_list(["the owner" if g == "owner" else f"whoever holds `{g}`" for g in e.get("rights") or ()])
     return (f"{role.name} sorted `{kind}` as " + ("a defect" if how == "defect" else "a person's piece") + ": "
             + says.rstrip(".") + "." + (f" It goes to {who} in the next digest." if who else

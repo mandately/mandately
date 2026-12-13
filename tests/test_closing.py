@@ -8,9 +8,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import yaml
 
 from mandately.adapters.base import WritesOff
-from mandately.core import asks, checks, closing, phases, plans, watch
+from mandately.core import asks, checks, closing, consent, old_rules, phases, plans, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core.policy import Writes, load
@@ -730,3 +731,151 @@ def test_stk_5295_a_request_planned_onto_itself_waits_out_its_quiet_time_after_a
     assert board.moved == [] and closes(led, "WX-1") == []
     run(pol, led, board, forge, 291)
     assert board.moved == ["WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.ITEM]
+
+
+ACTION = "publish wexby 1.2.0 to PyPI with the tag v1.2.0, after the owner approves the run in the environment `release`"
+
+
+def released(*items: tuple[str, str | None]) -> list[Event]:
+    """WX-1, a request of class D being worked on, and its items, each with its own consent block (or none)."""
+    out = [ev("issue.created", 0, "r1", "WX-1", status="in_progress", impact="D", title="The release")]
+    for i, (key, block) in enumerate(items, 1):
+        out.append(ev("issue.created", i, f"i{i}", key, status="in_progress", impact="D", parent="WX-1",
+                      title=f"Item {i}", **({"consent_block": block} if block else {})))
+    return out
+
+
+def held_why(led, ref: str) -> list[str]:
+    return [t.reason for t in led.transitions(f"board:{ref}") if t.rule == closing.HELD]
+
+
+def test_stk_5512_merged_work_whose_consent_names_an_action_stays_open_until_a_step_that_carries_it_out_is_done(pol):
+    """STK-5373 closed at its merge (`close.landed`, "nothing on it is open") while the owner's start of the release
+    run its consent's `action:` line names was still to come, and STK-5370 with its hand-started rehearsal run. An
+    action is a person's act: merged work whose own consent names one stays open, with its `close.held` naming the
+    line, until a person's step that says it carries out the action (`action: yes`) is done. Any other step does not
+    lift it: STK-5494, STK-5373's dry run (`blocks: STK-5373`), was done at 20:56:31 on 2026-12-11, after the merge,
+    and STK-5373 closed at 20:56:50 with the publish still to come. Work whose consent names no action closes at its
+    merge, as before."""
+    block = f"scope: wexby:src/*\nkeys: none\naction: {ACTION}"
+    tl = released(("WX-7", block), ("WX-8", "scope: wexby:src/*\nkeys: none"))
+    board, forge = Board(tl), Forge([*change(41, "WX-7", 10, 20), *change(42, "WX-8", 11, 21)])
+    led = SQLiteLedger()
+    run(pol, led, board, forge, 5, first=True)
+    assert consent.of_row(led.get("board:WX-7").consent).other == (("action", ACTION),)
+    run(pol, led, board, forge, 30)
+    assert board.moved == ["WX-8"]                                  # no action: it closes at its merge, as before
+    assert led.get("board:WX-7").closed is None
+    why = f"its consent names an action, {ACTION}, and no person's step that carries it out is done"
+    assert held_why(led, "WX-7") == [f"Not closed after wexby/api#41 merged: {why}."]
+    assert led.get("board:WX-7").data["held"] == ["action"]
+    run(pol, led, board, forge, 200)
+    assert board.moved == ["WX-8"] and len(held_why(led, "WX-7")) == 1     # it stays held, said once
+    tl += [ev("step.opened", 210, "s1", "WX-4", step_id="WX-4", request="WX-1", blocks="WX-7", person=ANN.id,
+              what="Start release.yml on main as a dry run"),           # STK-5494: done after the merge, no action
+           ev("step.closed", 212, "s2", "WX-4", step_id="WX-4", request="WX-1", result="ok"),
+           ev("step.opened", 214, "s3", "WX-5", step_id="WX-5", request="WX-7", person=ANN.id, action="yes",
+              what="Approve the release run in the environment `release`")]
+    run(pol, led, board, forge, 215)
+    assert board.moved == ["WX-8"] and led.get("board:WX-7").data["held"] == ["step", "action"]
+    tl.append(ev("step.closed", 220, "s4", "WX-5", step_id="WX-5", request="WX-7", result="ok"))
+    run(pol, led, board, forge, 225)
+    assert board.moved == ["WX-8", "WX-7"]
+    (t,) = closes(led, "WX-7")
+    assert t.rule == closing.ITEM and t.at == mins(225)
+
+
+@pytest.mark.parametrize("action, result, closes_", [(None, "ok", False), ("yes", "failed", False),
+                                                     ("yes", "cancelled", False), ("yes", "ok", True)])
+def test_stk_5512_only_a_done_step_that_says_it_carries_out_the_action_lifts_the_hold(pol, action, result, closes_):
+    """A step without `action: yes` (a setup step, a dry run) does not do the action, nor does one its person failed or
+    that was cancelled. A step under the request that `blocks` the work counts as one on it, as `blocks` names the
+    work a step is for (core.steps)."""
+    tl = released(("WX-7", f"scope: wexby:src/*\nkeys: none\naction: {ACTION}"))
+    tl += [ev("step.opened", 8, "s1", "WX-4", step_id="WX-4", request="WX-1", blocks="WX-7", person=ANN.id,
+              what="Start the release run", **({"action": action} if action else {})),
+           ev("step.closed", 25, "s2", "WX-4", step_id="WX-4", request="WX-1", result=result)]
+    board, forge, led = Board(tl), Forge(change(41, "WX-7", 10, 20)), SQLiteLedger()
+    run(pol, led, board, forge, 5, first=True)
+    for n in (16, 30):
+        run(pol, led, board, forge, n)
+    assert board.moved == (["WX-7"] if closes_ else [])
+    assert (led.get("board:WX-7").data.get("held") or []) == ([] if closes_ else ["action"])
+
+
+def test_stk_5512_an_item_with_a_copy_of_its_requests_action_closes_at_its_merge_while_the_request_holds(pol):
+    """The `plan` tool gives each item its request's consent, so STK-5371 (release.yml) and STK-5372 (the docs)
+    carried STK-5369's `action:` line too. The line holds the work it was released on, the request (one planned onto
+    itself included), never an item that carries a copy: the item closes at its merge, and the request's close is
+    held, with its `close.held` and its `held` naming the line."""
+    block = f"scope: wexby:src/*\nkeys: none\naction: {ACTION}"
+    tl = [ev("issue.created", 0, "r1", "WX-1", status="in_progress", impact="D", title="The release",
+             consent_block=block),
+          ev("issue.created", 1, "i-WX-7", "WX-7", status="todo", impact="D", parent="WX-1", title="Item WX-7",
+             consent_block=block),
+          plan(3, "WX-1", "WX-1", "WX-7")]
+    board, forge, led = Board(tl), Forge([*change(41, "WX-7", 10, 20), *change(42, "WX-1", 30, 40)]), SQLiteLedger()
+    run(pol, led, board, forge, 5, first=True)
+    assert consent.of_row(led.get("board:WX-7").consent).other == (("action", ACTION),)
+    run(pol, led, board, forge, 25)
+    assert board.moved == ["WX-7"] and held_why(led, "WX-7") == []  # a copy: it closes at its merge
+    for n in (45, 400):
+        run(pol, led, board, forge, n)
+    assert board.moved == ["WX-7"] and closes(led, "WX-1") == []
+    why = f"its consent names an action, {ACTION}, and no person's step that carries it out is done"
+    assert held_why(led, "WX-1")[-1] == f"Not closed after wexby/api#42 merged: {why}."
+    assert led.get("board:WX-1").data["held"] == ["action"]       # the `machine_held` heal reads it (tests/test_heals.py)
+
+
+def test_stk_5512_stk_5369s_timeline_holds_the_request_until_the_publish_is_done(pol):
+    """STK-5369 (WX-69 here), released with `action: publish mandately 0.1.1 ...`, planned onto its items: STK-5373's
+    change #773 merged at 23:36:45 on 2026-12-10 and STK-5373 closed by it. STK-5494, the dry run that blocks
+    STK-5373, done after it: the request is still held. STK-5515, the trusted publisher's setup that blocks STK-5369,
+    done at 21:34:54 on 2026-12-11: still held (the session closed it by hand at 21:58). STK-5511, the publish run that
+    blocks STK-5369 and carries out the action: done, it closes once its quiet time is out."""
+    block = f"scope: wexby:src/*\nkeys: none\naction: {ACTION}"
+    tl = [ev("issue.created", 0, "r1", "WX-69", status="in_progress", impact="D", title="0.1.1 through the workflow",
+             consent_block=block),
+          *(ev("issue.created", n, f"i-{k}", k, status="todo", impact="D", parent="WX-69", title=f"Item {k}",
+               consent_block=block) for n, k in ((1, "WX-70"), (2, "WX-73"))),
+          plan(3, "WX-69", "WX-70", "WX-73")]
+    board, forge, led = Board(tl), Forge([*change(764, "WX-70", 10, 20), *change(773, "WX-73", 30, 40)]), \
+        SQLiteLedger()
+    step = lambda n, key, blocks, what, **more: [                   # noqa: E731
+        ev("step.opened", n, f"{key}-o", key, step_id=key, request=blocks, blocks=blocks, person=ANN.id, what=what,
+           **more),
+        ev("step.closed", n + 2, f"{key}-c", key, step_id=key, request=blocks, result="ok")]
+    run(pol, led, board, forge, 5, first=True)
+    run(pol, led, board, forge, 45)
+    assert board.moved == ["WX-70", "WX-73"]                        # each item closes at its own merge
+    held = lambda n: closing.holding(led.get("board:WX-69"), closing._Index(pol, led, mins(n)))     # noqa: E731
+    line = f"its consent names an action, {ACTION}, and no person's step that carries it out is done"
+    tl += step(50, "WX-94", "WX-73", "Start release.yml on main as a dry run with version 0.1.1")
+    tl += step(60, "WX-15", "WX-69", "Set up PyPI's trusted publisher for mandately/mandately")
+    for n in (65, 400):
+        run(pol, led, board, forge, n)
+    assert board.moved == ["WX-70", "WX-73"] and held(400) == [line]
+    tl += step(410, "WX-11", "WX-69", "Approve the 0.1.1 publish run in the environment `release`", action="yes")
+    run(pol, led, board, forge, 415)
+    assert board.moved == ["WX-70", "WX-73"] and line not in held(415)     # only its quiet time is left
+    run(pol, led, board, forge, 535)
+    assert board.moved == ["WX-70", "WX-73", "WX-69"] and [t.rule for t in closes(led, "WX-69")] == ["close.items"]
+
+
+def test_stk_5512_an_action_holds_nothing_where_the_rules_leave_its_row_out(tmp_path):
+    """The hold is a row of lifecycle.yml `landing.holds`: a team's file that lists its own rows without `action`
+    closes such work at its merge, as before."""
+    holds = old_rules.rows_3("landing.holds", ["change", "pass", "more_lands", "sub_issue", "step", "ask"])
+    d = tmp_path / ".mandately"
+    shutil.copytree(PACKS / "default", d)
+    (d / "people.yml").write_text(f"owner: [{ANN.id}]\nroles:\n  release: [{ANN.id}]\n  go: [{ANN.id}]\n"
+                                  f"  ship: [{ANN.id}]\nagents: [agent-claude, {MANDATELY.id}]\n")
+    doc = yaml.safe_load((d / "lifecycle.yml").read_text())
+    doc["landing"]["holds"] = holds
+    (d / "lifecycle.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
+    pol = load(d)
+    tl = released(("WX-7", f"scope: wexby:src/*\nkeys: none\naction: {ACTION}"))
+    board, forge, led = Board(tl), Forge(change(41, "WX-7", 10, 20)), SQLiteLedger()
+    run(pol, led, board, forge, 5, first=True)
+    run(pol, led, board, forge, 30)
+    assert board.moved[:1] == ["WX-7"]                              # (and WX-1: these rows have no quiet time)

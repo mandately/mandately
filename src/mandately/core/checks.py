@@ -132,7 +132,9 @@ STARTED = "projects.started"    # the transition that opens a project's row at t
 BLOCK_KEYS = ("outcomes_block", "initiative_block")     # the event's block, as a connection sends it (the older last)
 OPEN = "checks"                 # a row's open findings: {event id: {check, subject, request, at, act}}
 ISSUE = re.compile(r"\b[A-Z][A-Z0-9]*-[0-9]+\b")      # an issue's key, as a board writes it
-DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")     # a day alone: never the day inside a time (`TIME`)
+TIME = re.compile(r"\b(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::\d{2}(?:\.\d+)?)?\s?(?:Z|UTC|\+00:?00)(?!\w)",
+                  re.I)                 # a time of day in UTC: 2026-12-12T07:24Z, 2026-12-12 07:24 UTC (STK-5555)
 _MONTH = (r"(january|february|march|april|may|june|july|august|september|october|november|december"
           r"|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -187,9 +189,7 @@ class Finding:
     @classmethod
     def of(cls, kept: dict) -> "Finding | None":
         """The finding a row keeps (`kept`); None for one kept without its ask's words."""
-        if "what" not in kept:
-            return None
-        return cls(kept["check"], kept["request"], kept["subject"], kept["found"], kept["what"],
+        return None if "what" not in kept else cls(kept["check"], kept["request"], kept["subject"], kept["found"], kept["what"],
                    tuple(kept["move"]) if kept.get("move") else None, tuple(tuple(o) for o in kept["options"]),
                    kept["recommended"], kept["if_no_answer"], dict(kept.get("act") or {}), bool(kept.get("started")),
                    str(kept.get("wait") or ""), str(kept.get("lapse") or ""))
@@ -334,10 +334,9 @@ def _register_key(register: list[Role] | None) -> tuple:
 def standing(row: Row, policy: PolicySet) -> bool:
     """Standing work: a classes.yml `standing` row names it, or its playbook is a standing one."""
     d = row.data
-    if policy.standing_class(_key(row), d.get("title"), d.get("project"), d.get("creator")) is not None:
-        return True
     book = policy.playbooks.playbooks.get(book_of(d.get("playbook"), policy.playbooks)) if policy.playbooks else None
-    return bool(book and book.standing)
+    return policy.standing_class(_key(row), d.get("title"), d.get("project"), d.get("creator")) is not None or \
+        bool(book and book.standing)
 
 
 def _lineage(row: Row, ledger: Ledger, look: bool = False) -> list[Row]:
@@ -498,12 +497,36 @@ def _agents(text: str, policy: PolicySet, register: list[Role] | None) -> tuple[
     return tuple(sorted(n for n in names if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text, re.I)))
 
 
+def times_in(text: str) -> list[str]:
+    """The times of day in UTC the words name (`TIME`), YYYY-MM-DDTHH:MMZ, the one way a wait records one, in their
+    order, each once. A time with no zone is read as no time: STK-5452's wait on a wakeup at 07:24Z could name only its
+    day, so it ended at midnight and the time limit fired hours before the wakeup ran (STK-5555)."""
+    return list(dict.fromkeys(f"{m[1]}T{m[2]}:{m[3]}Z" for m in TIME.finditer(text)))
+
+
+def opens_at(text: str) -> str:
+    """The time the words open with (`TIME`, YYYY-MM-DDTHH:MMZ), as a wait on a time opens with it; "" else."""
+    return (times_in(m.group(0)) or [""])[0] if (m := TIME.match(text.strip())) else ""
+
+
+def instant(now: datetime) -> str:
+    """`now` in UTC to the minute, YYYY-MM-DDTHH:MMZ: the `today` of a reader that has the clock, so a time still to
+    come later in the day holds (`to_come`)."""
+    return f"{now.astimezone(timezone.utc):%Y-%m-%dT%H:%MZ}"
+
+
+def to_come(when: str, today: str) -> bool:
+    """Is `when` (a day, YYYY-MM-DD, or a time, `opens_at`) still to come at `today`: a day, or an instant (`instant`)?
+    A day comes at its start, so it never is on its own day; a time read against a day alone counts as its day."""
+    return when[:len(today)] > today
+
+
 def days_in(text: str, today: str = "") -> list[str]:
     """The days the words name, YYYY-MM-DD, in their order: each ISO day (DAY) and each written in prose (PROSE_DAY,
-    "10 Dec", "December 10, 2026"), a prose day with no year in the year that puts it nearest `today` (YYYY-MM-DD; the
-    day of the call when ""). A day no calendar has is left out. The words a person or an agent writes name a day in
+    "10 Dec", "December 10, 2026"), a prose day with no year in the year that puts it nearest `today` (YYYY-MM-DD or an
+    `instant`; the day of the call when ""). A day no calendar has is left out. The words a person or an agent writes name a day in
     prose as often as not: STK-4821's wait of 2026-12-06, "resets 10 Dec 00:00 UTC", read as no day (STK-5060)."""
-    ref = date.fromisoformat(today) if DAY.fullmatch(today or "") else datetime.now(timezone.utc).date()
+    ref = date.fromisoformat(today[:10]) if DAY.fullmatch((today or "")[:10]) else datetime.now(timezone.utc).date()
     found = [(m.start(), m.group(0)) for m in DAY.finditer(text)]
     for m in PROSE_DAY.finditer(text):
         day, month = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
@@ -545,7 +568,8 @@ def wait_of(row: Row, policy: PolicySet, ledger: Ledger, today: str,
     came, the route's or the start date's, read against `today` on each call (STK-3457). The `until` mark (the board's
     start date) is when the issue may start: it dates a park, or a wait with no other event (a date route, or the
     start date alone), never a wait on an `after` issue or on `waits_on` words, which keep the days their own words
-    name."""
+    name, a time's day among them (`TIME`). `today` is a day, YYYY-MM-DD, never an instant: its readers read whole
+    days, and `dead` finds a day gone by from the day after it (STK-5555)."""
     marks = policy.playbooks.waits if policy.playbooks else WAIT_MARKS
     md = _md(row)
     after = after_of(row, policy)
@@ -553,18 +577,14 @@ def wait_of(row: Row, policy: PolicySet, ledger: Ledger, today: str,
                   if (r := ledger.get(f"board:{k.upper()}")) is None or r.closed is None]
     after_days = [d for d in DAY.findall(after) if d > today]
     on = str(md.get(marks["waits_on"]) or "").strip()
-    parked = str(md.get(marks["parked"]) or "").strip()
-    parked_now = is_parked(row, policy)
+    parked = str(md.get(marks["parked"]) or "").strip()      # parked: `is_parked`
     until = DAY.findall(str(md.get(marks["until"]) or row.data.get("start_date") or ""))[:1]
-    if not (after_open or after_days or on or parked_now or any(d > today for d in until)):
+    if not (after_open or after_days or on or parked or any(d > today for d in until)):
         return None                             # a start date that came holds nothing
     text = on or parked
     issues = tuple(dict.fromkeys([*after_open, *(k.upper() for k in ISSUE.findall(text))]))
-    own = [*after_days, *DAY.findall(text)]     # the days its own words name
-    if after_open or on or (after_days and not parked_now):
-        days = tuple(sorted(set(own)))
-    else:
-        days = tuple(sorted({*own, *until}))
+    own = [*after_days, *DAY.findall(text), *(t[:10] for t in times_in(text))]     # the days its own words name
+    days = tuple(sorted(set(own) if after_open or on or (after_days and not parked) else {*own, *until}))
     return Wait(text=text, issues=tuple(k for k in issues if k != _key(row)), people=_people(text, policy),
                 agents=_agents(text, policy, register), days=days, main=bool(MAIN.search(text)), on=on)
 
@@ -599,8 +619,8 @@ def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = froz
     from mandately.core import repeats      # it reads core.health, which reads this module: read at the call
     if row.id in waiting or _key(row).upper() in repeats.held_quiet(ledger):
         return None                             # a person is asked about it already, or Mandately closes it
-    rows = [ledger.get(f"board:{k}") for k in w.issues]
-    if not (w.people or w.agents or w.main or any(r is None or r.closed is None for r in rows)):
+    if not (w.people or w.agents or w.main or any((r := ledger.get(f"board:{k}")) is None or r.closed is None
+                                                  for k in w.issues)):
         if w.issues:
             return f"it waits on {and_list(w.issues)}, which closed", NO_OWNER
         if w.days:
@@ -639,11 +659,8 @@ def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Led
     key = _key(row)
     ships = [k for k in w.issues if (r := ledger.get(f"board:{k}")) is not None and r.closed is None and _ship(r, policy)]
     if _ship(row, policy):
-        if not ships:
-            return None
-        builds = [*children.get(key, ())]
-        unbuilt = [_key(b) for b in builds if b.closed is None]
-        if not unbuilt:
+        unbuilt = [_key(b) for b in children.get(key, ()) if b.closed is None]
+        if not ships or not unbuilt:
             return None                         # its builds are built: the order of the ships is the rollout's
         builds = f"build{'s' * (len(unbuilt) != 1)} {and_list(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} not built"
         them = "it" if len(unbuilt) == 1 else "them"
@@ -666,8 +683,7 @@ def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Led
                         ("hold", f"{key} stays where it is until someone says otherwise")),
                        "build it now and keep it switched off until the ship",
                        f"{key} waits for the ship. Nobody is asked again about this wait.", wait=ROLLOUT)
-    unset = [k for k in w.issues if _measured(ledger.get(f"board:{k}"), policy, ledger) is False]
-    if unset:
+    if unset := [k for k in w.issues if _measured(ledger.get(f"board:{k}"), policy, ledger) is False]:
         return Finding(BUILDS, request, key,
                        f"{key} waits on {and_list(unset)}, a measurement whose bar is not set: it is not released.",
                        f"{key} waits on a measurement with no bar set before its run.",
@@ -676,8 +692,7 @@ def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Led
                         ("hold", f"{key} stays where it is until someone says otherwise")),
                        f"set the bar on {and_list(unset)} and release it",
                        f"{key} waits as it is. Nobody is asked again about this wait.", wait=MEASUREMENT)
-    words = DAY.sub("", w.on).strip(" ,.;:-")
-    if words and not w.issues and not w.people and not w.agents and not w.main:
+    if DAY.sub("", TIME.sub("", w.on)).strip(" ,.;:-") and not w.issues and not w.people and not w.agents and not w.main:
         return Finding(BUILDS, request, key,
                        f"{key} builds, and it waits on \"{w.on}\", which names no person of people.yml, no agent "
                        "and no issue.",
@@ -754,11 +769,10 @@ def _no_cell(row_key: str, request: str, outcome: int | None) -> Finding:
 
 
 def _dropped(request: str, items: list[str]) -> Finding:
-    listed = "; ".join(items)
     n = len(items)
     return Finding(SERVES, request, "outcomes",
                    f"No item of the plan for {request} serves "
-                   f"{'this outcome item' if n == 1 else f'these {n} outcome items'}: {listed}.",
+                   f"{'this outcome item' if n == 1 else f'these {n} outcome items'}: {'; '.join(items)}.",
                    f"The plan for {request} leaves {n} outcome item{'s' * (n != 1)} unserved. Only you change the "
                    "list.",
                    ("plan an item that serves each one", "the next plan change is checked again"),
@@ -771,24 +785,10 @@ def _dropped(request: str, items: list[str]) -> Finding:
                    act={"drop": items})
 
 
-def _unserved_request(request: str) -> Finding:
-    return Finding(SERVES, request, "outcomes",
-                   f"Every item of the plan for {request} is cancelled, and {request} is open.",
-                   f"The plan for {request} serves nothing now. Should {request} close?",
-                   ("plan the items it needs", "the next plan change is checked again"),
-                   (("release", f"{request} stays open as it is, and nobody is asked again about this plan"),
-                    ("hold", f"work on {request} stops until someone says otherwise")),
-                   "plan the items it needs", f"{request} stays open as it is.")
-
-
 def _changed(request: str, project: str, agreed: list[str], now: list[str]) -> Finding:
-    gone = [i for i in agreed if i not in now]
-    new = [i for i in now if i not in agreed]
-    parts = ([f"removed: {'; '.join(gone)}"] if gone else []) + ([f"added: {'; '.join(new)}"] if new else [])
-    if not now:
-        parts = ["the list was removed"]
-    elif not parts:
-        parts = ["the same items, in another order"]
+    gone, new = [i for i in agreed if i not in now], [i for i in now if i not in agreed]
+    parts = ["the list was removed"] if not now else ([f"removed: {'; '.join(gone)}"] if gone else []) + \
+        ([f"added: {'; '.join(new)}"] if new else []) or ["the same items, in another order"]
     return Finding(SERVES, request, "the outcome list",
                    f"The outcome list of {project} changed after {request} was shaped, with no person's word: "
                    f"{', '.join(parts)}.",
@@ -901,7 +901,13 @@ def _outcomes(req: Row, policy: PolicySet, ledger: Ledger, today: str, children:
         return out
     if plan and all(r is not None and _cancelled(r, policy) for r in rows.values()) and \
             not any(c.closed is None for c in children.get(key, ())):
-        out.append(_unserved_request(key))      # the request is then its own path, which 2 reads too
+        out.append(Finding(SERVES, key, "outcomes",   # the request is then its own path, which 2 reads too
+                           f"Every item of the plan for {key} is cancelled, and {key} is open.",
+                           f"The plan for {key} serves nothing now. Should {key} close?",
+                           ("plan the items it needs", "the next plan change is checked again"),
+                           (("release", f"{key} stays open as it is, and nobody is asked again about this plan"),
+                            ("hold", f"work on {key} stops until someone says otherwise")),
+                           "plan the items it needs", f"{key} stays open as it is."))
     served = list({_key(r): r for r in [*(r for r in rows.values() if r), *children.get(key, ())]}.values())
     return out + _path(served, req, policy, ledger, today, waiting, register, own=True)
 
@@ -938,19 +944,13 @@ def path_state(served: list[Row], req: Row, policy: PolicySet, ledger: Ledger, t
     path. Check 2 and the report (core.outcomes) read the same answer."""
     open_ = [r for r in served if r.closed is None] or ([req] if own else [])
     waits = [(r, wait_of(r, policy, ledger, today, register)) for r in open_]
-    if not waits:
-        return DONE, []
-    if any(w is None for _, w in waits):
-        return IN_WORK, []
-    return WAITING, waits
+    return (DONE, []) if not waits else (IN_WORK, []) if any(w is None for _, w in waits) else (WAITING, waits)
 
 
 def _path(served: list[Row], req: Row, policy: PolicySet, ledger: Ledger, today: str, waiting: set[str],
           register: list[Role] | None, own: bool) -> list[Finding]:
     """Check 2 for one outcome item, served by `served`: done, in work, or each wait live (`path_state`)."""
-    state, waits = path_state(served, req, policy, ledger, today, register, own)
-    if state != WAITING:
-        return []
+    _, waits = path_state(served, req, policy, ledger, today, register, own)       # no waits unless WAITING
     return [f for r, w in waits if (f := _live(r, _key(req), w, ledger, today, waiting))]
 
 
@@ -986,10 +986,8 @@ def waits_found(ledger: Ledger) -> dict[str, dict]:
 
 def _wait_closed(fid: str, at: datetime, ledger: Ledger) -> None:
     raw = ledger.marks(f"{WAIT_MARK}{fid}").get(f"{WAIT_MARK}{fid}")
-    if raw:
-        kept = json.loads(raw)
-        if kept.get("closed") is None:
-            ledger.set_mark(f"{WAIT_MARK}{fid}", json.dumps({**kept, "closed": at.isoformat()}))
+    if raw and (kept := json.loads(raw)).get("closed") is None:
+        ledger.set_mark(f"{WAIT_MARK}{fid}", json.dumps({**kept, "closed": at.isoformat()}))
 
 
 def shape(req: Row, at: datetime, policy: PolicySet, ledger: Ledger, register: list[Role] | None = None) -> None:
@@ -1020,7 +1018,7 @@ def changed(req: Row, at: datetime, ledger: Ledger) -> None:
     digest = hashlib.sha256(json.dumps(now).encode()).hexdigest()[:12]
     ledger.record(Transition(req.id, at, req.state, asks.ASKER.id, asks.ASKER.type, from_state=req.state,
                              event=f"outcomes:{_key(req)}:changed:{digest}", verdict="record", rule="outcomes.changed",
-                             reason=f"The outcome list of {oc['project']} reads {_numbered(now) or 'nothing'}. The "
+                             reason=f"The outcome list of {req.data.get('project')} reads {_numbered(now) or 'nothing'}. The "
                                     "board did not record who changed it."))
 
 
@@ -1048,6 +1046,7 @@ def answers(row: Row, policy: PolicySet, ledger: Ledger) -> None:
             continue
         if "agree" in f["act"]:
             oc["agreed"] = list(f["act"]["agree"])
+            oc["project"] = req.data.get("project") or oc.get("project")     # the list of the project it is in now
             oc["dropped"] = [d for d in oc.get("dropped") or [] if d in oc["agreed"]]
             said = f"The outcome list is now {_numbered(oc['agreed']) or 'empty'}."
         else:

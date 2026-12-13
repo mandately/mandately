@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from mandately.cli import page
+import stack_page
 from stack_page import _call, server  # noqa: F401
 from test_signin import repo  # noqa: F401 (a clone whose origin holds the rules: the stack's and mand admin's alike)
 
@@ -316,7 +317,8 @@ def _get(srv, path: str, accept: str | None = None) -> tuple[int, dict, bytes]:
     import http.client
     port = srv.server_address[1]
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    conn.request("GET", path, headers={"Host": f"127.0.0.1:{port}", **({"Accept-Encoding": accept} if accept else {})})
+    conn.request("GET", path, headers={"Host": f"127.0.0.1:{port}", "X-Mand-Token": "t0ken",
+                                       **({"Accept-Encoding": accept} if accept else {})})
     r = conn.getresponse()
     data = r.read()
     conn.close()
@@ -352,6 +354,23 @@ def test_a_built_file_goes_gzipped_to_a_browser_that_takes_it_and_is_kept_for_go
             assert head["cache-control"] == "public, max-age=31536000, immutable"
     assert [admin.takes_gzip(a) for a in ("gzip", "deflate, gzip;q=0.5", "*", "GZIP", "gzip;q=0", "br", "")] == [
         True, True, True, True, False, False, False]
+
+
+def test_an_answer_of_data_goes_gzipped_to_a_browser_that_takes_it_and_a_small_one_as_it_is(server):
+    """A read's answer (JSON) from GZIP_FROM bytes on goes gzipped as it is sent, to a browser that takes gzip, and as it
+    is to one that does not; a smaller one goes as it is to either (STK-5468: Projects' 1,818 KB read on a working team's stack)."""
+    import gzip
+    from mandately.cli import admin
+    status, head, data = _get(server, "/api/state", "gzip, deflate, br")
+    plain = gzip.decompress(data)
+    assert (status, head["content-encoding"], head["vary"]) == (200, "gzip", "Accept-Encoding")
+    assert len(plain) >= admin.GZIP_FROM and int(head["content-length"]) == len(data) < len(plain) / 3
+    assert json.loads(plain)["files"]
+    for accept in (None, "gzip;q=0", "identity"):
+        status, head, data = _get(server, "/api/state", accept)
+        assert (status, data, head["vary"]) == (200, plain, "Accept-Encoding") and "content-encoding" not in head
+    status, head, data = _get(server, "/api/nothing", "gzip")
+    assert (status, json.loads(data)) == (404, {"error": "No such call."}) and "content-encoding" not in head
 
 
 def test_a_view_is_found_at_its_address():
@@ -549,37 +568,114 @@ def _lines(write_to: list):
     return write
 
 
-def test_the_push_says_each_route_once_a_pass_then_the_counts_when_they_change(monkeypatch):
-    monkeypatch.setattr(events_cli, "GATHER", 0.0)
-    hub, out, counts = events_cli.Hub(), [], iter([{"a": 1}, {"a": 1}, {"a": 2}])
-    routes = {"inbox:ann": "/api/inbox", "inbox:bo": "/api/inbox", "pulls": "/api/pull-requests"}
-    ended = iter([None, None, {"signed_in": False, "scenario": "signed_out"}])
+def test_the_push_names_the_reads_a_move_touched_and_each_read_kept_anew_then_the_counts(monkeypatch):
+    """STK-5469: a line names only the reads whose kinds of row or marks a move changed (core.reads `touches`), each
+    read kept anew by its route, the issues whose rows changed, with the version it reaches; a move of a mark no read
+    names names none, only that the ledger moved, for the reads that name nothing."""
     import threading
-    t = threading.Thread(target=events_cli.stream, args=(_lines(out), hub, routes.get, lambda: next(counts),
+    from mandately.core import reads
+    monkeypatch.setattr(events_cli, "GATHER", 0.0)
+    keeper, hub, out = reads.Keeper(), events_cli.Hub(), []
+    counts = iter([{"a": 1}, {"a": 1}, {"a": 2}])
+    push = events_cli.Reads({"pulls": ("/api/pull-requests",)}.get, keeper.since,
+                            {"/api/inbox": ("ask", "mark:ui:"), "/api/agents": ("run",), "/api/reports": ("*",),
+                             "/api/state": ()}, ("/api/issue",))
+    ended = iter([None, None, {"signed_in": False, "scenario": "signed_out"}])
+    t = threading.Thread(target=events_cli.stream, args=(_lines(out), hub, push, lambda: next(counts),
                                                            lambda: next(ended)), kwargs={"beat": 5.0})
     t.start()
     while not out:
         pass
-    for key in ("inbox:ann", "pulls", "inbox:bo", "goto"):    # one pass: Go to's read serves no route
-        hub.stored(key, f"t-{key}")
-    while len(out) < 3:
+    keeper._moved_by((frozenset({"ask"}), frozenset(), frozenset({"WX-3"})))     # a pass that moved an ask of WX-3
+    hub.stored(reads.PASSED, "t1")
+    hub.stored("pulls", "t1")                                                       # a read the queue kept anew
+    while len(out) < 2:
         pass
-    hub.stored("pulls", "t2")                                # the next pass: its route, then the counts that moved
-    while len(out) < 5:
+    keeper._moved_by((frozenset(), frozenset({"pass:slow"}), frozenset()))         # a mark no read names
+    hub.stored(reads.PASSED, "t2")
+    while len(out) < 4:
         pass
-    hub.stored("goto", "t3")                                  # a pass that kept nothing a page reads: the session ended
+    hub.stored(reads.PASSED, "t3")                                                  # the session ended
     t.join(5)
     said = [json.loads(x[6:]) for x in out]
-    assert said == [{"open": True, "counts": {"a": 1}},
-                    {"route": "/api/pull-requests", "as_of": "t-pulls"}, {"route": "/api/inbox", "as_of": "t-inbox:bo"},
-                    {"route": "/api/pull-requests", "as_of": "t2"}, {"counts": {"a": 2}},
+    e = keeper.epoch
+    assert said == [{"open": True, "counts": {"a": 1}, "version": f"{e}.0",
+                     "declared": ["/api/agents", "/api/inbox", "/api/reports", "/api/state"], "rows": []},
+                    {"version": f"{e}.1", "moved": True, "issues": ["WX-3"],
+                     "reads": ["/api/inbox", "/api/reports", "/api/issue?WX-3", "/api/pull-requests"]},
+                    {"version": f"{e}.2", "moved": True, "issues": [], "reads": []}, {"counts": {"a": 2}},
                     {"signed_in": False, "scenario": "signed_out"}]
+
+
+def test_a_list_that_reads_an_issues_items_alone_is_named_by_each_issue_whose_rows_alone_moved():
+    """STK-5472: a list the page patches by an issue's items (`rows`, cli/page.py `BY_ROWS`) is named `<route>?<key>`
+    for each issue whose rows moved, so the page reads those items and patches them in place; a move of a mark it
+    reads, or of a kind of row no issue holds alone, names it whole, read again."""
+    from mandately.core import reads
+    keeper = reads.Keeper()
+    push = events_cli.Reads(lambda k: (), keeper.since, {"/api/inbox": ("ask", "request", "run", "mark:ui:"),
+                                                          "/api/agents": ("run",)}, (), ("/api/inbox",))
+    was = keeper.since(None)[0]
+
+    def named(change: tuple) -> list[str]:
+        nonlocal was
+        keeper._moved_by(change)
+        was, line = events_cli.lines([], push, was)
+        return line["reads"]
+    assert named((frozenset({"ask", "request"}), frozenset(), frozenset({"WX-3", "WX-7"}))) == [
+        "/api/inbox?WX-3", "/api/inbox?WX-7"]
+    assert named((frozenset({"ask"}), frozenset({"ui:word:WX-3"}), frozenset({"WX-3"}))) == ["/api/inbox"]   # its mark
+    assert named((frozenset({"ask"}), frozenset({"pass:slow"}), frozenset({"WX-3"}))) == ["/api/inbox?WX-3"]
+    assert named((frozenset({"run"}), frozenset(), frozenset({"WX-3"}))) == ["/api/inbox", "/api/agents"]    # a run
+
+
+def test_a_pass_while_the_open_line_reads_the_counts_is_named_by_the_next_line(monkeypatch):
+    """STK-5469: the open line's version is the hub's position as the stream starts; a pass while the counts are read
+    (2.7 s on a loaded runner) is named by the next line, never taken into the open line's version and lost."""
+    import threading
+    from mandately.core import reads
+    monkeypatch.setattr(events_cli, "GATHER", 0.0)
+    keeper, hub, out = reads.Keeper(), events_cli.Hub(), []
+    push = events_cli.Reads(lambda k: None, keeper.since, {"/api/inbox": ("ask",), "/api/agents": ("run",)})
+
+    def counts() -> dict:
+        if not out:                                     # the open line's counts: a pass lands meanwhile
+            keeper._moved_by((frozenset({"ask"}), frozenset(), frozenset()))
+            hub.stored(reads.PASSED, "t1")
+        return {}
+    ended = iter([None, {"signed_in": False}])
+    t = threading.Thread(target=events_cli.stream, args=(_lines(out), hub, push, counts, lambda: next(ended)),
+                         kwargs={"beat": 5.0})
+    t.start()
+    t.join(5)
+    said = [json.loads(x[6:]) for x in out]
+    assert said[0]["version"] == f"{keeper.epoch}.0" and said[1]["reads"] == ["/api/inbox"], said
+
+
+def test_a_page_that_comes_back_hears_what_it_missed_or_reads_everything_again():
+    """STK-5469: a stream opened `since` a version says in its open line what changed since; a version the keeper no
+    longer holds, or another process's, says all."""
+    from mandately.core import reads
+    keeper = reads.Keeper()
+    push = events_cli.Reads(lambda k: None, keeper.since, {"/api/inbox": ("ask",), "/api/agents": ("run",)})
+    was = keeper.since(None)[0]
+    keeper._moved_by((frozenset({"run"}), frozenset(), frozenset()))
+
+    def opened(since: str) -> dict:
+        out = []
+        events_cli.stream(_lines(out), events_cli.Hub(), push, lambda: {}, lambda: {"signed_in": False}, since,
+                          beat=0.01)
+        return json.loads(out[0][6:])
+    back = opened(was)
+    assert back["open"] and back["reads"] == ["/api/agents"] and back["moved"] and back["version"] == f"{keeper.epoch}.1"
+    assert "reads" not in opened(back["version"])                       # nothing since
+    assert opened("1.0")["all"] is opened("1.0")["moved"] is True and opened("1.0")["reads"] == ["/api/inbox", "/api/agents"]
 
 
 def test_the_push_beats_when_nothing_changed(monkeypatch):
     hub, out = events_cli.Hub(), []
     ended = iter([None, None, {"signed_in": False}])
-    events_cli.stream(_lines(out), hub, lambda k: None, lambda: {}, lambda: next(ended), beat=0.05)
+    events_cli.stream(_lines(out), hub, events_cli.Reads(lambda k: None), lambda: {}, lambda: next(ended), beat=0.05)
     assert out[1:3] == [": beat\n\n", ": beat\n\n"]
 
 
@@ -606,20 +702,38 @@ def _stream(srv, headers: dict, until, timeout: float = 15.0, opened=None) -> li
     return said
 
 
-def test_the_stack_pushes_a_pass_as_moved_then_a_route_asked_again_and_ends_a_signed_out_session(stack,  # noqa: F811
-                                                                                                 monkeypatch):
-    """After a pass the stream says only that the ledger moved (STK-4782): no screen was read for it. The page then
-    asks again for the screen it shows, which is read then, and the stream names its route once it is kept."""
+def _a_pass(srv, mark: str = "ui:word:1"):
+    """A pass of the watch that kept one mark (`mark`), as the stack hears it: what its stream names."""
+    import time
+    from mandately.core.ledger import SQLiteLedger
+
+    def run():
+        led = SQLiteLedger(srv.ledger)
+        try:
+            led.set_mark(mark, str(time.perf_counter_ns()))
+        finally:
+            led.db.close()
+        srv.passed()
+    return run
+
+
+def test_the_stack_pushes_the_reads_a_pass_touched_then_a_route_asked_again_and_ends_a_signed_out_session(  # noqa: F811
+        stack, monkeypatch):
+    """After a pass the stream names the reads what it moved touched (STK-5469), no screen read for it: a mark the
+    Inbox reads, which Agents does not. The page then asks again for the screen it shows, which is read then, and the
+    stream names its route once it is kept."""
     monkeypatch.setattr(events_cli, "BEAT", 0.3)
     h, _ = sign_in(stack, "tok-ann")
-    said = _stream(stack, h, lambda s: any(x.get("moved") for x in s), opened=stack.passed)
-    assert said[0]["open"] and said[0]["counts"]["area:company:people"] == 2
-    assert [x for x in said[1:] if "route" in x] == [] and said[-1]["moved"] is True and said[-1]["as_of"]
+    stack.passed()                                      # the page's snapshot read whole, as it starts
+    said = _stream(stack, h, lambda s: any(x.get("moved") for x in s), opened=_a_pass(stack))
+    assert said[0]["open"] and said[0]["counts"]["area:company:people"] == 2 and "/api/issue" in said[0]["declared"]
+    assert {"/api/inbox", "/api/agents", "/api/watch"} <= set(said[0]["declared"])
+    assert {"/api/inbox", "/api/watch", "/api/issue"} <= set(said[-1]["reads"]) and "/api/agents" not in said[-1]["reads"]
 
     def asked_again():
         stack_call(stack, "GET", "/api/overview", headers=h)       # what the page shows, asked again
-    said = _stream(stack, h, lambda s: any(x.get("route") == "/api/overview" for x in s), opened=asked_again)
-    assert {x.get("route") for x in said if "route" in x} <= {k.route for s in page.found() for k in s.kept}
+    said = _stream(stack, h, lambda s: any("/api/overview" in x.get("reads", ()) for x in s), opened=asked_again)
+    assert {r for x in said for r in x.get("reads", ())} <= {k.route for s in page.found() for k in s.kept}
     stack_call(stack, "POST", "/api/sign-out", headers=h)
     status, _, data = stack_call(stack, "GET", "/api/events", headers=h)           # a session gone: refused, as any call
     assert status == 401 and data["signed_in"] is False
@@ -638,7 +752,7 @@ def test_a_laptop_pointed_at_the_stack_forwards_its_push_line_by_line(stack, rep
     try:
         assert stack_call(srv, "POST", "/api/sign-in", {"token": "tok-ann"}, headers={"X-Mand-Token": "t0ken"})[0] == 200
         said = _stream(srv, {"X-Mand-Token": "t0ken"}, lambda s: any(x.get("moved") for x in s),
-                       opened=stack.passed)
+                       opened=_a_pass(stack))
         assert said[0]["open"] and any(x.get("moved") for x in said)
         status, _, counts = stack_call(srv, "GET", "/api/counts", headers={"X-Mand-Token": "t0ken"})
         assert status == 200 and "area:inbox" in counts["counts"]          # the stack's, forwarded
@@ -660,35 +774,10 @@ def test_a_views_address_and_the_view_at_an_address_go_both_ways():
                                 "file:roles/planner.md": ("/settings/files/roles/planner.md", None),
                                 "area:company:zones": ("/settings/company/zones", None)}.items():
         assert address(view) == path and page.view_at(path) == (shown or view)
-    assert page.address_of("flow:change") is None           # a view no screen declares has none
+    assert stack_page.address_of("flow:change") is None           # a view no screen declares has none
     for view in page.paths():
         if "<" not in view:
-            assert page.view_at(page.address_of(view)) == view, view
-
-
-def test_a_pass_is_said_once_as_the_ledger_moved_before_the_routes_read_after_it(monkeypatch):
-    """The watch's pass is one line, `moved`, with the latest pass's time, first (STK-4782): a page then asks again
-    for what it shows; a route read meanwhile is its own line after it."""
-    import threading
-    from mandately.core import reads
-    monkeypatch.setattr(events_cli, "GATHER", 0.05)
-    hub, out = events_cli.Hub(), []
-    ended = iter([None, {"signed_in": False}])
-    t = threading.Thread(target=events_cli.stream, args=(_lines(out), hub,
-                                                           lambda k: None if k == "goto" else f"/api/{k.split(':')[0]}",
-                                                           lambda: {}, lambda: next(ended)), kwargs={"beat": 5.0})
-    t.start()
-    while not out:
-        pass
-    hub.stored("inbox:ann", "t1")
-    hub.stored(reads.PASSED, "t2")
-    hub.stored(reads.PASSED, "t3")
-    while len(out) < 3:
-        pass
-    hub.stored("goto", "t4")
-    t.join(5)
-    assert [json.loads(x[6:]) for x in out[1:3]] == [{"moved": True, "as_of": "t3"},
-                                                     {"route": "/api/inbox", "as_of": "t1"}]
+            assert page.view_at(stack_page.address_of(view)) == view, view
 
 
 # --- rules docs from every screen (row 2.118) --------------------------------------------------------------------

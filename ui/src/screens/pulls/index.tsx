@@ -20,13 +20,14 @@ import { FirstRows } from "@/kit/first-rows";
 import { Groups, OpenRow, Summary, type Figure, type Group, type GroupTone } from "@/kit/groups";
 import { AppLink, OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Banner, Chip, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
+import { Badge, Banner, Card, Chip, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
 import { Who } from "@/kit/people";
 import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
+import { RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { cn } from "@/lib/cn";
 import { useRights } from "@/lib/rights";
-import { clockOf, clockOrDay, pluralOf } from "@/lib/words";
+import { capital, clockOf, clockOrDay, pluralOf } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Mark = "ok" | "wait" | "no" | "none";
@@ -93,7 +94,7 @@ export default function Pulls(_: ScreenProps) {
   return (
     <ReadScreen<Data> route="/api/pull-requests" kicker="Work" title="Pull requests"
       lead="Each open change, what the merge check said and why, and whose word or which check clears it. A go here or on the pull request counts the same."
-      localLead="Each open change and what the merge check said of it." hook="pulls" className="pulls" again="pulls-read" skeleton={8}>
+      localLead="Each open change and what the merge check said of it." hook="pulls" className="pulls" again="pulls-read" shape={<><TilesSkeleton n={4} /><Card><RowsSkeleton n={6} /></Card></>}>
       {(d) => (
         <>
           <Numbers d={d} filter={filter} onFilter={setFilter} />
@@ -152,7 +153,7 @@ function Unstarted({ u }: { u: Data["unstarted"][number] }) {
   const said = done.length ? done.join("; ") : "Asked once whether it is behind its base or in conflict: neither, so it waits";
   return (
     <Banner tone="warn" quiet data-unstarted={u.ref} aria-label="Checks that never started" title={`Checks never started on #${u.number} at ${u.sha}.`}>
-      <Hint small={false}>{said.charAt(0).toUpperCase()}{said.slice(1)}.</Hint>
+      <Hint small={false}>{capital(said)}.</Hint>
       <RuleRef rule={u.rule} />
     </Banner>
   );

@@ -18,10 +18,10 @@ from pathlib import Path
 import pytest
 
 from conftest import OWN, no_filing
-from mandately.core import (asks, checks, control, dispatch, gate, old_rules, open_changes, policy, roles, selection,
-                            watch)
+from mandately.core import (asks, checks, control, dispatch, gate, health, old_rules, open_changes, policy, roles,
+                            selection, wait_kinds, watch)
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import Row, SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_afterlift import CONDUCTOR, Wakes
 from test_intake import ANN, BO, C_BLOCK, PACKS, T0, Board, ev, filed, mins, run
 from test_intake import rules as intake_rules
@@ -124,6 +124,56 @@ def test_an_item_its_parent_carried_is_held_by_its_own_park_wait_or_day(pol, mar
     assert dispatch.ready(row(led, "WX-1"), None, pol, led, mins(2))
     assert not ready(pol, led, "WX-2", 2)
     assert waits.held(row(led, "WX-2"), pol, led, "2026-11-16") == why
+
+
+def test_stk_5555_a_wait_on_a_time_in_utc_holds_until_that_minute_where_the_reader_has_the_clock(pol):
+    """A `waits_on` mark that opens with a time in UTC holds the work until that minute for a reader with the clock
+    (core.checks `instant`: dispatch, the slots, the time limits), and until its day for one with the day alone, as a
+    day did. T0 is 09:00Z on 2026-11-16, so 15:50Z is minute 410. Its words are no person's wait (`person_words`):
+    STK-5452's wait on a 07:24Z wakeup could name only its day, so it ended at midnight (STK-5555)."""
+    item = filed("WX-2", 0.1, "f2", D_LINE, parent="WX-1",
+                 **{"first_line": D_LINE, "metadata": {"waiting_on": "2026-11-16T15:50Z: the Scout's wakeup"}})
+    led = ledger_of(pol, [filed("WX-1", 0, "f1", D_LINE), item, release("WX-1", 1)], 2)
+    wx2 = row(led, "WX-2")
+    assert waits.held(wx2, pol, led, checks.instant(mins(409))) == "waits until 2026-11-16T15:50Z"
+    assert waits.held(wx2, pol, led, checks.instant(mins(410))) is None
+    assert waits.held(wx2, pol, led, "2026-11-16") is None and waits.held(wx2, pol, led, "2026-11-15") is not None
+    assert waits.person_words(wx2, pol) == ""
+    assert not dispatch.ready(wx2, "board:WX-1", pol, led, mins(409))
+    assert dispatch.ready(wx2, "board:WX-1", pol, led, mins(410))
+    assert selection.row_wait("WX-2", mins(409), pol, led) == "waits until 2026-11-16T15:50Z"
+    assert selection.row_wait("WX-2", mins(411), pol, led) is None
+    assert checks.times_in("at 2026-11-16 15:50 UTC, not 2026-11-16T25:00Z nor 15:50") == ["2026-11-16T15:50Z"]
+    assert checks.opens_at("2026-11-16T15:50:30+00:00: x") == "2026-11-16T15:50Z" and checks.opens_at("15:50Z") == ""
+    assert checks.DAY.findall("2026-11-16T15:50Z, 2026-11-17") == ["2026-11-17"]     # a day alone, as before
+
+
+def test_stk_5555_every_reader_with_the_clock_holds_work_under_a_wait_on_a_time_until_that_minute_as_dispatch_does(pol):
+    """One reading of a wait on a time: the slots (`lineage_wait`, its wait above read as `row_wait` reads its own),
+    what kind of wait it is (core.wait_kinds `kind_of`) and health's `machine_held` (`_named_wait`) hold WX-2 under
+    WX-1's wait on 15:50Z at minute 409, as `dispatch.ready` does, and let it go after. Each read the day alone before,
+    so at 409 the wait read as over for them while dispatch and the time limits held the work: `machine_held` named work
+    the time limit held (STK-5555 review)."""
+    wait = {"first_line": D_LINE, "metadata": {"waiting_on": "2026-11-16T15:50Z: the Scout's wakeup"}}
+    led = ledger_of(pol, [filed("WX-1", 0, "f1", D_LINE, **wait), filed("WX-2", 0.1, "f2", D_LINE, parent="WX-1"),
+                          release("WX-1", 1)], 2)
+    wx2 = row(led, "WX-2")
+    wx2.state, wx2.data["assignee"], wx2.data["assignee_type"] = "building", "agent-claude", "agent"
+    led.put(wx2)
+    led.record(Transition("board:WX-2", mins(409) - timedelta(hours=9), "building", "agent-claude", "agent",
+                          from_state="admitted", event="e-built"))
+
+    def machine_held(n: int) -> list[str]:
+        f = next((f for f in health.check(pol, led, mins(n), mins(n) - health.WINDOW) if f.kind == "machine_held"), None)
+        return [i["row"] for i in f.data["items"]] if f is not None else []
+    assert not dispatch.ready(row(led, "WX-2"), "board:WX-1", pol, led, mins(409))
+    assert selection.lineage_wait("WX-2", mins(409), pol, led) == "WX-1 above it waits until 2026-11-16T15:50Z"
+    assert wait_kinds.kind_of("WX-2", mins(409), pol, led) == wait_kinds.kind_of("WX-1", mins(409), pol, led) == "date"
+    assert machine_held(409) == []
+    assert dispatch.ready(row(led, "WX-2"), "board:WX-1", pol, led, mins(411))
+    assert selection.lineage_wait("WX-2", mins(411), pol, led) is None
+    assert wait_kinds.kind_of("WX-2", mins(411), pol, led) != "date"
+    assert machine_held(411) == ["board:WX-2"]
 
 
 @pytest.mark.parametrize("marks", [{"metadata": {"parked": "the design comes first"}},

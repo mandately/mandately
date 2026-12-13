@@ -9,8 +9,8 @@
 <!-- in docs/workspace-management/the-app.md: app 125 -->
 ## Company
 
-Company, a section of the settings menu, shows your company's settings on one screen: who is accountable, what each
-impact class needs, and the paths, prices, zones and words your rules keep. Each value changes where it is shown, as a
+Company, a section of the settings menu, shows your company's settings, a page for each section: who is accountable,
+what each impact class needs, and the paths, prices, zones and words your rules keep. Each value changes where it is shown, as a
 setting. Each item of Company in the settings menu opens its section, and the screen keeps no menu of its own: the
 settings menu, a phone's drawer, also holds Flows, Setup's Integrations, Setup check, Upgrade and Files, and You.
 
@@ -23,6 +23,13 @@ settings menu, a phone's drawer, also holds Flows, Setup's Integrations, Setup c
 | Zones | each zone: its containers, the credentials it may hold by name, where it may write and whether it may push, its Change opening its setting | `zones.yml` `zones` |
 | Words | each word of your own, as "Your word expedite stands for release", with who may say it, its Change opening its setting: what it stands for and the class of work it sets | `lifecycle.yml` `words` |
 | Connections | each connection's settings, a secret only by its name | `connections.yml` |
+
+Each section is its own address and its own read. People and rights is at `/settings/company/people`, read from
+`GET /api/company`; each other section is at `/settings/company/<section>` (`classes`, `paths`, `prices`, `zones`,
+`words` and `connections`), read from `GET /api/company-<section>`. A section reads only what it shows: its file, its
+rows and, where its values change in place, the settings of its own file, never another section's. Its heading, its
+Edit rules and the box Where a value comes from show at once; while its read is on its way, the section shows the shape
+of what lands there, a table's rows or a card's lines.
 
 The nearest value counts. Each field shows its value and one line under it: the layer whose value counts, its file and
 its key. The key opens the file in Files. The box at the top, Where a value comes from, holds every layer in the order

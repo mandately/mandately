@@ -5,7 +5,7 @@ the box (the kit's Word holds its state), and these tests hold one read to prove
 
 A screen reads again when its stack says the ledger moved, as in real use: after a pass of the watch /api/events says
 so (cli/events.py), and the page asks again for the screen it shows (STK-4782). A test passes its stack as `read`; the
-stack's pass is a ledger write and `passed` (`push`), and the page's read of `path` is held with `page.route` until the
+stack's pass is a ledger write of what the screen reads and `passed` (`push`), and the page's read of `path` is held with `page.route` until the
 question is up (inventory decision 1: no test calls the page's code)."""
 from __future__ import annotations
 
@@ -15,12 +15,16 @@ from mandately.core.ledger import SQLiteLedger
 from stack_page import word_said
 
 
-def push(srv) -> None:
+def push(srv, path: str = "") -> None:
     """The stack says the ledger moved, as after the watch's pass: a ledger write moves the change feed (core.reads),
-    `passed` says so, and on /api/events the page asks again for the screen it shows."""
+    `passed` says so, and on /api/events the page asks again for the screen it shows. The write is a mark the read at
+    `path` names (cli/page.py `Kept.reads`, STK-5469: the push names a read only when what it reads changed)."""
+    from mandately.cli import page
+    named = [r[5:] for s in page.found() for k in s.kept if k.route == path for r in k.reads or () if r.startswith("mark:")]
     led = srv.ledger() if callable(srv.ledger) else SQLiteLedger(srv.ledger)     # a path, or how the stack opens it
     try:
-        led.set_mark("held:pass", datetime.datetime.now(datetime.timezone.utc).isoformat())
+        word = "ui:word:" if not named or any("ui:word:".startswith(n) for n in named) else named[0]   # a word: no read parses it
+        led.set_mark(word + "held", datetime.datetime.now(datetime.timezone.utc).isoformat())
     finally:
         led.db.close()
     srv.passed()
@@ -36,7 +40,7 @@ def read_lands_under(page, path: str, read, confirm) -> None:
     page.route(f"**{path}*", lambda r: held.append(r) if r.request.method == "GET" and not gone else r.continue_())
     try:
         with page.expect_request(lambda r: r.method == "GET" and path in r.url):
-            push(read)
+            push(read, path)
         confirm.wait_for()                                                # the question is up as the read lands
         with page.expect_response(lambda r: r.request.method == "GET" and path in r.url):
             gone.append(True)                                             # a read after this one goes on at once
@@ -74,7 +78,7 @@ def answered(page, path: str, read, change=None) -> None:
     page.route(f"**{path}*", answer)
     try:
         with page.expect_response(lambda r: r.request.method == "GET" and path in r.url):
-            push(read)
+            push(read, path)
         page.wait_for_timeout(100)                                        # the answer drawn
     finally:
         page.unroute(f"**{path}*")

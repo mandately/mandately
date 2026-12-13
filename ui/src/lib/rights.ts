@@ -7,8 +7,8 @@ import { useSession, type Session } from "./session";
 /** The one line a screen says when the person may change nothing (shell.js `READ_ONLY`). */
 export const READ_ONLY = "You hold no right in people.yml, so this page is read-only for you.";
 
-export type Holders = { who: string[]; rule: string };
-export type Rights = {
+type Holders = { who: string[]; rule: string };
+type Rights = {
   /** signed in on the stack (or a laptop pointed at it): rights apply */
   team: boolean;
   /** whether the person may use `right`; `may(null)` is whether they may change anything at all */

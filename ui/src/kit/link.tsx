@@ -2,12 +2,14 @@
 // admin's own token kept in the address (the shell's `go`). `FileLink` opens a rules file in Settings > Files, its
 // docs page beside it (`DocsLink`, row 2.118).
 // `LinkButton` is a link with the Button's look: to an address of the app, or out of it in a new tab (Open on the
-// board, Open in Hatchet).
+// board, Open in Hatchet). A link in the app given `ahead` reads ahead what it opens, on hover or focus (lib/reads.ts
+// `useReadAhead`), so the page opens from memory.
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/lib/cn";
 import { InLink } from "@/lib/in-link";
 import { pathOf, tokenHash } from "@/lib/paths";
+import { useReadAhead, type Ahead } from "@/lib/reads";
 import { useShownSession } from "@/lib/rights";
 import { useSession } from "@/lib/session";
 import { PATHS } from "@/shell/screens";
@@ -30,11 +32,13 @@ export function useGo(): (to: string) => void {
 }
 
 /** An address of the app as a link's `href` and `onClick`: the address with mand admin's token kept, and a plain click
- *  that moves in place (one with a modifier key opens a new tab, as a link does). */
-export function useInApp(to: string) {
+ *  that moves in place (one with a modifier key opens a new tab, as a link does); with `ahead`, the reads it opens read
+ *  ahead on hover or focus. */
+export function useInApp(to: string, ahead?: readonly Ahead[]) {
   const go = useGo();
   const keep = tokenHash(useSession().own);
   return {
+    ...useReadAhead(ahead),
     href: `${to}${keep ? `#${keep}` : ""}`,
     onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -44,23 +48,23 @@ export function useInApp(to: string) {
   };
 }
 
-export function AppLink({ to, className, children, ...rest }: Hooks & { to: string; className?: string; children: React.ReactNode;
-  "aria-label"?: string; title?: string }) {
-  const link = useInApp(to);
+export function AppLink({ to, ahead, className, children, ...rest }: Hooks & { to: string; ahead?: readonly Ahead[]; className?: string;
+  children: React.ReactNode; "aria-label"?: string; title?: string }) {
+  const link = useInApp(to, ahead);
   return <a {...link} className={cn("text-accent underline underline-offset-2 hovered:text-accent-hover", className)} {...rest}><InLink.Provider value>{children}</InLink.Provider></a>;
 }
 
 type LinkButtonProps = Hooks & { tone?: ButtonTone; className?: string; children: React.ReactNode; title?: string;
-  "aria-label"?: string; "data-demo"?: string };
+  "aria-label"?: string; "data-demo"?: string; ahead?: readonly Ahead[] };
 
 /** A link with the Button's look and tones: `to` an address of the app (as AppLink), or `href` out of it, opened in a
  *  new tab. A link goes somewhere; a Button does something here. */
-export function LinkButton({ to, href, ...rest }: LinkButtonProps & ({ to: string; href?: undefined } | { href: string; to?: undefined })) {
-  return to !== undefined ? <InAppButton {...rest} to={to} /> : <OutButton {...rest} href={href!} />;
+export function LinkButton({ to, href, ahead, ...rest }: LinkButtonProps & ({ to: string; href?: undefined } | { href: string; to?: undefined })) {
+  return to !== undefined ? <InAppButton {...rest} to={to} ahead={ahead} /> : <OutButton {...rest} href={href!} />;
 }
 
-function InAppButton({ to, tone, className, children, ...rest }: LinkButtonProps & { to: string }) {
-  const link = useInApp(to);
+function InAppButton({ to, ahead, tone, className, children, ...rest }: LinkButtonProps & { to: string }) {
+  const link = useInApp(to, ahead);
   return <a {...rest} {...link} className={cn(buttonLook(tone), className)}><InLink.Provider value>{children}</InLink.Provider></a>;
 }
 

@@ -6,7 +6,7 @@
 // `[data-off-link]`, `[data-out-why]`, `[data-holds]`, `[data-record]`.
 import { useMutation } from "@tanstack/react-query";
 import { useShownSession } from "@/lib/rights";
-import { apiFile } from "@/lib/api";
+import { apiFile, saveFile } from "@/lib/api";
 import { LinkCard } from "./link-card";
 import { Card, Hint, Said } from "./parts";
 
@@ -53,13 +53,6 @@ export function useRecordExport() {
   return useMutation({
     mutationFn: () => apiFile("/api/record", {}),
     meta: { inPlace: true },
-    onSuccess: ({ blob, name }) => {
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement("a"), { href: url, download: name || "mandately-record.zip", hidden: true });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    },
+    onSuccess: ({ blob, name }) => saveFile(blob, name || "mandately-record.zip"),
   });
 }

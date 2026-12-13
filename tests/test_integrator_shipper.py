@@ -30,7 +30,7 @@ import pytest
 
 from conftest import FakeBoard, FakeForge, OWN, pack_folder
 from mandately.adapters.base import RUN_GOING, NotStarted, Refused, Unpermitted, WritesOff
-from mandately.core import engine, metrics, policy, shipper, watch
+from mandately.core import engine, health, metrics, policy, shipper, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.waits import change_live
@@ -1913,6 +1913,56 @@ def test_a_red_preflight_fails_the_train_before_any_dispatch_and_asks(with_ship)
     board.say(12, "ship WX-21")
     run(pol, led, board, forge, 15)
     assert forge.deploys == ["wx/api"] and sorted(t.state for t in trains(led)) == ["failed", "riding"]
+
+
+@pytest.mark.parametrize("said", ["ship", "ship all"])
+def test_a_preflight_red_again_after_a_new_ship_asks_again_naming_the_answer_and_asked_again_passes_it_by(
+        with_ship, said):
+    """STK-5112: a `ship` that answers the preflight's ask is a new word, whose train asks again when the preflight
+    fails again. Its question names that answer and the train it started, so `asked_again` reads it as the new ask it
+    is; the same question asked again with no new word is still found."""
+    pol = with_ship("preflight: {checks: required}\n")
+    board, forge, led = Board(), Forge(), SQLiteLedger()
+    merged_c(forge)
+    forge.red[M] = ["ci: failure"]
+    board.say(6, said)
+    run(pol, led, board, forge, 10)
+    board.say(12, said)                                     # the answer: still red
+    run(pol, led, board, forge, 15)
+    assert forge.deploys == [] and sorted(t.state for t in trains(led)) == ["failed", "failed"]
+    first, second = sorted(led.rows(kind="ask"), key=lambda a: a.opened)
+    assert (first.state, first.data["by"], second.closed) == ("answered", "ann", None)
+    what = "The deploy of wx/api did not start: its preflight failed."
+    assert first.data["shape"]["what"] == what
+    assert second.data["shape"]["what"] == (f"Asked again: ann's `{said}` at 16 November 09:12 UTC answered the same "
+                                            f"ask, and the train it started ended the same way. {what}")
+    assert [c[1].split("\n", 1)[0] for c in board.comments] == [f"ASK (ship): {what}",
+                                                                f"ASK (ship): {second.data['shape']['what']}"]
+    assert health._asked_again(led) is None
+    second.data["shape"] = {**second.data["shape"], "what": what}       # the same question with no new word
+    led.put(second)
+    assert health._asked_again(led).data["items"] == [{"row": "board:WX-21", "word": "ship", "reply": "ship",
+                                                       "by": "ann", "at": at(12).isoformat()}]
+
+
+def test_an_ask_asked_again_after_a_hold_names_the_hold_and_the_new_word(with_ship):
+    """A `hold` that answered the ask, then a person's new `ship`: the second ask names both."""
+    pol = with_ship("preflight: {checks: required}\n")
+    board, forge, led = Board(), Forge(), SQLiteLedger()
+    merged_c(forge)
+    forge.red[M] = ["ci: failure"]
+    board.say(6, "ship")
+    run(pol, led, board, forge, 10)
+    board.say(12, "hold")
+    run(pol, led, board, forge, 13)
+    board.say(20, "ship")
+    run(pol, led, board, forge, 25)
+    asked = sorted(led.rows(kind="ask"), key=lambda a: a.opened)
+    assert [a.state for a in asked] == ["held", "open"]
+    assert asked[1].data["shape"]["what"] == (
+        "Asked again: ann said `hold` to the same ask at 16 November 09:12 UTC. The train of ann's `ship` at "
+        "16 November 09:20 UTC ended the same way. The deploy of wx/api did not start: its preflight failed.")
+    assert health._asked_again(led) is None
 
 
 @pytest.mark.parametrize("comes_back, said", [("never", "ship"), ("cancelled", "ship"), ("cancelled", "ship all")])

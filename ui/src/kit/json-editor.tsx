@@ -15,7 +15,7 @@ import "./json-editor.css";
 /** One of json-editor's own editors, as `everyField` reads it. */
 type Part = { cached_editors?: Record<string, unknown>; editors?: Record<string, unknown>; addObjectProperty: (k: string) => void;
   onChange: (bubble: boolean) => void };
-export type Editor = { on: (e: string, f: () => void) => void; getValue: () => unknown; destroy: () => void;
+type Editor = { on: (e: string, f: () => void) => void; getValue: () => unknown; destroy: () => void;
   editors?: Record<string, unknown>; getEditor?: (path: string) => Part | null };
 type Theme = { getDescription: (text: string) => HTMLElement; wholeHelp?: (text: string) => HTMLElement };
 type JSONEditorCtor = {
@@ -26,7 +26,7 @@ type JSONEditorCtor = {
 declare global { interface Window { JSONEditor?: JSONEditorCtor } }
 
 let loading: Promise<JSONEditorCtor> | null = null;
-export function loadJsonEditor(src = "/vendor/jsoneditor.js"): Promise<JSONEditorCtor> {
+function loadJsonEditor(src = "/vendor/jsoneditor.js"): Promise<JSONEditorCtor> {
   if (window.JSONEditor) return Promise.resolve(window.JSONEditor);
   loading ??= new Promise((resolve, reject) => {
     const s = document.createElement("script");
@@ -40,7 +40,7 @@ export function loadJsonEditor(src = "/vendor/jsoneditor.js"): Promise<JSONEdito
 
 /** admin.js `schemaForm`'s options: no JSON editing, no property picker, no delete-all, and no fold but the one a key's
  *  schema allows (a rules file's top-level keys: rules-form `foldsTop`). */
-export const OPTIONS = {
+const OPTIONS = {
   theme: "html", iconlib: null, disable_edit_json: true, disable_properties: true, disable_collapse: true,
   disable_array_delete_all_rows: true, disable_array_delete_last_row: true, prompt_before_delete: false,
   show_opt_in: false, use_default_values: true, no_additional_properties: false, required_by_default: false,
@@ -100,7 +100,7 @@ const OPEN = new Set<string>();
 /** What json-editor marked in an element's own style attribute: a toggle it hid, a tab it did not choose. Read, never
  *  set: the page's look is its classes (json-editor.css). */
 const marked = (el: HTMLElement, rule: RegExp) => rule.test(el.getAttribute("style") || "");
-export function foldsNamed(holder: HTMLElement, schema: Obj) {
+function foldsNamed(holder: HTMLElement, schema: Obj) {
   tabsNamed(holder);
   const shown = holder.closest<HTMLElement>("[data-shown]")?.dataset.shown || "";
   const ps = (isObj(schema.properties) ? schema.properties : {}) as Record<string, Obj>;
@@ -190,7 +190,7 @@ export function JsonEditorForm({ schema, startval, onChange, onReady, disabled, 
 // can be (the dialog's width at most, inside the page's and the card's padding) is a text box instead, which grows with
 // its text (json-editor.css `textarea[data-wraps]`). `val` is the form's value, in the shape of `sch`.
 const FIELD_PAD = 70;                                     // [data-main]'s side padding and the form card's
-export function wrapsLong(sch: Obj, val: unknown): Obj {
+function wrapsLong(sch: Obj, val: unknown): Obj {
   const root = getComputedStyle(document.documentElement);
   const most = parseFloat(root.getPropertyValue("--role-size-dialog")) || 440;
   const main = document.querySelector("[data-main]");
@@ -217,7 +217,7 @@ export function wrapsLong(sch: Obj, val: unknown): Obj {
 // field. A file started from nothing has rows json-editor made itself (a required list's first row: zones.yml's first
 // zone showed only its name): each mapping in such a row gets its missing fields as json-editor's own Add property does,
 // so it shows every field too, and the blank ones never reach the file (fromForm).
-export function everyField(ed: Editor) {
+function everyField(ed: Editor) {
   const inRow = (path: string) => path.split(".").some((p) => /^\d+$/.test(p));
   for (const path of Object.keys(ed.editors || {}).filter(inRow).sort((a, b) => a.split(".").length - b.split(".").length)) {
     const part = ed.getEditor?.(path);

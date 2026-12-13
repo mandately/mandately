@@ -10,6 +10,12 @@ phase says the words that end it and who says them for the chosen class, with a 
 your stack, its first number of the last 14 days. Every row names the rule that decides it, with its file and key, and
 every value says where it comes from: your rules or the default pack, its file and its key.
 
+The playbook, phase and class you choose are in the address, such as `/flows/issues?playbook=change&phase=build&class=C`,
+so Back, a new tab and a link you send all open them. The switches and the path draw at once, from `playbooks.yml`,
+`classes.yml` and `people.yml`. The last 14 days take longest, so they are read behind the page: each phase's numbers
+show their shape in grey until they land. A phase's loops, its Advanced and the request template read
+`lifecycle.yml`, `selection.yml` and `sensitive.yml` only once they are drawn, each in its own shape until it lands.
+
 Choose a phase and it opens underneath:
 
 | part | what it shows, and what you can do | the rule |

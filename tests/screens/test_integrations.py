@@ -186,6 +186,13 @@ def _integrations(srv, token="tok-ann") -> dict:
     return data
 
 
+def _panel(srv, key: str, token="tok-ann") -> dict:
+    """A card's panel, read as its drawer opens (/api/connection?key=, STK-5474): what the watch keeps, what it changes."""
+    status, _, data = current(srv, f"/api/connection?key={key}", headers=sign_in(srv, token)[0])
+    assert status == 200, data
+    return data
+
+
 def _cards(data: dict) -> dict[str, dict]:
     return {i["key"]: i for c in data["cats"] for i in c["items"]}
 
@@ -221,12 +228,14 @@ def test_integrations_reads_each_board_scenario_with_the_rule_and_file_on_every_
     # Sentry failed every pass after the first while the board's cursor moved: To fix from its own cursor, never
     # Connected from the board's pass; the words it answered are kept nowhere, so none are shown
     from mandately.cli import integrations as integrations_cli
-    two_h = datetime.datetime.fromisoformat(data["facts"]["watched"]) - timedelta(hours=2)   # the first of three passes
-    assert data["facts"]["alerts"] == {"grafana": data["facts"]["watched"], "probe": None,
-                                       "sentry": two_h.isoformat() if missing else data["facts"]["watched"]}
+    sentry = _panel(integrations_board, "sentry")                   # its panel, read as its drawer opens (STK-5474)
+    facts = sentry["facts"]
+    two_h = datetime.datetime.fromisoformat(facts["watched"]) - timedelta(hours=2)   # the first of three passes
+    assert facts["alerts"] == {"grafana": facts["watched"], "probe": None,
+                               "sentry": two_h.isoformat() if missing else facts["watched"]}
     assert cards["sentry"]["error"] == ({"why": f"the watch has not read Sentry since {integrations_cli._day(two_h)}",
                                          "since": two_h.isoformat(), "by": "watch", "unread": True,
-                                         "passed": data["facts"]["watched"]} if missing else None)
+                                         "passed": facts["watched"]} if missing else None)
     assert data["first"] == ("sentry" if missing else "github")
     # every card names its rules (UI31): a connection its connections.yml entry first, the setup check's pieces after
     assert all(c["rules"] and all(r["file"] and r["key"] for r in c["rules"]) for c in cards.values()), cards
@@ -238,14 +247,14 @@ def test_integrations_reads_each_board_scenario_with_the_rule_and_file_on_every_
     assert all(p["rule"] == {"file": "cli/ready.py", "key": p["key"]} for p in s["pieces"])
     # each setting with where its value comes from (UI30): the team's file, the source's own place in its list
     # (STK-4072), each secret by name with where it is found
-    got = {k: data["edits"]["settings"][json.dumps(["connections.yml", "alerts", "1", k], separators=(",", ":"))]
+    got = {k: sentry["edits"]["settings"][json.dumps(["connections.yml", "alerts", "1", k], separators=(",", ":"))]
            for k in ("org", "environment")}
     assert {k: (w["value"], w["line"]) for k, w in got.items()} == {
         k: (v, f"team · connections.yml · alerts.1.{k} · this one counts") for k, v in (("org", "wexby"),
                                                                                        ("environment", "production"))}
     assert cards["sentry"]["secrets"] == [{"name": "SENTRY_AUTH_TOKEN", "found": True, "held": []}]
     assert cards["multica"]["secrets"] == [{"name": "MULTICA_TOKEN", "found": True, "held": ["stack:mandately"]}]
-    text = json.dumps(data)
+    text = json.dumps([data, *(_panel(integrations_board, k) for k in cards)])
     assert not [v for v in INTEGRATIONS_SECRETS.values() if v in text]
 
 
@@ -261,7 +270,7 @@ def test_integrations_chat_and_cloud_with_no_setup_check_reading_are_not_checked
         led.db.close()
     data = _integrations(integrations_board)
     cards = _cards(data)
-    assert data["facts"]["watched"] is not None
+    assert _panel(integrations_board, "grafana")["facts"]["watched"] is not None
     assert {k: (cards[k]["status"], cards[k]["pieces"]) for k in ("googlechat", "hetzner")} == {
         "googlechat": ("Not checked yet", []), "hetzner": ("Not checked yet", [])}
     assert cards["grafana"]["status"] == "Connected"
@@ -286,7 +295,7 @@ def test_the_team_chats_card_reads_each_notice_the_watch_keeps_and_the_rules_tha
                        if f.kind == "unpushed_notices"]
     finally:
         led.db.close()
-    got = data["facts"]["notices"]["googlechat"]
+    got = _panel(integrations_board, "googlechat")["facts"]["notices"]["googlechat"]
     assert {n["key"]: (n["state"], n["rule"], n["why"]) for n in got} == \
         {k: (m["state"], m["rule"], m["why"]) for k, m in marks.items()}
     states = {n["state"] for n in got}

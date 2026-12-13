@@ -11,8 +11,9 @@ missing or its version changed (`VERSION`). Four parts:
   the same numbers; it never writes rows or transitions (marks and cursors go to the ledger it was read from).
 - The change feed (`read_changes`): every insert, update or delete of a row or a transition that changes something adds
   the row's id, and every mark that changes its key, by triggers on the ledger's tables, whoever writes (the watch, the
-  page, a `mand` command); a write that leaves every column as it was adds nothing. A snapshot moves on by reading only
-  the rows the feed names since it was read (`Keeper.advance`), so a pass costs its own changes.
+  page, a `mand` command); a write that leaves every column as it was adds nothing, and so does a mark that only says a
+  clock moved (`BEATS`). A snapshot moves on by reading only the rows the feed names since it was read
+  (`Keeper.advance`), so a pass costs its own changes.
 - `Shared`: the ledger as one pass of the watch reads it (STK-3484): one snapshot for every step of the pass, moved on
   by the feed between passes and by the pass's own writes within one, so a row is read from the store once a pass. A
   write of the dashboards reads through one too (cli/dashboards.py `write_rows`, STK-4414).
@@ -39,6 +40,7 @@ import json
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable, Iterator
 
@@ -207,9 +209,7 @@ def peek(ledger, kind: str | None = None, open_only: bool = False) -> list[Row]:
 def look(ledger, row_id: str) -> Row | None:
     """The row `row_id` as the store holds it, never copied: `peek` for one row, for a reader that changes none (a
     lineage climbed for its ids, STK-4782)."""
-    if isinstance(ledger, Shared) and not ledger.plain:
-        return ledger._view().get(row_id)
-    return ledger.get(row_id)
+    return ledger._view().get(row_id) if isinstance(ledger, Shared) and not ledger.plain else ledger.get(row_id)
 
 
 def mine(ledger, row: Row | None) -> Row | None:
@@ -291,10 +291,26 @@ def read(ledger, live=None) -> Snapshot:
 # --- the change feed and the read tables ----------------------------------------------------------------------------
 # The feed names every row whose row or transitions changed, and every mark (a `meta` key that is no cursor) that
 # changed. A write that leaves every column as it was is no change (an upsert of the same value, a pass that records
-# nothing), so it moves no screen. Kept KEEP_FEED, then pruned.
+# nothing), so it moves no screen; nor is a mark that only says a clock moved (`BEATS`). Kept KEEP_FEED, then pruned.
+# The marks a clock moves (STK-5468): the scheduler's beat (core.notify BEAT), each job's last run and a run's minute
+# (core.queue MARK, ALIVE), the stack's word that it takes a Run now (core.queue TAKES), a person's runner's look and the
+# Run it runs (core.steps RUNNER, TAKEN), the minutes idle (core.idle MARK, NOW) and the dashboards' write
+# (`DASHBOARDS`). Each is read on every request, never from a stored screen: by the header, the menu's counts, or a
+# screen on top of its stored read (its `said`: Loops' and Reports' runs, the Inbox's Run, Overview's and Reports' idle
+# minutes, Integrations' scheduler beat); or by the watch, whose findings on them are rows. So each moves the feed no
+# more than a cursor does, and a screen open with nothing on it changing reads nothing (a working team's stack moved
+# every screen 61 to 105 times an hour).
+BEATS = ("beat:", "schedule:", "running:", "stack:takes:", "step:runner:", "step:taken:", "idle:", "dashboards:wrote")
+
+
 def _differ(columns: str) -> str:
     """SQLite's test that an UPDATE changed something: any of `columns` differs, NULL included."""
     return " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in columns.split(", "))
+
+
+# The test that a `meta` key a trigger reads (`NEW.key`, `OLD.key`) is a change: neither a cursor nor a beat (`BEATS`).
+COUNTED = {k: " AND ".join(f"{k} NOT LIKE '{p}%'" for p in ("cursor:", *(f"mark:{b}" for b in BEATS)))
+           for k in ("NEW.key", "OLD.key")}
 
 
 SQLITE = """
@@ -321,14 +337,15 @@ CREATE TRIGGER IF NOT EXISTS read_transitions_moved AFTER UPDATE OF row_id ON tr
   BEGIN INSERT INTO read_changes (row_id) VALUES (OLD.row_id); END;
 CREATE TRIGGER IF NOT EXISTS read_transitions_out AFTER DELETE ON transitions BEGIN
   INSERT INTO read_changes (row_id) VALUES (OLD.row_id); END;
-CREATE TRIGGER IF NOT EXISTS read_meta_in AFTER INSERT ON meta WHEN NEW.key NOT LIKE 'cursor:%' BEGIN
+CREATE TRIGGER IF NOT EXISTS read_meta_in AFTER INSERT ON meta WHEN {new} BEGIN
   INSERT INTO read_changes (row_id) VALUES ('meta:' || NEW.key); END;
 CREATE TRIGGER IF NOT EXISTS read_meta_up AFTER UPDATE ON meta
-  WHEN NEW.key NOT LIKE 'cursor:%' AND (OLD.key IS NOT NEW.key OR OLD.value IS NOT NEW.value) BEGIN
+  WHEN {new} AND (OLD.key IS NOT NEW.key OR OLD.value IS NOT NEW.value) BEGIN
   INSERT INTO read_changes (row_id) VALUES ('meta:' || NEW.key); END;
-CREATE TRIGGER IF NOT EXISTS read_meta_out AFTER DELETE ON meta WHEN OLD.key NOT LIKE 'cursor:%' BEGIN
+CREATE TRIGGER IF NOT EXISTS read_meta_out AFTER DELETE ON meta WHEN {old} BEGIN
   INSERT INTO read_changes (row_id) VALUES ('meta:' || OLD.key); END;
-""".format(rows=_differ(ROW_COLUMNS), transitions=_differ(TRANSITION_COLUMNS))
+""".format(rows=_differ(ROW_COLUMNS), transitions=_differ(TRANSITION_COLUMNS), new=COUNTED["NEW.key"],
+           old=COUNTED["OLD.key"])
 SQLITE_TRIGGERS = ("read_rows_in", "read_rows_up", "read_rows_moved", "read_rows_out", "read_transitions_in",
                    "read_transitions_up", "read_transitions_moved", "read_transitions_out", "read_meta_in",
                    "read_meta_up", "read_meta_out")
@@ -359,13 +376,13 @@ END $$;
 CREATE OR REPLACE FUNCTION read_meta_changed() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD IS NOT DISTINCT FROM NEW THEN RETURN NULL; END IF;
-  IF TG_OP <> 'INSERT' AND OLD.key NOT LIKE 'cursor:%' THEN
+  IF TG_OP <> 'INSERT' AND {old} THEN
     INSERT INTO read_changes (row_id) VALUES ('meta:' || OLD.key); END IF;
-  IF TG_OP <> 'DELETE' AND NEW.key NOT LIKE 'cursor:%' THEN
+  IF TG_OP <> 'DELETE' AND {new} THEN
     INSERT INTO read_changes (row_id) VALUES ('meta:' || NEW.key); END IF;
   RETURN NULL;
 END $$;
-"""
+""".format(new=COUNTED["NEW.key"], old=COUNTED["OLD.key"])
 POSTGRES_TRIGGERS = (("read_rows_changed", "rows", "read_row_changed"),
                      ("read_transitions_changed", "transitions", "read_transition_changed"),
                      ("read_meta_changed", "meta", "read_meta_changed"))
@@ -416,13 +433,17 @@ def _version(ledger) -> str | None:
 
 
 def _triggers(ledger) -> bool:
+    """Are the feed's triggers there, passing by the beats `BEATS` names now? A list of beats that changed makes them
+    again, in place: the stored screens stand (they say how far the feed had got)."""
     if _postgres(ledger):
         have = {r[0] for r in ledger.db.execute(
             "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
             "WHERE c.relnamespace = current_schema()::regnamespace")}
-        return {n for n, _, _ in POSTGRES_TRIGGERS} <= have
-    have = {r[0] for r in ledger.db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
-    return "read_meta_out" in have
+        return {n for n, _, _ in POSTGRES_TRIGGERS} <= have and COUNTED["NEW.key"] in (ledger.db.execute(
+            "SELECT prosrc FROM pg_proc WHERE proname = 'read_meta_changed' AND pronamespace = "
+            "current_schema()::regnamespace").fetchone() or [""])[0]
+    made = ledger.db.execute("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'read_meta_out'").fetchone()
+    return made is not None and COUNTED["OLD.key"] in made[0]
 
 
 def position(ledger) -> int:
@@ -562,8 +583,18 @@ MAX_AGE = 900.0                 # seconds a stored screen counts as current whil
 LINEAGE = "lineage"             # read_store's key for how far `read_lineage` has read the feed (its `mark`)
 PASSED = "passed"               # read_store's key where the watch says its last pass moved the ledger (`passed`), its
 #                                 `mark` the feed's position then: the page's push says the ledger moved (cli/events.py)
-NOT_SCREENS = ("version", LINEAGE, PASSED)     # read_store's keys that hold no screen, and `aside:` ones
 POLL = 1.0                      # seconds between two reads of read_store by a page apart from the watch (`follow`)
+LOG = 4096                      # moves of the ledger the keeper remembers what changed in (`since`, STK-5469)
+EVERY = "*"                     # a read's word for every kind of row (`touches`)
+
+
+def touches(reads: tuple[str, ...] | None, change: tuple | None) -> bool:
+    """Does `change` (`Keeper.since`: the kinds of row, the marks and the issues it changed; None for everything) touch
+    a read that names what it reads (`reads`: kinds of row, `*` for every kind, `mark:<prefix>` for marks; None names
+    nothing, so everything touches it)?"""
+    return reads is None or change is None or any(
+        any(m.startswith(r[5:]) for m in change[1]) if r.startswith("mark:") else r in change[0] or r == EVERY
+        and change[0] for r in reads)
 
 
 def _gaps(ledger, gaps: dict[int, float], seen: set[int], low: int, high: int) -> None:
@@ -611,10 +642,12 @@ def _low(mark: int, gaps: dict) -> int:
 
 class Keeper:
     """The read side of one ledger, for the stack's page and the watch beside it: the snapshot, moved on by the change
-    feed, the lineage kept in `read_lineage`, and each screen in `read_store`. Two locks: `lock`, one thread moves the
-    snapshot and reads a screen on it at a time; `link_lock`, one moves the lineage at a time. No screen is read under
-    `link_lock`, so an issue page never waits for a screen. A request waits on `lock` only for a screen the change
-    feed moved past; the menu's counts and /api/words never wait on it (`moved_on`).
+    feed, the lineage kept in `read_lineage`, and each screen in `read_store`. Its locks: `lock`, one thread moves the
+    snapshot at a time; one for each screen (`_held`), so its read is made once for the requests that ask at once while
+    another screen is read beside it (STK-5469: a 9 s Reports held the Inbox's 0.3 s); `link_lock`, one moves the
+    lineage at a time, so an issue page never waits for a screen. The menu's counts and /api/words never wait on `lock`
+    (`moved_on`). What each move of the snapshot changed is kept in `log` (`since`), for the page's push, under
+    `log_lock`, which a move and `since` take together, so a version never names a move without its change.
 
     A request never reads the ledger whole once its screen is stored: `screen` serves the stored one while the feed
     has not moved past it, and once it has, reads it then, as of the feed's new position (`refresh`: one read for the
@@ -627,7 +660,11 @@ class Keeper:
     def __init__(self, clock: Callable[[], datetime] | None = None, opened: Callable[[], Any] | None = None):
         self.snap: Snapshot | None = None
         self.taken: tuple[Snapshot, dict] | None = None     # the snapshot and its gaps as `advance` last left them
-        self.lock = threading.RLock()               # the snapshot, and a screen read on it
+        self.lock = threading.RLock()               # the snapshot
+        self._screens: dict[str, threading.RLock] = {}     # a screen, read on the snapshot (`_held`)
+        # what each move of the snapshot changed, (n, change): `since`; `epoch` tells this process's moves from others'
+        self.log: deque[tuple[int, tuple | None]] = deque(maxlen=LOG)
+        self.moves, self.epoch, self.rules_heard, self.log_lock = 0, f"{time.time_ns():x}", None, threading.Lock()
         self.link_lock = threading.RLock()          # the lineage: `linked`, `link_gaps`, read_lineage and LINEAGE
         self.gaps: dict[int, float] = {}            # Postgres: a seq the snapshot has not seen yet, and since when
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -638,6 +675,7 @@ class Keeper:
         self.link_gaps: dict[int, float] = {}       # Postgres: a seq read_lineage has not seen yet
         self._queued: dict[str, tuple[str, Callable]] = {}
         self._working: set[str] = set()            # the keys the queue's thread reads now
+        self._asked: dict[str, int] = {}            # how often each key was queued, so a request sees its own (`reading`)
         self._queue_lock = threading.Lock()
         self._worker: threading.Thread | None = None
         # told (key, as of) each time the queue keeps a screen anew, and (PASSED, as of) each time the watch's pass
@@ -669,8 +707,8 @@ class Keeper:
 
     def moved_on(self, ledger, wait: bool = True) -> tuple[Snapshot, dict] | None:
         """The snapshot and its gaps moved on by the feed (`advance`) when `lock` is free, else as `advance` last left
-        them: never a wait on a screen being read (the menu's counts, /api/words). The first call, before any snapshot,
-        reads it with `wait`, else gives None (the caller reads the ledger itself)."""
+        them: never a wait on a screen being read (the menu's counts, /api/words), nor on another thread's move. The
+        first call, before any snapshot, reads it with `wait`, else gives None (the caller reads the ledger itself)."""
         if self.lock.acquire(blocking=False):
             try:
                 self.advance(ledger)
@@ -754,12 +792,13 @@ class Keeper:
         self._write(ledger, write)
         self.gaps.clear()
         self.snap = snap
+        self._moved_by(None)                            # read whole: everything may have changed
         return snap
 
     def _moved(self, ledger, ids: list[str], mark: int) -> Snapshot:
         """A new snapshot: the old one with the rows `ids` (and marks, named `meta:<key>`) read again. Their lineage is
         `link`'s, after it."""
-        old = self.snap
+        old, changed = self.snap, ids
         rows, order, by_row = dict(old._rows), dict(old._order), dict(old._by_row)
         ids = [i for i in ids if not i.startswith("meta:")]
         found_rows, found_trans = _fetch(ledger, ids) if ids else ([], [])
@@ -773,7 +812,31 @@ class Keeper:
         fresh: dict[str, list] = {}
         _decode_transitions(found_trans, fresh)
         by_row.update(fresh)
+        hit = [r for r in (*(old._rows.get(i) for i in ids), *fresh_rows.values()) if r is not None]
+        marks = [i.removeprefix("meta:mark:") for i in changed if i.startswith("meta:")]
+        self._moved_by(None if any(m.startswith("meta:") for m in marks) else    # a meta key no mark: everything
+                       (frozenset(r.kind for r in hit), frozenset(marks), frozenset(k for r in hit for k, _ in relations(r))))
         return Snapshot(rows, order, by_row, ledger, mark)
+
+    def _moved_by(self, change: tuple | None) -> None:
+        """Note what a move changed (`since`): (kinds, marks, issues), None for everything. Under `log_lock`: two moves
+        at once never share a number, and `since` sees a move's number with its change or neither."""
+        with self.log_lock:
+            self.moves += 1
+            self.log.append((self.moves, change))
+
+    def since(self, version: str | None) -> tuple[str, tuple | None]:
+        """What changed after `version` (one this keeper gave, `<epoch>.<n>`), as one change, (kinds of row, marks,
+        issues), with the version now: None for everything (a read of the whole ledger or new rules in between, or a
+        version of another process or older than `log` holds), and no change for no version."""
+        epoch, _, n = (version or "").partition(".")
+        with self.log_lock:                             # the count and the log as one: a move after them is the next's
+            moves, log = self.moves, list(self.log)
+        n = int(n) if n.isdigit() and epoch == self.epoch and int(n) <= moves else -1
+        newer = [c for m, c in log if m > n]
+        change = None if version and (n < 0 or len(newer) < moves - n or None in newer) else tuple(
+            frozenset().union(*(c[i] for c in newer if version)) for i in range(3))
+        return f"{self.epoch}.{moves}", change
 
     @staticmethod
     def _many(ledger, sql: str, args: list) -> None:
@@ -850,6 +913,8 @@ class Keeper:
         kept = self.stored(ledger, PASSED, value=False)
         if kept is not None and kept["mark"] == mark and kept["rules"] == rules:
             return False
+        if kept is None or kept["rules"] != rules:      # new rules, or the first pass: everything may read otherwise
+            self._moved_by(None)
         ph = _ph(ledger)
         self._write(ledger, lambda: ledger.db.execute(
             f"INSERT INTO read_store VALUES ({ph},{ph},{ph},{ph},{ph},{ph}) ON CONFLICT (key) DO UPDATE SET "
@@ -862,45 +927,55 @@ class Keeper:
 
     def follow(self, ledger) -> bool:
         """The page apart from the watch (STK-4709): tell the listeners once each time the watch said its pass moved
-        the ledger (`passed`) since the last call; none on the first call, which notes where it stands. A ledger with no
-        read_store yet has heard no pass (""), so the first pass, which makes it, is told. Whether it told."""
+        the ledger (`passed`) since the last call, its snapshot moved on first, so what the pass changed is in `log`
+        (STK-5469); none on the first call, which notes where it stands. A ledger with no read_store yet has heard no
+        pass (""), so the first pass, which makes it, is told. Whether it told."""
         if not self.heard and "read_store" not in _tables(ledger):         # once it is there, it stays
             with self._heard_lock:
                 self.heard = ""
             return False
-        r = ledger.db.execute(f"SELECT at FROM read_store WHERE key = {_ph(ledger)}", (PASSED,)).fetchone()
-        at = r[0] if r is not None else ""
+        r = ledger.db.execute(f"SELECT at, rules FROM read_store WHERE key = {_ph(ledger)}", (PASSED,)).fetchone()
+        at, rules = r if r is not None else ("", "")
         with self._heard_lock:
             first, was, self.heard = self.heard is None, self.heard, at
+        if self.rules_heard not in (None, rules):       # new rules move no row, yet change what a screen says
+            self._moved_by(None)
+        self.rules_heard = rules
         if first or at == was:
             return False
+        # what the pass changed, in `log` before a stream asks; with no snapshot yet to move on, everything
+        self._moved_by(None) if self.snap is None else self.advance(ledger)
         self._tell([(PASSED, at)])
         return True
 
     def screen(self, ledger, key: str, rules: str, compute: Callable[[Snapshot, datetime], Any],
                now: datetime | None = None, said: Callable[[Any, Any], Any] | None = None,
-               moved: bool = True) -> tuple[Any, str]:
+               moved: bool = True, wait: bool = True, again: bool = True) -> tuple[Any, str | None]:
         """The screen `key` for a request, and when it was read: the stored one for these rules while the change feed
         has not moved past it; else read now (`refresh`), as of the feed's position, and stored by it: once for the
-        requests that ask at once (the others wait on `lock`, then take what it stored). A stored screen at the feed's
-        position that is older than MAX_AGE (or, on Postgres, has a gap the feed has not shown) is served as stored,
-        with one re-read queued (`queue`); so is one the feed moved past with `moved` False (the typical cost of work,
-        which the issue page reads and never waits for). `said(value, ledger, at)`, when given, reads on top of the
+        requests that ask at once (the others wait on its lock, `_held`, then take what it stored). A stored screen at
+        the feed's position that is older than MAX_AGE (or, on Postgres, has a gap the feed has not shown) is served as
+        stored, with one re-read queued (`queue`); so is one the feed moved past with `moved` False (the typical cost of work,
+        which the issue page reads and never waits for), and with `again` False none is queued (a past week, which never
+        changes). With `wait` False a screen with nothing to serve is not read in the request but queued, and the answer
+        is (None, None): a slow part of a page, built behind it, whose push says when it is kept (STK-5472).
+        `said(value, ledger, at)`, when given, reads on top of the
         stored screen what people said on the page since it was read at `at`, from those rows and marks alone, so a
         person's own word shows at once (each screen's `said_on`, cli/page.py `Call.screen`). After a pass the page asks
         again for the screen it shows (`passed`), and so a screen is read again only when someone looks at it after the
         ledger moved."""
+        found = None
         if not ensure(ledger) and _version(ledger) == VERSION:
             kept = self.stored(ledger, key, value=False)
             if kept is not None and kept["version"] == VERSION and kept["rules"] == rules \
                     and (not moved or kept["mark"] == position(ledger)):
-                if not self.fresh(ledger, kept, rules):
+                if again and not self.fresh(ledger, kept, rules):
                     self.queue(key, rules, compute)
-                kept = self.stored(ledger, key)             # with its value (one stored meanwhile is as current)
-                if kept is not None:
-                    value, at = kept["value"], kept["at"]
-                    return (said(value, ledger, datetime.fromisoformat(at)) if said else value), at
-        value, at = self.refresh(ledger, key, rules, compute, now)
+                found = self.stored(ledger, key)            # with its value (one stored meanwhile is as current)
+        if found is None and not wait and self.opened is not None:     # with no queue of its own, read in the request
+            return self.queue(key, rules, compute), None
+        value, at = (found["value"], found["at"]) if found is not None else \
+            self.refresh(ledger, key, rules, compute, now)
         return (said(value, ledger, datetime.fromisoformat(at)) if said else value), at
 
     def refresh(self, ledger, key: str, rules: str, compute: Callable[[Snapshot, datetime], Any],
@@ -917,7 +992,7 @@ class Keeper:
         kept = self.stored(ledger, key, value=False)
         if self.fresh(ledger, kept, rules):
             return (self.stored(ledger, key)["value"] if need else None), kept["at"]
-        with self.lock:
+        with self._held(key):
             kept = self.stored(ledger, key, value=False)    # read again by the thread that held the lock meanwhile
             if self.fresh(ledger, kept, rules):
                 return (self.stored(ledger, key)["value"] if need else None), kept["at"]
@@ -928,6 +1003,11 @@ class Keeper:
             self.reads += 1
             return (json.loads(text) if need else None), _iso(now)
 
+    def _held(self, key: str) -> threading.RLock:
+        """The screen `key`'s own lock: one request reads it, the others wait and take what it stored (`setdefault` is
+        one step under the interpreter's lock, so two at once get the same)."""
+        return self._screens.setdefault(key, threading.RLock())
+
     def queue(self, key: str, rules: str, compute: Callable[[Snapshot, datetime], Any]) -> None:
         """Read the screen `key` again in the keeper's own thread, beside the requests that serve it as stored: queued
         once however often it is asked for, and read once the re-read in hand ends. Nothing without `opened`."""
@@ -935,6 +1015,7 @@ class Keeper:
             return
         with self._queue_lock:
             self._queued[key] = (rules, compute)
+            self._asked[key] = self._asked.get(key, 0) + 1
             if self._worker is None:
                 self._worker = threading.Thread(target=self._work, name="mand-reads-queue", daemon=True)
                 self._worker.start()
@@ -956,10 +1037,20 @@ class Keeper:
                 if self.failed is not None:
                     self.failed(str(e) or type(e).__name__)
 
-    def reading(self, key: str) -> bool:
-        """Is the screen `key` queued, or being read again? The page then reads it once more a moment later."""
+    def asked(self, key: str) -> int:
+        """How often the screen `key` was queued so far: a request takes it before it reads the screen and gives it to
+        `reading` after."""
         with self._queue_lock:
-            return key in self._queued or key in self._working
+            return self._asked.get(key, 0)
+
+    def reading(self, key: str, since: int | None = None) -> bool:
+        """Is the screen `key` queued, or being read again? The page then reads it once more a moment later. With
+        `since`, what `asked` gave before the request read it, a re-read queued meanwhile counts too, even one the queue
+        has already ended: the queue can read a fast screen before the request asks, and the request's answer still
+        says it reads, so the page asks again (a fast part did, under load in CI)."""
+        with self._queue_lock:
+            return key in self._queued or key in self._working or \
+                (since is not None and self._asked.get(key, 0) > since)
 
     def settle(self, timeout: float = 120.0) -> None:
         """Wait until the queued re-reads are done (the tests)."""
@@ -1117,9 +1208,7 @@ def erased(ledger) -> int | None:
     """How many entries retention removed from the chain, each leaving its link; None on a ledger that is not a
     store."""
     db = getattr(ledger, "db", None)
-    if db is None:
-        return None
-    return int(db.execute("SELECT count(*) FROM erased").fetchone()[0] or 0)
+    return None if db is None else int(db.execute("SELECT count(*) FROM erased").fetchone()[0] or 0)
 
 
 def readings(ledger) -> dict[str, Any]:
@@ -1155,9 +1244,7 @@ def _own(v):
     kind = type(v)
     if kind is dict:
         return {k: _own(x) for k, x in v.items()}
-    if kind is list:
-        return [_own(x) for x in v]
-    return v
+    return [_own(x) for x in v] if kind is list else v
 
 
 def _copy(row: Row) -> Row:

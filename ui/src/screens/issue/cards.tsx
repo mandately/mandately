@@ -8,23 +8,21 @@
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { BarList } from "@/kit/figures";
-import { AppLink, OutLink } from "@/kit/link";
+import { OutLink } from "@/kit/link";
 import { NativeSelect } from "@/kit/controls";
-import { Badge, Card, ClassBadge, Hint, Label, Row, Said, type Tone } from "@/kit/parts";
+import { Badge, Card, ClassBadge, Hint, Label, Posted, Row, Said } from "@/kit/parts";
 import { PathView } from "@/kit/path";
 import { Allow, Word } from "@/kit/word";
 import { cn } from "@/lib/cn";
-import { pathOf } from "@/lib/paths";
 import { useRights, useShownSession } from "@/lib/rights";
 import { clockOrDay, orList, pluralOf } from "@/lib/words";
-import { PATHS } from "@/shell/screens";
-import { KIND_ABOUT, VIA, ipMoney, mins, state, useIssue, type Ask, type IssueRead, type Oversight } from "./data";
-import { AfterLines, HostLines, LandingList, RoundsList, TypedLines } from "./known";
+import { KIND_ABOUT, VIA, ipMoney, mins, state, useIssue, type Ask, type Change as Pr, type IssueRead, type Oversight } from "./data";
+import { AfterLines, CARD, HostLines, Issue, LandingList, RoundsList, TypedLines } from "./known";
 import { IpRule } from "./rule";
 
-const HINT = "hint m-0 text-small text-muted";
 const LIT = "lit outline-2 outline-solid outline-accent outline-offset-2";
 const TONE_TEXT: Record<string, string> = { ok: "text-accent", warn: "text-warning", bad: "text-danger" };
+const HEAD = "col-h m-0 font-heading text-subheading";
 
 // --- what it is ----------------------------------------------------------------------------------------------------
 /** What the issue is, in a line: its kind, the issue it sits under, who filed it and when. The page's lead. */
@@ -58,7 +56,7 @@ function Phases() {
   if (!p) return null;
   return (
     <div className="ip-phase flex min-w-0 flex-wrap items-center gap-x-gap gap-y-inline" data-phase-now={p.now || ""}>
-      <span className={HINT}>{p.playbook}:</span>
+      <Hint as="span">{p.playbook}:</Hint>
       <PathView mini label={`The phases of ${p.playbook}`} className="ip-phases" steps={p.steps.map((x) => ({
         kind: "", name: x.name.replace(/_/g, " "), sub: "", on: x.state === "now", done: x.state === "done", off: x.state === "off",
         hooks: { "data-phase-state": x.state } }))} />
@@ -78,10 +76,10 @@ export function Asked() {
       <Label>{`Asked by ${i.filed_by || "someone"}${i.filed_at ? `, ${clockOrDay(i.filed_at)}` : ""}`}</Label>
       {wish ? <p className="say ip-wish m-0 whitespace-pre-wrap [overflow-wrap:anywhere]" data-wish=""><Said text={wish} /></p>
         : <p className="say m-0"><Said text={i.title || d.key} /></p>}
-      <p className={HINT} data-wish-from="">{wish
+      <Hint data-wish-from="">{wish
         ? "Typed as a wish on the board. No syntax: the Planner reads it and drafts the rest."
         : typeof d.wish === "string" ? "It was filed with no description, so its title is what was asked."
-          : "Your board shows you no description of it."}</p>
+          : "Your board shows you no description of it."}</Hint>
       <IpRule r={d.rules.wish} />
     </Card>
   );
@@ -92,12 +90,12 @@ export function Asked() {
 export function AskCard({ a }: { a: Ask }) {
   const { d, names, lit, again } = useIssue();
   const me = useShownSession()?.person?.id;
-  const who = a.who.length ? names(a.who) : "nobody yet";
+  const who = names(a.who);                      // "nobody yet" when it asks nobody
   const box = (kids: React.ReactNode) => (
     <Card className={cn("ip-ask gap-gap border-warning", lit === `ask ${a.id}` && LIT)} data-ask={a.id} role="group" aria-label={`The ask: ${a.what}`}>
       <Label>{a.open ? "The ask, open" : "The ask"}</Label>
       <p className="say m-0"><Said text={a.what} /></p>
-      <p className={HINT}><Said text={`${a.agent ? `Asked by ${a.asked_by}` : "Asked by your rules"} ${clockOrDay(a.since) ? `at ${clockOrDay(a.since)}` : ""}, to ${who}.`} /></p>
+      <Hint><Said text={`${a.agent ? `Asked by ${a.asked_by}` : "Asked by your rules"} ${clockOrDay(a.since) ? `at ${clockOrDay(a.since)}` : ""}, to ${who}.`} /></Hint>
       {kids}
       {a.status ? (                         // its state, open, not posted, answered, held, asked again or moot (2.86)
         <Row className="ip-ask-state items-center" data-ask-state={a.status.state}>
@@ -113,12 +111,13 @@ export function AskCard({ a }: { a: Ask }) {
       : null);
   }
   const mine = !!me && a.may.includes(me);       // who may answer it: an owner it was not given to among them
-  // An answer given here waits for the next pass: the page says so, from the ledger, after it reads the issue again.
-  const waits = d.words.waiting.find((w) => a.replies.some((r) => w.word.toLowerCase() === r.toLowerCase() || w.word.toLowerCase().startsWith(`${r.toLowerCase()} `)));
+  // An answer given here waits for the next pass: the page says so, from the ledger, after it reads the issue again. A
+  // word waiting is the reply, or the reply with more after it.
+  const waits = d.words.waiting.find((w) => a.replies.some((r) => `${w.word} `.toLowerCase().startsWith(`${r} `.toLowerCase())));
   const on = a.on || d.key;
   return box(
     <>
-      {waits ? <p className="posted m-0 text-small text-accent" role="status" data-ask-waits=""><Said text={`${waits.name} said ${waits.word} at ${clockOrDay(waits.at)}. Mandately records it on its next pass, and the ask closes.`} /></p> : null}
+      {waits ? <Posted data-ask-waits=""><Said text={`${waits.name} said ${waits.word} at ${clockOrDay(waits.at)}. Mandately records it on its next pass, and the ask closes.`} /></Posted> : null}
       <Row className="ip-replies items-start">
         {a.replies.map((r) => (
           <Word key={r} word={r} target={on} issue={on} text={r} keep={`ask ${a.id}`} onSaid={again}
@@ -127,8 +126,8 @@ export function AskCard({ a }: { a: Ask }) {
         ))}
         {a.appetite ? <Allow issue={on} does={a.appetite.does} keep={`ask ${a.id} appetite`} /> : null}
       </Row>
-      <p className={HINT}>{mine || !me ? "Your answer is recorded on the ledger as you, and the ask closes on Mandately's next pass."
-        : `It asks ${who}. An answer from you is refused, and says who may give it.`}</p>
+      <Hint>{mine || !me ? "Your answer is recorded on the ledger as you, and the ask closes on Mandately's next pass."
+        : `It asks ${who}. An answer from you is refused, and says who may give it.`}</Hint>
       <IpRule r={a.rule} />
     </>,
   );
@@ -167,16 +166,14 @@ function nowLine(d: IssueRead, name: (id: string) => string, names: (ids?: strin
   }
 }
 
-const CARD = "ip-card content-start gap-gap";
-
 export function NowCard() {
   const { d, name, names } = useIssue();
   const n = d.stands;
   return (
     <Card className={CARD} data-col="now" data-now-is={n.scenario} aria-label="Now">
       <Label>Now</Label>
-      <p className={cn("col-h m-0 font-heading text-subheading", TONE_TEXT[n.tone || ""])} data-now=""><Said text={n.head} /></p>
-      <p className={HINT} data-now-line=""><Said text={nowLine(d, name, names)} /></p>
+      <p className={cn(HEAD, TONE_TEXT[n.tone || ""])} data-now=""><Said text={n.head} /></p>
+      <Hint data-now-line=""><Said text={nowLine(d, name, names)} /></Hint>
       <IpRule r={n.rule} />
     </Card>
   );
@@ -187,46 +184,45 @@ export function NowCard() {
 export function RunsCard() {
   const { d } = useIssue();
   const r = d.runs, cur = r.currency || "";
-  const head = r.count || r.items.length ? `${r.count} ${r.count === 1 ? "run" : "runs"}, ${mins(r.minutes)}${r.cost !== null ? `, ${r.cost} ${cur}` : ""}` : "No agent run yet";
+  const head = r.count || r.items.length ? `${pluralOf(r.count, "run", "runs")}, ${mins(r.minutes)}${r.cost !== null ? `, ${r.cost} ${cur}` : ""}` : "No agent run yet";
   const sum = (list: Oversight[]) => list.reduce((s, o) => s + o.minutes, 0);
   const own = sum(d.oversight.here), all = sum(d.oversight.lineage);
-  const acts = (list: Oversight[]) => {
-    const n = (k: string) => list.filter((o) => o.kind === k).length;
-    return ([[n("ask"), "ask", "asks"], [n("step"), "step", "steps"], [n("review"), "review", "reviews"]] as [number, string, string][])
-      .filter(([c]) => c).map(([c, one, many]) => `${c} ${c === 1 ? one : many}`).join(", ");
-  };
+  const acts = (list: Oversight[]) => ["ask", "step", "review"].map((k) => [list.filter((o) => o.kind === k).length, k] as const)
+    .filter(([c]) => c).map(([c, k]) => pluralOf(c, k, `${k}s`)).join(", ");
   const priced = d.agents.some((a) => a.cost !== null), top = Math.max(1e-9, ...d.agents.map((a) => (priced ? a.cost || 0 : a.runs)));
   const caps = d.oversight.caps;
   return (
     <Card className={CARD} data-col="runs" aria-label="Runs and cost">
       <Label>Runs and cost</Label>
-      <p className="col-h m-0 font-heading text-subheading" data-runs="">{head}</p>
+      <p className={HEAD} data-runs="">{head}</p>
       {d.agents.length ? (
         <BarList className="ip-bars" label={priced ? `Cost per agent in ${cur}` : "Runs per agent"} bars={d.agents.map((a) => ({
           key: a.agent, label: a.agent, hooks: { "data-agent-cost": a.agent }, share: (priced ? a.cost || 0 : a.runs) / top,
           value: priced ? (a.cost !== null ? ipMoney(a.cost, cur) : "no price") : pluralOf(a.runs, "run", "runs") }))} />
       ) : null}
-      {r.unpriced ? <p className={HINT}>{`${r.unpriced} with no price in prices.yml, so the cost is a lower bound.`}</p> : null}
+      {r.unpriced ? <Hint>{`${r.unpriced} with no price in prices.yml, so the cost is a lower bound.`}</Hint> : null}
       {r.items.length ? (
         <ul className="ip-runs m-0 grid gap-inline pl-card text-small">
-          {r.items.map((x) => (
-            <li key={x.job} data-run={x.job} className="[overflow-wrap:anywhere]">
-              <span className="mono font-code text-code">{x.job}</span>
-              {` ${x.agent || "an agent"}, ${state(x.outcome || x.state)}`}
-              {x.minutes !== null && x.minutes !== undefined ? `, ${mins(Number(x.minutes))}` : ""}
-              {x.tokens ? `, ${x.tokens.toLocaleString("en-GB")} tokens` : ""}
-              {x.seat ? <span data-run-seat={x.seat}>{`, on the seat ${x.seat}`}</span> : null}
-              {x.woken_by_word ? ", woken by a word, not counted" : ""}
-              {x.agent_version || Object.keys(x.skill_versions || {}).length
-                ? <Hint as="span" small={false} className="ip-ver block">{` Agent ${x.agent_version || "unversioned"}${Object.keys(x.skill_versions || {}).length
-                  ? `; skills ${Object.entries(x.skill_versions).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""}.`}</Hint> : null}
-            </li>
-          ))}
+          {r.items.map((x) => {
+            const skills = Object.entries(x.skill_versions || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+            return (
+              <li key={x.job} data-run={x.job} className="[overflow-wrap:anywhere]">
+                <span className="mono font-code text-code">{x.job}</span>
+                {` ${x.agent || "an agent"}, ${state(x.outcome || x.state)}`}
+                {x.minutes != null ? `, ${mins(Number(x.minutes))}` : ""}
+                {x.tokens ? `, ${x.tokens.toLocaleString("en-GB")} tokens` : ""}
+                {x.seat ? <span data-run-seat={x.seat}>{`, on the seat ${x.seat}`}</span> : null}
+                {x.woken_by_word ? ", woken by a word, not counted" : ""}
+                {x.agent_version || skills
+                  ? <Hint as="span" small={false} className="ip-ver block">{` Agent ${x.agent_version || "unversioned"}${skills ? `; skills ${skills}` : ""}.`}</Hint> : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <Label>People's time</Label>
-      <p className="col-h m-0 font-heading text-subheading" data-oversight="">{own ? mins(own) : "None yet"}</p>
-      <p className={HINT}>{`${own ? `${acts(d.oversight.here)} on this issue; ` : ""}${mins(all)} across the lineage. Each answer counts up to ${caps.ask} min, each step ${caps.step}, each review ${caps.review}, as oversight hours do.`}</p>
+      <p className={HEAD} data-oversight="">{own ? mins(own) : "None yet"}</p>
+      <Hint>{`${own ? `${acts(d.oversight.here)} on this issue; ` : ""}${mins(all)} across the lineage. Each answer counts up to ${caps.ask} min, each step ${caps.step}, each review ${caps.review}, as oversight hours do.`}</Hint>
       <Row><IpRule r={d.rules.runs} /><IpRule r={d.rules.versions} /><IpRule r={d.rules.oversight} /></Row>
     </Card>
   );
@@ -243,7 +239,7 @@ const STEP_EDGE: Record<string, string> = { passed: "border-accent", merged: "bo
 // The reviews in a row that say the same word at the same commit, as one line with their count and their first and last
 // time (STK-4079: passes at one head, one a pass of the Reviewer's, said the same line six times).
 function sameReviews(items: IssueRead["reviews"]["items"]) {
-  const out: IssueRead["reviews"]["items"][] = [];
+  const out: (typeof items)[] = [];
   for (const r of items) {
     const run = out[out.length - 1];
     if (run && run[0].word === r.word && String(run[0].sha || "").slice(0, 7) === String(r.sha || "").slice(0, 7)) run.push(r);
@@ -291,6 +287,7 @@ export function ReviewsCard() {
 // Your words on the issue, as buttons, each with its state and the right people.yml gives for it: switched off, naming
 // who may, for one who lacks it.
 const IP_RIGHT: Record<string, string | null> = { release: "release", go: "go", ship: "ship", hold: null };
+const WBOX = "wbox grid min-w-0 content-start gap-gap rounded-card border border-solid bg-card px-control-x py-gap";
 const DOES: Record<string, string> = { release: "It starts the work.", go: "It lets a held change merge.",
   ship: "It puts changes in front of users.", hold: "It stops the work until your next word." };
 
@@ -312,8 +309,7 @@ export function WordsRow() {
           const now = wait ? `waits for the next pass, said by ${wait.name}` : said ? `said by ${said.by} at ${clockOrDay(said.at)}${said.verdict === "refuse" ? ", refused" : ""}` : states[w];
           const right = rights.rightOf(w) === undefined ? IP_RIGHT[w] : rights.rightOf(w)!;
           return (
-            <div key={w} data-word-on={w} className={cn("wbox grid min-w-0 content-start gap-gap rounded-card border border-solid bg-card px-control-x py-gap",
-              w === "release" && !i.released && i.start === "release" ? "wbox-next border-accent" : "border-border")}>
+            <div key={w} data-word-on={w} className={cn(WBOX, w === "release" && !i.released && i.start === "release" ? "wbox-next border-accent" : "border-border")}>
               <Word word={w} target={d.key} does={DOES[w]} issue={d.key} text={w} right={right} keep={`words ${d.key}`} onSaid={again} />
               <Hint as="span">{now}</Hint>
               <IpRule r={right ? { file: "people.yml", key: `roles.${right}`, rule: `command.${w}` } : { file: "lifecycle.yml", key: "hold.lifted_by", rule: `command.${w}` }} />
@@ -337,7 +333,7 @@ function ClassWord() {
   const now = wait ? `${wait.word} waits for the next pass, said by ${wait.name}`
     : wc.now ? `class ${wc.now}${wc.by ? `, set by ${wc.by} at ${clockOrDay(wc.at)}` : ""}` : "no class of work set";
   return (
-    <div data-word-on="class" className="wbox grid min-w-0 content-start gap-gap rounded-card border border-solid border-border bg-card px-control-x py-gap">
+    <div data-word-on="class" className={cn(WBOX, "border-border")}>
       <NativeSelect aria-label={`The class of work of ${d.key}`} value={pick} onChange={(e) => setPick(e.target.value)}
         options={[["", "Choose a class of work"], ...wc.choices.filter((c) => c !== wc.now).map((c) => [c, c] as const)]} />
       {pick ? <Word word={`class ${pick}`} label="Set the class" target={d.key} issue={d.key} text={`class ${pick}`} right={wc.right}
@@ -352,37 +348,32 @@ function ClassWord() {
 // --- the pull request ----------------------------------------------------------------------------------------------
 export function Changes() {
   const { d } = useIssue();
-  const link = (ref: string) => d.pr_link && ref.includes("#")
-    ? <OutLink href={d.pr_link.replace("{repo}", ref.split("#")[0]).replace("{number}", ref.split("#")[1])}
-      className="mono font-code text-code text-accent">{ref}</OutLink>
-    : <span className="mono font-code text-code">{ref}</span>;
-  const tone = (c: IssueRead["changes"][number]): Tone => (c.verdict && c.verdict.verdict === "ask" && !c.closed ? "warn" : c.outcome === "merged" ? "ok" : "neutral");
   return (
     <section className="ip-prs grid min-w-0 gap-gap" aria-label="The pull request">
       <Label>{d.changes.length > 1 ? "The pull requests" : "The pull request"}</Label>
-      {d.changes.length ? d.changes.map((c) => {
-        const on = c.on || d.key;
-        return <Change key={c.ref} c={c} on={on} link={link(c.ref)} tone={tone(c)} />;
-      }) : <p className={HINT}>No pull request names it yet. One that starts its title with the key, or whose branch names it, links here.</p>}
+      {d.changes.length ? d.changes.map((c) => <Change key={c.ref} c={c} />) : <Hint>No pull request names it yet. One that starts its title with the key, or whose branch names it, links here.</Hint>}
     </section>
   );
 }
 
-function Change({ c, on, link, tone }: { c: IssueRead["changes"][number]; on: string; link: React.ReactNode; tone: Tone }) {
+function Change({ c }: { c: Pr }) {
   const { d, lit } = useIssue();
+  const on = c.on || d.key, [repo, number] = c.ref.split("#");
   return (
     <Card className={cn("prl gap-inline", lit === `change ${c.ref}` && LIT)} data-change={c.ref} data-names={on}>
       <Row className="spread justify-between">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{link}{c.title ? ` ${c.title}` : ""}</span>
-        <Badge tone={tone}>{state(c.outcome || c.state)}</Badge>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{d.pr_link && c.ref.includes("#")
+          ? <OutLink href={d.pr_link.replace("{repo}", repo).replace("{number}", number)} className="mono font-code text-code text-accent">{c.ref}</OutLink>
+          : <span className="mono font-code text-code">{c.ref}</span>}{c.title ? ` ${c.title}` : ""}</span>
+        <Badge tone={c.verdict?.verdict === "ask" && !c.closed ? "warn" : c.outcome === "merged" ? "ok" : "neutral"}>{state(c.outcome || c.state)}</Badge>
       </Row>
       {on !== d.key ? (
-        <p className={HINT} data-build={on}>For <AppLink to={pathOf(`issue:page:${on}`, PATHS) || "/"} className="mono font-code text-code">{on}</AppLink>{`, a build under ${d.key}.`}</p>
+        <Hint data-build={on}>For <Issue k={on} />{`, a build under ${d.key}.`}</Hint>
       ) : null}
-      <p className={HINT} data-go-counts="">{c.counts_here
+      <Hint data-go-counts="">{c.counts_here
         ? `Linked to ${on} by ${VIA[c.via || ""] || "its title"}. Where a go counts: on ${on} or on the pull request${on !== d.key ? `, not on ${d.key}` : ""}.`
-        : `It names ${on} only in its description, which anyone can write. Where a go counts: on the pull request only.`}</p>
-      {c.verdict ? <p className={HINT}><Said text={`What your rules said at ${clockOrDay(c.verdict.at)}: ${c.verdict.reason || state(c.verdict.verdict)}`} /></p> : null}
+        : `It names ${on} only in its description, which anyone can write. Where a go counts: on the pull request only.`}</Hint>
+      {c.verdict ? <Hint><Said text={`What your rules said at ${clockOrDay(c.verdict.at)}: ${c.verdict.reason || state(c.verdict.verdict)}`} /></Hint> : null}
       <Row><IpRule r={d.rules.go_counts} /><IpRule r={c.rule} /></Row>
     </Card>
   );

@@ -367,14 +367,14 @@ def candidates(policy: PolicySet, ledger: Ledger, now: datetime, person: bool = 
     person's release of it would be refused, so its fix comes first, core.intake `filing`) and holds nothing only a
     person agrees to; with `person`, those whose block holds such a line instead, which get one release ask
     (`consent_asks`). Work that waits (core.waits) is never proposed."""
-    from mandately.core import waits         # it reads core.checks, which reads this module through core.intake
+    from mandately.core import checks, waits  # core.checks reads this module through core.intake
     sel = policy.selection
     out = []
     for row in ledger.rows(kind="request", open_only=True):
         route = row.data.get("route") or {}
         lineage = engine.lineage(row.id, row.data.get("parent"), ledger)
         if row.closed is not None or route.get("start") != "review" or route.get("kind") != "request" \
-                or waits.held(row, policy, ledger, now.date().isoformat()) or engine.held(lineage, ledger, policy):
+                or waits.held(row, policy, ledger, checks.instant(now)) or engine.held(lineage, ledger, policy):
             continue
         key = row.id.removeprefix("board:")
         own = {"first_line_class": route.get("klass")} if route.get("read") == "first line" else {}

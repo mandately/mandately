@@ -12,7 +12,7 @@ import { Button, Input, linkLook, NativeSelect, Segmented, Switch, Textarea } fr
 import { Badge, Chip, Hint, Label, Row, RuleRef, Status, Table } from "./parts";
 import type { Control } from "./setting";
 
-export type InputProps = { c: Control; v: unknown; on: (v: unknown) => void; id: string; label: string; off?: boolean;
+type InputProps = { c: Control; v: unknown; on: (v: unknown) => void; id: string; label: string; off?: boolean;
   /** shown at full contrast, its value unchangeable (the states page; a composite kind is drawn off) */
   readOnly?: boolean };
 
@@ -109,7 +109,7 @@ function Toggles({ v, on, id, label, off, options }: InputProps & { options: str
 }
 
 /** A list of words: chips, each with a remove button, and a field to add one (studio.js `chipsEdit`). */
-export function ChipsEdit({ v, on, id, label, off }: InputProps) {
+function ChipsEdit({ v, on, id, label, off }: InputProps) {
   const list = Array.isArray(v) ? (v as unknown[]).map(String) : [];
   const [text, setText] = React.useState("");
   const add = () => { const t = text.trim(); if (t && !list.includes(t)) { on([...list, t]); setText(""); } };
@@ -310,11 +310,11 @@ export function Fact({ term, title }: { term: string; title?: string }) {
   return <span title={title} className={cn("fact mb-inline mr-inline inline-block rounded-button border border-solid border-border bg-page px-gap font-code text-code", not && "not border-dashed text-danger")}>{term}</span>;
 }
 /** What a row decides. */
-export function Verdict({ then, title }: { then: string; title?: string }) {
+function Verdict({ then, title }: { then: string; title?: string }) {
   return <span className="verdict inline-block rounded-control bg-accent px-gap font-code text-code text-on-accent" title={title}>{then}</span>;
 }
 
-export type RuleRow = {
+type RuleRow = {
   when: readonly string[]; then: string; why: React.ReactNode;
   /** a must-have: why it is locked (its badge's title), or true for Mandately's own rule */
   locked?: string | boolean | null;

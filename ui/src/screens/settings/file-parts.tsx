@@ -4,7 +4,7 @@ import * as React from "react";
 import { Chip, Table } from "@/kit/parts";
 import { isObj } from "@/lib/rules-form";
 
-export const fmt = (x: unknown) => (x === null || x === undefined ? "none" : typeof x === "object" ? JSON.stringify(x) : String(x));
+const fmt = (x: unknown) => (x === null || x === undefined ? "none" : typeof x === "object" ? JSON.stringify(x) : String(x));
 const NONE = <span className="empty text-muted">none</span>;
 
 /** A value as the page shows one no tool or form draws: a list of words as chips, a list of rows as a table (six

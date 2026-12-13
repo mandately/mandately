@@ -1,0 +1,115 @@
+name: pull request
+# The public repository's checks on a pull request to main (STK-5616): within minutes, a contributor sees whether the
+# tests pass, the copy is clean, every commit is signed off and nothing travels that may not, and the owner's merge
+# brings no AI line and no agent's file onto public main. Published from the private repository by scripts/publish.sh;
+# it runs in mandately/mandately only. No secret, read-only, never `pull_request_target`: a fork's code runs with
+# nothing to take. Hosted minutes on a public repository are free.
+#   tests      the tree as published (no .git), its pytest without the browser cases, on the oldest and the newest
+#              Python pyproject.toml allows. The tests that hold a generated page to its source are left out: we
+#              rebuild those pages when we import the pull request into the private repository
+#   copy       scripts/copy_lint.py: no em-dash and no banned word in public copy
+#   signoff    each commit signed off by its author (scripts/pr_checks.py signoff)
+#   travel     no AI line in a commit message or a changed file, no agent's file, no workflow (pr_checks.py travel)
+#   checks     the one check the main ruleset requires: green when the four passed (a matrix job's name changes with
+#              its Python versions)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    if: github.repository == 'mandately/mandately'
+    name: tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.15"]     # requires-python ">=3.11", and the newest stable Python
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The package's dependencies and its test extra, from pyproject.toml
+        run: |
+          python -c 'import tomllib; p = tomllib.load(open("pyproject.toml", "rb"))["project"]; print("\n".join(p["dependencies"] + p["optional-dependencies"]["test"]))' > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install --disable-pip-version-check -q -r "$RUNNER_TEMP/requirements.txt"
+      - name: pytest on the tree as published, browser cases skipped
+        run: |
+          tree="$RUNNER_TEMP/tree"; mkdir -p "$tree" "$RUNNER_TEMP/no-browsers"
+          git archive HEAD | tar -x -C "$tree"       # as scripts/publish.sh runs it: files only, no .git
+          cd "$tree"
+          # These hold docs/**/*.html, site/*.html and docs/search.json to their sources (scripts/build_web.py):
+          # we rebuild the pages at import, so a pull request need not.
+          generated=(
+            tests/test_site.py::test_the_generated_files_match_design
+            tests/test_site.py::test_the_changelogs_versions_are_the_docs_table_written_once
+            tests/test_docs.py::test_the_search_index_holds_every_built_page_of_the_map_with_each_heading_it_links
+            tests/test_docs.py::test_every_asset_link_carries_the_version_of_its_file
+          )
+          {
+            echo "### Tests, Python ${{ matrix.python }}"
+            echo "Left out: the ${#generated[@]} tests that hold a generated page to its source. We rebuild the generated pages when we import the pull request, so you need not run \`scripts/build_web.py\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/no-browsers" PYTHONPATH="$tree/src" \
+            python -m pytest -q -p no:cacheprovider -n 4 -rf -m "not pages" "${generated[@]/#/--deselect=}"
+  copy:
+    if: github.repository == 'mandately/mandately'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The copy lint
+        run: python3 scripts/copy_lint.py
+  signoff:
+    if: github.repository == 'mandately/mandately'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # main and the pull request's commits
+          persist-credentials: false
+      - name: Each commit signed off by its author
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/pr_checks.py signoff origin/main "$HEAD_SHA"
+  travel:
+    if: github.repository == 'mandately/mandately'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Nothing that may not reach public main
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/pr_checks.py travel origin/main "$HEAD_SHA"
+  checks:
+    if: always() && github.repository == 'mandately/mandately'
+    needs: [tests, copy, signoff, travel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: The four checks passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(python3 -c 'import json, os; n = json.loads(os.environ["RESULTS"]); print(" ".join(k for k, v in n.items() if v["result"] != "success"))')
+          if [ -n "$failed" ]; then
+            echo "::error::These checks did not pass: $failed. Each one's log says what to change."
+            exit 1
+          fi
+          echo "tests, copy, signoff and travel passed."

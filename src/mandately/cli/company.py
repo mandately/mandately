@@ -6,12 +6,14 @@ Connections and Zones showed. People and rights and Impact classes are edited he
 and classes.yml is a setting (`FIELDS`, the one pattern of shell.js `setting`, read from /api/where, `edits`), and the
 People table's switches, Add a person and Add a right make their lines through the same change, a pull request. The
 owner's paths and keys, prices and budgets, zones and words are edited in place too (STK-4065): each value is the same
-pattern, read in /api/company's own call (`settings`), and a new model, budget, seat, zone or word is the same pattern
+pattern, read in its section's own call (`settings`), and a new model, budget, seat, zone or word is the same pattern
 on a new key. Every section's Edit rules still opens today's editor (the Library's screens, and Files), kept until item
 15 reads its parity. Nothing here writes: a change opens through /api/pull-request.
 
-Notes: its seven items under Settings > Company in the menu are sections of its one view (`area:company:<section>`,
-the screen's list of places in admin/company.js), so the page frames it once. The Library's People, Impact classes,
+Notes: its seven items under Settings > Company in the menu are sections of its one view (`area:company:<section>`),
+so the page frames it once; each section is its own address (/settings/company/<section>) and its own read (STK-5474,
+`ROUTES`: /api/company for People, /api/company-<section> for each other), the part of the one stored read it draws
+(`part`), so a section reads none of another's. The Library's People, Impact classes,
 Models and prices and Connections have no place in the menu of their own: they draw under the section they edit
 (shell.js `UNDER`), opened from its Edit rules, and a test opens them with `test_signin._view`, which calls `go` for a
 view no menu item names. Where a value comes from is the loader's (core.policy `load`, `PACK_ROWS`): a key the loader
@@ -30,8 +32,9 @@ reads another way needs its row there, or this screen says the wrong layer count
 - zones: zones.yml, each zone's containers, credentials by name, the places it may write and whether it may push;
 - words: lifecycle.yml `words`, each team word and the command it stands for, with the right that command needs;
 - connections: connections.yml, each connection's settings, never a secret's value;
-- settings: what `/api/where` answers for each setting the four edited files hold (`HELD`, and each row of their
-  tables, `rows`), read in the call (`settings`), so the screen draws every field from one read.
+- settings: what `/api/where` answers for each setting the four files edited in place hold (`held`, and each row of
+  their tables, `rows`), read in the call of each one's section (`settings`), its own file's alone, so a section draws
+  every field from its one read.
 
 - edits: for people.yml and classes.yml, the settings the screen draws (`setting_keys`: a key, a row of a table the
   file holds, a block's keys) and the parts its tables change as the file writes them (`EDIT_DOC`), with `choices`,
@@ -52,7 +55,9 @@ decides it, with its file and key (`rule`, UI31).
 from __future__ import annotations
 
 import datetime
+import functools
 import hashlib
+from contextlib import nullcontext
 from pathlib import Path
 
 from mandately.cli import page
@@ -334,34 +339,39 @@ def rows(name: str, f: dict, table: tuple[str, ...]) -> list[tuple[str, ...]]:
     return [(*table, str(k)) for k in found] if isinstance(found, dict) else []
 
 
-def key_of(name: str, key) -> str:
-    """A setting's place in `settings`, as the page names it: `JSON.stringify([file, ...key])`."""
-    import json
-    return json.dumps([name, *key], separators=(",", ":"))
-
-
+key_of = page.key_of               # a setting's place in `settings`: `JSON.stringify([file, ...key])`
 _SETTINGS: dict = {}
 
 
-def settings(admin, folder: Path, stored: str) -> dict:
-    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting of the edited files and each row of
-    their tables, by `key_of`: one read for the whole screen, kept while the rules are the same (`stored`)."""
-    if _SETTINGS.get("version") != (id(admin), stored):
-        out = {}
-        for name, _ in IN_PLACE:
-            f = _layers(folder, name)
-            for key, table in held(name):
-                for at in rows(name, f, key) if table else [key]:
-                    out[key_of(name, at)] = admin.where(name, list(at))
-        _SETTINGS.clear()
-        _SETTINGS.update(version=(id(admin), stored), settings=out)
-    return _SETTINGS["settings"]
+def settings(admin, folder: Path, stored: str, name: str) -> dict:
+    """What `/api/where` (cli/admin.py `Admin.where`) answers for each setting of `name`, a file edited in place
+    (`IN_PLACE`), and each row of its tables, by `key_of`: one read for its section, kept while the rules are the same
+    (`stored`; cli/page.py `wheres`)."""
+    return page.wheres(admin, lambda: [(name, at) for key, table in held(name)
+                                       for at in (rows(name, _layers(folder, name), key) if table else [key])],
+                       (id(admin), stored), _SETTINGS.setdefault(name, {}))
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
+# Each section its own read at its own route (STK-5474): People at /api/company, each other at /api/company-<section>,
+# each the part of the one stored read it draws (`part`): beside its file's entry and rules, its own part (`DRAWS`).
+ROUTES = {sec: "/api/company" + ("" if sec == "people" else f"-{sec}") for sec, _ in SECTIONS}
+DRAWS = {"people": ("people", "choices", "edits"), "classes": ("classes", "choices", "edits"), "prices": ("prices",),
+         "zones": ("zones",), "words": ("words",), "connections": ("fields",)}
+
+
 def kept(pg, policy: PolicySet):
     """Settings > Company as the page keeps it (core.reads): the rules alone, stored by `version`."""
     return "company", lambda snap, now: data(policy, pg.folder, now)
+
+
+def part(found: dict, sec: str) -> dict:
+    """What section `sec` draws of Company as stored: its file's `files` entry and `rules`, and its parts (`DRAWS`),
+    `fields` and `edits` its file's alone."""
+    file = dict(SECTIONS)[sec]
+    mine = lambda v: {k: x for k, x in v.items() if file in (k, isinstance(x, dict) and x.get("file"))}  # noqa: E731
+    return {"files": mine(found["files"]), "rules": mine(found["rules"]),
+            **{k: mine(found[k]) if k in ("fields", "edits") else found[k] for k in DRAWS.get(sec, ())}}
 
 
 def named(found: dict, names: dict[str, str], agents: dict[str, str]) -> dict:
@@ -373,24 +383,24 @@ def named(found: dict, names: dict[str, str], agents: dict[str, str]) -> dict:
                                 "agents": [{**a, "name": agents.get(a["id"])} for a in p["agents"]]}}
 
 
-def api_company(call) -> dict:
-    """GET /api/company: Settings > Company (`data`), the company's settings read-only with where each value comes
-    from, stored per `version`. On the stack each person and agent's account also carries its name (`named`), read in
-    the request; whether this person may change a rule the page answers from their session (admin/shell.js `mayUse`,
-    STK-3975). `mand admin` on a laptop reads the rules alone, and names by people.yml's `aliases` alone."""
+def api_company(call, sec: str = "people") -> dict:
+    """GET /api/company and each section's route (`ROUTES`): a section of Settings > Company (`part` of `data`), read-only
+    with where each value comes from, stored per `version`. People's each person and agent's account also carries its
+    name (`named`), and a section edited in place the settings of its file (`settings`), each read in the request;
+    whether this person may change a rule the page answers from their session (admin/shell.js `mayUse`, STK-3975).
+    `mand admin` on a laptop reads the rules alone, and names by people.yml's `aliases` alone."""
     from mandately.core import names as core_names
-    pg = call.page
-    if pg.team is None:
-        policy = pg.rules_here()
-        out = data(policy, pg.folder)
-        names = {r["id"]: core_names.name_of(policy, r["id"], r["id"]) for r in out["people"]["people"]}
-        return {**named(out, names, core_names.agent_names(policy, None)), "read": False,
-                "settings": settings(pg.admin, pg.folder, version(policy, pg.folder))}
-    policy = pg.team.rules()
-    with pg.opened() as led:
-        out = call.served(led, kept(pg, policy), version(policy, pg.folder))
-        names, agents = pg.known(policy, led), core_names.agent_names(policy, led)
-    return {**named(out, names, agents), "read": True, "settings": settings(pg.admin, pg.folder, version(policy, pg.folder))}
+    pg, file = call.page, dict(SECTIONS)[sec]
+    policy = pg.rules_here() if pg.team is None else pg.team.rules()
+    stored = version(policy, pg.folder)
+    with nullcontext() if pg.team is None else pg.opened() as led:
+        out = data(policy, pg.folder) if led is None else call.served(led, kept(pg, policy), stored)
+        if sec == "people":
+            out = named(out, pg.known(policy, led) if led else {r["id"]: core_names.name_of(policy, r["id"], r["id"])
+                                                                 for r in out["people"]["people"]},
+                        core_names.agent_names(policy, led))
+    return {**part(out, sec), "read": led is not None, **{k: out[k] for k in ("as_of", "reading") if k in out},
+            **({"settings": settings(pg.admin, pg.folder, stored, file)} if file in dict(IN_PLACE) else {})}
 
 
 def counted(call, _ledger=None) -> dict:
@@ -404,7 +414,9 @@ def counted(call, _ledger=None) -> dict:
 
 
 SCREEN = page.Screen("company", counted=counted, paths={f"area:company:{s}": f"/settings/company/{s}" for s, _ in SECTIONS},
-                     views=("area:company",), get={"/api/company": api_company},
+                     views=("area:company",), get={r: functools.partial(api_company, sec=s) for s, r in ROUTES.items()},
                      fields=FIELDS + tuple(page.Field(name, key, "area:company", section, part="row" if table else "")
                                            for name, section in IN_PLACE for key, table in held(name)),
-                     kept=(page.Kept(kept, "/api/company", version=lambda pg, policy, led: version(policy, pg.folder)),))
+                     kept=tuple(page.Kept(kept, r, version=lambda pg, policy, led: version(policy, pg.folder),
+                                          reads=("agent", "mark:ui:word:") if s == "people" else ())
+                                for s, r in ROUTES.items()))

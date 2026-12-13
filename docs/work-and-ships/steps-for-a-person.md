@@ -22,6 +22,11 @@ When the agent needs a file the command makes, such as a report read from a serv
 names it in `returns`: up to 8 files, each up to 10 MB. The command itself never attaches or posts a file: the tool
 refuses one that does, so every file that leaves the person's machine is one they saw named first.
 
+When the step carries out an action the work's consent names in an `action:` line, such as starting a release run,
+the agent sets `action` and the step says `action: yes`. Work whose consent names an action stays open after its merge
+until such a step is done. A rehearsal or a setup step before the act leaves `action` out, so doing it does not close
+the work. Read [`landing`](../reference/rules/lifecycle.md#landing).
+
 ## How a person works through them
 
 On their own machine, the person runs:

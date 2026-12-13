@@ -1,6 +1,6 @@
 """Agents on the stack's page (STK-3077; UI2 and UI4, from the shell's patterns): every agent of the team once, by name,
 each one its file in `.mandately/agents/` names, its register role names or the board has; with its definition, its
-roles, where it runs (the board read with the signed-in person's own Multica sign-in), what differs from its file, the
+roles, where it runs (the board as the watch keeps it after a pass, STK-5469), what differs from its file, the
 version last pushed, Claude Code's sign-in as the setup check last read it, and what it did in the last 14 days
 (core.metrics `agent_runs`). A change to an agent is a draft of its file, opened as a pull request. Push to the board
 does what `mand agents push` does for one agent, through the watch's board connection, and a skill's text changes as a
@@ -32,7 +32,7 @@ from test_library import ManyForge
 from test_proposals import REPO, Forge
 from test_signin import ENV, _menu, _signed_in, _view, call, multica, repo, sh, sign_in  # noqa: F401
 from screens.held import answered, read_lands_under
-from stack_page import _own_token, address
+from stack_page import _own_token, address, keep_board
 
 BUILDER = """---
 name: Builder
@@ -195,6 +195,7 @@ def stack(repo, tmp_path, multica):  # noqa: F811
     ready.record(led, [Piece("signin", "Claude Code's sign-in", "ok", "signed in for the daemon's user, and Claude "
                              "answered one short turn")], "shop-server", now - timedelta(minutes=5))
     led.db.close()
+    keep_board(srv, multica)                                           # the watch kept the board's agents
     yield srv
     srv.shutdown()
     srv.server_close()
@@ -230,10 +231,19 @@ def test_an_agents_runs_count_how_each_ended_and_leave_a_words_wake_apart(tmp_pa
 
 
 # --- GET /api/agents -----------------------------------------------------------------------------------------------------
+def lists(srv, h) -> dict:
+    """Agents, Roles and Skills read as one (cli/agents.py `VIEWS`, STK-5473): each list's own read, Agents' last."""
+    out = {}
+    for route in ("/api/skills", "/api/roles", "/api/agents"):
+        status, _, got = call(srv, "GET", route, headers=h)
+        assert status == 200, got
+        out.update(got)
+    return out
+
+
 def test_every_agent_of_the_register_shows_once_with_its_definition_roles_runtime_and_skills(stack):
     h, _ = sign_in(stack, "tok-ann")
-    status, _, got = call(stack, "GET", "/api/agents", headers=h)
-    assert status == 200, got
+    got = lists(stack, h)
     a = by_name(got)
     register = {r.agent for r in admin._register(stack.rules) if r.agent}
     assert set(a) == {"Builder", "Reviewer", "Scout"} | register        # the files, the register and the board, once
@@ -258,69 +268,83 @@ def test_every_agent_of_the_register_shows_once_with_its_definition_roles_runtim
     assert r["board"]["differs"] == ["instructions"] and r["board"]["tools"] is False and r["pushed"] is None
     assert r["days"] is None
     s = a["Scout"]
-    assert (s["file"], s["definition"], s["path"]) == (None, None, "agents/scout.md")
+    assert (s["file"], s["definition"], s["path"], s["draft"]) == (None, None, "agents/scout.md", None)   # the list's
+    assert b["definition"]["instructions"] == ""                         # an agent's own read holds its text and draft
+    assert by_name(call(stack, "GET", "/api/agent?path=agents/builder.md", headers=h)[2])["Builder"]["definition"][
+        "instructions"].strip()
+    s = by_name(call(stack, "GET", "/api/agent-settings?path=agents/scout.md", headers=h)[2])["Scout"]
     assert s["draft"] == {"role": "Reads the code.", "model": "gpt-5", "body": "Read the code and say what you found.\n",
                           "text": "---\nname: Scout\nrole: Reads the code.\nmodel: gpt-5\n---\n"
                                   "Read the code and say what you found.\n"}   # Write its file opens it whole (STK-4071)
     assert s["board"]["runtime"]["status"] == "offline" and s["signin"] is None      # not a Claude Code runtime
-    p = a["Planner"]                                                     # named by a role, nowhere else
+    p = by_name(call(stack, "GET", "/api/agent?path=agents/planner.md", headers=h)[2])["Planner"]  # named by a role alone
     assert (p["file"], p["board"]) == (None, None) and p["draft"]["body"].startswith("You work on the issue")
     assert {x["name"] for x in got["mandately"]} == {"Merge check", "Shipper", "Minter"}
     assert got["skills"] == [{"name": "testing", "description": "How we test a change before it merges.",
                               "version": got["skills"][0]["version"], "path": "skills/testing", "files": [],
                               "commit": got["skills"][0]["commit"], "holders": ["Builder"], "pushed": None,
                               "on_board": True, "board": "000000000000", "board_holders": ["Builder"]}]
-    assert got["board_skills"] == ["design"] and got["board"] == {"read": True, "error": ""}
+    assert got["board_skills"] == ["design"] and got["board"] == {"read": True, "error": "", "failed": None, "board": True}
     assert [(x["name"], x["agents"]) for x in got["runtimes"]] == [("laptop", ["Scout"]), ("shop", ["Builder", "Reviewer"])]
     assert got["may"]["build"] and got["person_words"] == ["release", "go", "ship"] and got["may_change"] is True
 
 
-def test_the_menus_count_of_agents_is_every_agent_the_screen_lists(stack, multica):  # noqa: F811
+def test_the_menus_count_of_agents_is_every_agent_the_screen_lists(stack):  # noqa: F811
     """The number beside Agents in the menu (/api/counts) is the screen's cards (core/agents.py `listed`): the agent
-    files', the register's and the board's own, Scout among them, the board read with the person's own sign-in; with a
-    board that does not answer, the files' and the register's, as the screen lists then."""
-    from mandately.cli import agents as agents_cli
+    files', the register's and the board's own, Scout among them, as the watch kept them; before it kept any, the files'
+    and the register's, as the screen lists then."""
     h, _ = sign_in(stack, "tok-ann")
     _, _, got = call(stack, "GET", "/api/agents", headers=h)
     _, _, counts = call(stack, "GET", "/api/counts", headers=h)
     assert counts["counts"]["area:agents"] == len(got["agents"]) == 9 and "Scout" in by_name(got)
-    agents_cli._BOARD.clear()
-    multica.routes["/api/agents"] = (500, {"error": "down"})
+    _unkept(stack)
     _, _, got = call(stack, "GET", "/api/agents", headers=h)
     _, _, counts = call(stack, "GET", "/api/counts", headers=h)
     assert counts["counts"]["area:agents"] == len(got["agents"]) == 8 and "Scout" not in by_name(got)
 
 
-def test_the_menus_count_waits_on_a_board_slow_to_answer_for_count_wait_at_most(stack, multica, monkeypatch):  # noqa: F811
-    """/api/counts and the push's pass wait on the count's board read, so it is the board's list alone, one call with
-    no retry that waits COUNT_WAIT seconds at most (the screen's own read waits as long as the board takes); a board
-    slower than that counts as one that does not answer: the files' and the register's agents."""
-    import time
+def _unkept(srv) -> None:
     from mandately.cli import agents as agents_cli
-    monkeypatch.setattr(agents_cli, "COUNT_WAIT", 0.5)
-    h, _ = sign_in(stack, "tok-ann")
-    agents_cli._BOARD.clear()
-    multica.calls.clear()
-    _, _, counts = call(stack, "GET", "/api/counts", headers=h)
-    assert counts["counts"]["area:agents"] == 9 and multica.calls.count("/api/agents") == 1     # the list alone
-    agents_cli._BOARD.clear()
-    multica.slow["/api/agents"] = 3.0
-    multica.calls.clear()
-    began = time.monotonic()
-    _, _, counts = call(stack, "GET", "/api/counts", headers=h)
-    took = time.monotonic() - began
-    assert counts["counts"]["area:agents"] == 8 and multica.calls.count("/api/agents") == 1 and took < 2.0, took
+    led = SQLiteLedger(srv.ledger)
+    led.set_mark(agents_cli.BOARD, None)
+    led.db.close()
 
 
-def test_the_board_is_read_as_the_person_and_what_it_cannot_read_is_said(stack, multica):  # noqa: F811
+def test_the_watch_keeps_the_boards_agents_so_agents_and_its_count_call_the_board_on_no_open(stack, multica):  # noqa: F811
+    """STK-5469: after a pass the watch keeps what the board holds of the agents (cli/agents.py `keep_board`, with its
+    own sign-in, once every BOARD_EVERY seconds), and Agents and its menu count read that, with no call to the board
+    (about 30 an open, with each person's own sign-in before); a read that failed keeps the last one's agents with its
+    error and since when, and the watch says a new error once; with no board in connections.yml the mark says so.
+    Before the watch kept any, the files and the ledger show and the board's part waits for its next pass."""
+    from mandately.cli import agents as agents_cli
+    from mandately.cli.signin import board_reader
     h, _ = sign_in(stack, "tok-cara")                                     # no right: reads, changes nothing
     multica.calls.clear()
-    status, _, got = call(stack, "GET", "/api/agents", headers=h)
-    assert status == 200 and got["may_change"] is False
-    assert "/api/agents" in multica.calls and "/api/runtimes" in multica.calls
+    _, _, got = call(stack, "GET", "/api/agents", headers=h)
+    _, _, counts = call(stack, "GET", "/api/counts", headers=h)
+    assert multica.calls == [] and counts["counts"]["area:agents"] == len(got["agents"]) == 9
+    assert got["board"]["read"] is True and got["may_change"] is False and by_name(got)["Builder"]["board"]
+    board, led = board_reader(multica.url, "wexby")("tok-ann"), SQLiteLedger(stack.ledger)
+    said: list[str] = []
+    at = agents_cli.keep_board(board, led, float("-inf"), said.append)
+    assert agents_cli.keep_board(board, led, at, said.append) == at and multica.calls.count("/api/agents") == 1
     multica.routes["/api/runtimes"] = (500, {"error": "down"})
+    assert agents_cli.keep_board(board, led, at - agents_cli.BOARD_EVERY, said.append) > at   # read, failed
+    failed = agents_cli.board_kept(led)                 # the last read's agents stand, with the error and since when
+    assert failed["read"] is True and failed["agents"] and failed["error"].startswith("Mandately could not read")
+    assert failed["failed"] and said == [failed["error"]]
+    agents_cli.keep_board(board, led, float("-inf"), said.append)   # the same error again: said once, its time kept
+    assert said == [failed["error"]] and agents_cli.board_kept(led) == failed
+    _, _, got = call(stack, "GET", "/api/agents", headers=h)
+    assert got["board"] == {"read": True, "error": failed["error"], "failed": failed["failed"], "board": True}
+    agents_cli.keep_board(None, led, float("-inf"), said.append)    # connections.yml names no board
+    assert agents_cli.board_kept(led)["board"] is False and len(said) == 1
+    _, _, got = call(stack, "GET", "/api/agents", headers=h)
+    assert got["board"] == {"read": False, "error": "", "failed": None, "board": False}
+    led.db.close()
+    _unkept(stack)
     status, _, got = call(stack, "GET", "/api/agents", headers=h)
-    assert status == 200 and got["board"]["read"] is False and "could not read your board's agents" in got["board"]["error"]
+    assert status == 200 and got["board"]["read"] is False
     assert by_name(got)["Builder"]["definition"] and by_name(got)["Builder"]["board"] is None    # the files still show
     assert by_name(got)["Builder"]["days"]["runs"] == 4
 
@@ -501,7 +525,7 @@ def test_a_skills_push_needs_writes_on_a_right_and_a_skill_on_main(stack):
 
 def test_each_skill_row_gives_the_boards_version_beside_its_files_and_the_boards_holders(stack):
     h, _ = sign_in(stack, "tok-ann")
-    _, _, got = call(stack, "GET", "/api/agents", headers=h)
+    _, _, got = call(stack, "GET", "/api/skills", headers=h)
     [testing] = got["skills"]
     assert (testing["version"], testing["board"]) == (skills.parse("skills/testing", {"SKILL.md": SKILL.encode()}).version,
                                                        "000000000000")
@@ -804,7 +828,7 @@ def test_agents_fires_every_control_and_names_the_issue_of_each_switched_off_one
         # Change its text on a skill, on the Skills tab (STK-3727): its file, then one pull request, and the question
         # names who holds it
         _agents(page)
-        page.get_by_role("tablist", name="Agents, roles, skills and the runner").get_by_role("tab", name="Skills").click()
+        page.get_by_role("navigation", name="Agents, roles, skills and the runner").get_by_role("link", name="Skills").click()
         page.wait_for_selector("[data-main][data-shown='area:skills'] [data-team-skill=testing]")
         assert page.locator("[data-team-skill=testing] [data-holders] .who-n").all_inner_texts() == ["Builder"]
         page.locator("[data-change-skill=testing]").click()
@@ -826,7 +850,7 @@ def test_agents_fires_every_control_and_names_the_issue_of_each_switched_off_one
         page.locator("[data-change-skill=testing]").click()
         text = page.locator("[data-skill-editor=testing] textarea")
         text.press_sequentially("x")
-        answered(page, "/api/agents", stack)          # the agents' read lands mid-word: the text keeps the focus,
+        answered(page, "/api/skills", stack)          # the skills' read lands mid-word: the text keeps the focus,
         page.keyboard.type("y")                       # so the next key stays in it (STK-3765)
         assert text.input_value().endswith("xy")
         page.get_by_role("button", name="Discard the change").click()
@@ -933,7 +957,7 @@ def test_the_agents_read_late_keep_an_open_confirmation_on_agents(stack, browser
         role.locator(".s-in").fill("Builds what an issue asks.")
         role.locator("[data-setting-open]").wait_for()
         role.locator("[data-setting-open]").click()
-        read_lands_under(page, "/api/agents", stack, role.locator(".confirm"))   # the stack's push: the screen reads again
+        read_lands_under(page, "/api/agent-settings", stack, role.locator(".confirm"))   # the push: its section reads again
         assert role.locator(".s-in").input_value() == "Builds what an issue asks."
         role.get_by_role("button", name="Open the pull request").click()
         role.locator("[data-pr-opened]").wait_for()
@@ -986,12 +1010,12 @@ def test_mand_admin_on_a_laptop_says_where_agents_is(repo, browser):  # noqa: F8
         _view(page, "area:agents")
         assert "mand agents check" in page.locator(".nb-area").inner_text()
         # Roles reads the register from the files here (STK-3727): each role, where its file comes from, its capacity
-        page.get_by_role("tab", name="Roles").click()
+        page.get_by_role("navigation", name="Agents, roles, skills and the runner").get_by_role("link", name="Roles").click()
         page.wait_for_selector("[data-main][data-shown='area:roles'] tr[data-role-row='Builder']")
         builder = page.locator("tr[data-role-row='Builder']")
         assert builder.locator("[data-from]").inner_text() == "default pack · packs/default/roles/builder.md"
         assert builder.locator("[data-at-once-from]").count() == 1
-        page.get_by_role("tab", name="Skills").click()
+        page.get_by_role("navigation", name="Agents, roles, skills and the runner").get_by_role("link", name="Skills").click()
         page.wait_for_selector("[data-main][data-shown='area:skills']")
         assert "mand skills check" in page.locator(".nb-area").inner_text()
         page.goto(srv.url.split("#")[0].rstrip("/") + address("area:overview") + "#token=t&list=agents")   # the Library's
@@ -1201,7 +1225,7 @@ def test_a_skill_in_claude_skills_is_listed_and_its_change_opens_in_its_own_fold
     srv = start(repo, tmp_path, multica)
     try:
         h, _ = sign_in(srv, "tok-ann")
-        status, _, got = call(srv, "GET", "/api/agents", headers=h)
+        status, _, got = call(srv, "GET", "/api/skills", headers=h)
         assert status == 200 and got["problems"] == [], got
         [k] = got["skills"]
         assert (k["name"], k["path"], k["description"]) == ("review", ".claude/skills/review",

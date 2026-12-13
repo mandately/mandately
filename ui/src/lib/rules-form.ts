@@ -13,10 +13,10 @@ export const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stri
 const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon)
   : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 /** Key order is layout, not a change. */
-export const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+const same = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 /** The keys of a file the form leaves out: `format` is mand upgrade's. */
-export const UNSHOWN = ["format"];
+const UNSHOWN = ["format"];
 
 // --- the edits: a tool's model against the file as read ------------------------------------------------------------
 // A mapping of mappings (`states`, `models`) is changed key by key, and so is each item of a list of mappings that keeps
@@ -169,7 +169,7 @@ export function withOptIn(sch: unknown): unknown {
 const alts = (v: Obj): unknown[] => [v, ...(Array.isArray(v.oneOf) ? v.oneOf : []), ...(Array.isArray(v.anyOf) ? v.anyOf : [])];
 const listOfMaps = (v: unknown) => isObj(v) && alts(v).some((b) => isObj(b) && b.type === "array"
   && isObj(b.items) && (b.items.type === "object" || isObj(b.items.properties)));
-export function noRowsInRows(sch: unknown): unknown {
+function noRowsInRows(sch: unknown): unknown {
   if (Array.isArray(sch)) return sch.map(noRowsInRows);
   if (!isObj(sch)) return sch;
   const out: Obj = Object.fromEntries(Object.entries(sch).map(([k, v]) => [k, noRowsInRows(v)]));
@@ -196,7 +196,7 @@ export function typesInWords(sch: unknown): unknown {
 // its lines, opened one at a time (json-editor's own fold: `collapsed`, the fold allowed on these keys alone), and a list
 // of `MANY` mappings or more drawn one entry at a time (json-editor's `tabs-top`; a table's too: schedule.yml's 24 jobs
 // ran 26,000 px), each entry's tab named by its name.
-export const MANY = 5;
+const MANY = 5;
 const NAMES = ["name", "id", "key", "title", "label"];
 const nameOf = (items: Obj): string | undefined => (items["x-map"] ? String(items["x-map"])
   : NAMES.find((n) => isObj(items.properties) && n in items.properties));
@@ -244,7 +244,7 @@ export function formOf(sch: Obj, doc: unknown, wraps: (sch: Obj, val: unknown) =
 // --- each edit in words ---------------------------------------------------------------------------------------------
 /** A setting by its titles in the file's schema (a table's row by its key) (STK-3325: the person reads what a change
  *  does before the lines it makes). */
-export function settingName(sch: unknown, key: string[]): string {
+function settingName(sch: unknown, key: string[]): string {
   const names: string[] = [];
   let node: unknown = sch;
   for (const k of key) {

@@ -172,7 +172,11 @@ def _lines(block: str) -> list[str]:
 
 def parse(block: str | None) -> Consent:
     """A block's lines (a section's body, or a whole comment) -> Consent. Lines that are not `kind: bound` are
-    ignored; so are scope tokens that are no `<repo>:<path>`."""
+    ignored; so are scope tokens that are no `<repo>:<path>`. A `(...)` that stands apart (at the bound's start, or
+    after whitespace, a comma or a semicolon: a trailing `(why)`, a `(kept out)`) is dropped, and one inside a path is
+    kept: `app:app/(tabs)/play.tsx` binds that file, not `app/`. Ported from the control plane's `scope_entries`
+    (tools/preapproval.py:425-429, and its keys reader :462), which cut every `(...)`, so an Expo route group widened
+    a line to its folder (STK-4728, STK-5508, STK-5509)."""
     scope: list[tuple[str, str]] | None = None
     keys: list[str] | None = None
     other: list[tuple[str, str]] = []
@@ -181,7 +185,7 @@ def parse(block: str | None) -> Consent:
         if not m:
             continue
         kind, bound = m.group("kind").lower(), _unbold(m.group("bound"))
-        bound = re.sub(r"\([^)]*\)", " ", bound.replace("`", " "))
+        bound = re.sub(r"(?:^|(?<=[\s,;]))\([^)]*\)", " ", bound.replace("`", " "))
         if kind == "scope":
             scope = scope or []
             for tok in re.split(r"[\s,;]+", bound):

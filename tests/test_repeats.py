@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import FakeBoard
-from mandately.core import heals, health, policy, repeats, schema, watch
+from mandately.core import heals, health, mainline, policy, repeats, schema, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.policy import Reaction
@@ -325,6 +325,47 @@ def test_a_product_alert_that_keeps_firing_files_once_no_incident_of_it_is_open(
     assert req["metadata"]["signature"] == "repeat:alerts:api-5xx"
 
 
+def red_main(led, repo: str, at, closed=None) -> str:
+    """A red main's incident (core.mainline `_incident`), opened at `at`: `of: main` and no alert `key`; its row id."""
+    rid = f"incident:{mainline.OF}:{repo}@{at.isoformat()}"
+    led.put(Row(id=rid, kind="incident", state="closed" if closed else "open", opened=at, updated=at, closed=closed,
+                data={"of": mainline.OF, "source": mainline.OF, "repo": repo, "name": f"main of {repo} is red"}))
+    return rid
+
+
+def test_a_red_main_in_two_repositories_files_no_alerts_request_as_it_counts_under_main(pol, monkeypatch):
+    """A red main's incident has no alert `key`: before STK-5603 every red main, whatever its repository or check,
+    counted as the one class `alerts` (a red main of one repository's pages and one of another's compiler test, each
+    cleared past its normal time, filed STK-5603), though `main` counts it by its repository and check already. Its
+    spells never count, each left out with why, and an open one holds no keyless class's request back."""
+    led, board = SQLiteLedger(), Filing()
+    first = red_main(led, "acme/rules", NOW, closed=NOW + timedelta(hours=1))
+    seen(pol, led, monkeypatch, NOW, first, kind="alerts")
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1), kind="alerts")
+    later = NOW + timedelta(hours=14)
+    second = red_main(led, "acme/app", later, closed=later + timedelta(hours=2))
+    seen(pol, led, monkeypatch, later, second, kind="alerts")
+    seen(pol, led, monkeypatch, later + timedelta(hours=2), kind="alerts")
+    assert repeats.run(board, pol, led, later + timedelta(hours=3), True) == []
+    assert board.filed == [] and list(led.rows(kind=repeats.KIND)) == []
+    found = repeats.spells(led, None, ops=True)[("alerts", "")]
+    assert [s.subject for s in found] == [first, second]
+    assert {s.out(pol.repeats, now=later + timedelta(hours=3)) for s in found} == {
+        "a red main: counted under `main` by its repository and check"}
+    red_main(led, "acme/rules", later + timedelta(hours=4))                     # open, keyless: no alert's incident
+    assert not repeats._incident_open("", led)
+
+
+def test_an_incident_with_no_alert_key_never_counts_as_an_alert(pol, monkeypatch):
+    """An incident of no alert names no cause, so its spells would all count as one class whatever fired: left out."""
+    led = SQLiteLedger()
+    rid = alert(led, "", NOW, closed=NOW + timedelta(hours=2))
+    seen(pol, led, monkeypatch, NOW, rid, kind="alerts")
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=2), kind="alerts")
+    [spell] = repeats.spells(led, None, ops=True)[("alerts", "")]
+    assert spell.out(pol.repeats, now=NOW + timedelta(hours=3)) == "its incident names no alert `key`"
+
+
 def test_each_kind_gets_its_normal_time_from_the_spells_that_cleared_on_their_own(pol, monkeypatch):
     """The normal time (STK-5011): the 90th percentile of the spells that cleared on their own, once there are 5;
     kept once a pass as the mark NORMAL, and a spell a heal acted in is not one of them."""
@@ -336,7 +377,7 @@ def test_each_kind_gets_its_normal_time_from_the_spells_that_cleared_on_their_ow
         seen(pol, led, monkeypatch, at + timedelta(minutes=took))
         at += timedelta(hours=1)
     repeats.run(board, off, led, at, True)
-    assert repeats.normals(led)[KIND][""] == {"min": None, "spells": 4, "own": 4, "longest": 40.0}
+    assert repeats.normals(led)[KIND][""] == {"min": None, "spells": 4, "own": 4}
     for i, took in enumerate((50, 60, 70, 80, 90, 100), 4):
         seen(pol, led, monkeypatch, at, f"board:WX-{i}/runs/r")
         if i == 9:
@@ -344,7 +385,7 @@ def test_each_kind_gets_its_normal_time_from_the_spells_that_cleared_on_their_ow
         seen(pol, led, monkeypatch, at + timedelta(minutes=took))
         at += timedelta(hours=2)
     repeats.run(board, off, led, at, True)
-    assert repeats.normals(led)[KIND][""] == {"min": 90.0, "spells": 10, "own": 9, "longest": 100.0}
+    assert repeats.normals(led)[KIND][""] == {"min": 90.0, "spells": 10, "own": 9}
     assert repeats.normal_of(led, KIND) == 90.0 and repeats.normal_of(led, KIND, "other") is None
     assert board.filed == []
     kept = led.marks(repeats.NORMAL)[repeats.NORMAL]
@@ -715,10 +756,84 @@ def test_an_escape_class_said_on_two_issues_in_14_days_files_one_request_for_its
     ("repeated (WX-1, WX-2) -> wexby:.mandately/sensitive.yml `go_paths`", ".mandately/sensitive.yml: go_paths"),
     ("design -> mandately:src/mandately/core/shipper.py:4217", "src/mandately/core/shipper.py"),
     ("design -> `src/mandately/core/shipper.py`.", "src/mandately/core/shipper.py"),
+    # A key in a code span may be a phrase, kept as written and trimmed (STK-5579); prose after the file is no key.
+    ("one-off -> .mandately/agents/conductor.md: `Nothing waits on a date`",
+     ".mandately/agents/conductor.md: Nothing waits on a date"),                              # STK-5453
+    ("one-off -> .mandately/agents/conductor.md: the plan for STK-5532 filed this item without `shots`, but its scope "
+     "reaches STK-5535's `/builds` check.", ".mandately/agents/conductor.md"),                # STK-5538
+    ("repeated (WX-1, WX-2) -> .mandately/agents/lander.md ` End every run ` today",
+     ".mandately/agents/lander.md: End every run"),
+    ("repeated (WX-1, WX-2) -> .mandately/lifecycle.yml: reactions.red, which woke nobody.",
+     ".mandately/lifecycle.yml: reactions.red"),
+    ("repeated (WX-1, WX-2) -> .mandately/lifecycle.yml: ` `", ".mandately/lifecycle.yml"),
 ])
 def test_an_escape_counts_by_the_part_its_arrow_names_never_its_class_word(says, part):
     """STK-5035: counted by the triage word, unrelated escapes filed as one ("one-off") and one part's were split."""
     assert repeats.escape_class(says) == part
+
+
+def test_two_escapes_in_one_file_with_different_keys_are_two_parts_and_file_nothing(pol):
+    """STK-5563: STK-5453's line named conductor.md with a phrase key, STK-5538's the same file with none; read as the
+    file alone, both counted as one part and a repeat was filed for two unrelated causes (STK-5579)."""
+    led, board = SQLiteLedger(), Filing()
+    own = counting(pol, escapes={"days": 14})
+    repeats.heard(said("WX-1", "Escape class: one-off -> .mandately/agents/conductor.md: `Nothing waits on a date`",
+                       0), own, led)
+    repeats.heard(said("WX-2", "Escape class: one-off -> .mandately/agents/conductor.md: the plan filed this item "
+                       "without `shots`.", 10), own, led)
+    assert set(repeats.spells(led, None, heard="escape")) == {
+        ("escape", ".mandately/agents/conductor.md: Nothing waits on a date"),
+        ("escape", ".mandately/agents/conductor.md")}
+    assert repeats.run(board, own, led, NOW + timedelta(hours=1), True) == [] and board.filed == []
+
+
+WHOLE = "Escape class: repeated (WX-8, WX-9) -> src/mandately/core/asks.py"
+
+
+def test_a_keyless_escape_line_on_a_code_file_counts_nothing_and_its_writer_is_told_once(pol):
+    """STK-5622: a whole code or rules file groups defects that share nothing (all 4 such requests not cancelled came
+    back), so a line that names one with no key counts nothing, and its writer is told once, on its issue, what to add.
+    The same line with a key counts; a part `keyed` does not name counts as before."""
+    led, board = SQLiteLedger(), Filing()
+    own = counting(pol, escapes={"days": 14})
+    assert repeats.keyless("src/mandately/core/asks.py", own.repeats)
+    assert repeats.keyless(".mandately/agents/conductor.md", own.repeats)
+    assert not repeats.keyless("src/mandately/core/asks.py: relayed", own.repeats)
+    assert not repeats.keyless("docs/agents/OPERATIONS_CATALOG.md", own.repeats)      # no code or rules file
+    repeats.heard(said("WX-1", WHOLE, 0), own, led)
+    repeats.heard(said("WX-2", f"Done.\n\n{WHOLE}, as on WX-1.", 10), own, led)
+    assert repeats.run(board, own, led, NOW + timedelta(hours=1), True) == [] and board.filed == []
+    assert [ref for ref, _ in board.comments] == ["WX-1", "WX-2"]
+    assert board.comments[0][1].startswith("Your escape line names `src/mandately/core/asks.py` with no key, so it "
+                                           "counts nothing toward a repeat")
+    repeats.run(board, own, led, NOW + timedelta(hours=2), True)
+    assert len(board.comments) == 2                                         # told once: a pass tells nothing new
+    for ref, n in (("WX-3", 130), ("WX-4", 140)):                           # the same part with its key counts
+        repeats.heard(said(ref, f"{WHOLE}: `relayed`", n), own, led)
+    repeats.run(board, own, led, NOW + timedelta(hours=3), True)
+    [req] = board.filed
+    assert req["metadata"]["signature"] == "repeat:src/mandately/core/asks.py: relayed" and len(board.comments) == 2
+    for ref, n in (("WX-5", 200), ("WX-6", 210)):                           # a part `keyed` does not name
+        repeats.heard(said(ref, "Escape class: one-off -> docs/agents/OPERATIONS_CATALOG.md", n), own, led)
+    repeats.run(board, own, led, NOW + timedelta(hours=4), True)
+    assert [r["metadata"]["signature"] for r in board.filed][1:] == ["repeat:docs/agents/OPERATIONS_CATALOG.md"]
+
+
+def test_a_whole_file_request_takes_no_more_keyless_lines_and_their_writers_from_before_are_not_told(pol):
+    """STK-5622 item 4: the open whole-file requests (STK-5303, STK-5358, STK-5512) stop counting keyless lines and
+    close on their quiet days, with nothing done by hand; a line heard before the rule is never told."""
+    led, board = SQLiteLedger(), Filing()
+    before = counting(pol, escapes={"days": 14})
+    before = rules_of(before, schema.over(before.repeats, keyed=[]))         # the rules as they were
+    own = counting(pol, escapes={"days": 14})
+    for ref, n in (("WX-1", 0), ("WX-2", 10)):
+        repeats.heard(said(ref, WHOLE, n), before, led)
+    repeats.run(board, before, led, NOW + timedelta(hours=1), True)
+    [req] = board.filed
+    assert req["metadata"]["signature"] == "repeat:src/mandately/core/asks.py"
+    repeats.heard(said("WX-3", WHOLE, 120), own, led)                       # after the rule: told, never listed
+    repeats.run(board, own, led, NOW + timedelta(hours=30), True)
+    assert [ref for ref, _ in board.comments] == ["WX-3"] and board.filed == [req]
 
 
 def test_five_open_learnings_file_one_drain_whose_close_resolves_them_and_the_count_starts_again(pol):
@@ -974,3 +1089,83 @@ def test_a_repeats_request_is_filed_where_a_request_waits_for_its_release(pol, m
     play(pol, led, monkeypatch, KIND, [(RUN_A, 0, None, "", False), (RUN_B, 60, None, "", False)])
     repeats.run(board, own, led, NOW + timedelta(hours=1, minutes=31), True)
     assert [f["status"] for f in board.filed] == ["waiting"]
+
+
+# --- failed_jobs counts by its job (STK-5636) ----------------------------------------------------------------------
+def test_failed_jobs_gives_each_jobs_spell_its_job_as_its_cause_and_how_it_failed_stays_in_its_facts():
+    """STK-5258 was filed on `lean-docker` and `liveness`, then opened again for `follow-main` and for `muse`: three
+    jobs, three causes. The detector names each job's cause, its name; exit, empty or never stays in `jobs`."""
+    from mandately.core import queue, schedule
+    led = SQLiteLedger()
+    for name, code in (("liveness", 1), ("muse", 2)):
+        queue.fire(led, schedule.Job(name=name, every="hour", run=f"scripts/{name}.sh"), NOW, lambda argv, c=code: c,
+                   lambda: NOW)
+    found = health.failed_jobs(led, NOW + timedelta(minutes=5), None, timedelta(minutes=15))
+    assert found.units == ["liveness", "muse"]
+    assert found.data[health.CAUSE] == {"liveness": "liveness", "muse": "muse"}
+    assert [j["exit"] for j in found.data["jobs"]] == [1, 2]
+    assert repeats.class_of("failed_jobs", "muse") == "failed_jobs:muse"
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["cause kept", "spell from before"])
+def test_three_jobs_failing_once_each_in_14_days_file_nothing(pol, monkeypatch, kept):
+    """Three jobs that failed once each are three classes of one time each, the spells from before STK-5636 too, whose
+    cause core.health `cause_of` reads from their subject."""
+    led, board = SQLiteLedger(), Filing()
+    last = play(pol, led, monkeypatch, "failed_jobs", [(job, 120 * n, 120 * n + 60, job if kept else "", False)
+                                                       for n, job in enumerate(("lean-docker", "follow-main", "muse"))])
+    assert {s.cls for found in repeats.spells(led, NOW - timedelta(days=1)).values() for s in found} == {
+        "failed_jobs:lean-docker", "failed_jobs:follow-main", "failed_jobs:muse"}
+    assert repeats.run(board, pol, led, last, True) == []
+    assert board.filed == [] and board.comments == [] and list(led.rows(kind=repeats.KIND)) == []
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["cause kept", "spell from before"])
+def test_one_job_failing_twice_in_14_days_files_one_request_for_its_class(pol, monkeypatch, kept):
+    led, board = SQLiteLedger(), Filing()
+    last = play(pol, led, monkeypatch, "failed_jobs", [
+        ("liveness", 0, 60, "liveness" if kept else "", False), ("muse", 120, 180, "muse" if kept else "", False),
+        ("liveness", 240, 300, "liveness" if kept else "", False)])
+    assert repeats.run(board, pol, led, last, True) == []
+    [req] = board.filed
+    assert req["title"] == "A finding keeps coming back: failed_jobs (liveness), 2 times in 14 days"
+    assert req["metadata"]["signature"] == "repeat:failed_jobs:liveness"
+    assert "finding:failed_jobs:liveness" in req["description"] and "finding:failed_jobs:muse" not in req["description"]
+    assert led.get(f"{repeats.KIND}:failed_jobs:liveness/1").data["class"] == "failed_jobs:liveness"
+
+
+def test_a_closed_failed_jobs_request_from_before_is_not_opened_again_by_another_jobs_spell(pol, monkeypatch):
+    """STK-5258's row has no cause (filed on `lean-docker` and `liveness`, closed on 2026-12-08). Its close bounds what
+    each job's class counts from: `follow-main` and then `muse` failing once each after it open nothing, and a job that
+    fails twice after it files a request of its own, on those two times alone."""
+    led, board = SQLiteLedger(), Filing()
+    shut = NOW + timedelta(hours=2)
+    old = old_row(led, "failed_jobs", "WX-90", closed=shut)
+    play(pol, led, monkeypatch, "failed_jobs", [("lean-docker", 0, 60, "", False), ("liveness", 30, 90, "", False)])
+    last = play(pol, led, monkeypatch, "failed_jobs", [("follow-main", 180, 240, "follow-main", False),
+                                                       ("muse", 300, 360, "muse", False)])
+    assert repeats.run(board, pol, led, last, True) == []
+    assert board.filed == [] and board.comments == [] and board.moved == []
+    assert led.get(old.id).state == repeats.CLOSED
+    last = play(pol, led, monkeypatch, "failed_jobs", [("liveness", 420, 480, "liveness", False),
+                                                       ("liveness", 540, 600, "liveness", False)])
+    assert repeats.run(board, pol, led, last, True) == []
+    [req] = board.filed
+    assert req["metadata"]["signature"] == "repeat:failed_jobs:liveness" and req["title"].endswith(", 2 times in 14 days")
+    assert board.comments == [] and led.get(old.id).state == repeats.CLOSED
+    assert led.get(f"{repeats.KIND}:failed_jobs:liveness/1").data["after"] == shut.isoformat()
+
+
+def test_an_open_failed_jobs_request_from_before_takes_each_jobs_spells_and_files_nothing_beside_it(pol, monkeypatch):
+    """While STK-5258's row from before stands open, it stands for each job's class (core.repeats `_old`): the times of
+    `follow-main` and `muse` go onto its request as one comment, and no request is filed beside it."""
+    led, board = SQLiteLedger(), Filing()
+    old = old_row(led, "failed_jobs", "WX-90")
+    last = play(pol, led, monkeypatch, "failed_jobs", [("follow-main", 0, 60, "follow-main", False),
+                                                       ("muse", 120, 180, "muse", False),
+                                                       ("follow-main", 240, 300, "follow-main", False)])
+    assert repeats.run(board, pol, led, last, True) == []
+    assert board.filed == []
+    [(ref, text)] = board.comments
+    assert ref == "WX-90" and "finding:failed_jobs:follow-main" in text and "finding:failed_jobs:muse" in text
+    assert [r.id for r in led.rows(kind=repeats.KIND)] == [old.id] and led.get(old.id).state == repeats.OPEN

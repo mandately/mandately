@@ -1,22 +1,29 @@
 # SPDX-License-Identifier: BUSL-1.1
-"""The page's push (the UI kit's plan, STK-4284, step 1): GET /api/events, a
-`text/event-stream` that says each time the watch's pass moved the ledger and each time the stack keeps a renewed
-read, so a page asks again for the screen it shows and the menu's counts stay live, with no screen polling.
+"""The page's push (the UI kit's plan, STK-4284, step 1): GET /api/events, a `text/event-stream` that names the reads
+a move of the ledger changed and each read the stack keeps anew, so a page reads again only what changed, with no screen
+polling, and the menu's counts stay live.
 
 The read side (core.reads `Keeper`) tells `Hub.stored` each time the watch says its pass moved the ledger (`PASSED`:
 `Keeper.passed`, or `Keeper.follow` on the page apart from the watch) and each time it keeps a screen read anew, the
-queue's re-read after a request (`Keeper.listeners`). The watch reads no screen (STK-4782): after a pass the stream
-says only that the ledger moved, and each page then asks again for what it shows, which is read then. Each open stream
-waits on the hub, gathers what came for `GATHER` seconds, and writes the move once, one line for each route whose read
-changed, with its "as of", then the menu's counts (/api/counts) when they changed:
+queue's re-read after a request (`Keeper.listeners`). The keeper notes what each move of its snapshot changed (the kinds
+of row, the marks, the issues: `Keeper.since`), and each read names what of the ledger it reads (cli/page.py
+`Kept.reads`, `Screen.reads`, cli/admin.py `SHELL_READS`): so a line names only the reads a move touched (STK-5469). Each open stream
+waits on the hub, gathers what came for `GATHER` seconds, and writes one line with the version it reaches, the reads to
+read again (`reads`, core.reads `touches`, and `<route>?<key>` for the page of each issue whose rows changed, `issues`),
+whether the ledger moved at all (`moved`: a read that names nothing reads again) or everything may have (`all`: new
+rules, a read of the whole ledger), then the menu's counts (/api/counts) when they changed:
 
-    data: {"moved": true, "as_of": "2026-11-26T14:05:00+00:00"}
-    data: {"route": "/api/inbox", "as_of": "2026-11-26T14:05:00+00:00"}
+    data: {"open": true, "counts": {...}, "version": "18c3.41", "declared": ["/api/inbox", "/api/issue"]}
+    data: {"version": "18c3.42", "reads": ["/api/inbox", "/api/issue?WX-3"], "issues": ["WX-3"], "moved": true}
     data: {"counts": {"area:inbox": 2, ...}}
 
-A line that names no route is a heartbeat (`: beat`) every `BEAT` seconds, so a proxy keeps the connection and the page
+The open line names the reads that say what they read (`declared`). A page
+that comes back after missed lines opens with `?since=<version>`, and its open line says what changed since, as one
+line would (all, when the keeper no longer holds that far back or another process gave the version).
+
+A line that names no read is a heartbeat (`: beat`) every `BEAT` seconds, so a proxy keeps the connection and the page
 sees a dead one. A session that ended says so once (`{"signed_in": false, ...}`, as a 401 answer would) and the stream
-ends; the page then shows the sign-in. A route says only that a read changed, never what it holds: each page reads its
+ends; the page then shows the sign-in. A line says only that a read changed, never what it holds: each page reads its
 own again, as the signed-in person.
 
 A stream ends once its reader has gone, at the latest at its next heartbeat (`gone`, `reader_gone`), not only when a
@@ -36,10 +43,10 @@ import select
 import socket
 import threading
 import time
-from collections import deque
+from collections import deque, namedtuple
 from typing import Callable
 
-from mandately.core.reads import PASSED
+from mandately.core.reads import PASSED, touches
 
 BEAT = 15.0         # seconds between heartbeats
 GATHER = 0.25       # seconds a stream gathers what the queue's re-reads stored, so the page reads each route once
@@ -102,35 +109,56 @@ def reader_gone(sock: socket.socket) -> bool:
         return True
 
 
-def lines(changed: list[tuple[str, str]], route_of: Callable[[str], str | None]) -> list[dict]:
-    """The lines for what `changed`: one that the ledger moved, first, with the latest pass's "as of", when the watch
-    said so (`PASSED`); then one for each route among the reads, with the latest "as of" it was kept at, in the order
-    first stored. A key no route serves (Go to's issues, the typical cost) is no line."""
-    out: dict[str, str] = {}
-    moved = None
-    for key, as_of in changed:
-        if key == PASSED:
-            moved = as_of
-            continue
-        route = route_of(key)
-        if route:
-            out.pop(route, None)
-            out[route] = as_of
-    return ([{"moved": True, "as_of": moved}] if moved else []) + [{"route": r, "as_of": a} for r, a in out.items()]
+# What a line names, from the server: `route_of(key)` the calls that serve a kept read, `since(version)` what changed
+# after a version (core.reads `Keeper.since`), `declared` each call that names what it reads, {route: reads}, `issue`
+# the calls read by an issue's key, and `rows` the lists that read a changed issue's items alone (`?issue=`, STK-5472).
+Reads = namedtuple("Reads", "route_of since declared issue rows",
+                   defaults=(lambda v: ("", (frozenset(),) * 3), {}, (), ()))
+ROWED = frozenset({"ask", "request", "step"})   # the kinds whose every row belongs to an issue (core.reads `relations`)
 
 
-def stream(write: Callable[[bytes], None], hub: Hub, route_of: Callable[[str], str | None],
-           counts: Callable[[], dict], signed_out: Callable[[], dict | None], beat: float | None = None,
+def _rows(route: str, reads: Reads, change: tuple | None) -> list[str]:
+    """How a line names a list a move touched: `<route>?<key>` for each issue whose rows moved, where the list reads an
+    issue's items alone (`rows`) and the move was only rows of issues (`ROWED`) and no mark it reads, so the page
+    patches those items in place (lib/events.ts); else the list's route, read again whole."""
+    return [f"{route}?{k}" for k in sorted(change[2])] if route in reads.rows and change is not None and change[2] and \
+        change[0] <= ROWED and not touches(tuple(r for r in reads.declared[route] if r.startswith("mark:")),
+                                           (frozenset(), change[1], frozenset())) else [route]
+
+
+def lines(changed: list[tuple[str, str]], reads: Reads, version: str | None) -> tuple[str, dict | None]:
+    """The version now and the line for what changed after `version` (`Reads.since`) and the reads kept anew
+    (`changed`, a key no route serves is none), None for nothing."""
+    now, change = reads.since(version)
+    out: dict = {"version": now}
+    if change is None:
+        out.update(all=True, moved=True)
+    elif any(change):
+        out.update(moved=bool(change[0] or change[1]), issues=sorted(change[2]))
+    touched = [x for r, d in reads.declared.items() if (change is None or any(change[:2])) and touches(d, change)
+               for x in _rows(r, reads, change)]
+    out["reads"] = list(dict.fromkeys(touched + [f"{r}?{k}" for r in reads.issue for k in out.get("issues", ())]
+                                      + [r for k, _ in changed if k != PASSED for r in reads.route_of(k) or ()]))
+    return now, out if len(out) > 2 or out["reads"] else None
+
+
+def stream(write: Callable[[bytes], None], hub: Hub, reads: Reads, counts: Callable[[], dict],
+           signed_out: Callable[[], dict | None], since: str | None = None, beat: float | None = None,
            gone: Callable[[], bool] = lambda: False) -> None:
     """Write the stream until the page goes away (`gone()` at each wake, or a write fails) or its session ends.
-    `counts()` gives the menu's counts, `signed_out()` the 401 answer once the session ended, else None."""
+    `counts()` gives the menu's counts, `signed_out()` the 401 answer once the session ended, else None; `since` the
+    version a page that comes back last heard."""
     beat = BEAT if beat is None else beat
 
     def say(data: dict) -> None:
         write(b"data: " + json.dumps(data, separators=(",", ":")).encode() + b"\n\n")
 
-    seen, now = hub.seq, counts()
-    say({"open": True, "counts": now})
+    # the version with the hub's position, before the counts: a pass while they are read is the next line's (a version
+    # read after them took that move, and its line named nothing: STK-5469, 2.7 s of counts in CI's pages lane)
+    seen, (version, missed) = hub.seq, lines([], reads, since) if since else (reads.since(None)[0], None)
+    now = counts()
+    say({**(missed or {}), "open": True, "counts": now, "version": version, "declared": sorted(reads.declared),
+         "rows": sorted(reads.rows)})
     while True:
         seen, changed = hub.after(seen, beat)
         if gone():
@@ -142,7 +170,8 @@ def stream(write: Callable[[bytes], None], hub: Hub, route_of: Callable[[str], s
         if not changed:
             write(b": beat\n\n")
             continue
-        for line in lines(changed, route_of):
+        version, line = lines(changed, reads, version)
+        if line:
             say(line)
         new = counts()
         if new != now:

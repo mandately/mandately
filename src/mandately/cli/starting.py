@@ -165,17 +165,17 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str, names: 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
 # Work > Starting as the page keeps it (core.reads), with the control issue.
 KEPT = page.Kept(route="/api/starting", key="starting", control=True,
-                 compute=lambda pg, policy, snap, now: data(policy, snap, pg.register(), pg.control(snap), now))
+                 compute=lambda pg, policy, snap, now: data(policy, snap, pg.register(), pg.control(snap), now),
+                 reads=("ask", "finding", "incident", "land", "request", "rotation", "mark:control:",
+                        "mark:initiative:", "mark:reactions:", "mark:ui:word:"))
 
 
 def api_starting(call) -> dict:
     """GET /api/starting: Work > Starting, each role's slots, the window and each released request with why it waits and
     its rule (`data`), with the signed-in person's own `release` that waits for the next pass read on top
     (`said_on`)."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Starting reads your ledger, on your stack's page, where you sign in with Multica. Here, "
-                           "mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
+    pg = call.stack("Starting reads your ledger, on your stack's page, where you sign in with Multica. Here, "
+                    "mand admin shows your rules only.")
     policy = pg.team.rules()
     person = call.who(policy)
     with pg.opened() as led:

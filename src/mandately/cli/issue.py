@@ -53,6 +53,7 @@ core.brief `facts` and `brief_text` over the part with the plans' paid steps bes
 """
 from __future__ import annotations
 
+import functools
 import re
 from datetime import datetime
 from http import HTTPStatus
@@ -542,14 +543,20 @@ def _rounds(key: str, row: Row, ix, ts: list, policy: PolicySet, ledger: Ledger,
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def _read(call, trail: bool = False) -> dict:
+HISTORY = ("timeline", "timeline_gap")   # What happened: the issue's history, a read of its own (STK-5472)
+TRAIL = "/api/trail?"                   # an issue's trail is kept by its own address, so the push names it
+
+
+def _read(call, trail: bool = False, history: bool = False) -> dict:
     """GET /api/issue?key=WX-7: one issue as the ledger holds it (`data`, over core.issues `page`), read by index as of
-    now; with `trail`, the export of it and its lineage (core.issues `trail`)."""
+    now, but its history. GET /api/issue-history?key=WX-7 (`history`): What happened, its history and its lineage's
+    alone (`HISTORY`). GET /api/trail?key=WX-7 (`trail`): the ledger's part with every row and transition of the
+    issue's lineage, each with its link in the hash chain, for the page's Export the trail (core.issues `trail`): built
+    in the keeper's queue (11 to 12 s on the stack, STK-5450), so the answer says it reads until it is kept, and the
+    push names `/api/trail?<key>` then (cli/admin.py `route_of`)."""
     from mandately.core import commands as core_commands
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("The issue page reads your ledger, on your stack's page, where you sign in with Multica. "
-                           "Here, mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
+    pg = call.stack("The issue page reads your ledger, on your stack's page, where you sign in with Multica. "
+                    "Here, mand admin shows your rules only.")
     key = call.query.get("key", "").strip().upper()
     if not re.fullmatch(core_commands.KEY, key):
         raise page.Refused(f"{key or 'That'} is no issue key. Name the issue as your board does, such as WX-7.")
@@ -557,7 +564,12 @@ def _read(call, trail: bool = False) -> dict:
     with pg.opened() as led:
         try:
             if trail:
-                out = core_issues.trail(policy, led, key)
+                if led.get(f"board:{key}") is None:     # an issue the ledger lacks is never queued
+                    raise core_issues.NotRead(key)
+                asked = pg.keeper.asked(TRAIL + key)
+                out, at = pg.keeper.screen(led, TRAIL + key, policy.version, wait=False,
+                                           compute=lambda snap, _now: core_issues.trail(policy, snap, key))
+                return {**(out or {}), "as_of": at, "reading": pg.keeper.reading(TRAIL + key, since=asked)}
             else:           # the issue's lineage, read by index (core.reads)
                 part = pg.keeper.part(led, key, policy)
                 if part is None:
@@ -569,22 +581,13 @@ def _read(call, trail: bool = False) -> dict:
             raise page.Refused(f"Mandately has not read {key} on your board yet. It shows an issue once the watch's "
                                "next pass has read it.", HTTPStatus.NOT_FOUND) from e
         ctl = pg.control(led)
-    if not trail:
-        # the wish: the description, read from the board with this person's own token, never kept on the ledger
-        out.update(control=ctl, pr_link=page.forge_link(pg.folder), wish=pg.team.describe(call.session.token, key))
-        out["form"].update(keys=page.key_names(pg.folder) or [],
-                           may_release=pg.team.rules().has_role(call.actor, "release"))
-    return out
-
-
-def api_issue(call) -> dict:
-    return _read(call)
-
-
-def api_trail(call) -> dict:
-    """GET /api/trail?key=WX-7: the ledger's part with every row and transition of the issue's lineage, each with its
-    link in the hash chain, for the page's Export the trail."""
-    return _read(call, trail=True)
+    if history:
+        return {"key": out["key"], **{k: out[k] for k in HISTORY}, "as_of": out["as_of"], "reading": False}
+    # the wish: the description, read from the board with this person's own token, never kept on the ledger
+    out.update(control=ctl, pr_link=page.forge_link(pg.folder), wish=pg.team.describe(call.session.token, key))
+    out["form"].update(keys=page.key_names(pg.folder) or [],
+                       may_release=pg.team.rules().has_role(call.actor, "release"))
+    return {k: v for k, v in out.items() if k not in HISTORY}
 
 
 def api_confirm(call, body: dict) -> dict:
@@ -593,10 +596,8 @@ def api_confirm(call, body: dict) -> dict:
     from mandately.core import plans as core_plans
     from mandately.core import push as core_push
     from mandately.core import words as core_words
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("A draft is confirmed on your stack's page, where you sign in with Multica. Here, mand admin "
-                           "shows your rules only.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("A draft is confirmed on your stack's page, where you sign in with Multica. Here, mand admin "
+                    "shows your rules only.", HTTPStatus.FORBIDDEN)
     ref = body.get("issue")
     lists = [body.get(k, []) for k in ("scope", "keys", "lines")]
     if not isinstance(ref, str) or not all(isinstance(body.get(k), str) for k in ("playbook", "class", "kind")) \
@@ -617,7 +618,10 @@ def api_confirm(call, body: dict) -> dict:
 
 
 SCREEN = page.Screen("issue", paths={"issue:page:<key>": "/issues/<key>"},
-                     views=("issue:page",), get={"/api/issue": api_issue, "/api/trail": api_trail},
+                     views=("issue:page",),
+                     get={"/api/issue": _read, "/api/issue-history": functools.partial(_read, history=True),
+                          "/api/trail": functools.partial(_read, trail=True)},
+                     reads={"/api/issue": (page.BY_ISSUE, "mark:ui:word:"), "/api/issue-history": (page.BY_ISSUE,)},
                      post={"/api/confirm": api_confirm},
                      words={w: "issue:page" for w in ("release", "go", "hold", "ship", "draft", "class")},
                      verbs={"brief": "issue:page"})        # What an agent hears; the hook that runs it stays `check`'s

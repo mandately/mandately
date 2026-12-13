@@ -621,10 +621,6 @@ def _md(row) -> dict:
     return dict((row.data if row else {}).get("metadata") or {})
 
 
-def _first_line(text: str) -> str:
-    return next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
-
-
 def _when(value) -> datetime | None:
     try:
         t = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
@@ -649,9 +645,7 @@ def stamped(md: dict, at: datetime, marks: dict[str, str]) -> str | None:
     rel, held = (_when(md[k]) if md.get(k) else None for k in (marks["released_at"], marks["held_at"]))
     if (rel and rel > at) or (held and held > at):
         return ""
-    if rel and (not held or rel > held):
-        return "released"
-    return "held" if held else None
+    return "released" if rel and (not held or rel > held) else ("held" if held else None)
 
 
 def worded(rid: str, at: datetime, ledger, policy=None) -> str | None:
@@ -679,13 +673,13 @@ def issue_facts(ref: str, at: datetime, policy, ledger, params: dict, own: dict 
     """The fact functions of issue `ref` the core computes, from its ledger row and its lineage's (core.engine). `own`:
     the data of the event judged when it is on `ref` itself (who filed it, its first line), else None (not known); the
     live release gives `first_line_class`, the class intake read from its first line, instead (core.delegation)."""
-    from mandately.core import engine, mainline
+    from mandately.core import checks, engine, mainline
 
     rid = f"board:{ref}"
     row = ledger.get(rid)
     md, data = _md(row), (row.data if row else {})
     parent = data.get("parent")
-    today = at.date().isoformat()
+    today = checks.instant(at)                  # a wait on a time holds until it, as dispatch reads it (STK-5555)
     lineage = engine.lineage(rid, parent, ledger)
     ar = params.get("auto_release") or {}
     got: dict = {}
@@ -829,7 +823,7 @@ def _start_to_come(data: dict, md: dict, today: str, policy) -> str | None:
     """Its start date (the board's, else its `until` mark), while that is still to come."""
     until = (policy.playbooks.waits if policy.playbooks else WAIT_MARKS)["until"]
     s = str(data.get("start_date") or md.get(until) or "")[:10]
-    return s if s and s > today else None
+    return s if s and s > today else None      # a day against a day or an instant (core.checks `to_come`)
 
 
 def _due(data: dict, policy) -> str:
@@ -867,14 +861,21 @@ def row_wait(ref: str, at: datetime, policy, ledger, mine: frozenset = frozenset
     lineage and `mine` (its own sub-issues, which are its work); a date
     there waits on nothing (STK-3026). With open sub-issues (`mine`) a `waits_on_no_agent` state is no wait of its own:
     a planned request whose own change merged still has its items to build, and `lineage_wait` reads them (the control
-    plane kept that slot: tools/release_guard.py:629 `running`, cp/lineage.py:537, STK-3231). Every one counts, not only the first: work that waits on another's cannot finish
-    whatever an agent answers. No row: None."""
-    from mandately.core import checks, engine, waits
+    plane kept that slot: tools/release_guard.py:629 `running`, cp/lineage.py:537, STK-3231). So is a person's ask on
+    it while open work is under it (`mine` less its asks' own issues): the ask's own issue is one of its sub-issues,
+    and an ask whose subject names one issue under it alone is that issue's wait, read here for that issue as if the
+    ask were on it. STK-4609 gave its slot up at 16:06Z on 2026-12-11 on an ask to the owner about STK-5476 alone,
+    while seven of its items waited on nobody (STK-5505). The control plane had no answer: its
+    row_wait read the row's own person-ask first too (cp/lineage.py:480-483), before slot_waits read the children
+    (:515-533), and its asks were flags on the issue they were about. A hold, a park, a day, a person's wait and a
+    host session's or a person's task on the request still hold its whole family. Every one counts, not only the
+    first: work that waits on another's cannot finish whatever an agent answers. No row: None."""
+    from mandately.core import asks, checks, engine, waits
     rid = f"board:{ref}"
     row = ledger.get(rid)
     if row is None:
         return None
-    today, route = at.date().isoformat(), row.data.get("route") or {}
+    now, route = checks.instant(at), row.data.get("route") or {}    # a wait on a time holds until it (STK-5555)
     if route.get("kind") == "ask":
         return "a task for a person"
     marked = decide([*(_no_agent(policy).get("rows") or ()), {"when": [], "then": None, "why": None}],
@@ -884,14 +885,20 @@ def row_wait(ref: str, at: datetime, policy, ledger, mine: frozenset = frozenset
     who = engine.held([rid], ledger, policy)
     if who:
         return f"on hold by {who}"
-    why = waits.held(row, policy, ledger, today, ("date", "parked", "person")) or no_agent(row, policy, state=not mine)
+    why = waits.held(row, policy, ledger, now, ("date", "parked", "person")) or no_agent(row, policy, state=not mine)
     if why:
         return why
-    asks = [r for r in ledger.rows("ask", open_only=True) if r.closed is None and rid in r.refs
-            and not checks.own(r, policy, ledger) and not r.data.get("to_role")]   # an ask to an agent is agent work
-    if asks:
-        return f"an ask to {', '.join(asks[0].data.get('who') or []) or asks[0].owner or 'a person'}"
-    return waits.held(row, policy, ledger, today, ("after",), mine)
+    work = any(k is not None and not asks.is_issue(k, policy) for k in (ledger.get(f"board:{m}") for m in mine))
+    # an ask on the request above it whose subject names it alone, a text read: an agent's `ask` from a run on a
+    # request keeps no ref of the item it is about, only its question (core.tools `_ask`; STK-5484: "STK-5476: ...")
+    asked = [r for r in ledger.rows("ask", open_only=True) if r.closed is None and (rid in r.refs and not work or
+             r.refs[:1] == [f"board:{row.data.get('parent')}"] and set(asks.KEY.findall(str(r.data.get("what") or (
+                 r.data.get("shape") or {}).get("what") or ""))) - {x.removeprefix("board:").upper() for x in r.refs}
+             == {ref.upper()}) and not checks.own(r, policy, ledger)
+             and not r.data.get("to_role")]         # an ask to an agent is agent work
+    if asked:
+        return f"an ask to {', '.join(asked[0].data.get('who') or []) or asked[0].owner or 'a person'}"
+    return waits.held(row, policy, ledger, now, ("after",), mine)
 
 
 def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] = ()) -> str | None:
@@ -970,7 +977,8 @@ def open_below(ref: str, policy, ledger) -> frozenset:
 def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     """Why the work of issue `ref` waits on no agent at `at`, its family included, or None: the control plane's
     slot_waits (cp/lineage.py), the WIP rule (A6). Its own row waits (`row_wait`, its sub-issues' work counted as its
-    own); or, with no open sub-issue, its own changes wait on no agent (`change_wait`, `params.waits_on_no_agent`
+    own, and a person's ask on it read through that work, STK-5505); or, with no open sub-issue, its own changes wait
+    on no agent (`change_wait`, `params.waits_on_no_agent`
     `changes`: a request whose land waits on a person's look or go, an item whose change waits on its box check or
     CI; or its `land_after` day to come, with or without the key); or an ancestor is on hold (core.engine `held`), or
     open work above it has a date to come, a park or a person's wait that stands (core.waits `above`, cp/lineage.py:232
@@ -990,7 +998,7 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     planned onto itself or not: its work closed done, and core.repeats closes it (STK-5425: every such request is
     planned onto itself, and held its slot for the 7 days). One reading for the `lineage_waits` fact of the comparison
     and the live slot count (core.dispatch), so the two never differ."""
-    from mandately.core import asks, engine, plans, repeats
+    from mandately.core import asks, checks, engine, plans, repeats
     from mandately.core.waits import held as waits_held
     kids = _open_kids(policy, ledger)
     last: datetime | None = None                # when the newest sub-issue of `ref` that closed, closed
@@ -1002,7 +1010,7 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     for r in reads.peek(ledger, "step"):        # a person's step that closed starts the quiet time too (core.closing)
         if r.closed is not None and f"board:{ref.upper()}" in (x.upper() for x in r.refs):
             last = max(last, r.closed) if last else r.closed
-    today = at.date().isoformat()
+    today = checks.instant(at)                  # as `row_wait` and the live slot count read it (STK-5555)
     memo: dict[str, str | None] = {}
     held_open = repeats.held_quiet(ledger)
 
@@ -1121,7 +1129,7 @@ def judge(event, policy, ledger) -> Judged | None:
     sel = getattr(policy, "selection", None)
     if event.kind != "issue.comment":
         return None
-    first = _first_line(event.data.get("text", ""))
+    first = next((ln for ln in str(event.data.get("text", "") or "").splitlines() if ln.strip()), "")
     params = (sel or {}).get("params") or {}
     r = REVIEWED.match(first.strip())
     if r:
@@ -1133,9 +1141,7 @@ def judge(event, policy, ledger) -> Judged | None:
                       default=None) if sel else None
         if spent is not None and spent <= event.at and (release is None or spent >= release):
             return _review(event, policy, ledger, params, r.group("v").lower(), spent)
-        if not sel:
-            return None
-        return _review(event, policy, ledger, params, r.group("v").lower())
+        return None if not sel else _review(event, policy, ledger, params, r.group("v").lower())
     if not sel:
         return None
     if not _from_control_plane(event, policy, params):

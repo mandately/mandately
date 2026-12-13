@@ -34,6 +34,7 @@ import re
 import threading
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
+from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Callable
@@ -65,7 +66,14 @@ class Kept:
     (`kept_with`). `route` is the call that serves it: the screen's own `get`, else `serve` here, which answers with no
     stack `refused`, else the read of the rules here with no ledger, and on the stack the read as stored, with
     `said(found, policy, ledger, person)` on top (the person's own words that wait for the next pass, `said_at`) and
-    each person named by `renamed(found, names)` (`known` the names by email too, `Page.known`; else `Page.names`)."""
+    each person named by `renamed(found, names)` (`known` the names by email too, `Page.known`; else `Page.names`).
+    `reads` names what of the ledger it reads, so the page's push names its route only when that changed (core.reads
+    `touches`, STK-5469): kinds of row, `*` for every kind (a read of every transition is one), `mark:<prefix>` for the
+    marks it reads, on top of its stored read too; None, everything. tests/test_reads_declared.py holds each to what its
+    read touches on the fixture ledger. A slow part of a page is `behind` (STK-5472): served as kept however far the
+    ledger moved, read again in the keeper's queue, and with nothing kept yet answered with no value while it is read
+    there (core.reads `Keeper.screen`, `wait`), so a page draws it once the push says it is kept. Several routes may
+    serve one read, each its part of it (`pick(found, call)`): a section of a page, or one item of a list."""
     read: Callable[..., tuple[str, Callable]] | None = None
     route: str = ""
     people: bool = False
@@ -77,6 +85,9 @@ class Kept:
     said: Callable[..., dict] | None = None
     renamed: Callable[[dict, dict], dict] | None = None
     known: bool = False
+    reads: tuple[str, ...] | None = None
+    behind: bool = False
+    pick: Callable[[dict, "Call"], dict] | None = None
 
     def __post_init__(self):
         if not self.route or (self.read is None) == (self.compute is None):
@@ -105,14 +116,18 @@ def serve(kept: Kept, call: "Call") -> dict:
     if pg.team is None:
         if kept.refused:
             raise Refused(kept.refused, HTTPStatus.NOT_FOUND)
-        return kept.of(pg, pg.rules_here())[1](None, datetime.now(timezone.utc))
+        return (kept.pick or (lambda o, _: o))(kept.of(pg, pg.rules_here())[1](None, datetime.now(timezone.utc)), call)
     policy = pg.team.rules()
     person = call.who(policy) if kept.people or kept.said else None
     mine = kept.of(pg, policy, person) if kept.people else kept.of(pg, policy)
     said = (lambda v, led_, _: kept.said(v, policy, led_, person)) if kept.said else None
     with pg.opened() as led:
-        out = call.served(led, mine, kept.kept_with(pg, policy, led), said=said)
-        return kept.renamed(out, pg.known(policy, led) if kept.known else pg.names(policy)) if kept.renamed else out
+        out = call.served(led, mine, kept.kept_with(pg, policy, led), said=said, moved=not kept.behind,
+                          wait=not kept.behind)
+        if out["as_of"] is None:                        # built behind: nothing kept yet
+            return out
+        out = kept.renamed(out, pg.known(policy, led) if kept.known else pg.names(policy)) if kept.renamed else out
+    return {**kept.pick(out, call), "as_of": out["as_of"], "reading": out["reading"]} if kept.pick else out
 
 
 def said_at(*paths: str) -> Callable[..., dict]:
@@ -135,6 +150,20 @@ def said_at(*paths: str) -> Callable[..., dict]:
             found = mark(found, p.split("."))
         return found
     return said
+
+
+TEAM_FOR = 60.0                 # seconds the team's part of a screen serves every person's read on a snapshot (`team`)
+
+
+def team(ledger, name, now: datetime, make: Callable[[], Any]):
+    """The part of a screen that is everyone's, `make()` once per snapshot for every person's read at about `now`
+    (TEAM_FOR), each person's own on top (core.reads `memo`, STK-5469): the first to ask makes it, the others wait and
+    take it. Else `make()`. Shared: never change it."""
+    keep = getattr(ledger, "memo", None)
+    if keep is None:
+        return make()
+    with keep(("team", name), threading.Lock):
+        return keep(("team", name, int(now.timestamp() // TEAM_FOR)), make)
 
 
 def rule(file: str, key: str) -> dict:
@@ -169,6 +198,10 @@ def wheres(admin, drawn: Callable[[], list], texts: tuple, kept: dict, refused: 
     return kept["settings"]
 
 
+BY_ISSUE = "issue:key"          # a call's reads (`Screen.reads`): the rows of the issue its `key` names
+BY_ROWS = "issue:rows"          # a list's reads: a move of one issue's rows reads its items alone (`?issue=`)
+
+
 # What of a view holds a setting beyond its folds (`Field.part`), each opened as a person opens it.
 PARTS = ("tab", "phase", "stage", "drawer", "item", "row")
 
@@ -198,6 +231,22 @@ class Field:
         return f"{self.view}:{self.section}" if self.section else self.view
 
 
+def keys_at(name: str, at: tuple[str, ...] = ()) -> tuple[tuple[str, ...], ...]:
+    """Each key under `at` in the schema `name` (`lifecycle.yml`, `agent.md`) a screen draws as a field, from `at`, in
+    the schema's order: a block's keys one by one (`review.by`), a table (`x-map`) or a list whole, and never a key the
+    schema names Files only (its `x-files-only`, cli/admin.py `FILES_ONLY`), so a key the schema gains is drawn."""
+    from mandately.core import schema as core_schema
+    only = (core_schema.schema(name) or {}).get("x-files-only") or {}
+
+    def walk(here: tuple[str, ...]):
+        for key in ((*here, k) for k in (core_schema.at_path(name, list(here)) or {}).get("properties") or {}):
+            node = core_schema.at_path(name, list(key)) or {}
+            if ".".join(key) not in only:
+                yield from (walk(key) if node.get("type") == "object" and node.get("properties") and not node.get("x-map")
+                            else [key[len(at):]])
+    return tuple(walk(at))
+
+
 @dataclass(frozen=True)
 class Screen:
     """One screen of the page, as the module that reads it declares it. `name` is its files' (its folder of
@@ -207,9 +256,8 @@ class Screen:
     not answer it; `not_built` what it draws switched off, {key: {what,
     issue}} (the app's `NotBuilt`); `counts(folder)` the count beside a view in the menu from the rules alone, {view: n},
     where it has one before its own read (cli/admin.py `counts`, /api/counts); `fields` the settings it draws with the
-    setting pattern (`Field`); `files_only` the keys of the files it holds that it draws as no field, {(file, key):
-    why}, a row's part as `[]` (`playbooks.[].phases.[].name`): changed in Files only (cli/admin.py `FILES_ONLY`);
-    `checks` the page's own checks of a file it holds, {file or pattern: check(folder, paths)}, each a mistake in words
+    setting pattern (`Field`), a key of a file it holds that it draws as no field named in that file's schema,
+    `x-files-only`, with why (cli/admin.py `FILES_ONLY`); `checks` the page's own checks of a file it holds, {file or pattern: check(folder, paths)}, each a mistake in words
     or None, run on a change of a file the pattern matches (`roles/*.md`), with the changed paths it matches, once every
     loader passed (cli/admin.py `Admin._inspect`): a rule two files hold together that no loader reads; `keeps` what a
     change to a file it holds must keep, {file: keep(before, after)} over the folder as it is and the folder with the
@@ -226,7 +274,9 @@ class Screen:
     steps`, `upgrade --apply`), and `words` the board's words a control of it gives (core/commands.py `COMMANDS`,
     core/control.py's levers, `pause until`), each {name: the view or the address of one (`Screen.paths`) that holds
     it}: cli/admin.py `VERB_SCREENS` and `WORD_CONTROLS` name a screen for each, or why it has none (guards 5.7 and
-    5.8)."""
+    5.8). `reads` what of the ledger each of its calls that keeps no read reads, {route: reads}, as `Kept.reads` says
+    it, `BY_ISSUE` for the rows of the issue its `key` names (STK-5469): the push names it only when that changed; a
+    call it leaves out reads again on every move."""
     name: str
     views: tuple[str, ...] = ()
     get: dict[str, Callable] = field(default_factory=dict)
@@ -235,13 +285,13 @@ class Screen:
     not_built: dict[str, dict[str, str]] = field(default_factory=dict)
     counts: Callable[[Path], dict[str, int]] | None = None
     fields: tuple[Field, ...] = ()
-    files_only: dict[tuple[str, str], str] = field(default_factory=dict)
     checks: dict[str, Callable[[Path, list[str]], str | None]] = field(default_factory=dict)
     keeps: dict[str, Callable[[Path, Path], str | None]] = field(default_factory=dict)
     paths: dict[str, str] = field(default_factory=dict)
     counted: Callable[["Call", Any], dict[str, int | None]] | None = None
     verbs: dict[str, str] = field(default_factory=dict)
     words: dict[str, str] = field(default_factory=dict)
+    reads: dict[str, tuple[str, ...]] = field(default_factory=dict)
     module: str = ""
 
 
@@ -289,7 +339,8 @@ def paths() -> dict[str, str]:
     return {**out, **KIT_PATHS}
 
 
-def _pattern(path: str) -> re.Pattern:
+def path_pattern(path: str) -> re.Pattern:
+    """An address with its `<name>` parts as named groups: a part named so in `REST` takes the rest, slashes and all."""
     out, at = "", 0
     for m in PARAM.finditer(path):
         out += re.escape(path[at:m.start()]) + (r"(?P<%s>.+)" if m.group(1) in REST else r"(?P<%s>[^/]+)") % m.group(1)
@@ -302,7 +353,7 @@ def _patterns() -> tuple[tuple[str, re.Pattern], ...]:
     # an address with no part first, so `/agents/roles` is Roles, never a file named `roles`; then the longest fixed
     # start, so `/agents/roles/x.md` is a role's file before `/agents/<file>` reads it as an agent's
     found_paths = sorted(paths().items(), key=lambda kv: ("<" in kv[1], -len(kv[1].split("<")[0]), kv[1]))
-    return tuple((view, _pattern(path)) for view, path in found_paths)
+    return tuple((view, path_pattern(path)) for view, path in found_paths)
 
 
 def view_at(path: str) -> str | None:
@@ -311,21 +362,6 @@ def view_at(path: str) -> str | None:
         m = pattern.fullmatch(path)
         if m:
             return PARAM.sub(lambda p: m.group(p.group(1)), view)
-    return None
-
-
-def address_of(view: str) -> str | None:
-    """A view's address in the app (`issue:page:WX-3`: `/issues/WX-3`), the other way of `view_at`; None for a view
-    with none (the editors of today's page, which have none since mandately d65db2f9, STK-4288)."""
-    found = paths()
-    if view in found:
-        return found[view]
-    for pattern, path in found.items():
-        if "<" not in pattern:
-            continue
-        m = _pattern(pattern.replace(":", "\x00")).fullmatch(view.replace(":", "\x00"))
-        if m:
-            return PARAM.sub(lambda p: m.group(p.group(1)).replace("\x00", ":"), path)
     return None
 
 
@@ -571,6 +607,7 @@ class Call:
 
     def __init__(self, page: Page, session=None, person=None, query: dict | None = None, sid: str | None = None):
         self.page, self.session, self.person, self.query, self.sid = page, session, person, query or {}, sid
+        self.asked: dict[str, int] = {}             # each screen's queued count before this call read it (`reading`)
 
     @property
     def team(self):
@@ -585,15 +622,28 @@ class Call:
         """The signed-in person by their id under people.yml."""
         return policy.person(self.actor)
 
-    def screen(self, led, kept: tuple[str, Callable], version: str, said=None) -> tuple[Any, str]:
-        """A kept read as stored (core.reads `Keeper.screen`), and when it was read."""
-        key, compute = kept
-        return self.page.keeper.screen(led, key, version, compute, said=said)
+    def stack(self, refused: str, status: HTTPStatus = HTTPStatus.NOT_FOUND) -> "Page":
+        """The page, on the stack; with no stack (`mand admin` on a laptop) the call is refused in `refused`'s words."""
+        if self.page.team is None:
+            raise Refused(refused, status)
+        return self.page
 
-    def served(self, led, kept: tuple[str, Callable], version: str, said=None) -> dict:
+    def screen(self, led, kept: tuple[str, Callable], version: str, said=None, **how) -> tuple[Any, str | None]:
+        """A kept read as stored (core.reads `Keeper.screen`, `how` its `moved`, `wait` and `again`), and when it was
+        read."""
+        key, compute = kept
+        self.asked.setdefault(key, self.page.keeper.asked(key))
+        return self.page.keeper.screen(led, key, version, compute, said=said, **how)
+
+    def reading(self, key: str) -> bool:
+        """Whether a re-read of the screen `key` is on its way, a re-read this call queued included, even one the
+        keeper's queue already ended (core.reads `Keeper.reading`)."""
+        return self.page.keeper.reading(key, since=self.asked.get(key))
+
+    def served(self, led, kept: tuple[str, Callable], version: str, said=None, **how) -> dict:
         """A kept read as the page serves it: as stored, with its "as of" and whether a re-read is on its way."""
-        out, at = self.screen(led, kept, version, said)
-        return {**out, "as_of": at, "reading": self.page.keeper.reading(kept[0])}
+        out, at = self.screen(led, kept, version, said, **how)
+        return {**(out or {}), "as_of": at, "reading": self.reading(kept[0])}
 
     def read_only(self) -> None:
         """Refused for a person who holds no right in people.yml: the page is read-only for them."""

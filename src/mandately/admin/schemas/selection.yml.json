@@ -551,6 +551,14 @@
                       "type": "string",
                       "title": "Part",
                       "description": "One part an issue names.",
+                      "x-words": {
+                        "project": "Which project is it in?",
+                        "playbook": "Which playbook runs it?",
+                        "class": "Which impact class is it?",
+                        "outcome": "Which outcome item does it serve?",
+                        "consent": "What may it change, with which keys?",
+                        "check": "Which box check proves it?"
+                      },
                       "enum": [
                         "project",
                         "playbook",
@@ -702,6 +710,10 @@
       "type": "array",
       "title": "Admission",
       "description": "Who holds a slot, who gave one up, and who waits for one, per open issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Holds a slot",
+        "about": "Who holds a slot, who gave one up, and who waits for one."
+      },
       "x-unset": "Nobody waits to be admitted. A request's items go to agents as each has room, with no limit on how many are in progress.",
       "options": {
         "collapsed": true
@@ -836,6 +848,10 @@
       "type": "array",
       "title": "Admission candidates",
       "description": "Whether a released row may be admitted, read from its own ledger row. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "May be admitted",
+        "about": "Whether released work may be admitted, from its own row on the ledger."
+      },
       "x-unset": "No released request waits to be admitted. Its items go to agents as each has room.",
       "options": {
         "collapsed": true
@@ -951,6 +967,10 @@
       "type": "array",
       "title": "Admit",
       "description": "Whether work starts now, in the admission order. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Starts now",
+        "about": "Start it now, in the order below, or wait."
+      },
       "x-unset": "Released work starts as agents have room, with no admission order, windows or limit in progress.",
       "options": {
         "collapsed": true
@@ -1076,6 +1096,10 @@
       "type": "array",
       "title": "Class of service",
       "description": "The class of service that every other table reads. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Its class",
+        "about": "The class every table here reads."
+      },
       "x-unset": "A request's class is the metadata class on it, else on the nearest issue above it.",
       "options": {
         "collapsed": true
@@ -1190,6 +1214,10 @@
       "type": "array",
       "title": "Auto-release pass",
       "description": "What the auto-release pass does, before and after it settles the pending proposals. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "The pass",
+        "about": "Whether the auto-release proposes one this pass, or settles the one waiting."
+      },
       "x-unset": "Nothing is settled or proposed for release by delegation, and the Reviewer is asked nothing.",
       "options": {
         "collapsed": true
@@ -1294,6 +1322,14 @@
       "type": "array",
       "title": "Auto-release rule",
       "description": "Why the auto-release may take an issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "By which rule",
+        "about": "Why the auto-release may take it.",
+        "facts": {
+          "delegation_on": "holds when Delegation names every class that starts alone, by its key with a slash between",
+          "impact_alone": "holds when the work's class starts alone"
+        }
+      },
       "x-unset": "The auto-release takes no issue by any rule: nothing is proposed.",
       "options": {
         "collapsed": true
@@ -1395,6 +1431,13 @@
       "type": "array",
       "title": "Auto-release candidates",
       "description": "Who the auto-release may propose, in one lane. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Who it may propose",
+        "about": "Which work the auto-release may propose, in one lane.",
+        "facts": {
+          "impact_on_word": "holds when the work's class starts on a person's word"
+        }
+      },
       "x-unset": "Nothing is proposed to the Reviewer: a class that starts alone starts alone.",
       "options": {
         "collapsed": true
@@ -1545,6 +1588,10 @@
       "type": "array",
       "title": "Expedite asks",
       "description": "When a request filed as expedite gets its one release ask at once. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Expedite",
+        "about": "One release ask at once for a request filed as expedite."
+      },
       "x-unset": "No release ask goes out at once for work filed as expedite.",
       "options": {
         "collapsed": true
@@ -1659,6 +1706,10 @@
       "type": "array",
       "title": "Train departure",
       "description": "Whether the day's trains leave now. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Departs",
+        "about": "When the day's trains form."
+      },
       "x-unset": "The day's trains leave when the schedule's departure job runs.",
       "options": {
         "collapsed": true
@@ -1753,6 +1804,10 @@
       "type": "array",
       "title": "Who boards a train",
       "description": "Which ship tasks board the day's train. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Who boards",
+        "about": "Which ship boards the day's train."
+      },
       "x-unset": "Every request at the train's commit boards it.",
       "options": {
         "collapsed": true
@@ -1878,6 +1933,10 @@
       "type": "array",
       "title": "Ask or wait for the train",
       "description": "Whether a ship task asks alone or waits for the day's train. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Ask or wait",
+        "about": "Whether a ship asks alone or waits for the train."
+      },
       "x-unset": "Merged work waits for the day's departure and its ship ask, as ship.yml and the schedule say.",
       "options": {
         "collapsed": true
@@ -1984,6 +2043,10 @@
       "type": "array",
       "title": "Loop breaker",
       "description": "When an agent stuck on one item is stopped. Started again and again on one item: it stops after the numbers in params, once a person is told. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Loop breaker",
+        "about": "Whether an agent started too often on one issue is woken there again."
+      },
       "x-unset": "The default pack's rows stand. An agent started too often on one issue is woken no more until a person speaks or the issue moves.",
       "options": {
         "collapsed": true
@@ -2079,6 +2142,10 @@
       "type": "array",
       "title": "Where a train's issue is filed",
       "description": "Where each place's train issue is filed. Per place, when its train forms: a board project's name, or control for no issue of its own, its ask under the control issue. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Where a train's issue is filed",
+        "about": "A board project for each place's train issue, or none."
+      },
       "x-unset": "No train gets an issue of its own: its ship ask goes under the control issue.",
       "options": {
         "collapsed": true
@@ -2159,6 +2226,10 @@
       "type": "array",
       "title": "A train's issue taken again",
       "description": "What happens to an open train issue. When its train forms again: taken again, superseded by a new one, or left beside a new one. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "A train's issue taken again",
+        "about": "Whether a place's open train issue is taken again when its train forms."
+      },
       "x-unset": "No train gets an issue of its own, so none is taken again. Its ship ask goes under the control issue.",
       "options": {
         "collapsed": true
@@ -2254,6 +2325,10 @@
       "type": "array",
       "title": "Which train issue asks",
       "description": "Whether a place's issue carries the departure's ship ask, or names the issue of the one it follows. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Which train issue asks",
+        "about": "Whether a place's issue carries the departure's ask."
+      },
       "x-unset": "No train gets an issue of its own: the departure's ship ask goes under the control issue.",
       "options": {
         "collapsed": true
@@ -2339,6 +2414,10 @@
       "type": "array",
       "title": "When a train's issue closes",
       "description": "Whether a train issue closes when its place moves, or stays open. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "When a train's issue closes",
+        "about": "Whether a train issue closes when its place moves on."
+      },
       "x-unset": "No train gets an issue of its own, so none closes. Its ship ask goes under the control issue.",
       "options": {
         "collapsed": true
@@ -2452,6 +2531,10 @@
       "type": "array",
       "title": "Refused merges",
       "description": "What happens when the forge refuses a merge. Its merge check passed and its required checks are green: brought up to date through the forge, or left. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Refused merges",
+        "about": "What happens to a change whose checks passed when your forge still refuses to merge it."
+      },
       "x-unset": "The default pack's rows stand. An agent's change is brought up to date, and a person's own change is left to them.",
       "options": {
         "collapsed": true
@@ -2545,6 +2628,10 @@
       "type": "array",
       "title": "Work a wake did not move",
       "description": "Ask once about work a wake did not move. For open work whose state's own ask does not read it, after the state's limits woke an agent. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Work a wake did not move",
+        "about": "Whether a person is asked once about work its state's limits woke an agent on."
+      },
       "x-unset": "The default pack's rows stand. An item a wake did not move asks a person once; a request keeps its state's own asks.",
       "options": {
         "collapsed": true
@@ -2638,6 +2725,10 @@
       "type": "array",
       "title": "What a filing names",
       "description": "What kind of filing a work issue is. Read when it is filed and on every edit: its playbook's template in params says what that kind must name. Whatever it lacks is named on the issue, the work waits, and whoever filed it is told. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "What a filing names",
+        "about": "Which kind of filing an issue is, so its playbook's template says what it names."
+      },
       "x-unset": "The default pack's rows stand. A request names its project, playbook, class, outcome item and consent; older work only its consent.",
       "options": {
         "collapsed": true
@@ -2749,6 +2840,10 @@
       "type": "array",
       "title": "Rework line",
       "description": "Whether a playbook's rework, past its line, asks a person. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Rework line",
+        "about": "Whether a playbook's rework asks a person if its plan changes reach them."
+      },
       "x-unset": "The default pack's rows stand. A playbook whose rework passes its line asks a person.",
       "options": {
         "collapsed": true
@@ -2834,6 +2929,10 @@
       "type": "array",
       "title": "Sensitive roll-up",
       "description": "Whether a unit takes its items' higher class. Once enough of its items merged on a sensitive path. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Sensitive roll-up",
+        "about": "Whether work reads as a higher class by its items merged on a sensitive path."
+      },
       "x-unset": "The default pack's rows stand. A unit reads as its items' higher class once enough of them merged on a sensitive path.",
       "options": {
         "collapsed": true
@@ -2919,6 +3018,10 @@
       "type": "array",
       "title": "Widening on evidence",
       "description": "Whether a class's decision is proposed to start alone. The first row whose facts all hold decides, and the last row catches all.",
+      "x-words": {
+        "title": "Widening on evidence",
+        "about": "Whether a class's start is proposed to go ahead alone, from how often it was compared."
+      },
       "x-unset": "The default pack's rows stand. A decision compared often enough, with no more unexplained differences than allowed, is proposed.",
       "options": {
         "collapsed": true

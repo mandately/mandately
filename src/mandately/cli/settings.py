@@ -16,9 +16,9 @@ AppSettings): four reads, each row with the rule and file that decide it (UI31) 
   says it before --apply (cli/upgrade.py): the ledger's schema move (core.migrations) and each rules file it rewrites,
   with its diff, made on a copy of the folder by the same functions --apply runs, in the same order, and the notes it
   gives without a rewrite. Read-only: the apply is a person's step on the server.
-- `files`: every rules file the page lists (cli/admin.py `Admin.state`), with whose it is (the team's or the default
-  pack's), its schema or none yet, its versions from one git log of the folder, its docs page (`RULES_DOCS`), the
-  screens that hold its keys and how many keys only Files changes (`placed`, STK-4074).
+- `files`: every rules file the page lists (cli/admin.py `Admin.state`), one section at a time, with whose it is (the
+  team's or the default pack's), its schema or none yet, its versions from one git log of the folder, its docs page
+  (`RULES_DOCS`), the screens that hold its keys and how many keys only Files changes (`placed`, STK-4074).
 - `file_keys`: a file's keys as Files' form draws them: each top-level key with where its value comes from, the screens
   that hold it, and the keys under it no screen holds (Files only, with why). `placed` is guard 5.4's complement: every
   key of every schema is held by a screen's field (cli/admin.py `FIELDS`, two screens' maybe) or Files only,
@@ -30,7 +30,8 @@ AppSettings): four reads, each row with the rule and file that decide it (UI31) 
 Its calls (cli/page.py): `/api/setup-check`, `/api/upgrade`, `/api/files` and `/api/you` are Settings > Setup check,
 Upgrade, Files and You (STK-3735): each piece of the setup check in order with its fix, what this version changes in the
 ledger and the rules (nothing applied), every rules file with its schema, versions and docs, and the signed-in person's
-own sessions, notices and settings; `/api/files/keys` is a file's own page under Files (STK-4074); `/api/you/sign-out` ends one of their own sessions, and `/api/you/own` changes their
+own sessions, notices and settings; a file's own page under Files reads its header (`/api/file-head`, its row of the
+list) and each section apart (`FILE_PARTS`, STK-5474), and `/api/files/keys` its form's keys (STK-4074); `/api/you/sign-out` ends one of their own sessions, and `/api/you/own` changes their
 own settings (STK-3904).
 
 For a change here: Setup check is Integrations' readings (core.setup_check `setup`) in the newest whole check's order
@@ -53,6 +54,8 @@ Files after the draft.
 """
 from __future__ import annotations
 
+import functools
+import re
 import shutil
 import tempfile
 from datetime import datetime, timezone
@@ -88,8 +91,7 @@ def held(led) -> dict:
         return {"rows": rows, "transitions": transitions, "last": None}
     if rows is None:
         rows, transitions = (db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("rows", "transitions"))
-    last = db.execute("SELECT at FROM transitions ORDER BY seq DESC LIMIT 1").fetchone()
-    at = last[0] if last else None
+    at = (db.execute("SELECT at FROM transitions ORDER BY seq DESC LIMIT 1").fetchone() or [None])[0]
     return {"rows": int(rows), "transitions": int(transitions),
             "last": (at if isinstance(at, str) else at.isoformat()) if at is not None else None}
 
@@ -100,14 +102,12 @@ def _postgres_at(url: str) -> dict:
     import shlex
     from urllib.parse import parse_qs, urlsplit
     if "://" in url:
-        u = urlsplit(url)
-        q = parse_qs(u.query)
+        q = parse_qs((u := urlsplit(url)).query)
         try:
             port = u.port
         except ValueError:
             port = None
-        host = u.hostname or (q.get("host") or [None])[0]
-        db = u.path.lstrip("/") or (q.get("dbname") or [None])[0]
+        host, db = u.hostname or (q.get("host") or [None])[0], u.path.lstrip("/") or (q.get("dbname") or [None])[0]
     else:
         try:
             words = shlex.split(url)
@@ -137,12 +137,12 @@ def now_reading(pg, out: dict, led=None, down: bool = False) -> dict:
     beat, and a stopped service keeps no mark that would move the stored read. Reads three marks, one aside entry and
     two cursors by name (core.reads `readings`)."""
     from mandately.core import reads
-    links = pg.team.links if pg.team is not None else {}
-    now = pg.keeper.clock() if pg.keeper is not None else datetime.now(timezone.utc)
+    links, now = (pg.team.links if pg.team is not None else {},
+                  pg.keeper.clock() if pg.keeper is not None else datetime.now(timezone.utc))
     kept = None if down else reads.readings(led)
     st = stack_reads.stack(kept, None if down else _watched(led), links, pg.folder, now, down=down)
-    counts = out.get("held") or {"rows": None, "transitions": None, "last": None}
-    return {**out, "stack": st, "ledger": ledger(pg.state, None if down else kept.get("ledger"), counts)}
+    return {**out, "stack": st, "ledger": ledger(pg.state, None if down else kept.get("ledger"),
+                                                 out.get("held") or {"rows": None, "transitions": None, "last": None})}
 
 
 # --- Upgrade -------------------------------------------------------------------------------------------------------
@@ -182,16 +182,13 @@ def _rewrites(folder: Path) -> tuple[list[dict], str]:
                 wrote(playbooks.FILE, epic[1], "the playbook `feature` is called `epic`", _rule(playbooks.FILE, "playbooks"))
             if epic and "projects" in epic[2]:
                 wrote(playbooks.FILE, epic[1], "`stages` becomes `projects`, a path of stages", _rule(playbooks.FILE, "projects"))
-            whens = up.ship_when(copy)
-            if whens:
+            if whens := up.ship_when(copy):
                 wrote(up.SHIP, whens[1], f"`when` in one word becomes a list, on {whens[2]} {'row' if whens[2] == 1 else 'rows'}",
                       _rule(up.SHIP, "deploy.steps"))
-            writes = up.board_writes(copy)
-            if writes:
+            if writes := up.board_writes(copy):
                 wrote(local.CONNECTIONS, writes[1], "`writes: true` becomes one key for each write, each true",
                       _rule(local.CONNECTIONS, "board.writes"))
-            rows = up.notify_rows(copy)
-            if rows:
+            if rows := up.notify_rows(copy):
                 wrote(local.CONNECTIONS, rows[1], f"{rows[2]} notice {'rule' if rows[2] == 1 else 'rules'} in the first "
                       "form becomes rows, `when` and `then`", _rule(local.CONNECTIONS, "notify.rules"))
         except (CliError, policy.PolicyError, yamledit.EditError) as e:
@@ -209,8 +206,7 @@ def _notes(folder: Path) -> list[dict]:
     pack's sensitive.yml always asks the owner's go for that the team's lacks. Each with its rule."""
     from mandately.cli import upgrade as up
     out = []
-    quiet = up.quiet_rows(folder)
-    if quiet:
+    if quiet := up.quiet_rows(folder):
         out.append({"text": quiet, "rule": _rule("lifecycle.yml", "asks.reach")})
     for pat, why in up.missing_go_paths(folder):
         out.append({"text": f"The default pack always asks the owner's go for `{pat}`, and your sensitive.yml lacks "
@@ -226,8 +222,7 @@ def upgrade(folder: Path, schema: str | None) -> dict:
     from mandately import __version__
     from mandately.core import ledger as core_ledger
     from mandately.core import migrations, policy
-    target = core_ledger.SCHEMA_VERSION
-    n = migrations.version_of(schema)
+    target, n = core_ledger.SCHEMA_VERSION, migrations.version_of(schema)
     steps = int(target) - n if n is not None and n < int(target) else 0
     rewrites, problem = _rewrites(folder)
     try:
@@ -252,10 +247,9 @@ def _log(root: Path, rev: str) -> tuple[dict[str, dict], bool]:
     from mandately.cli import admin
     out = admin._git(root, "log", f"-n{MAX_LOG}", "--format=\x1e%H\x1f%h\x1f%aI\x1f%an\x1f%s", "--name-only", rev, "--",
                      local.DIR) or ""
-    keys = ("sha", "short", "at", "author", "subject")
+    keys, prefix = ("sha", "short", "at", "author", "subject"), f"{local.DIR}/"
     found: dict[str, dict] = {}
     commits = [c for c in out.split("\x1e") if c.strip()]
-    prefix = f"{local.DIR}/"
     for c in commits:
         head, *names = c.strip("\n").split("\n")
         if head.count("\x1f") != 4:
@@ -268,34 +262,43 @@ def _log(root: Path, rev: str) -> tuple[dict[str, dict], bool]:
     return found, len(commits) >= MAX_LOG
 
 
-def files(adm) -> dict:
-    """The Files screen: each rules file in the list's order, with its title, whose it is, its schema or none yet, its
-    versions and its docs page. `adm` is cli/admin.py's `Admin`."""
+def tab_of(section: str) -> str:
+    """A section of Files as its address names it (`?tab=`): "How work moves" is how-work-moves."""
+    return re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
+
+
+def files(adm, tab: str | None = None, path: str | None = None) -> dict:
+    """The Files screen, one section at a time (STK-5474): each rules file of the section `tab` names (the first that
+    holds one by default) in the list's order, or the file at `path` alone, with its title, whose it is, its schema or
+    none yet, its versions and its docs page; and the sections that hold a file, in order. `adm` is cli/admin.py's
+    `Admin`."""
     from mandately.cli import admin
     from mandately.core import policy
     from mandately.core import schema as core_schema
     st = adm.state()
+    held = list(dict.fromkeys(f["section"] for f in st["files"]))
+    shown = next((s for s in held if tab_of(s) == tab), held[0] if held else None)
     log, cut = _log(adm.root, adm.rev) if adm.git else ({}, False)
     rows = []
-    for f in st["files"]:
+    for f in (f for f in st["files"] if f["path"] == path or path is None and f["section"] == shown):
         p = f["path"]
         name = admin.schema_name(p)
         has = core_schema.schema(name) is not None
-        pack = f"packs/default/{p}" if f["in_pack"] else None
-        layer = "team" if f["in_folder"] else "default pack" if f["in_pack"] else "not set"
         where = placed(p) if has else {}
         screens = list({x["place"]: {k: x[k] for k in ("place", "screen", "view", "section")}
                         for x in where.get("held", [])}.values())
-        rows.append({"path": p, "title": f["title"], "section": f["section"], "in_folder": f["in_folder"],
-                     "in_pack": f["in_pack"], "new": f["new"], "differs": f["differs_from_pack"],
-                     "uncommitted": f["uncommitted"], "docs": f["docs"],
+        rows.append({**{k: f[k] for k in ("path", "title", "section", "capability", "in_folder", "in_pack", "new",
+                                          "uncommitted", "docs")}, "differs": f["differs_from_pack"],
                      "schema": f"admin/schemas/{name}.json" if has else None,
                      "versions": log.get(p, {"count": 0, "last": None}),
                      "screens": screens, "files_only": len(where.get("files_only", [])),
-                     "from": {"layer": layer, "file": f"{local.DIR}/{p}" if f["in_folder"] else pack or f"{local.DIR}/{p}",
-                              "key": p, "set": f["in_folder"] or f["in_pack"]}})
-    return {"files": rows, "sections": st["sections"], "git": adm.git, "cut": cut, "max": MAX_LOG,
-            "pack": str(Path("packs") / policy.DEFAULT_PACK.name),
+                     "from": {"layer": "team" if f["in_folder"] else "default pack" if f["in_pack"] else "not set", "file": f"{local.DIR}/{p}" if f["in_folder"] else
+                              f"packs/default/{p}" if f["in_pack"] else f"{local.DIR}/{p}", "key": p,
+                              "set": f["in_folder"] or f["in_pack"]}})
+    if path is not None and not rows:
+        raise page.Refused(f"{path} is neither in .mandately/ nor in the default pack.", HTTPStatus.NOT_FOUND)
+    return {"files": rows, "sections": held, "section": shown, "capabilities": st["capabilities"], "git": adm.git,
+            "cut": cut, "max": MAX_LOG, "pack": str(Path("packs") / policy.DEFAULT_PACK.name),
             "rules": {"list": _rule("cli/admin.py", "Admin.state"), "schema": _rule("core/schema.py", "schema"),
                       "docs": _rule("cli/admin.py", "RULES_DOCS"), "held": _rule("cli/page.py", "Screen.fields"),
                       "files_only": _rule("cli/admin.py", "FILES_ONLY")}}
@@ -375,8 +378,7 @@ def file_keys(folder: Path, name: str) -> dict:
     if sch is None:
         raise page.Refused(f"{name} has no schema yet, so Files shows it as text.", HTTPStatus.NOT_FOUND)
     where = placed(name)
-    md = name.endswith(".md")
-    layers = _front_layers(folder, name) if md else page.layers(folder, name)
+    layers = _front_layers(folder, name) if name.endswith(".md") else page.layers(folder, name)
     keys = []
     for k, node in (sch.get("properties") or {}).items():
         found = page.origin(name, layers, [k])
@@ -483,10 +485,7 @@ def api_setup_check(call) -> dict:
     """GET /api/setup-check: Settings > Setup check (`setup_check`), each piece in mand ready's order with its fix, from
     the readings each machine keeps on the ledger, stored by the rules' version. Run the check is Integrations'
     `/api/ready` with `screen` this one's key, which answers this read after the run."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("The setup check is on your stack's page. Here, run mand ready in a terminal.",
-                           HTTPStatus.NOT_FOUND)
+    pg = call.stack("The setup check is on your stack's page. Here, run mand ready in a terminal.")
     policy = pg.team.rules()
     mine = kept(pg, policy)
     try:
@@ -497,7 +496,7 @@ def api_setup_check(call) -> dict:
         if e.status != HTTPStatus.SERVICE_UNAVAILABLE:
             raise
         return {**down(pg, str(e)), "can_run": False}       # the ledger did not answer: Postgres stopped, said so
-    return {**out, "can_run": not call.person.read_only, "as_of": at, "reading": pg.keeper.reading(mine[0])}
+    return {**out, "can_run": not call.person.read_only, "as_of": at, "reading": call.reading(mine[0])}
 
 
 def down(pg, why: str) -> dict:
@@ -525,8 +524,28 @@ def api_upgrade(call) -> dict:
 
 
 def api_files(call) -> dict:
-    """GET /api/files: Settings > Files (`files`), every rules file with its schema, versions and docs."""
-    return files(call.page.admin)
+    """GET /api/files?tab=: Settings > Files (`files`), one section's rules files with their schema, versions and
+    docs."""
+    return files(call.page.admin, call.query.get("tab"))
+
+
+# A rules file's page under Files: its header, then each section its own read (STK-5474), {route: the keys of cli/admin.py
+# `Admin.file` it answers}; the header's is its row of the Files list (`files`), so a big file's text, its default
+# pack's and its versions are read only as their section opens. Each is the rules files', so a laptop reads them from
+# its own checkout (cli/laptop.py `LOCAL`).
+FILE_PARTS = {"/api/file-head": (), "/api/file-form": ("title", "capability", "new", "hash", "summary", "schema",
+                                                       "schema_file"),
+              "/api/file-text": ("in_folder", "new", "hash", "text", "pack_text"),
+              "/api/file-pack": ("in_folder", "pack_text", "pack_diff"), "/api/file-versions": ("versions",)}
+
+
+def api_file(call, route: str) -> dict:
+    """GET /api/file-<part>?path=: one part of a rules file's page (`FILE_PARTS`); the text's the default pack's only
+    where the folder has none, as the page starts from it."""
+    from mandately.cli import admin
+    path = admin.rel(call.query.get("path", ""))
+    out = call.page.admin.file(path, FILE_PARTS[route]) if FILE_PARTS[route] else files(call.page.admin, path=path)
+    return {**out, "pack_text": None} if route == "/api/file-text" and out["in_folder"] else out
 
 
 def api_file_keys(call) -> dict:
@@ -568,10 +587,8 @@ def api_own(call, body: dict) -> dict:
     settings (core.prefs `put`), theirs alone, as the session names them; then You as it reads now. Behind the session's
     check like every write; a person with no right in people.yml changes their own too."""
     from mandately.core import prefs
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Here your theme is kept in this browser. Your stack's page keeps your own settings for you.",
-                           HTTPStatus.FORBIDDEN)
+    pg = call.stack("Here your theme is kept in this browser. Your stack's page keeps your own settings for you.",
+                    HTTPStatus.FORBIDDEN)
     try:
         with pg.opened() as led:
             prefs.put(led, call.actor, body)
@@ -587,9 +604,7 @@ def api_own(call, body: dict) -> dict:
 def api_sign_out(call, body: dict) -> dict:
     """POST /api/you/sign-out {session}: sign out one of the person's own sessions by its handle (Settings > You); then
     You as it reads now. The session this page is in signs out through /api/sign-out."""
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Sessions are on your stack's page, where you sign in with Multica.", HTTPStatus.FORBIDDEN)
+    pg = call.stack("Sessions are on your stack's page, where you sign in with Multica.", HTTPStatus.FORBIDDEN)
     if not pg.team.end(call.session.email, body.get("session")):
         raise page.Refused("That session has ended already.", HTTPStatus.NOT_FOUND)
     return api_you(call)
@@ -598,8 +613,11 @@ def api_sign_out(call, body: dict) -> dict:
 SCREEN = page.Screen("settings", paths={"area:you": "/settings/you", "area:setup-check": "/settings/setup-check", "area:upgrade": "/settings/upgrade", "area:files": "/settings/files", "file:<path>": "/settings/files/<path>"},
                      views=("area:you", "area:setup-check", "area:upgrade", "area:files"),
                      get={"/api/setup-check": api_setup_check, "/api/upgrade": api_upgrade, "/api/files": api_files,
-                          "/api/files/keys": api_file_keys, "/api/you": api_you},
+                          "/api/files/keys": api_file_keys, "/api/you": api_you,
+                          **{r: functools.partial(api_file, route=r) for r in FILE_PARTS}},
                      post={"/api/you/sign-out": api_sign_out, "/api/you/own": api_own},
-                     kept=(page.Kept(kept, "/api/setup-check"),),
+                     reads=dict.fromkeys(("/api/files", "/api/files/keys", "/api/you", *FILE_PARTS), ()),
+                     kept=(page.Kept(kept, "/api/setup-check",
+                                     reads=("*", "mark:leak-scan", "mark:ready:")),),
                      verbs={"ready": "area:setup-check", "ledger": "area:setup-check", "wake check": "area:setup-check",
                             "upgrade": "area:upgrade"})

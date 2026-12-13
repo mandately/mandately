@@ -1107,12 +1107,13 @@ AGAIN = ":again:"              # a merge check ask asked again once another ask 
 
 def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], board: Board, policy: PolicySet,
                 ledger: Ledger, now: datetime, res: PassResult) -> None:
-    """Post the ask each merge check forms (`check.ask`: a word its rules need, the owner's `go` on a held path, or the
-    consent lines it misses) on its change's issue, through the ask rows (core.asks), so it reaches the people who give
-    it and their Inbox, not only the check's text (STK-3313: #1487 waited hours with its `go` ask in GitHub alone). Once
-    each (`check.once`): a word's at each head commit, a consent ask for each set of missing lines. An open one closes
-    when its change closes or no longer waits for it: answered when the word came, `held` by a `hold` (a consent ask's
-    only word: a `go` changes nothing there), else `moved`.
+    """Post the ask each merge check forms (`check.ask`: a word its rules need, the owner's `go` on a held path, the
+    consent lines it misses, or the look of host-session work, gate `_host_look`, whose row keeps its replies and the
+    mark `look`, so a reply is read as an agent's look is) on its change's issue, through the ask rows (core.asks), so
+    it reaches the people who give it and their Inbox, not only the check's text (STK-3313: #1487 waited hours with its
+    `go` ask in GitHub alone). Once each (`check.once`): a word's at each head commit, a consent ask for each set of
+    missing lines. An open one closes when its change closes or no longer waits for it: answered when the word came,
+    `held` by a `hold` (a consent ask's only word: a `go` changes nothing there), else `moved`.
 
     A word's ask for a change asked before, on a new diff, is asked on the ask issue the last asking filed, as the
     control plane's gate did (cp/asks.py:203-247 `open_child`, :221-222 and :242-243; gate/gatekeeper.py:447-472
@@ -1160,8 +1161,14 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
             continue                            # one ask for the word on the issue is enough (under the control
             #                                     issue, one for each change)
         asked = raised.data.get("base") or raised.id       # the check's own asking, of which `raised` is anew
-        data = {"change": ref, **({"lines": lines} if lines else {}), **({"base": asked} if asked != raised.id else {})}
-        before = _asked_before(ref, ask, ledger) if rule == CHECK_RULE else []
+        data = {"change": ref, **({"lines": lines} if lines else {}), **({"base": asked} if asked != raised.id else {}),
+                **({asks.LOOK: True, "replies": ask.replies, "what": ask.what} if ask.needs == "test" else {})}
+        # the merge check's earlier askings of the word about the change that reached someone (posted, not
+        # withdrawn), oldest first: each was at an earlier diff, since one at this diff is asked once (`check.once`)
+        before = sorted((r for r in ledger.rows(kind="ask") if r.data.get("change") == ref
+                         and r.data.get("rule") == CHECK_RULE and r.data.get("needs") == ask.needs
+                         and r.state not in ("unposted", "withdrawn")), key=lambda r: r.opened) \
+            if rule == CHECK_RULE else []
         if before:                              # asked before, at an earlier diff or moved by another ask: again, on
             child = next((str(r.data["child"]) for r in reversed(before) if r.data.get("child")    # the same ask issue
                           and r.refs[0] == f"board:{ask.ref}"), None)
@@ -1175,14 +1182,6 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
             return                              # the board does not write: the next pass asks
         res.posted += why is None
         res.unposted += [f"{ask.ref}: {why}"] if why else []
-
-
-def _asked_before(change: str, ask: asks.Ask, ledger: Ledger) -> list[Row]:
-    """The merge check's earlier askings of `ask`'s word about `change` that reached someone (posted, not withdrawn),
-    oldest first: each was at an earlier diff, since one at this diff is asked once (`check.once`)."""
-    return sorted((r for r in ledger.rows(kind="ask") if r.data.get("change") == change
-                   and r.data.get("rule") == CHECK_RULE and r.data.get("needs") == ask.needs
-                   and r.state not in ("unposted", "withdrawn")), key=lambda r: r.opened)
 
 
 def _anew(issue: str, raised: Event, ledger: Ledger) -> Event:

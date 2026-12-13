@@ -15,6 +15,8 @@ export type Session = {
   not_built?: Record<string, { what?: string; issue?: string }>;
   /** each rules file's docs page by its path or pattern (cli/admin.py `rules_docs`), for the kit's DocsLink */
   rules_docs?: Record<string, string>;
+  /** the words each rules file's schema gives its values, by the file and the place (cli/admin.py `rule_words`) */
+  rule_words?: Record<string, Record<string, Record<string, unknown>>>;
   issue_link?: string | null;
   tokens_link?: string | null;
   multica?: string | null;
@@ -25,9 +27,11 @@ export type Session = {
   /** who may give each right, and the rule that says so (core/names.py `holders`) */
   rights?: Record<string, { who: string[]; rule: string }>;
   words?: Record<string, { right: string; rule: string }>;
+  /** the ledger's moves the page's first reads come after: the push starts from it (lib/events.ts) */
+  version?: string;
 };
 /** Why the sign-in shows: its words and its scenario (cli/signin.py SCENARIOS), or none on a first visit. */
-export type Ended = { error: string; scenario: string };
+type Ended = { error: string; scenario: string };
 
 type State = { session: Session | null; ended: Ended | null; own: string };
 let state: State = { session: null, ended: null, own: "" };
@@ -60,5 +64,12 @@ export function callToken(): string {
   const { session, own } = state;
   return session?.mode === "team" ? session.token || "" : own;
 }
+
+/** The words a rules file's schema gives the values at a place in it (its `x-words` in /api/session, cli/admin.py
+ *  `rule_words`): a hold's (`holds.[]`), a fact's, a selection table's title and what it decides. {} before the session. */
+export const ruleWords = <T = string>(file: string, at: string) => (state.session?.rule_words?.[file]?.[at] || {}) as Record<string, T>;
+
+/** Whether the page is the stack's (a team's), not `mand admin` on this machine. */
+export const useTeam = () => useSession().session?.mode === "team";
 
 export const signedIn = (s: State) => s.session?.mode === "local" || !!s.session?.signed_in;

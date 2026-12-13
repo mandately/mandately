@@ -18,8 +18,9 @@ import { PathView } from "@/kit/path";
 import { Who } from "@/kit/people";
 import { ColumnHeads, Fact } from "@/kit/waits";
 import { Word } from "@/kit/word";
+import { RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { cn } from "@/lib/cn";
-import { andList, clockOf, pluralOf, whenShort } from "@/lib/words";
+import { andList, capital, clockOf, minutesShort, pluralOf, whenShort } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
 
 type Now = { kind: string; min?: number; key?: string; where?: string; passes?: number; checks?: string[]; rule?: Rule };
@@ -47,8 +48,6 @@ const STATES: Record<string, string> = { open: "Open", triaging: "Triaging", wai
 const OUTCOMES: Record<string, string> = { cancelled: "Cancelled", green: "Green again" };
 // A severity in words, and its colour where it is one that broke something: never the colour alone.
 const SEVERE: Record<string, string> = { fatal: "text-danger", critical: "text-danger", error: "text-warning" };
-const openFor = (min: number) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // A card's small heading, in capitals, as the Work pages draw it
 const LABEL = "m-0 font-text text-label font-semibold uppercase text-muted";
 
@@ -56,7 +55,7 @@ export default function Incidents(_: ScreenProps) {
   return (
     <ReadScreen<Data> route="/api/incidents" kicker="Work" title="Incidents" localLead="Each incident from its alert or its filing to closed."
       lead="Each incident from its alert or its filing to closed. A fix is marked so the change fail rate counts it."
-      hook="incidents" className="incidents" again="incidents-read" skeleton={6}>
+      hook="incidents" className="incidents" again="incidents-read" shape={<><TilesSkeleton n={4} /><Card><RowsSkeleton n={4} /></Card></>}>
       {(d) => {
         const closed = d.closed || [];
         return (
@@ -148,7 +147,7 @@ function BySource({ d }: { d: Data }) {
   const by = new Map<string, Closed[]>();
   for (const i of closed) by.set(i.source.name, [...(by.get(i.source.name) || []), i]);
   const rows = [...by.entries()].sort((a, b) => b[1].length - a[1].length)
-    .map(([name, xs]) => ({ name, n: xs.length, median: openFor(median(xs.map((x) => x.open_min)) ?? 0), fixed: xs.filter((x) => x.fix).length }))
+    .map(([name, xs]) => ({ name, n: xs.length, median: minutesShort(median(xs.map((x) => x.open_min)) ?? 0), fixed: xs.filter((x) => x.fix).length }))
     .concat(d.sources.filter((s) => !by.has(s.name)).map((s) => ({ name: s.name, n: 0, median: "none", fixed: 0 })));
   const f = d.fail_rate;
   const rate = f.rate === null && f.open_because ? `Change fail rate this week: open, ${f.open_because}.`
@@ -224,7 +223,7 @@ function IncidentCard({ i }: { i: Incident }) {
 }
 
 // How a closed incident ended, in words: by its fix, cancelled, main green again, or its issue's outcome.
-const endedOf = (i: Closed) => (i.fix ? `Fixed by ${i.fix.key}` : OUTCOMES[i.outcome] || upper(i.outcome));
+const endedOf = (i: Closed) => (i.fix ? `Fixed by ${i.fix.key}` : OUTCOMES[i.outcome] || capital(i.outcome));
 // The path as five dots: filled for a state it entered, outlined for one it skipped; said in words for a screen reader.
 const DOT = "size-gap shrink-0 rounded-full";
 
@@ -265,7 +264,7 @@ function ClosedRow({ i }: { i: Closed }) {
       lead={(
         <>
           {sev ? <span className={cn("w-[calc(var(--spacing-number)*2/3)] shrink-0 truncate text-small font-semibold wide:w-number", SEVERE[sev.split(",")[0].trim().toLowerCase()] || "text-text")}
-            data-severity={sev} title={upper(sev)}>{upper(sev)}</span> : null}
+            data-severity={sev} title={capital(sev)}>{capital(sev)}</span> : null}
           <span className="min-w-0 truncate text-text" title={i.name}>{i.name}</span>
         </>
       )}
@@ -273,7 +272,7 @@ function ClosedRow({ i }: { i: Closed }) {
         <>
           <span className="hidden w-number truncate wide:inline" data-source={i.source.kind}>{i.source.name}</span>
           <Dots i={i} />
-          <span className="w-[calc(var(--spacing-number)/2)] shrink-0 tabular-nums text-text wide:w-number wide:text-right" data-open-for={String(i.open_min)}>{openFor(i.open_min)}</span>
+          <span className="w-[calc(var(--spacing-number)/2)] shrink-0 tabular-nums text-text wide:w-number wide:text-right" data-open-for={String(i.open_min)}>{minutesShort(i.open_min)}</span>
           <span className={cn("truncate wide:w-tile-small", i.fix ? "text-accent" : "text-muted")} data-outcome={i.outcome}
             {...(i.fix ? { "data-fix": i.fix.key } : {})}>{endedOf(i)}</span>
         </>

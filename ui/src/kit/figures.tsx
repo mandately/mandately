@@ -12,17 +12,20 @@ import { Hint, Label, type Hooks, type Tone } from "./parts";
 type Vars = React.CSSProperties & Record<`--${string}`, number>;
 
 /** A share from 0 to 1, whatever the screen's sum gave (a 0 of 0 is 0, never NaN). */
-export const share = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0);
+const share = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0);
 
 // --- a number tile -------------------------------------------------------------------------------------------------
 /** One number: its label, the number (or why it is not measured, smaller and muted), the line under it, and what
  *  follows (its rule). Today's hooks stay: `.metric`, `.lbl`, `.mv` (`.none` when not measured) and `.mvs`. */
+/** A number tile's box, which its skeleton (kit/shapes.tsx) shares. */
+export const TILE = "grid min-w-0 content-start gap-inline rounded-card border border-solid border-border bg-card px-card py-stack";
+
 export function Metric({ label, value, sub, none, children, className, ...rest }: Hooks & {
   label: React.ReactNode; value: React.ReactNode; sub?: React.ReactNode; none?: boolean; children?: React.ReactNode;
   className?: string;
 }) {
   return (
-    <div className={cn("metric grid min-w-0 content-start gap-inline rounded-card border border-solid border-border bg-card px-card py-stack", className)} {...rest}>
+    <div className={cn("metric", TILE, className)} {...rest}>
       <Label as="span">{label}</Label>
       <span className={cn("mv font-heading font-medium", none ? "none text-subheading text-muted" : "text-number")}>{value}</span>
       {sub ? <span className="mvs text-small text-muted">{sub}</span> : null}
@@ -47,7 +50,7 @@ export function Metrics({ children, className, ...rest }: React.HTMLAttributes<H
 }
 
 // --- bars per week -------------------------------------------------------------------------------------------------
-export type WeekBar = {
+type WeekBar = {
   key: string;
   /** under the bar (`.hint`): the week's name */
   label: React.ReactNode;
@@ -102,7 +105,7 @@ export function WeekBars({ bars, label, baseline, className, ...rest }: Hooks & 
 }
 
 // --- a list of bars ------------------------------------------------------------------------------------------------
-export type ListBar = {
+type ListBar = {
   key: string;
   label: React.ReactNode;
   /** after the bar, the number as the screen says it */
@@ -141,7 +144,7 @@ export function BarList({ bars, label, className, ...rest }: Hooks & { bars: rea
 }
 
 // --- a meter -------------------------------------------------------------------------------------------------------
-export type Mark = { at: number; name: string; tone?: "text" | "warn" | "muted"; hooks?: Hooks };
+type Mark = { at: number; name: string; tone?: "text" | "warn" | "muted"; hooks?: Hooks };
 const MARK: Record<NonNullable<Mark["tone"]>, string> = { text: "bg-text", warn: "bg-warning", muted: "bg-muted" };
 const FILL: Record<Tone, string> = { neutral: "bg-accent", ok: "bg-accent", warn: "bg-warning", bad: "bg-danger" };
 
@@ -166,7 +169,7 @@ export function Meter({ value, tone = "neutral", marks = [], label, now, max, cl
 }
 
 // --- one bar split in parts ------------------------------------------------------------------------------------------
-export type SplitPart = {
+type SplitPart = {
   key: string;
   label: React.ReactNode;
   /** how many it holds: its part of the bar is as wide as its share of the whole; a part of 0 is left out */

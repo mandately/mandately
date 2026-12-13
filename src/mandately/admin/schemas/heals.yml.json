@@ -3,6 +3,12 @@
   "type": "object",
   "title": "Heals",
   "description": "What Mandately fixes by itself when the watch finds something wrong. Each row reads one kind of finding and takes one action, at most a number of times while the finding stands. A file of your own adds its rows to the default pack's, a row of the same name replacing it, and may name commands of its own a row runs.",
+  "x-files-only": {
+    "commands": "the commands of a team's own a heal may run, which no screen holds yet: each run is on its finding's record (STK-4665)",
+    "consents": "what a person agreed to once, a held rules file's change no screen makes (STK-4665)",
+    "digest_at": "when the daily digest of the findings no heal fixed goes, which no screen holds yet (STK-4538 item 7)",
+    "heals": "what Mandately fixes by itself about a finding, which no screen holds yet: the Overview's system-health line shows the heals (STK-4538 item 7)"
+  },
   "properties": {
     "format": {
       "type": "integer",

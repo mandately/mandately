@@ -186,10 +186,8 @@ def parse(text: str) -> Word | None:
     split = _NOTE.match(rest)
     if rest.startswith(":") or rest.startswith("- "):
         body, note = "", rest[1:].strip()
-    elif split:
-        body, note = split.group("body").strip(), split.group("note").strip()
     else:
-        body, note = rest, ""
+        body, note = (split.group("body").strip(), split.group("note").strip()) if split else (rest, "")
     note = " ".join([note, *[ln.strip() for ln in lines[1:]]]).strip()
     if word == "watch" and not body:
         return Word("watch", "watch", note=note)

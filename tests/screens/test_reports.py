@@ -70,10 +70,16 @@ def reports_srv(request, tmp_path, monkeypatch, multica, made_weeks):  # noqa: F
     srv.server_close()
 
 
-def _reports(srv, week: str | None = None) -> dict:
-    status, _, data = current(srv, "/api/reports" + (f"?week={week}" if week else ""), headers=sign_in(srv, "tok-ann")[0])
-    assert status == 200, data
-    return data
+def _reports(srv, week: str | None = None, by: str | None = None) -> dict:
+    """Reports' reads as one: its head and each section's (cli/reports.py `PARTS`, STK-5473), each part built behind the
+    page once its queue built it (`current`)."""
+    from mandately.cli import reports
+    q, h, out = "&".join(f"{k}={v}" for k, v in (("week", week), ("by", by)) if v is not None), sign_in(srv, "tok-ann")[0], {}
+    for route in reports.PARTS.values():
+        status, _, data = current(srv, route + (f"?{q}" if q else ""), headers=h)
+        assert status == 200 and data["as_of"], (route, data)
+        out.update(data)
+    return out
 
 
 def _empty_week(data: dict) -> str:
@@ -91,8 +97,8 @@ def test_reports_reads_each_board_scenario_with_every_number_and_section_naming_
         data = _reports(reports_srv, _empty_week(data))
     assert data["read"] and datetime.datetime.fromisoformat(data["as_of"])
     assert [m["key"] for m in data["measures"]] == [k for k, _ in metrics.MEASURES]
-    assert [s["name"] for s in data["reports"]] == [n for n, _ in dashboards.REPORTS] + ["literacy"]
-    rules = [m["rule"] for m in data["measures"]] + [s["rule"] for s in data["reports"]] + \
+    assert [s["name"] for s in data["sections"]] == [n for n, _ in dashboards.REPORTS] + ["literacy"]
+    rules = [m["rule"] for m in data["measures"]] + [s["rule"] for s in data["sections"]] + \
         [data["flow"]["rule"], data["verdicts"]["rule"], data["merged"]["rule"], *data["rules"].values()]
     assert all(r["file"] and r["key"] for r in rules)
     assert data["baseline"]["recorded"] == (reports_srv.name != "No baseline")
@@ -100,7 +106,7 @@ def test_reports_reads_each_board_scenario_with_every_number_and_section_naming_
     assert data["week"]["recorded"] == (reports_srv.name != "An empty slice")
     if reports_srv.name == "This week":
         assert all(m["baseline"] is not None for m in data["measures"])
-    lit = next(s for s in data["reports"] if s["name"] == "literacy")
+    lit = next(s for s in data["sections"] if s["name"] == "literacy")
     assert next(r for r in lit["rows"] if r["key"] == "literacy.no_record")["who"] == ["Ann Smith", "Bo Lind"]
     if reports_srv.name == "Watch week":
         assert data["watch"]["decisions"] > 0 and data["watch"]["rule"] == {"file": "core/metrics.py", "key": "verdicts"}
@@ -207,7 +213,7 @@ def test_every_line_of_mand_report_and_mand_headline_on_the_recorded_week_has_it
     assert page["delivery"]["notes"] == delivery_notes(d, starts) and page["delivery"]["notes"]
 
     # the report sections (2.76 to 2.78), each key this week, last week and the baseline, and the notes behind them
-    sections = {s["name"]: s for s in page["reports"]}
+    sections = {s["name"]: s for s in page["sections"]}
     notes = {"escapes": dashboards._escape_notes, "learning": dashboards._learning_notes,
              "scripts": dashboards._script_notes}
     for name, title in dashboards.REPORTS:
@@ -274,7 +280,7 @@ def test_each_training_record_reads_as_mand_report_prints_it_and_names_its_perso
     rep, _ = _commands(reports_srv, page)
     lit = rep["literacy"]
     assert [(e["person"], e["topic"]) for e in lit["records"]] == sorted((p, t) for p, t, _ in records)
-    shown = next(s for s in page["reports"] if s["name"] == "literacy")["records"]
+    shown = next(s for s in page["sections"] if s["name"] == "literacy")["records"]
     assert [(r["id"], r["topic"], r["state"]) for r in shown] == \
         [(e["person"], e["topic"], training_state(e)) for e in lit["records"]]
     assert {r["id"]: r["state"].split(",")[0].split(" ")[0] for r in shown} == {"ann@wexby.test": "due",
@@ -284,12 +290,12 @@ def test_each_training_record_reads_as_mand_report_prints_it_and_names_its_perso
     for r in shown:                                     # the page's record is the command's line, word for word
         assert f"  {r['id']:<{pw}}  {r['topic']:<{tw}}  {r['state']}" in printed, (r, printed)
     assert {r["id"]: r["who"] for r in shown} == {"ann@wexby.test": "Ann Smith", "bo@wexby.test": "Bo Lind"}
-    rows = {r["key"]: r["text"] for r in next(s for s in page["reports"] if s["name"] == "literacy")["rows"]}
+    rows = {r["key"]: r["text"] for r in next(s for s in page["sections"] if s["name"] == "literacy")["rows"]}
     assert (rows["literacy.current"], rows["literacy.due"]) == (str(len(lit["current"])), str(len(lit["due"]))) == ("1", "1")
-    stored = {"reports": [{"name": "literacy", "rows": [], "records": [
+    stored = {"sections": [{"name": "literacy", "rows": [], "records": [
         {"who": "bo@wexby.test", "id": "bo@wexby.test", "topic": "AI literacy", "state": "current"}]}]}
-    assert reports.renamed(stored, {"bo@wexby.test": "Bo Lind"})["reports"][0]["records"][0]["who"] == "Bo Lind"
-    assert reports.renamed(stored, {})["reports"][0]["records"][0]["who"] == "bo@wexby.test"
+    assert reports.renamed(stored, {"bo@wexby.test": "Bo Lind"})["sections"][0]["records"][0]["who"] == "Bo Lind"
+    assert reports.renamed(stored, {})["sections"][0]["records"][0]["who"] == "bo@wexby.test"
 
 
 @pytest.mark.parametrize("reports_srv", ["This week"], indirect=True)
@@ -298,7 +304,7 @@ def test_reports_draws_each_training_record_under_training_records(reports_srv, 
     (`[data-records]`): each the person's name, the topic and the state, as the read gives them, at 1280 px light."""
     _trained(reports_srv, reports_srv.keeper.clock())
     sign_in(reports_srv, "tok-bo")
-    shown = next(s for s in _reports(reports_srv)["reports"] if s["name"] == "literacy")["records"]
+    shown = next(s for s in _reports(reports_srv)["sections"] if s["name"] == "literacy")["records"]
     frames = _Frames(reports_srv, browser, 1280, "light", _shots(tmp_path))
     try:
         frames.show("area:reports")
@@ -521,7 +527,7 @@ def test_reports_draws_every_measure_and_section_in_each_board_scenario_at_400_a
                     week = _empty_week(_reports(reports_srv))
                     p.locator("[data-main] [data-week-pick]").select_option(week)
                     p.locator("[data-main] [data-empty]").wait_for()
-                    frames._quiet()
+                    frames.settle()
                 main = p.locator("[data-main]")
                 where, says = REPORTS_SEEN[reports_srv.name]
                 shown = " ".join(main.locator(where).first.inner_text().replace("`", "").split())
@@ -532,7 +538,7 @@ def test_reports_draws_every_measure_and_section_in_each_board_scenario_at_400_a
                     w, said = _reports(reports_srv)["watch"], main.locator("[data-watch] p:not(.lbl)").first.inner_text()
                     assert said.endswith(f"{w['asks']} would have asked, {w['agreed']} agreed." if w["asks"] else
                                          "and no ask, so there is nothing to compare."), said
-                assert p.get_by_role("tablist", name="Reports").get_by_role("tab").all_inner_texts() == [
+                assert p.get_by_role("navigation", name="Reports").get_by_role("link").all_inner_texts() == [
                     "The week", "Every number", "More reports", "By outcome"]
                 read = _reports(reports_srv, _empty_week(_reports(reports_srv))) \
                     if reports_srv.name == "An empty slice" else _reports(reports_srv)
@@ -624,11 +630,12 @@ def _caps_expected() -> list[str]:
 
 
 def _tab(frames, name: str, value: str) -> None:
-    """Reports on one of its tabs, by its tab, its read in: the week and the slice stay in the address beside it."""
+    """Reports on one of its sections, by its link, its reads in: the week and the slice stay in the address beside it
+    (each section an address, STK-5473)."""
     p = frames.page
-    p.get_by_role("tablist", name="Reports").get_by_role("tab", name=name, exact=True).click()
-    p.locator(f"[data-main] [role=tabpanel][data-panel={value}]").wait_for()
-    frames._quiet()
+    p.get_by_role("navigation", name="Reports").get_by_role("link", name=name, exact=True).click()
+    p.locator(f"[data-main] [data-panel={value}]").wait_for()
+    frames.settle()
 
 
 def _watch_says(p, w: dict) -> str:
@@ -639,14 +646,15 @@ def _watch_says(p, w: dict) -> str:
         data = r.json()
         data["watch"] = {**data["watch"], **w}
         route.fulfill(response=r, json=data)
-    p.route("**/api/reports*", answer)
+    head = re.compile(r".*/api/reports(\?.*)?$")                # the head's read alone, which holds the watch week
+    p.route(head, answer)
     try:
         p.reload()
         line = p.locator("[data-main] [data-watch] p:not(.lbl)").first
         line.wait_for()
         return line.inner_text()
     finally:
-        p.unroute("**/api/reports*")
+        p.unroute(head)
 
 
 def _numbers(p) -> list:
@@ -666,17 +674,16 @@ def test_reports_over_a_slice_changes_its_counts_and_all_is_the_whole_teams_read
     team's; All (no `by`, or an empty one) is the read with no filter; a filter the page does not offer is refused."""
     whole = _reports(reports_srv)
     key = _class_option(whole)
-    status, _, part = current(reports_srv, f"/api/reports?by={key}", headers=sign_in(reports_srv, "tok-ann")[0])
-    assert status == 200, part
+    part = _reports(reports_srv, by=key)
     count = lambda d, k: next(m["value"] for m in d["measures"] if m["key"] == k)               # noqa: E731
     assert count(part, "merged_changes") < count(whole, "merged_changes")
     assert part["slicing"]["by"]["key"] == key and all(m["baseline"] is None for m in part["measures"])
-    assert all(s["not_sliced"]["says"] == "whole team, not sliced" for s in part["reports"])
+    assert all(s["not_sliced"]["says"] == "whole team, not sliced" for s in part["sections"])
     assert part["outcomes"]["not_sliced"] == {"says": "whole team, not sliced",                  # core.outcomes `lines`
                                               "rule": {"file": "core/outcomes.py", "key": "lines"}}
     assert part["outcomes"]["not_sliced"]["rule"] == part["outcomes"]["rule"] and whole["outcomes"]["not_sliced"] is None
-    status, _, all_ = current(reports_srv, "/api/reports?by=", headers=sign_in(reports_srv, "tok-ann")[0])
-    assert status == 200 and {k: v for k, v in all_.items() if k not in ("as_of", "reading")} == \
+    all_ = _reports(reports_srv, by="")
+    assert {k: v for k, v in all_.items() if k not in ("as_of", "reading")} == \
         {k: v for k, v in whole.items() if k not in ("as_of", "reading")}
     status, _, refused = call(reports_srv, "GET", "/api/reports?by=colour:red", headers=sign_in(reports_srv, "tok-ann")[0])
     assert status == 400 and "is not a filter this page offers" in refused["error"]
@@ -701,7 +708,7 @@ def test_reports_draws_a_slice_at_400_and_1280_px_light_and_dark_and_all_gives_t
                 key = _class_option(_reports(reports_srv))
                 p.locator("[data-main] [data-slice=class]").select_option(key)
                 p.locator(f"[data-main] [data-sliced='{key}']").wait_for()
-                frames._quiet()
+                frames.settle()
                 main = p.locator("[data-main]")
                 value = key.split(":", 1)[1]
                 assert main.locator("[data-sliced] .banner-h").inner_text() == \
@@ -727,7 +734,7 @@ def test_reports_draws_a_slice_at_400_and_1280_px_light_and_dark_and_all_gives_t
                 assert "by=" in p.evaluate("location.search") and "tab=" not in p.evaluate("location.search")
                 main.locator("[data-slice=class]").select_option("")                   # All: the whole team again
                 main.locator("[data-sliced]").wait_for(state="detached")
-                frames._quiet()
+                frames.settle()
                 assert p.evaluate("location.search") == ""
                 _tab(frames, "Every number", "numbers")
                 assert _numbers(p) == whole and p.evaluate("location.search") == "?tab=numbers"
@@ -747,6 +754,90 @@ def test_a_number_nothing_counts_toward_yet_never_says_nothing_happened():
     assert why["release_to_done_median_h"] == reports.NOTHING_COUNTED == "Nothing in this period counts toward it yet"
     assert why["deploys"] == baseline.NO_SOURCE["deploys"].rstrip(".")
     assert not [k for k, w in why.items() if w and "happened" in w]
+
+
+# --- the page's own speed (STK-5468): each screen's time to content, kept aside and read on Reports -------------------
+@pytest.mark.parametrize("reports_srv", ["This week"], indirect=True)
+def test_each_screens_time_to_content_is_kept_by_the_hour_and_reports_draws_the_week(reports_srv, browser, tmp_path):
+    """A browser's time to content (POST /api/seen, ui/src/lib/speed.ts) is kept aside by the hour, which moves no
+    screen; Reports reads the week's on top of its stored read: each screen's opens, the share within 200 ms and the
+    time 95 in 100 kept under, most opened first; GET /api/seen names the reads of the views opened most, for the page
+    to read ahead. Framed as `reports-seen-<width>-<scheme>.png`."""
+    from mandately.core import reads
+    from stack_page import element_frame
+    h = sign_in(reports_srv, "tok-ann")[0]
+    assert _reports(reports_srv)["seen"]["rows"] == []      # read once: the read tables' first read drops what is aside
+    led = SQLiteLedger(reports_srv.ledger)
+    try:
+        at = reads.position(led)
+    finally:
+        led.db.close()
+    for view, ms in (("area:inbox", 80), ("area:inbox", 150), ("area:inbox", 450), ("area:inbox", 900),
+                     ("area:projects", 120)):
+        assert call(reports_srv, "POST", "/api/seen", {"view": view, "ms": ms}, headers=h)[:3:2] == (200, {"kept": True})
+    for wrong in ({"view": "area:nowhere", "ms": 80}, {"view": "area:inbox", "ms": -1}, {"view": "area:inbox"}):
+        status, _, said = call(reports_srv, "POST", "/api/seen", wrong, headers=h)
+        assert (status, said["error"]) == (400, "Send a view of the page and its milliseconds to content."), wrong
+    led = SQLiteLedger(reports_srv.ledger)
+    try:
+        assert reads.position(led) == at                    # kept aside: no screen moved
+    finally:
+        led.db.close()
+    seen = _reports(reports_srv)["seen"]
+    assert seen["rows"] == [{"view": "area:inbox", "opens": 4, "within": 0.5, "p95": 1000},
+                            {"view": "area:projects", "opens": 1, "within": 1.0, "p95": 200}]
+    assert (seen["within_ms"], seen["rule"]) == (200, {"file": "cli/reports.py", "key": "seen_week"})
+    assert call(reports_srv, "GET", "/api/seen", headers=h)[2] == {"warm": ["/api/inbox", "/api/projects"]}
+    into, wrong = _shots(tmp_path), {}
+    for width in WIDTHS:
+        for scheme in SCHEMES:
+            frames = _Frames(reports_srv, browser, width, scheme, into)
+            try:
+                frames.show("area:reports")
+                p = frames.page
+                p.locator("[data-main] [data-tab=numbers]").click()
+                card = p.locator("[data-main] [data-part=seen]")
+                card.wait_for()
+                assert card.locator("[data-seen='area:inbox'] td").all_inner_texts() == ["Inbox", "4", "50%", "1000 ms"]
+                for folder in into:
+                    element_frame(p, card, folder / f"reports-seen-{width}-{scheme}.png")
+                found = frames.check("area:reports")
+                if found:
+                    wrong[f"{width}-{scheme}"] = found
+            finally:
+                frames.page.close()
+    assert wrong == {}, wrong
+
+
+def test_the_week_reads_its_own_days_alone_and_an_hour_before_the_oldest_week_offered_goes(tmp_path, monkeypatch):
+    """`seen_week` reads each day of the week by its own prefix, never every hour kept; the hour's first time to content
+    drops the hours before the oldest week the picker offers (reports `weeks`), so what is kept stays bounded."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from mandately.cli import reports
+    from mandately.core import passes, reads
+    led = SQLiteLedger(tmp_path / "l.db")
+    reads.ensure(led)
+    one = {"area:inbox": passes._binned(None, [80], reports.SEEN_MS)}
+    for hour in ("2026-10-18T23", "2026-10-19T00", "2026-12-06T23", "2026-12-08T09"):
+        reads.set_aside(led, f"{reports.SEEN}{hour}", one)
+    asked, aside = [], reads.aside
+    monkeypatch.setattr(reads, "aside", lambda ledger, prefix: asked.append(prefix) or aside(ledger, prefix))
+    monday = datetime.datetime(2026, 12, 7, tzinfo=datetime.timezone.utc)
+    rows = reports.seen_week(led, monday, monday + timedelta(days=7))["rows"]
+    assert rows == [{"view": "area:inbox", "opens": 1, "within": 1.0, "p95": 100}]
+    assert asked == [f"{reports.SEEN}2026-12-{d:02d}" for d in range(7, 14)]
+    at = datetime.datetime(2026, 12, 10, 15, 30, tzinfo=datetime.timezone.utc)
+
+    @contextmanager
+    def opened():
+        yield led
+    pg = SimpleNamespace(team=object(), keeper=SimpleNamespace(clock=lambda: at), opened=opened)
+    assert reports.api_seen(SimpleNamespace(page=pg), {"view": "area:inbox", "ms": 80}) == {"kept": True}
+    assert reports.weeks(at)[-1]["label"] == "Week 43, from 19 October"
+    assert list(aside(led, reports.SEEN)) == [f"{reports.SEEN}{h}" for h in (
+        "2026-10-19T00", "2026-12-06T23", "2026-12-08T09", "2026-12-10T15")]
+    led.db.close()
 
 
 # --- the minutes idle with work (STK-4545, the idle measure of STK-4672) ----------------------------------------------

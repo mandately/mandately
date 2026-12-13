@@ -1,35 +1,40 @@
 // Flows > Loops (STK-3726; UI22 and UI32, the canvas's AppLoops; edited in place, STK-4070): every automation the rules
 // run, in one list. A loop on an event is a row of lifecycle.yml that core.reactions executes; a loop on a schedule is a
 // job of schedule.yml. The counts are tabs over one table: the loop, what starts it, what it does, and its last runs as
-// marks (done a filled dot, skipped a ring, failed a square, stopped an open square: told apart by shape). A loop picked opens its detail in a
-// page of its own (/flows/loops/<loop>, the kit's ItemPage): what starts it, what it checks and does, who acts and its
-// rule (Overview); its runs from the ledger, or a job's last and next run, what runs it, Run it now, Stop this run on a
-// run going and, on the watch's job, its last pass (Runs); its versions from git, Edit the rule and Turn it off (Rule). A loop whose last run failed comes first on the list, with what it printed
-// last. Edit the rule draws its rule as settings on the Rule tab, and Turn it off is the change that removes its row or
-// job; each opens as a pull request. Under the list, what every loop shares,
-// each under Advanced. Everything from /api/loops (cli/loops.py). Today's loops.js is the spec: its words and hooks kept.
+// marks (done a filled dot, skipped a ring, failed a square, stopped an open square: told apart by shape), each tab an
+// address (`?tab=`), the list one read of each loop's row (/api/loops). A loop picked opens its own page
+// (/flows/loops/<loop>), its header filled from the list's row at once, then from its own read (/api/loop?loop=), then
+// its sections, each an address (`?tab=`) and its own read (STK-5474, cli/loops.py): what starts it, what it checks and
+// does, who acts and its rule (Overview, the loop's read); its runs from the ledger, 50 a page (/api/loop-runs), or a
+// job's last and next run, what runs it, Run it now, Stop this run on a run going and, on the watch's job, its last pass
+// (Runs, the loop's read); its versions from git, Edit the rule and Turn it off (Rule, /api/loop-rule). A loop whose last
+// run failed comes first on the list, with what it printed last. Edit the rule draws its rule as settings on the Rule
+// tab, and Turn it off is the change that removes its row or job; each opens as a pull request. Under the list, what
+// every loop shares, each under Advanced. Today's loops.js is the spec: its words and hooks kept.
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Advanced } from "@/kit/advanced";
 import { Button, Input } from "@/kit/controls";
 import { FirstRows } from "@/kit/first-rows";
 import { AppLink, LinkButton, useGo } from "@/kit/link";
-import { ItemPage, Page, Read, type ItemTab, type Kept } from "@/kit/page";
-import { Badge, Card, Hint, IssueRef, NOT_READ, NotRead, Row, type Rule, RuleRef, Status, Tabs } from "@/kit/parts";
+import { Again, Page, Read, type Kept } from "@/kit/page";
+import { PagedList, usePage, type PageOf } from "@/kit/paged";
+import { AsOf, Badge, Card, Hint, IssueRef, NOT_READ, NotRead, Row, type Rule, RuleRef, Status, Tabs } from "@/kit/parts";
 import { PathView, type Step } from "@/kit/path";
 import { ReadOnlySays, Who } from "@/kit/people";
 import { dropKept, Setting, SettingChange, useSettingChange, useWheres, type Control, type Op, type Where } from "@/kit/setting";
+import { Part, sectionsAt } from "@/kit/section";
 import { Fact } from "@/kit/setting-fields";
-import { Word } from "@/kit/word";
-import { api } from "@/lib/api";
+import { FactsSkeleton } from "@/kit/shapes";
+import { JobWord } from "@/kit/word";
 import { lowerFirst } from "@/lib/setting-words";
-import { LOOP_FACT, loopDoes } from "@/lib/flows";
+import { loopDoes, loopFact } from "@/lib/flows";
 import { useKept } from "@/lib/kept";
-import { useRead } from "@/lib/reads";
+import { useRead, useRow } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
-import { useSession } from "@/lib/session";
-import { andList, clockOf, clockOrDay } from "@/lib/words";
+import { ruleWords, useTeam } from "@/lib/session";
+import { andList, capital, clockOf, clockOrDay } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Words = { title: { text: string; rule: Rule }; does?: { text: string; rule: Rule } | null };
@@ -45,7 +50,7 @@ type Loop = {
   must?: string | null; failed?: boolean; edit?: Edit | null; acts_as: { name: string; kind: "person" | "agent"; rule: Rule };
   on?: string; states: string[]; kinds: string[]; after_min?: number; max?: number; within_h?: number; unless: string[];
   does: Record<string, unknown>; writes?: { now: string; why?: string; rule: Rule } | null;
-  runs?: { mark: string; issue: string; said: string; by: string; at: string }[];
+  marks?: string[];
   versions?: { short: string; changed?: string[] | null; subject: string; author: string; at: string }[];
   every?: string; day?: string | number; at?: string; with?: string; paced?: boolean; run?: string; later?: string; outside?: boolean;
   last?: Last | null; next?: string; runs_on?: { kind: string; url?: string; rule: Rule } | null;
@@ -57,33 +62,25 @@ type Shared = {
   limits: { rule: Rule; keys: string[] };
   states: Record<string, { rule: Rule; names: string[]; keys: string[] }>;
 };
-type Loops = Kept & { read: boolean; loops: Loop[]; counts: Record<"all" | "event" | "schedule", number>; problem?: string | null;
-  shared?: Shared | null; rules: Record<string, Rule>; window: number; version?: string; run_right?: string };
+// What each of the screen's reads holds (cli/loops.py `_part`): the list's each loop's row; a loop's own and its Rule's,
+// the loop; its runs a page of them.
+type Top = Kept & { read: boolean; problem?: string | null; rules: Record<string, Rule>; window: number; version?: string; run_right?: string };
+type Loops = Top & { loops: Loop[]; counts: Record<"all" | "event" | "schedule", number>; shared?: Shared | null };
+type Item = Top & { loop: Loop | null };
+type Run = { mark: string; issue: string; said: string; by: string; at: string };
 
 const LEAD = "Every automation your rules run: what starts it, what it checks, and what happens. A loop decides by its rule row, not by a model; an agent does the work it hands out.";
 const TABS = [["all", "All"], ["event", "On an event"], ["schedule", "On a schedule"]] as const;
 const RUNS_ON: Record<string, string> = { stack: "Mandately's stack", hatchet: "Hatchet", queue: "The queue, mand schedule", watch: "The watch's pass" };
 // Each hold a row's `unless` may name (lifecycle.yml's schema, `holds`; core.reactions HOLDS), in words: what stands
-// while the loop waits. tests/screens/test_loops.py holds the keys to the schema's list.
-const HOLDS: Record<string, string> = { paused: "a hold or a pause on the control issue stands", on_hold: "a hold stands on the work",
-  unreleased: "the work waits for its release", waits_elsewhere: "the plan's checks say the work waits",
-  run_going: "a run is going on it", run_since: "a run started on it since", usage_stopped: "the run stopped at a usage limit",
-  control_cancelled: "the run was cancelled from the control issue", left_something: "its agent left a note, an ask, a step or a commit",
-  moved_since: "it moved since the run started", reviewed_at_head: "the Reviewer's review stands at its head", passed_at_head: "the Reviewer passed it at its head", lands_again: "the Lander lands it again", items_open: "an open sub-issue carries the work",
-  seat_out: "its agent's seat sits out a usage limit", no_slot: "its agent has no free slot",
-  waits_slot: "it waits for a free slot of its role's agent", parked: "it is parked, or has a day to come",
-  after_open: "what it comes after is still open", ask_open: "an ask on it waits for a person",
-  command: "the comment is a word Mandately reads", red_elsewhere: "its failed tests failed elsewhere too",
-  box_due: "its box check's verdict is still to come", box_queued: "its box check waits for a free test box",
-  passed_newer: "the Reviewer passed a newer commit, which the Lander moves it to",
-  person_waits: "its work waits on a person's step or ask", waits_admission: "its request waits for its admission",
-  quiet_time: "its close waits only for its quiet time", head_on_main: "every head it was handed in at is on main already" };
-const hold = (k: string) => HOLDS[k] || k;
+// while the loop waits.
+const holdWords = (k: string) => ruleWords("lifecycle.yml", "holds.[]")[k];
+const hold = (k: string) => holdWords(k) || k;
 // A term of a reaction's `when` in words, as STK-4067 says a fact: a hold's, else its fact's (`after_closed` is the fact
 // `after.closed`); a term over a state or a kind has none.
 const termWords = (t: string) => {
   const f = t.replace(/^not /, "").trim();
-  const said = HOLDS[f] || LOOP_FACT[f.replace("_", ".")];
+  const said = holdWords(f) || loopFact(f.replace("_", "."));
   return said && cap(said);
 };
 const MARK: Record<string, string> = { done: "done", skipped: "skipped", failed: "failed", empty: "had nothing to do", unfinished: "did not finish", stopped: "stopped" };
@@ -92,7 +89,7 @@ const SCHEDULE = "schedule.yml";
 // A text's first letter in capitals; a text that opens with a file name or a code word keeps its case.
 const cap = (t?: string | null) => {
   const first = String(t || "").split(/\s/)[0];
-  return !t || /[._/\u0060]/.test(first) || first === "mand" ? t || "" : t[0].toUpperCase() + t.slice(1);
+  return !t || /[._/\u0060]/.test(first) || first === "mand" ? t || "" : capital(t);
 };
 const day = (iso: string) => clockOrDay(iso, { weekday: "long" });
 const FIRST = 20;                        // the loops shown at rest, in the list's order (the sweep's rule 4)
@@ -101,7 +98,7 @@ const title = (lp: Loop) => (lp.words ? lp.words.title.text : lp.name);
 
 function starts(lp: Loop): string {
   if (lp.kind === "event") {
-    const fact = lp.on === "state.entered" && lp.states.length ? `it enters ${andList(lp.states)}` : LOOP_FACT[lp.on || ""] || lp.on || "";
+    const fact = lp.on === "state.entered" && lp.states.length ? `it enters ${andList(lp.states)}` : loopFact(lp.on || "") || lp.on || "";
     return cap(`${fact}${lp.after_min ? `, after ${lp.after_min} min` : ""}`);
   }
   if (lp.with && !lp.paced) return `With each ${lp.with} pass`;
@@ -128,7 +125,7 @@ const SHAPE: Record<string, string> = { done: "rounded-full bg-accent", skipped:
 function Marks({ lp, read }: { lp: Loop; read: boolean }) {
   if (!read) return <NotRead />;
   let marks: string[] = [];
-  if (lp.kind === "event") marks = (lp.runs || []).slice(0, 5).reverse().map((r) => r.mark);
+  if (lp.kind === "event") marks = (lp.marks || []).slice(0, 5).reverse();
   else if (lp.last) {                   // a failed run's streak counts itself; a stopped run's counts only those before it
     const before = lp.last.state === "stopped" ? lp.last.streak || 0 : (lp.last.streak || 1) - 1;
     marks = [...Array(Math.min(Math.max(before, 0), 4)).fill("failed"),
@@ -165,7 +162,7 @@ function LoopsList() {
 }
 
 // What a person has open on the loops, kept while the rules stay at this version: on the list and on each loop's page.
-function useKeep(d: Loops): Keep {
+function useKeep(d: Top): Keep {
   const [editing, setEditing] = useKept<Record<string, boolean>>(`loops editing ${d.version}`, {});
   const [offing, setOffing] = useKept<Record<string, boolean>>(`loops offing ${d.version}`, {});
   const [dropped, setDropped] = useKept<Record<string, boolean>>(`loops dropped ${d.version}`, {});
@@ -227,7 +224,7 @@ function LoopsRead({ d }: { d: Loops }) {
 }
 
 // A job whose last run failed, first on the screen: when, its exit code and what it printed last.
-function Failed({ d, lp, keep }: { d: Loops; lp: Loop; keep: Keep }) {
+function Failed({ d, lp, keep }: { d: Top; lp: Loop; keep: Keep }) {
   const go = useGo();
   const l = lp.last!;
   const when = l.finished ? `${cap(MARK[l.state] || l.state)} ${day(l.finished)}` : `Started ${day(l.started || "")}`;
@@ -360,7 +357,7 @@ function OffBox({ lp, keep }: { lp: Loop; keep: Keep }) {
 
 // Add a job: its name, then its row as one setting of schedule.yml (`jobs.<name>`), each of its keys a column.
 function AddJob({ d }: { d: Loops }) {
-  const team = useSession().session?.mode === "team";
+  const team = useTeam();
   const starts = useRights().starts();
   const [adding, setAdding] = useKept<string | null>("loops adding", null);
   if (!d.read && !team) return null;
@@ -431,23 +428,45 @@ function Writes({ w }: { w: Shared["writes"] }) {
     shape={(x) => (x.control ? { ...x, control: w.table } : x)} />;
 }
 
-// The drawer: what starts the loop, what it checks and does, who acts, its rule; a job's runs; its runs and versions;
-// its fields while Edit the rule is on, and Turn it off.
 // A loop's own page: its kind as its kicker, its name, Off and Must-have as its status, what it does (or why it is off)
-// as its line; then what starts it, what it checks and does and who acts (Overview), its runs (Runs), and its rule's
-// versions, Edit the rule and Turn it off (Rule). The page's box keeps the drawer's hook, `[data-loop-panel=<id>]`.
-const LOOP_TABS: readonly ItemTab<Loops>[] = [["overview", "Overview"], ["runs", "Runs"], ["rule", "Rule"]]
-  .map(([value, label]) => ({ value, label, hooks: { "data-tab": value } }));
+// as its line, drawn from the list's row at once, then from its own read; then its sections, each an address and its own
+// read: what starts it, what it checks and does and who acts (Overview), its runs (Runs), and its rule's versions, Edit
+// the rule and Turn it off (Rule). Each section's box keeps the drawer's hook, `[data-loop-panel=<id>]`; the Rule link
+// names the row it opens, for Go to.
+const SECTIONS = { overview: "Overview", runs: "Runs", rule: "Rule" };
 
 function LoopPage({ id }: { id: string }) {
-  const of = (d: Loops) => d.loops.find((lp) => lp.id === id);
+  const query = { loop: id };
+  const read = useRead<Item>("/api/loop", query);
+  const row = useRow<Loop>("/api/loops", (d: Loops) => d.loops.find((x) => x.id === id));
+  const lp = read.data ? read.data.loop : row, event = lp?.kind === "event";
+  const [tab, links] = sectionsAt(useSearchParam("tab")[0], id, loopPath(id), SECTIONS, undefined, (t) => ({
+    ahead: t === "rule" ? [["/api/loop-rule", query]] : t === "runs" && event ? [["/api/loop-runs", query]] : undefined,
+    hooks: t === "rule" && lp?.edit ? { "data-opens": opens(lp)!, "data-holds": lp.edit.fields.join(" ") } : undefined }));
+  const at = read.data?.as_of;
   return (
-    <ItemPage<Loops> route="/api/loops" everywhere name={id} nameOf={(d) => { const lp = of(d); return lp ? title(lp) : id; }}
-      kicker={(d) => (of(d)?.kind === "event" ? "On an event" : of(d) ? "On a schedule" : null)} tabs={LOOP_TABS} tabsLabel={id}
-      status={(d) => { const lp = of(d); return lp ? <>{lp.off ? <Badge>Off</Badge> : null}{lp.must ? <Badge title={lp.must}>Must-have</Badge> : null}</> : null; }}
-      meta={(d) => { const lp = of(d); return lp ? <LoopSays lp={lp} /> : null; }} again="loops-read">
-      {(tab, d) => { const lp = of(d); return lp ? <LoopPanel d={d} lp={lp} tab={tab} /> : <Hint small={false}>No such loop in your rules.</Hint>; }}
-    </ItemPage>
+    <Page kicker={lp ? (event ? "On an event" : "On a schedule") : null} title={lp ? title(lp) : id}
+      status={lp ? <>{lp.off ? <Badge>Off</Badge> : null}{lp.must ? <Badge title={lp.must}>Must-have</Badge> : null}</> : undefined}
+      lead={lp ? <LoopSays lp={lp} /> : undefined} actions={<>{at ? <AsOf iso={at} /> : null}<Again hook="loops-read" /></>}>
+      <div className="grid min-w-0 gap-card">
+        {links}
+        <div className="grid min-w-0" data-panel={tab}>
+          {tab === "runs" && event ? <div className="lp-panel-page grid min-w-0 gap-card" data-loop-panel={id}><Runs id={id} /></div>
+            : tab === "rule" ? <LoopPart id={id} tab={tab} route="/api/loop-rule" />
+            : <LoopPart id={id} tab={tab} route="/api/loop" />}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+// A section drawn from a read of the loop: the loop's own (Overview, a job's Runs), or its Rule's.
+function LoopPart({ id, tab, route }: { id: string; tab: string; route: string }) {
+  const read = useRead<Item>(route, { loop: id });
+  return (
+    <Part name={tab} read={read} shape={<FactsSkeleton n={5} />}>
+      {(d) => (d.loop ? <LoopPanel d={d} lp={d.loop} tab={tab} /> : <Hint small={false}>No such loop in your rules.</Hint>)}
+    </Part>
   );
 }
 
@@ -462,7 +481,7 @@ function LoopSays({ lp }: { lp: Loop }) {
   );
 }
 
-function LoopPanel({ d, lp, tab }: { d: Loops; lp: Loop; tab: string }) {
+function LoopPanel({ d, lp, tab }: { d: Top; lp: Loop; tab: string }) {
   const keep = useKeep(d);
   const rights = useRights();
   const event = lp.kind === "event";
@@ -478,7 +497,7 @@ function LoopPanel({ d, lp, tab }: { d: Loops; lp: Loop; tab: string }) {
   if (tab === "runs") {
     return (
       <div className="lp-panel-page grid min-w-0 gap-card" data-loop-panel={lp.id}>
-        {event ? <Runs d={d} lp={lp} /> : <dl className={`lp-kv m-0 ${kv}`}><Job d={d} lp={lp} /></dl>}
+        <dl className={`lp-kv m-0 ${kv}`}><Job d={d} lp={lp} /></dl>
         {!event && lp.run && !lp.off ? <RunNow d={d} lp={lp} /> : null}
         {!event && lp.run && !lp.off && (lp.stopping || lp.last?.state === "unfinished") ? <StopRun d={d} lp={lp} /> : null}
         {lp.pass !== undefined ? <LastPass d={d} p={lp.pass} /> : null}
@@ -523,7 +542,7 @@ function LoopPanel({ d, lp, tab }: { d: Loops; lp: Loop; tab: string }) {
 }
 
 // A job's last run, next run and what runs it.
-function Job({ d, lp }: { d: Loops; lp: Loop }) {
+function Job({ d, lp }: { d: Top; lp: Loop }) {
   if (lp.later) return <><dt className="text-small font-medium">Built by</dt><dd className="m-0"><IssueRef issue={lp.later} /></dd></>;
   const l = lp.last;
   const last = !d.read ? NOT_READ
@@ -546,25 +565,24 @@ function Job({ d, lp }: { d: Loops; lp: Loop }) {
   );
 }
 
+// A word said reads the list and the loop's reads again: its row's marks, its page's last run, its Run now's or Stop's.
+const reread = (client: QueryClient) => void client.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("/api/loop") });
+
 // Run it now (STK-4491, STK-4499): the person's word that the job runs once, outside its time, kept on the ledger as them
 // (POST /api/jobs/<name>/run, core.queue `ask`) and taken by its scheduler on its next beat; the run is then its last run,
 // with who asked. A person without the right sees it off, naming who may; the stack refuses in words a job no scheduler
 // can take now; a Run now that waits is said, so nobody asks twice. With no stack, words go through it.
-function RunNow({ d, lp }: { d: Loops; lp: Loop }) {
+function RunNow({ d, lp }: { d: Top; lp: Loop }) {
   const client = useQueryClient();
-  const team = useRights().team;
   const a = lp.asked;
   return (
-    <div className="lp-run-now grid min-w-0 gap-inline" data-run-now={lp.name}>
-      <Word word="run now" label="Run it now" target={title(lp)} right={d.run_right || "release"} said={a ? a.at : null}
-        keep={`loops run-now ${lp.id}`} does="Its scheduler runs it once on its next beat, outside its time."
-        after="Its scheduler runs it on its next beat, then it is its last run."
-        say={team ? () => api(`/api/jobs/${encodeURIComponent(lp.name)}/run`, {}) : undefined}
-        onSaid={() => void client.invalidateQueries({ queryKey: ["/api/loops"] })} />
-      {a ? <Hint data-run-asked="">{`${a.name} asked it to run now at ${clockOf(a.at)}. Its scheduler runs it once, on its next beat.`}</Hint>
-        : <Hint>Run it now starts the job once, outside its schedule. Its next run stays as it is.</Hint>}
-      <Row><RuleRef rule={d.rules.run_now} /></Row>
-    </div>
+    <JobWord job={lp.name} className="lp-run-now" hook={{ "data-run-now": lp.name }} word="run now" label="Run it now" target={title(lp)}
+      right={d.run_right || "release"} said={a ? a.at : null} keep={`loops run-now ${lp.id}`} team={useRights().team}
+      does="Its scheduler runs it once on its next beat, outside its time." after="Its scheduler runs it on its next beat, then it is its last run."
+      onSaid={() => reread(client)} rules={<Row><RuleRef rule={d.rules.run_now} /></Row>}
+      asked={a && `${a.name} asked it to run now at ${clockOf(a.at)}. Its scheduler runs it once, on its next beat.`}>
+      {a ? null : <Hint>Run it now starts the job once, outside its schedule. Its next run stays as it is.</Hint>}
+    </JobWord>
   );
 }
 
@@ -574,28 +592,25 @@ function RunNow({ d, lp }: { d: Loops; lp: Loop }) {
 // run is then the job's last run, stopped, with who asked, never a failed one. It ends this one run, never the board's
 // `stop` lever, which stops all work. The same right as Run it now, off and naming who may without it; a refusal in the
 // stack's words; a Stop that waits is said, so nobody asks twice. With no stack, words go through it.
-function StopRun({ d, lp }: { d: Loops; lp: Loop }) {
+function StopRun({ d, lp }: { d: Top; lp: Loop }) {
   const client = useQueryClient();
-  const team = useRights().team;
   const a = lp.stopping;
   return (
-    <div className="lp-stop-run grid min-w-0 gap-inline" data-stop-run={lp.name}>
-      <Word word="stop this run" label="Stop this run" target={title(lp)} right={d.run_right || "release"} said={a ? a.at : null}
-        keep={`loops stop-run ${lp.id}`} does="Its scheduler ends the run going now. Other work goes on, and its next run stays as it is."
-        after="Its scheduler ends the run on its next beat. A run that nothing holds any more reads stopped at once."
-        say={team ? () => api(`/api/jobs/${encodeURIComponent(lp.name)}/stop`, {}) : undefined}
-        onSaid={() => void client.invalidateQueries({ queryKey: ["/api/loops"] })} />
-      {a ? <Hint data-stop-asked="">{`${a.name} asked to stop this run at ${clockOf(a.at)}. Its scheduler ends it on its next beat.`}</Hint>
-        : <Hint>Stop this run ends this job's run only. Other work goes on.</Hint>}
-      <Row><RuleRef rule={d.rules.stop_run} /></Row>
-    </div>
+    <JobWord job={lp.name} act="stop" className="lp-stop-run" hook={{ "data-stop-run": lp.name }} word="stop this run" label="Stop this run"
+      target={title(lp)} right={d.run_right || "release"} said={a ? a.at : null} keep={`loops stop-run ${lp.id}`} team={useRights().team}
+      does="Its scheduler ends the run going now. Other work goes on, and its next run stays as it is."
+      after="Its scheduler ends the run on its next beat. A run that nothing holds any more reads stopped at once."
+      onSaid={() => reread(client)} rules={<Row><RuleRef rule={d.rules.stop_run} /></Row>}
+      asked={a && `${a.name} asked to stop this run at ${clockOf(a.at)}. Its scheduler ends it on its next beat.`}>
+      {a ? null : <Hint>Stop this run ends this job's run only. Other work goes on.</Hint>}
+    </JobWord>
   );
 }
 
 // The watch's last pass, on the watch's own job (core.passes `pass:last`, STK-4492): when and how long, the events it
 // read and what it recorded on how many rows, the units the rules refused, each credential removed by kind and field
 // (never its value), and the chain's check over what it recorded.
-function LastPass({ d, p }: { d: Loops; p: Pass | null }) {
+function LastPass({ d, p }: { d: Top; p: Pass | null }) {
   const n = (v: number | null | undefined, one: string, many = `${one}s`) => `${v ?? 0} ${v === 1 ? one : many}`;
   const kv = "grid gap-x-card gap-y-gap wide:grid-cols-[var(--spacing-number)_minmax(0,1fr)]";
   return (
@@ -632,27 +647,32 @@ function LastPass({ d, p }: { d: Loops; p: Pass | null }) {
   );
 }
 
-// An event loop's runs, from the ledger's records: the issue, what it did, and when.
-function Runs({ d, lp }: { d: Loops; lp: Loop }) {
-  const runs = lp.runs || [];
+// An event loop's runs, from the ledger's records, newest first, 50 a page (`?page=`): the issue, what it did, and when;
+// each on two lines, what it did cut at the line's end, whole under the pointer.
+function Runs({ id }: { id: string }) {
+  const [at, setAt] = usePage();
+  const read = useRead<PageOf<Run> & { read: boolean; rule: Rule }>("/api/loop-runs", { loop: id, ...(at > 1 ? { page: String(at) } : {}) }, true, true);
   return (
-    <div className="lp-runs grid gap-gap" data-loop-runs="">
+    <div className="lp-runs grid gap-gap">
       <h3 className="m-0 text-subheading">Runs, from the ledger</h3>
-      {!d.read ? <NotRead /> : runs.length ? (
-        <ul className="lp-list-runs m-0 grid list-none gap-gap p-0">{runs.map((r, i) => (
-          <li key={i} data-run={r.mark} className="grid gap-px">
-            <Row><i aria-hidden="true" className={`lp-mark ${r.mark} inline-block size-gap ${SHAPE[r.mark] || SHAPE.failed}`} /><IssueRef issue={r.issue} /><span>{r.said}</span></Row>
-            <Row className="hint text-small text-muted"><Who name={r.by} kind="agent" mark />{`${r.by} · ${day(r.at)}`}</Row>
-          </li>
-        ))}</ul>
-      ) : <Hint data-no-runs="">No run on the ledger yet: it acts once its fact holds.</Hint>}
-      <Row><RuleRef rule={d.rules.runs} /></Row>
+      {read.data && !read.data.read ? <NotRead /> : (
+        <PagedList read={read} page={at} onPage={setAt} rowKey={(r) => `${r.at} ${r.issue} ${r.said}`} label="Runs, newest first"
+          hooks={{ "data-loop-runs": "" }} empty={<span data-no-runs="">No run on the ledger yet: it acts once its fact holds.</span>}
+          row={(r) => (
+            <div data-run={r.mark} className="grid min-w-0 gap-px px-card py-inline">
+              <div className="flex min-w-0 items-center gap-gap"><i aria-hidden="true" className={`lp-mark ${r.mark} inline-block size-gap shrink-0 ${SHAPE[r.mark] || SHAPE.failed}`} />
+                <IssueRef issue={r.issue} /><span className="truncate" title={r.said}>{r.said}</span></div>
+              <Row className="hint text-small text-muted"><Who name={r.by} kind="agent" mark />{`${r.by} · ${day(r.at)}`}</Row>
+            </div>
+          )} />
+      )}
+      <Row><RuleRef rule={read.data?.rule ?? { file: "core/reactions.py", key: "RULES" }} /></Row>
     </div>
   );
 }
 
 // A loop's versions from git: the commits that changed its row, what changed and when.
-function Versions({ d, lp }: { d: Loops; lp: Loop }) {
+function Versions({ d, lp }: { d: Top; lp: Loop }) {
   const vs = lp.versions || [];
   const said = (v: NonNullable<Loop["versions"]>[number]) => (!v.changed ? v.subject : v.changed[0] === "added" ? "the row added"
     : v.changed[0] === "removed" ? "the row removed" : `${andList(v.changed)} changed`);

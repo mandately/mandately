@@ -18,16 +18,15 @@ import * as React from "react";
 import { Confirm, useAsk } from "@/kit/confirm";
 import { Button, Checkbox, Input, NativeSelect, Segmented } from "@/kit/controls";
 import { Meter } from "@/kit/figures";
-import { Card, Chip, Hint, Label, Row, Said, Status } from "@/kit/parts";
+import { Card, Chip, Hint, Label, Posted, Row, Said, Status } from "@/kit/parts";
 import { MayNot } from "@/kit/people";
 import { Word } from "@/kit/word";
 import { api } from "@/lib/api";
 import { useSearchParam } from "@/lib/search";
-import { andList, clockOrDay, pluralOf } from "@/lib/words";
+import { andList, capital, clockOrDay, pluralOf } from "@/lib/words";
 import { READ, START, classSays, ipClassName, ipMoney, ipPct, useIssue, type Draft, type IssueRead, type RuleAt } from "./data";
 import { IpRule } from "./rule";
 
-const HINT = "hint m-0 text-small text-muted";
 const BLOCK = "hint ip-block block text-small text-muted";
 
 /** One row of the form (issue.js `frow`): its label, then its value in bold, a hint after it, what else it holds, and
@@ -58,14 +57,14 @@ function spendNow(d: IssueRead): React.ReactNode[] {
   return s.budgets.flatMap((b) => {
     const at = b.read ? ` at the reading of ${b.day}` : "";
     const task = b.over ? `${b.budget}: this issue's runs passed its task cap, ${ipMoney(b.over.cost, cur)} of ${ipMoney(b.task_cap || 0, cur)} over ${pluralOf(b.over.runs, "run", "runs")}${at}.`
-      : b.task_cap !== null && b.task_cap !== undefined ? `${b.budget}: not over its task cap of ${ipMoney(b.task_cap, cur)}${b.read ? at : ", with no reading this month yet"}.`
+      : b.task_cap != null ? `${b.budget}: not over its task cap of ${ipMoney(b.task_cap, cur)}${b.read ? at : ", with no reading this month yet"}.`
         : `${b.budget}: no task cap.`;
     const warns = b.warn ? `Your rules warn at ${ipPct(b.warn)} of the month's cap.` : "";
     const meter = b.read && b.cap && b.mtd !== null ? (
       <Meter key={`${b.budget} meter`} className="ip-meter my-gap max-w-panel" value={Math.min(1, b.mtd / b.cap)} now={b.mtd} max={b.cap}
         label={`${b.budget} this month against its ${b.cap} ${cur}`} marks={b.warn ? [{ at: b.warn, name: warns, tone: "warn" }] : []} />
     ) : null;
-    const month = !b.cap ? null : `This month: ${b.read ? (b.mtd !== null ? ipMoney(b.mtd, cur) : "no total yet") : "no reading yet"} of ${ipMoney(b.cap, cur)}${b.pace !== null && b.pace !== undefined
+    const month = !b.cap ? null : `This month: ${b.read ? (b.mtd !== null ? ipMoney(b.mtd, cur) : "no total yet") : "no reading yet"} of ${ipMoney(b.cap, cur)}${b.pace != null
       ? `, on pace for ${ipMoney(b.pace, cur)}` : ""}.${warns ? ` ${warns}` : ""}`;
     return [<span key={`${b.budget} task`} className={BLOCK} data-spend-task={b.budget}>{task}</span>,
       <IpRule key={`${b.budget} task rule`} r={b.task_rule} className="block" />, meter,
@@ -74,8 +73,19 @@ function spendNow(d: IssueRead): React.ReactNode[] {
   });
 }
 
-// The spend row's lines: the consent's own rule on its line under the value it binds, then what core.spend keeps.
-const spendRows = (d: IssueRead, said: boolean) => [said ? <IpRule key="said" r={d.spend.said_rule} className="block" /> : null, ...spendNow(d)].filter(Boolean);
+// The consent's lines past files and credentials, a row each: spend first, the line as written with the consent's own
+// rule on its line under it, then what core.spend keeps (`typical`: what work of this size spent); then the others.
+function LineRows({ lines, typical }: { lines: [string, string][]; typical?: string }) {
+  const { d } = useIssue();
+  const spend = lines.find(([k]) => k === "spend");
+  return (
+    <>
+      <Frow label="Spend" value={spend ? spend[1] : "not bound"} hint={[spend && "as the consent says it", typical].filter(Boolean).join("; ")} field="spend"
+        extra={[spend ? <IpRule key="said" r={d.spend.said_rule} className="block" /> : null, ...spendNow(d)].filter(Boolean)} />
+      {lines.filter(([k]) => k !== "spend").map(([k, b]) => <Frow key={k} label={capital(k)} value={b} field={k} rule={d.rules.consent} />)}
+    </>
+  );
+}
 
 function Head({ head, note }: { head: string; note?: string }) {
   return (
@@ -84,7 +94,7 @@ function Head({ head, note }: { head: string; note?: string }) {
         <Label>The Planner's draft</Label>
         <Hint as="span" data-form-state="">{head}</Hint>
       </Row>
-      {note ? <p className={HINT} data-form-note=""><Said text={note} /></p> : null}
+      {note ? <Hint data-form-note=""><Said text={note} /></Hint> : null}
     </>
   );
 }
@@ -92,8 +102,7 @@ function Head({ head, note }: { head: string; note?: string }) {
 // What binds now: the consent as the ledger holds it, the class, playbook and kind as the rows read them.
 function BindsNow({ head, note }: { head: string; note?: string }) {
   const { d, names } = useIssue();
-  const i = d.issue, c = i.consent, cls = i.class, other = c.other.filter(([k]) => k !== "scope" && k !== "keys" && k !== "spend");
-  const spend = c.other.find(([k]) => k === "spend");
+  const i = d.issue, c = i.consent, cls = i.class;
   const done = i.confirmed, r = d.rules;
   const by = (f: "playbook" | "class" | "kind") => done && done[f] !== undefined
     ? (done.edited.includes(f) ? `changed by ${done.by} from the draft's ${i.draft?.[f]}` : `confirmed by ${done.by}`) : "";
@@ -107,10 +116,9 @@ function BindsNow({ head, note }: { head: string; note?: string }) {
       <Frow label="Files it may change" value={c.scope === null ? "not bound" : c.scope.join(", ") || "none"}
         hint={c.scope === null ? "No scope line: nothing is bound." : ""} field="scope" rule={r.scope} />
       <Frow label="Credentials" value={c.keys === null ? "not named" : c.keys.length ? c.keys.join(", ") : "None"} field="keys" rule={r.keys} />
-      <Frow label="Spend" value={spend ? spend[1] : "not bound"} hint={spend ? "as the consent says it" : ""} extra={spendRows(d, !!spend)} field="spend" />
-      {other.map(([k, b]) => <Frow key={k} label={k[0].toUpperCase() + k.slice(1)} value={b} field={k} rule={r.consent} />)}
+      <LineRows lines={c.other.filter(([k]) => k !== "scope" && k !== "keys")} />
       {c.missing.length ? <Status tone="bad">{`The consent lacks ${andList(c.missing)}, which its class needs.`}</Status> : null}
-      {i.start && !i.released ? <p className={HINT}>{`${START[i.start] || ""}${i.start === "release" && i.holders.length ? ` from ${names(i.holders)}` : ""}.`}</p> : null}
+      {i.start && !i.released ? <Hint>{`${START[i.start] || ""}${i.start === "release" && i.holders.length ? ` from ${names(i.holders)}` : ""}.`}</Hint> : null}
     </>
   );
 }
@@ -126,7 +134,7 @@ export function Binds() {
     : wait ? (
       <>
         <BindsNow head="waits for the next pass" />
-        <p className="posted m-0 text-small text-accent" role="status" data-confirm-waits="">{`${wait.name} confirmed the draft and said release at ${clockOrDay(wait.at)}: playbook ${wait.playbook}, class ${wait.class}, kind ${wait.kind}. Mandately records it on its next pass.`}</p>
+        <Posted data-confirm-waits="">{`${wait.name} confirmed the draft and said release at ${clockOrDay(wait.at)}: playbook ${wait.playbook}, class ${wait.class}, kind ${wait.kind}. Mandately records it on its next pass.`}</Posted>
       </>
     ) : i.kind !== "request" ? <BindsNow head="as it binds now" note={i.kind === "item"
       ? "A build carries its request's consent. The Planner drafts the request, never its builds." : ""} />
@@ -146,8 +154,8 @@ function NoDraft() {
   const { d, again } = useIssue();
   const i = d.issue, f = d.form, g = i.drafting, w = i.draft_word;
   if (g) return <BindsNow head={`with the Planner since ${clockOrDay(g.at)}`} note={`${g.by} said draft, and ${g.role || g.name} was given it to draft. Its draft shows here once it is posted. ${UNTIL}`} />;
-  if (w && w.waiting) return <BindsNow head="waits for the next pass" note={`${w.by} said draft at ${clockOrDay(w.at)}. Mandately gives it to the Planner on its next pass. ${UNTIL}`} />;
-  if (w && w.verdict === "proceed") return <BindsNow head="waits for the Planner" note={`${w.by} said draft at ${clockOrDay(w.at)}. Mandately gives it to the Planner once the Planner has a free slot. ${UNTIL}`} />;
+  if (w && (w.waiting || w.verdict === "proceed")) return <BindsNow head={w.waiting ? "waits for the next pass" : "waits for the Planner"}
+    note={`${w.by} said draft at ${clockOrDay(w.at)}. Mandately gives it to the Planner ${w.waiting ? "on its next pass" : "once the Planner has a free slot"}. ${UNTIL}`} />;
   return (
     <>
       <BindsNow head="nothing drafted yet" note={`Say draft and Mandately gives it to the Planner once, to propose its playbook, class, kind and consent. ${UNTIL}`} />
@@ -156,7 +164,7 @@ function NoDraft() {
         <Word word="draft" target={d.key} issue={d.key} text="draft" right="release" keep={`draft ${d.key}`} onSaid={again}
           does="Mandately gives it to the Planner once, to draft it. Nothing starts until a release." />
       </Row>
-      {f.may_release ? <p className={HINT}>Your draft is recorded on the ledger as you.</p> : null}
+      {f.may_release ? <Hint>Your draft is recorded on the ledger as you.</Hint> : null}
       <IpRule r={d.rules.draft} />
     </>
   );
@@ -166,7 +174,6 @@ function NoDraft() {
 type Values = { playbook: string; class: string; kind: string; scope: string[]; keys: string[]; lines: [string, string][] };
 type FormState = { editing: boolean; v: Values; add: string };
 const FORMS = new Map<string, FormState>();
-const KIND_Q = "Is it a feature, a defect, a risk or debt?";
 
 function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; done: () => void }) {
   const { d, again } = useIssue();
@@ -178,7 +185,7 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
   });
   const top = React.useRef<HTMLParagraphElement>(null);
   const v = st.v;
-  const plain = (book: string) => (f.playbooks.find((b) => b.name === book) || {}).kind || null;
+  const plain = (book: string) => f.playbooks.find((b) => b.name === book)?.kind || null;
   const cls = f.classes.find((c) => c.key === v.class) || { key: v.class, name: v.class, needs: [] };
   const kindNow = plain(v.playbook) || v.kind;      // a plain kind shows; the one picked stays for a later playbook
   const { m: confirm, ask } = useAsk(() => api("/api/confirm", { issue: d.key, playbook: v.playbook, class: v.class, kind: kindNow,
@@ -199,9 +206,8 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
   };
   const known = Array.from(new Set([...(f.keys || []), ...dr.keys]));
   const t = f.typical[`${v.playbook}/${v.class}`] || { n: 0 };
-  const typ = t.low !== null && t.low !== undefined ? `typical for this size: ${t.low} to ${t.high} ${t.currency}, the middle half of ${t.n} closed requests of this playbook and class`
+  const typ = t.low != null ? `typical for this size: ${t.low} to ${t.high} ${t.currency}, the middle half of ${t.n} closed requests of this playbook and class`
     : `typical for this size: known once ${f.typical_min} requests of this playbook and class have closed, ${t.n} so far`;
-  const spend = v.lines.find(([k]) => k === "spend");
   const have = new Set([...(v.scope.length ? ["scope"] : []), "keys", ...v.lines.map(([k]) => k)]);
   const lacks = (cls.needs || []).filter((k) => !have.has(k));
   const askedKind = !plain(v.playbook);
@@ -223,7 +229,7 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
       {/* the kind: plain from the playbook, else asked */}
       <Frow label="Kind" value={askedKind ? null : kindNow} hint={askedKind ? undefined : "from the playbook"} field="kind" rule={r.kind}
         extra={<>
-          {askedKind ? <span className={BLOCK}><Said text={`Asked, because a ${v.playbook} can be any kind. ${KIND_Q} The Planner proposes ${dr.kind}: ${dr.kind_from}.`} /></span> : null}
+          {askedKind ? <span className={BLOCK}><Said text={`Asked, because a ${v.playbook} can be any kind. Is it a feature, a defect, a risk or debt? The Planner proposes ${dr.kind}: ${dr.kind_from}.`} /></span> : null}
           <div className="mt-gap" data-kinds=""><Segmented label="Kind" options={f.kinds.map((k) => [k, k] as const)} value={kindNow}
             disabled={!askedKind || !may} onPick={(x) => set("kind", x)} /></div>
           <span className={BLOCK}>Kind is what this counts as in Reports.</span>
@@ -251,9 +257,8 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
             {known.map((k) => <Checkbox key={k} label={<span className="mono font-code text-code">{k}</span>} checked={v.keys.includes(k)}
               onChange={(e) => set("keys", e.target.checked ? [...v.keys, k] : v.keys.filter((x) => x !== k))} />)}
           </div>
-        ) : <span className={HINT}>keys.yml names no key, so this work uses none.</span>) : null} />
-      <Frow label="Spend" value={spend ? spend[1] : "not bound"} hint={`${spend ? "as the consent says it; " : ""}${typ}`} extra={spendRows(d, !!spend)} field="spend" />
-      {v.lines.filter(([k]) => k !== "spend").map(([k, b]) => <Frow key={k} label={k[0].toUpperCase() + k.slice(1)} value={b} field={k} rule={r.consent} />)}
+        ) : <Hint as="span">keys.yml names no key, so this work uses none.</Hint>) : null} />
+      <LineRows lines={v.lines} typical={typ} />
       {dr.done ? <Frow label="Done when" value={dr.done} field="done" rule={r.done} /> : null}
       {lacks.length ? <Status tone="bad" data-lacks="">{`Class ${cls.key} needs ${andList(lacks)} lines in its consent, and these values lack them.`}</Status> : null}
       {/* Confirm and release, with its question; Edit. Switched off, naming who may, for one who may not release. */}
@@ -271,7 +276,7 @@ function DraftForm({ dr, editAsked, done }: { dr: Draft; editAsked: boolean; don
         </Row>
       )}
       {confirm.isError ? <Status tone="bad" data-confirm-error=""><Said text={confirm.error.message} /></Status> : null}
-      {may ? <p className={HINT}>{`Your confirmation is recorded on the ledger as you. ${START[i.start || ""] ? `${START[i.start || ""]}.` : ""}`}</p> : null}
+      {may ? <Hint>{`Your confirmation is recorded on the ledger as you. ${START[i.start || ""] ? `${START[i.start || ""]}.` : ""}`}</Hint> : null}
       <IpRule r={r.release} />
     </>
   );

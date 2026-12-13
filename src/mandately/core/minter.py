@@ -430,7 +430,8 @@ def cut(change: dict) -> bool:
 
 def keep_seen(row: Row | None, change: dict) -> bool:
     """Keep on change `change`'s row its paths and how many files the forge listed, at its head, as the merge check
-    read them (core.watch `_net`): what health and autogo read the change from (`at_row`, `as_read`), so their `wanted`
+    read them (core.watch `_net`), and the lines it adds to each file (`added`, which the escapes report counts engine
+    code by, core.metrics `escapes`): what health and autogo read the change from (`at_row`, `as_read`), so their `wanted`
     leaves out the parts the Minter's and the merge check's leaves out (`apart`), and finds their key. True when the
     row changed. New (STK-5021): an open change's row kept no paths, so health's `box_setup` and `held_merges` looked
     up a key no check ran once a part was left out; the control plane's checks had no parts to leave out
@@ -439,6 +440,9 @@ def keep_seen(row: Row | None, change: dict) -> bool:
         return False
     got = {"sha": str(change["sha"]), "paths": sorted({str(p) for p in change.get("paths") or []}),
            "listed": listed(change)}
+    if any(isinstance(f, dict) for f in change.get("files") or ()):     # the forge listed each file's lines
+        got["added"] = {str(f["path"]): int(f.get("additions") or 0) for f in change["files"]
+                        if isinstance(f, dict) and f.get("path") and f.get("additions")}
     if row.data.get(SEEN) == got:
         return False
     row.data[SEEN] = got

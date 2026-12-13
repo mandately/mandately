@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { pathOf } from "@/lib/paths";
 import { mayRoles, rolesIn, useStateFiles, type RoleRow } from "@/lib/rules";
-import { useSession } from "@/lib/session";
+import { useTeam } from "@/lib/session";
 import { isObj } from "@/lib/obj";
 import { ago } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
@@ -45,7 +45,7 @@ export function RolesFor({ verb, name }: { verb: string; name: string }) {
   return <RoleCards roles={rolesIn(files.data?.files)} verb={verb} />;
 }
 
-export type AgentRead = { name: string; board?: { runtime?: { provider?: string; name?: string; status?: string } | null; model?: string; tools?: boolean } | null;
+type AgentRead = { name: string; board?: { runtime?: { provider?: string; name?: string; status?: string } | null; model?: string; tools?: boolean } | null;
   definition?: { model?: string } | null; signin?: { state: string; at: string } | null };
 
 /** Each agent behind the roles, as `/api/agents` reads it. */
@@ -76,7 +76,7 @@ export function AgentsOf({ names, agents }: { names: string[]; agents: AgentRead
 
 /** The agent behind each role on a step (board 22's "The agent behind it"); on mand admin with no stack, not read. */
 export function AgentsBehind({ agents }: { agents: string[] }) {
-  const team = useSession().session?.mode === "team";
+  const team = useTeam();
   const read = useQuery<{ agents: AgentRead[] }, Error>({ queryKey: ["/api/agents", {}], queryFn: () => api("/api/agents"), enabled: team && agents.length > 0 });
   if (!agents.length) return null;
   if (!team) return <NotRead />;

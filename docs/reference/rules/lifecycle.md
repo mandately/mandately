@@ -485,7 +485,8 @@ Optional. Without the block, the default above applies.
   by default, each one is one comment on that issue.
 - `test_line`: a pattern with one group that reads a failed test's name from a job's log, line by line, such as
   `'^(?:FAILED|ERROR)\s+(\S+)'` for pytest. The flake's record keeps those names, and so do a change's red and a
-  failed box check, which Mandately compares with other reds to find one that is not the change's own.
+  failed box check, which Mandately compares with other reds to find one that is not the change's own. A red on main
+  and its flake comment name each test with the line that matched, such as `FAILED <test> - AssertionError: ...`.
 - `states`: Mandately moves the row, so the 4 names stay as they are. Give `red` an `owner` and a `timeout_h` to be
   asked when main stays red too long.
 
@@ -873,9 +874,9 @@ The facts, each with the words a person reads when its row decides:
 |---|---|---|
 | `after_open` | an open issue its `after` names. For work whose `after_kind` mark is `code`, also a closed issue whose merged code is not live yet: an issue closes at its merge, before any deploy. An issue above the work is left out, since it stays open while the work is. A key your ledger does not hold, and a day, hold nothing here | after WX-12 |
 | `after_live` | every issue `after_open` names has its code merged and live where it runs: each of its changes merged, none open, and each shipped by a deploy of its repository that came back, or in a commit your stack ran, which `mand up --follow` keeps for Mandately's own checkout under the repository its origin names (an origin that is a folder, by that folder's own origin). A change is live from the first time the stack ran a commit built with it, and a newer commit leaves that time as it was. A row reads it for work that waits for that code, such as work whose `after_kind` mark is `code` | |
-| `day_to_come` | a day still to come: its start date, the `until` mark, or a `waits_on` mark that starts with one, such as `2026-11-19`. A day gone by holds nothing. Mandately reads each day on every pass, so the first pass on that day lets the work go on with nothing new on your board. An open issue whose record holds no start date, because its last change came before your board connection sent one, is read from your board once | waits until 2026-11-19 |
+| `day_to_come` | a day still to come: its start date, the `until` mark, or a `waits_on` mark that starts with one, such as `2026-11-19`. A day gone by holds nothing. Mandately reads each day on every pass, so the first pass on that day lets the work go on with nothing new on your board. A `waits_on` mark that starts with a time in UTC, such as `2026-11-19T07:30Z`, holds the work until that minute. An open issue whose record holds no start date, because its last change came before your board connection sent one, is read from your board once | waits until 2026-11-19 |
 | `parked_mark` | the `parked` mark holds words | parked: its reason |
-| `person_wait` | the `waits_on` mark, unless it starts with a day | waits on Ann |
+| `person_wait` | the `waits_on` mark, unless it starts with a day or a time | waits on Ann |
 | `above_waits` | open work above it waits, as the `holds` rows asked for but `after` and `above` read that work. A closed issue above it holds nothing | WX-3 above it parked |
 | `released_since_park` | a release said on the work itself after the park was written: a person's `release`, a release by delegation, or a host session's take. A release of the work above it, or work that starts alone, does not count, and neither does a move into the start state. A wait Mandately found standing when it first dated it is not answered by a release from before | |
 | `released_since_wait` | the same, after the person's wait was written | |
@@ -969,7 +970,7 @@ The facts:
 
 | table | facts |
 |---|---|
-| `start` | `start_state` (a move into the start state), `draft_run` (an agent's move while the work is being drafted), `host_take`, `starts_alone` (the class's `start` is `alone`), `awaits_review` (its route waits for the Reviewer's release), `released`, `holds_start` (a person who holds the start right) |
+| `start` | `start_state` (a move into the start state), `draft_run` (an agent's move while the work is being drafted), `host_take`, `starts_alone` (the class's `start` is `alone`, or the work's route starts without anyone's word: standing work, an ask), `awaits_review` (its route waits for the Reviewer's release), `released`, `holds_start` (a person who holds the start right) |
 | `merge` | `sensitive_path` (a path that needs the owner's go), `owner_consent` (those paths are named in the consent the owner released), `steward_passed`, `land_proceeds` (what `land` decided is proceed) |
 | `land` | `lever` (an `autogo` that does not cover the class), `merge_alone`, `session` (a person's own session landed it), `merge_by_review`, `review_passed` (every review step passed at its head), `inside_consent` |
 | `comment` | `judged`, `review` (a review word), `steward_review`, `edited`, `by_reviewer`, `past_rounds` (changes asked past the review rounds), `nothing_lands` (a pass with nothing to land), `lands_pending` (a change or a builder's commit lands for the issue: what, in words), `take`, `command` (a word Mandately reads), `by_agent`, `word_hold`, `holds_word` (the person holds the word's right), `class_word_released` (a team word with a class, said on released work), `draft`, `undraftable`, `appetite`, `appetite_n`, `class_cmd`, `class_known`, `widen`, `widens` (a consent ask it widens), `own` (said on its own issue, not an ask's), `release_word`, `filing_gaps`, `issue_comment`, `exit_waits` (the phase it would end waits on what it produces) |
@@ -1387,7 +1388,8 @@ Optional. When a class keeps coming back, Mandately files one request for it on 
 request for it. A class is its cause: the part that failed. A kind is what
 [`mand health`](../../getting-started/on-a-multica-you-run.md#see-what-needs-you) names, such as `late` or `failed_runs`.
 Where a kind names its cause, each cause is a class of its own: for `refused`, the rule that refused, such as the filing
-check; for `late`, the wait's state and its limit; for `main`, the repository and its check. For `machine_held` it is
+check; for `late`, the wait's state and its limit; for `main`, the repository and its check; for `failed_jobs`, the
+job, so one job failing never counts toward another's request. For `machine_held` it is
 the row of your `lifecycle.yml` that holds the work: the `landing.holds` row that holds its close, `landing.holds.none`
 for work that landed with nothing holding it, else its state's row, such as `request.states.built`. Any other kind is
 one class.
@@ -1397,7 +1399,7 @@ request. The doctor's sort can name the class too, and a `defect` sort must
 ([The doctor sorts it](heals.md#the-doctor-sorts-it)).
 It counts each time the watch found it: the first time, and each time again after it cleared. Two late issues count
 as 2 times. Things one pass finds together count once, and so do the times one thing is found again: one issue
-blocked twice is 1 time.
+blocked twice is 1 time. A job is the exception, as it is its own class: one job that failed twice is 2 times.
 A time a heals.yml row cleared by rule does not count: that is a heal working. A time that cleared on its own within
 its kind's normal time does not count either: a timer or a retry did its work. A time fixed by hand counts, though it
 cleared at once: a role, an agent or a person had to step in. The one exception is a `wait` the doctor recorded on a
@@ -1410,7 +1412,8 @@ and cause, and Overview shows it beside each kind. heals.yml's [`other_kinds`](h
 sends a finding on.
 A word that stands on your control issue, such as a `hold` or a shift, never counts: you or your rules chose it. A
 product alert (`alerts`) stays with Ops, whose [alerts connection](../../integrations/alerts.md) files its issue. It
-counts by the alert, and its request waits while an incident of that alert is open.
+counts by the alert, and its request waits while an incident of that alert is open. An incident of no alert, such
+as a red main, counts nothing here: `main` counts a red main by its repository and check.
 The request carries your `kind` mark as `defect` and your `signature` mark as `repeat:` and its class, such as
 `repeat:refused:command.release` or `repeat:.mandately/lifecycle.yml: request.states.built`. So two of these requests
 for different classes are never [likely duplicates](../../intake/likely-duplicates.md).
@@ -1423,6 +1426,15 @@ for different classes are never [likely duplicates](../../intake/likely-duplicat
   Without it, 30, as in the default.
 - `quiet_days`: optional, the days nothing of a class must be found before its request closes, such as 7. They count
   from the day its work last closed done. Without it, 7, as in the default.
+- `keyed`: optional, the code and rules files a class names with its key, as patterns where `*` takes any folders.
+  A whole file groups defects that share nothing, so an escape line that names one with no key counts nothing, and
+  the doctor's sort names its key too. Without it, `*.py`, `*.yml`, `.mandately/*.md` and `*packs/*.md`, as in the
+  default.
+- `engine`: optional, the files that are engine code, as patterns, such as `src/mandately/*.py`. A change for one of
+  these requests that adds lines to them names its class fix
+  ([A fix names its class](../../reviews/the-reviewer.md#a-fix-for-a-repeat-request-names-its-class)), and the
+  [escapes report](../../insights/how-reports-are-derived.md#changes-that-came-back) counts those lines. Without it,
+  `src/mandately/*.py`, as in the default.
 - `normal`: optional, how a kind's normal time is read: `spells`, the fewest times that cleared on their own before a
   kind has one, such as 5, and `percentile`, which of those times it is, such as 90. Without it, the 90th percentile
   of at least 5 times, as in the default.
@@ -1469,15 +1481,21 @@ block's times and days, and `answers` at 3; `escapes` and `learnings` count only
 `hand_fixes` off, a time fixed by hand counts as a heal working, as before.
 
 An escape is a line of a comment that opens `Escape class:`, written by a person or an agent. It counts by the part of
-your rules or of Mandately it names: the file its `->` points at, with the rule key after it, if any. Write it so:
+your rules or of Mandately it names: the file its `->` points at, with the rule key after it, if any. A key in a code
+span may be a phrase, such as a heading of an agent's brief. Write it so:
 
 ```text
 Escape class: repeated (WX-12, WX-31) -> .mandately/lifecycle.yml: `reactions.red`
-Escape class: design -> src/mandately/core/shipper.py
+Escape class: one-off -> .mandately/agents/conductor.md: `Nothing waits on a date`
+Escape class: design -> src/mandately/core/shipper.py: `read_rows`
 ```
 
-The first counts as `.mandately/lifecycle.yml: reactions.red`, the second as `src/mandately/core/shipper.py`. The word
-before `->` is your triage, and the count leaves it out. The same part on two issues files the request, whatever class
+The first counts as `.mandately/lifecycle.yml: reactions.red`, the second as
+`.mandately/agents/conductor.md: Nothing waits on a date`, the third as `src/mandately/core/shipper.py: read_rows`. A
+code or rules file (`keyed`) needs its key: the function, the rule key or the rule's words in a code span. A whole
+file groups defects that share nothing, so a line that names one with no key counts nothing. Mandately tells its
+writer once, in a comment on the issue it was written on, what to add. A request already open for a whole file takes no
+more such lines, and closes on its quiet days. The word before `->` is your triage, and the count leaves it out. The same part on two issues files the request, whatever class
 each line gave it. A line whose `->` points at no file, such as `Escape class: one-off` or `design -> mandately`,
 counts nothing. A line quoted from another comment (`>`) or inside a fenced block is not counted again. Two lines on one
 issue count once.
@@ -1609,7 +1627,9 @@ reactions:
     place of `passed`, once Mandately read one: read [Why a passed change waits](#why-a-passed-change-waits). A new
     head or a new reason starts it anew. A word or an answer on the change, its issue or the work above it can come
     after the merge check last judged it. Then a change that waits for `look`, `go`, `consent` or `review` is no fact
-    until the merge check judges it again, on its own cadence. A judgment that stays the same counts from its first
+    until the merge check judges it again, on its own cadence. So is a change that is leaving the head the merge check
+    judged: a commit came since, or your Reviewer passed a newer commit the Lander moves it to (`passed_newer`). What
+    it waited for there was the old head's. A judgment that stays the same counts from its first
     time. It acts on the issue the change names; a change that names none wakes
     nobody, and its record says so. `wake` alone acts on it.
   - `hold_stands`: a `hold` stands on an open issue, said on it: a person's, an agent's, or the one Mandately puts on
@@ -1747,7 +1767,7 @@ reactions:
 | `red_elsewhere` | on a change: the failed tests its builder was told at its commit failed elsewhere too, in another change's red, in another change's failed box check or on main, within `main.flaky_days`. Such a red is not the change's own, such as a new version of a library that broke a test everywhere |
 | `box_due` | on a change that waits for its box check: no FAIL stands at its commit, as its verdict is still to come. It waits for a free test box, runs, waits for its issue's wait to end, or has a second run or a re-run due. A FAIL, or a check stopped at its time limit, holds nothing |
 | `box_queued` | the same, while its check waits for a free test box |
-| `passed_newer` | on a change the Lander opened: your Reviewer passed a newer commit of its issue in its repository, which the Lander has neither landed nor refused yet, so its next pass moves the change there. What the change waits for at its old commit, a red check or a conflict, is that commit's, so the default `red` row waits for the move. A newer commit found on no agent branch of the issue holds nothing |
+| `passed_newer` | on a change the Lander opened: your Reviewer passed a newer commit of its issue in its repository, which the Lander has neither landed nor refused yet, so its next pass moves the change there. What the change waits for at its old commit, a red check or a conflict, is that commit's, so `change_waits` holds no fact there and the default `red` row waits for the move. A newer commit found on no agent branch of the issue holds nothing |
 | `person_waits` | the work, or open work above it, waits on a person: an open [step](#steps) of theirs, or an open ask to them. An agent's ask to a role, such as the Conductor, holds nothing. A box check that failed while its fix waits on a person's step, such as a recording only they can make, wakes nobody: `not person_waits` on a `box` row |
 | `waits_admission` | the item's request, or the item itself when its plan names it, holds no admission slot and waits for one: it is not released, or its latest admission in selection.yml did not admit it (`block` or `hold`, such as a full WIP, the windows or the split cap), or it gave its slot up. An admission that skipped it for another reason, such as "nothing to admit", holds nothing, so its wake shows the skip. Without a selection.yml, nothing |
 | `quiet_time` | the work's close waits only for its quiet time: the `quiet_time` fact of [`landing.holds`](#close-on-landing) holds, and every row of it that holds reads that fact. Once the quiet time ends, or anything else holds the close too, such as an open change or an ask, it holds nothing |
@@ -1917,6 +1937,12 @@ The work stays open while something under it is open:
   change merged.
 - Its `more_lands` mark: another change of the item lands later. Read [`more_lands`](#more-lands).
 - A sub-issue or a step of it. An ask issue is none: it is not part of the work, and it closes with its ask.
+- An `action:` line of its own consent, until a person's step that carries out the action is done. An action is a
+  person's act, such as starting a release run, so the merge alone does not finish the work. The step says so with
+  `action: yes`, which the step tool writes when the agent sets `action`; a rehearsal or a setup step before the act
+  does not. It counts when it is filed on the work or on work under it, or its `blocks` names one of them. The line
+  holds the request it was released with: an item that carries a copy of its request's consent closes at its merge,
+  as work whose consent names no action does.
 - On a request, an ask on its issue.
 - On work that closes by its items, an agent's run on it that has not ended. The run may still file work under it.
 - On work that closes by its items, the quiet time: a sub-issue of it, a person's step or an ask's own issue among
@@ -2050,6 +2076,7 @@ landing:
     - {when: [more_lands], then: more_lands, why: 'its more_lands mark: another change lands'}
     - {when: [sub_issue_open], then: sub_issue, why: a sub-issue of it is open}
     - {when: [step_open], then: step, why: a person's step on it is open}
+    - {when: [action_unstepped], then: action, why: "its consent names an action, and no person's step that carries it out is done"}
     - {when: [ask_open], then: ask, why: an ask on a request with sub-issues is open}
     - {when: [run_live], then: run, why: an agent's run on work that closes by its items is live}
     - {when: [quiet_time], then: quiet, why: 'a sub-issue of it closed, an ask on it was answered or its own change merged less than quiet_min ago'}
@@ -2079,6 +2106,7 @@ nothing.
 | `more_lands` | `more_lands` | the work's `more_lands` mark |
 | `sub_issue` | `sub_issue_open` | an open sub-issue |
 | `step` | `step_open` | a person's open step |
+| `action` | `action_unstepped` | an `action:` line of its own consent, never a copy an item carries, until a person's step that says `action: yes` is done on it or on work under it, named with the line |
 | `ask` | `ask_open` | on a request, an open ask on its issue |
 | `run` | `run_live` | on work that closes by its items, an agent's run on it that has not ended |
 | `quiet` | `quiet_time` | on work that closes by its items, a sub-issue (a step too) that closed less than `quiet_min` ago; on a request planned onto itself, or work with no item to close by, its own change that merged less than `quiet_min` ago; on either, an ask on it that a person answered less than `quiet_min` ago |
@@ -2099,7 +2127,7 @@ nothing.
 With an `unreleased` row, only a change merged once the work was released counts as its own.
 
 `keeps_open` lists what undoes an agent's or a script's done while it is open under the work: the `holds` rows whose
-`then` it names, but `exit_check`, which holds Mandately's own close only and never moves anyone's done back. Read [A done by an agent while work is open](#a-done-by-an-agent-while-work-is-open). Leave the list empty and
+`then` it names, but `exit_check` and `action`, which hold Mandately's own close only and never move anyone's done back. Read [A done by an agent while work is open](#a-done-by-an-agent-while-work-is-open). Leave the list empty and
 every done stands.
 
 A file with no `landing` block takes these rows, and a block that leaves `holds`, `leaves`, `keeps_open` or

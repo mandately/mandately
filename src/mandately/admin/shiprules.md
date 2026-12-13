@@ -7,7 +7,9 @@ Ships, under Flows, shows how merged work reaches your users, from `ship.yml`, `
 `connections.yml`, and lets you change `ship.yml` in place. Work · Ships shows each train; this screen shows the rules
 they follow. The path across the top is the ship path: Merged on main, the daily departure's time, a person's `ship`,
 the preflight run, the deploy workflows and the live check. On your stack, it also shows how many requests wait for a
-`ship` and how many trains ride now. Under the path, each of those values says where it comes from.
+`ship` and how many trains ride now. Under the path, each of those values says where it comes from. Under it, one tab
+for each stage: Departure (`/flows/ships`), A word (`?tab=word`), Before, Deploy and After, each at its own address. A
+tab reads its own settings as it opens, each in its shape until it lands.
 
 | part | what it shows | the rule |
 |---|---|---|

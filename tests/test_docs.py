@@ -1447,7 +1447,7 @@ def test_the_reports_page_defines_each_outcome_line_once_in_the_order_a_report_s
 # The definitions docs/reference/report-measures.md and docs/insights/how-reports-are-derived.md were written from:
 # core/metrics.py's own words for each number. When this fails, a definition changed. Say the same on those pages, then
 # pin the new digest here.
-DEFINITIONS = "bf5cfd9a0b12"
+DEFINITIONS = "298005dc04f0"
 
 
 def test_the_reports_page_was_written_from_the_definitions_as_they_stand():

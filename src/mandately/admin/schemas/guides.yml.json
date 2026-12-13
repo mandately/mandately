@@ -3,6 +3,9 @@
   "type": "object",
   "title": "Guides",
   "description": "The guides your agents follow besides the rules. For example, a design system or a testing guide, as `mand init` offers them.",
+  "x-files-only": {
+    "guides": "the guides `mand init` offers: their form is Settings > Files' own (STK-4074)"
+  },
   "properties": {
     "guides": {
       "type": "array",

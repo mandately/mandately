@@ -1,7 +1,7 @@
 // The week a time falls in, Monday to Sunday by this machine's clock, as the Work pages group their history by it
 // (Ships' trains, Incidents' closed ones, STK-5188): its key, the Monday's date, which a folded group is kept under, and
 // its name, "30 Nov to 6 Dec" or "23 to 29 Nov", the year added for a week outside this one.
-export type Week = { key: string; name: string };
+type Week = { key: string; name: string };
 
 const month = (d: Date) => d.toLocaleDateString("en-GB", { month: "short" });
 const pad = (n: number) => String(n).padStart(2, "0");

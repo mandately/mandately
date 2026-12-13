@@ -44,9 +44,9 @@ export type Op = { op: string; key: string[]; value?: unknown } & Record<string,
 
 /** Why the field is off: no field fits the value, no stack answers, the person lacks the right (the screen says why
  *  once), or the screen holds it shut until Edit rules. */
-export type Off = null | "no-field" | "no-stack" | "no-right" | { shut: string };
+type Off = null | "no-field" | "no-stack" | "no-right" | { shut: string };
 
-export const SETTING_NO_STACK = "Read-only here: a setting changes by a pull request your stack opens, and no stack answers.";
+const SETTING_NO_STACK = "Read-only here: a setting changes by a pull request your stack opens, and no stack answers.";
 const SET_WAIT = 250;                                         // ms after the last key before the stack is asked for the line
 const SET_NAME: Control = { kind: "text", pattern: "^[A-Za-z_][A-Za-z0-9_-]*$", min: 1, max: null };   // a state's name
 // a value no field fits, read only: it wraps inside its box, a long path or list at 400 px included (STK-4156)
@@ -54,7 +54,7 @@ const VALUE = "mono m-0 min-w-0 max-w-full font-code text-code [overflow-wrap:an
 
 /** Each layer that holds the file, the farthest first, its value or "no value" where it holds the file but not the key,
  *  and the one whose value counts (UI30). The company layer is a line only where it holds a value. */
-export function SettingLayers({ w }: { w: Where }) {
+function SettingLayers({ w }: { w: Where }) {
   return (
     <ul className="hint setting-layers m-0 grid list-none gap-px p-0 text-small text-muted [overflow-wrap:anywhere]" data-setting-layers=""
       aria-label="Where this value comes from">
@@ -81,7 +81,7 @@ export function SettingCompany() {
 type Line = { lines: string[]; ok: boolean; problem: string | null; missing: string | null; entry: Entry; changed: boolean };
 type Asked = { kind: "none" } | { kind: "refused"; text: string } | { kind: "line"; r: Line; said: string | null; own: boolean; named: string }
   | { kind: "opened"; pr: Opened; said: string | null; own: boolean; named: string };
-export type SettingAsk = { ops: Op[] } | { key: string[]; value: unknown } | { body: string };
+type SettingAsk = { ops: Op[] } | { key: string[]; value: unknown } | { body: string };
 
 /** The change half of a setting, for a field or a screen's own control (a right's switch on People, Add a person):
  *  `ask(body, said, own, named)` asks the stack for the lines `body` makes in `file` as the page read it (`hash`), then

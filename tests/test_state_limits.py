@@ -1044,22 +1044,24 @@ def limit_woke(board: Wakes, ref: str = "WX-2") -> int:
 
 @pytest.mark.parametrize("words, held_, ends", [
     ("WX-7's merge, then the copy", "it waits on WX-7's merge, then the copy", 410),
-    ("2026-11-17: the 2026-11-17 ledger export", "it waits until 2026-11-17", 900)])
+    ("2026-11-17: the 2026-11-17 ledger export", "it waits until 2026-11-17", 900),
+    ("2026-11-16T15:50Z: the Scout's wakeup", "it waits until 2026-11-16T15:50Z", 410)])
 def test_stk_5309_a_wait_the_woken_agent_records_asks_nobody_while_it_stands_and_its_end_wakes_the_limit_again(
         tmp_path, words, held_, ends):
     """19 of the 20 `stalled` asks of 2026-11-25 to 12-08 came after the Conductor had answered the wake in a comment
     with what the work waits on, which recorded nothing, so the owner was asked `continue`, `park` or `cancel` anyway
     (STK-5243). The answer is a wait it records now: on an open issue or a day to come it holds WX-2's state
     (`waits_elsewhere`), so `wake_spent` never holds and nobody is asked. Once it ends (WX-7 closes at 410, or
-    2026-11-17 comes at minute 900), the limit counts again from the lift and wakes the Conductor again, and only a
-    wake the work did not move after that asks a person."""
+    2026-11-17 comes at minute 900, or 15:50Z the same day at 410), the limit counts again from the lift and wakes the
+    Conductor again, and only a wake the work did not move after that asks a person. A time in UTC holds to the minute:
+    STK-5452's wait on a 07:24Z wakeup could name only its day, which ended at midnight (STK-5555)."""
     pol, led, board = answered(tmp_path, words)
     for n in (106, 204, 300, 400):
         a_pass(pol, led, board, n)
     assert stalls(board) == [] and limit_woke(board) == 1
     assert said(led, "WX-2", timeouts.HELD) == [f"Its time limit in `todo` waits: {held_}."]
     assert timeouts.wait(led.get("board:WX-2"), pol, led, mins(400)) is None
-    if ends == 410:
+    if words.startswith("WX-7"):
         board.said(move("WX-7", ends, "done", "backlog"))
     for n in (ends + 1, ends + 100):
         a_pass(pol, led, board, n)

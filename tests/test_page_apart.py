@@ -26,6 +26,7 @@ from mandately.cli import admin as admin_cli, events as events_cli, local
 from mandately.cli import watch as watch_cli
 from mandately.core import reads
 from mandately.core.ledger import Row, SQLiteLedger
+from stack_page import NOT_SCREENS
 from test_page_reads import _open, _until
 from test_signin import ENV, call, multica, repo, sign_in  # noqa: F401
 
@@ -122,6 +123,25 @@ def test_a_page_started_before_the_first_pass_hears_that_pass(tmp_path):
     assert page_side.follow(led) is False and told == [reads.PASSED]          # once
 
 
+def test_the_page_reads_its_snapshot_as_it_starts_before_anyone_asks(tmp_path, monkeypatch):
+    """STK-5468: the page's follow reads the ledger whole first (`Keeper.advance`), so the first screen after a restart
+    moves the snapshot on by the feed and never reads the ledger whole in the request."""
+    led = SQLiteLedger(tmp_path / "ledger.db")
+    reads.ensure(led)
+    _put(led)
+    keeper, whole = reads.Keeper(), []
+    real = reads.read
+    monkeypatch.setattr(reads, "read", lambda *a, **k: whole.append(1) or real(*a, **k))
+    threading.Thread(target=watch_cli._follow, args=(keeper, lambda: SQLiteLedger(tmp_path / "ledger.db"),
+                                                     lambda _: None), daemon=True).start()
+    end = time.monotonic() + 10
+    while keeper.snap is None and time.monotonic() < end:
+        time.sleep(0.05)
+    assert whole == [1] and keeper.snap.get("board:WX-1") is not None
+    keeper.screen(led, "count", "v", lambda snap, now: {"n": len(list(snap.rows()))})
+    assert whole == [1]                                     # the first screen read no ledger whole
+
+
 def _page(repo: Path, state: Path, env: dict, opened):
     """The stack's page apart from the watch, as `mand page` runs it: its server, and its follow of the watch's word
     after a pass, with nothing shared with the watch but the ledger."""
@@ -142,14 +162,15 @@ def _settled(srv) -> None:
 
 def _ats(led) -> dict[str, str]:
     return {k: a for k, a in led.db.execute("SELECT key, at FROM read_store").fetchall()
-            if k not in reads.NOT_SCREENS and not k.startswith(reads.ASIDE)}
+            if k not in NOT_SCREENS and not k.startswith(reads.ASIDE)}
 
 
 def test_a_pass_the_watch_said_reaches_an_open_stream_and_the_screen_asked_again_is_read_as_of_the_new_position(  # noqa: F811
         repo, tmp_path, multica, monkeypatch):
     """Two keepers on one ledger, as the two services have: the page's server and the watch's word after a pass, with
     nothing shared but the ledger. The page's stream hears of the pass within a few seconds and the page reads nothing
-    for it; the screen the page shows, asked for again then (Flows), is read as of the ledger's new position, and one
+    for it; the screen the page shows, asked for again then (Flows > Pull requests), is read as of the ledger's new
+    position, and one
     nobody asks for (Spend) is not read at all (STK-4782)."""
     monkeypatch.setattr(events_cli, "BEAT", 0.3)
     monkeypatch.setattr(reads, "POLL", 0.1)
@@ -160,25 +181,25 @@ def test_a_pass_the_watch_said_reaches_an_open_stream_and_the_screen_asked_again
     srv = _page(repo, state, env, opened)
     try:
         h, _ = sign_in(srv, "tok-ann")
-        for route in ("/api/flows", "/api/spend"):
+        for route in ("/api/flows-pull-requests", "/api/spend"):
             status, _, data = call(srv, "GET", route, headers=h)
             assert status == 200, data
         _settled(srv)
         s = _open(srv, h)
         led = opened()
         before = _ats(led)
-        assert {"flows", "spend"} <= set(before)
+        assert {"flows-pull-requests", "spend"} <= set(before)
         page_reads = srv.keeper.reads
         _put(led)                                                 # the pass's change
         began = time.monotonic()
         assert reads.Keeper().passed(led, "v1") is True           # the watch's word after its pass
         got = _until(s, b'"moved"', timeout=5.0)
-        assert time.monotonic() - began < 5.0 and b'"as_of"' in got
+        assert time.monotonic() - began < 5.0 and b'"/api/flows-pull-requests"' in got   # a read the pass touched
         time.sleep(3 * reads.POLL)
         assert srv.keeper.reads == page_reads and _ats(led) == before    # the page read nothing for it
-        status, _, flows = call(srv, "GET", "/api/flows", headers=h)     # the page asks again for what it shows
-        assert status == 200 and flows["as_of"] != before["flows"] and flows["reading"] is False   # read then
-        mark, = led.db.execute("SELECT mark FROM read_store WHERE key = 'flows'").fetchone()
+        status, _, prs = call(srv, "GET", "/api/flows-pull-requests", headers=h)    # the page asks again for it
+        assert status == 200 and prs["as_of"] != before["flows-pull-requests"] and prs["reading"] is False   # read then
+        mark, = led.db.execute("SELECT mark FROM read_store WHERE key = 'flows-pull-requests'").fetchone()
         assert mark == reads.position(led) and srv.keeper.reads == page_reads + 1     # as of the new position
         assert _ats(led)["spend"] == before["spend"]              # nobody asked again: not read
         led.db.close()

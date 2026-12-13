@@ -6,14 +6,22 @@ A finding row (core.health `keep`) opens a spell each time the watch's pass find
 a `findings.seen` transition. A repeat is counted per class (`class_of`, STK-5238): its cause, the part that failed,
 `<path>[: <key>]` as an escape line names it (`escape_class`). Where the kind names what caused it, the spell's `seen`
 transition carries it (core.health CAUSE: the rule that refused, for `refused`; the wait's state and limit, for `late`;
-the repository and check, for `main`; the lifecycle.yml row that holds the work, for `machine_held`), and a spell kept
-before its kind gave one reads it from the ledger where it can (core.health `cause_of`). A cause that names a path is
+the repository and check, for `main`; the lifecycle.yml row that holds the work, for `machine_held`; the job, for
+`failed_jobs`), and a spell kept before its kind gave one reads it from the ledger where it can (core.health
+`cause_of`). A cause that names a path is
 the class itself, so a finding, a fix by hand on it and an escape line of one part count as one; a doctor's sort that
-names a part (core.heals CLASS) puts its spell there. Any other cause counts under its kind, and a kind with none is
-one class. Before STK-5238 each kind other than `refused` and `late` was one cause: `machine_held` filed STK-4936 and
-STK-5124 for two causes, with a third behind STK-5143, and `main` filed STK-4968 and STK-5232 for one. Within a class
+names a part (core.heals CLASS) puts its spell there. A code or rules file with no key (lifecycle.yml `repeats.keyed`,
+`keyless`) is no class: a whole file groups defects that share nothing (STK-5622: STK-5136 on `core/intake.py` came
+back four times, each a new defect), so an escape line that names one counts nothing, the open requests of such a
+file (STK-5303, STK-5358, STK-5512) take no more of them and close on their quiet days, and the writer of each such
+line heard from then on is told once, on its issue (`_tell`, TOLD). Any other cause counts under its kind, and a kind
+with none is one class. Before STK-5238 each kind other than `refused` and `late` was one cause: `machine_held` filed STK-4936 and
+STK-5124 for two causes, with a third behind STK-5143, and `main` filed STK-4968 and STK-5232 for one. Before STK-5636
+`failed_jobs` was one class too: STK-5258, filed on `lean-docker` and `liveness`, opened again for `follow-main` and
+for `muse`, three jobs with three causes and none its fix. Within a class
 each pass that opened spells counts once, and only when it found a subject not found before: one issue blocked twice
-is one instance, two late issues are two (`times`). A spell counts only when nothing cleared it on its own: one a
+is one instance, two late issues are two (`times`); a subject that is its own cause, a job, is found anew each time,
+so one job that failed twice is two. A spell counts only when nothing cleared it on its own: one a
 heals.yml row cleared by rule (its last heal a core.heals `HEALING` transition with no `hand`) is a heal working, and
 one that cleared within its normal time a timer or a retry working (2026-12-03: of the nine requests the first pass
 filed on 18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as
@@ -37,7 +45,11 @@ The levers (LEVERS, core.health's `control_*`: a `hold`, a shift and the other w
 never count: each is what a person or the rules chose, not something that went wrong. A product alert's finding
 (core.health OPS) is Ops', whose incidents connection files its issue (STK-4665): it counts by the alert (its incident's
 `key`, its cause), and its request is filed only while no incident of that alert is open, so a repeat never stands
-beside the incident Ops works (`_incident_open`). Nor does a kind the rules'
+beside the incident Ops works (`_incident_open`). An incident with no `key` is no alert's, and its spells never
+count (`_alert`): a red main's (core.mainline `OF`) is counted under `main` by its repository and check already, and
+before STK-5603 every red main in every repository counted as the one class `alerts`, so a red main of one
+repository's pages and one of another's compiler test, two causes each fixed on its own, filed STK-5603. Nor does a
+kind the rules'
 `skip` names: one a team's board finds again by design, as a wait it set or work it holds open on purpose, where each
 time is a slip on that work and not a defect of the rules (2026-12-04: of the twelve requests the first evening filed,
 STK-4928 to STK-4939, three were such kinds, `late`, `held_admissions` and `finished_open`, each cancelled). A
@@ -61,7 +73,7 @@ a class's request is never filed again. A row from before STK-5238 has no `class
 (`row_class`). One with no cause, of a kind that gives one now, and a fix by hand's (its cause's kind) stand for each
 class of that kind with no open row of its own (`_old`): while it is open each of their spells goes onto its request,
 and nothing is filed beside it; once it closed, its close bounds what they count from (STK-4936's close, 2026-12-05,
-for `landing.holds.none`; STK-5232 open for `main`). Its states:
+for `landing.holds.none`; STK-5232 open for `main`; STK-5258 for `failed_jobs`, STK-5636). Its states:
 - `shadow`: the board cannot file it now (its writes are off, or it files no issue), recorded once
   (`findings.repeat_would_file`); the first pass that can files it. A shadow whose kind came back fewer than `times`
   times in the window lapses (`lapsed`, `findings.repeat_lapsed`), and nothing is filed for it.
@@ -91,9 +103,10 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from fnmatch import fnmatchcase
 
 from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import heals, health, playbooks, reads, selection, timeouts
+from mandately.core import heals, health, mainline, playbooks, reads, selection, timeouts
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.metrics import FINDINGS
 from mandately.core.policy import PolicySet
@@ -106,6 +119,8 @@ SHADOW, OPEN, CLOSED, LAPSED = "shadow", "open", "closed", "lapsed"
 FILED, WOULD_FILE, BACK, ENDED, LAPSE, REOPENED, REFUSED = (
     f"{FINDINGS}repeat_{w}" for w in ("filed", "would_file", "back", "closed", "lapsed", "reopened", "refused"))
 FIXED = "fixed"                         # a class row's data: when its request's work last closed done (`_stand`)
+KEYLESS = "keyless"                     # a heard escape's `seen` data, its comment: it names a whole file (`heard`)
+TOLD = f"{FINDINGS}escape_keyless"      # the rule of the one comment that tells its writer so (`_tell`)
 TITLE = "A finding keeps coming back"   # how a repeat's request is titled, before its kind
 HAND = "hand_fix"                       # a repeat's kind for the doctor's fixes by hand before STK-5238, its cause
 #                                         "<kind> by <act>": its rows stand, and a fix by hand counts in its class now
@@ -117,7 +132,7 @@ ESCAPE_LINE = re.compile(r"^[ \t*_]*escape class\s*:\s*(?P<says>.+)$", re.I | re
 #                                         that opens with it: never a `>` quote, nor a line in a fenced block (`heard`)
 FENCED = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.M | re.S)
 PART = re.compile(r"->\s*`?(?:[\w-]+:(?=[\w.]))?((?:[\w.-]+/)*[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{1,5})(?![\w/])`?"
-                  r"(?:\s*:\s*`([^`\s]+)`|\s+`([^`\s]+)`|\s*:\s*([A-Za-z_][\w-]*(?:\.[\w-]+)+))?")   # `escape_class`
+                  r"(?:\s*:\s*`([^`\n]+)`|\s+`([^`\n]+)`|\s*:\s*([A-Za-z_][\w-]*(?:\.[\w-]+)+))?")   # `escape_class`
 SAID = 300                              # the characters of a heard line kept on its spell, redacted
 IMPACT = "impact"                       # the board metadata a request's class is read from (core.policy `impact_read`)
 # What each source's request says, by lifecycle.yml `repeats.sources` row (`title`, `body`)
@@ -154,6 +169,7 @@ class Spell:
     acted: bool = False                 # it went on to a role or the digest, or a role sorted it (core.heals)
     source: str = "findings"            # the row of lifecycle.yml `repeats.sources` it counts under
     said: str = ""                      # a fix by hand's or a heard comment's words, as its request lists them
+    left: str = ""                      # why it never counts, known as it is read: an alert of no key (`_alert`)
 
     def own(self) -> bool:
         """Did it clear on its own: cleared, with no heal, escalation or sort by hand before (`normal_times`)?"""
@@ -171,6 +187,10 @@ class Spell:
         """Why it does not count as a time its class came back (module doc), in words; "" when it counts. `normal`:
         its kind's and cause's normal time, which a time within it does not outlast; `now`: the pass's time, which
         an open spell must outlast it by (None: one still open counts); `hands`: a fix by hand counts."""
+        if self.left:
+            return self.left
+        if self.kind == ESCAPE and keyless(self.cause, conf):
+            return f"its escape line names {self.cause} with no key"
         if self.source != "findings":
             return ""                           # a comment heard: one moment that always counts
         last = self.heals[-1] if self.cleared is not None and self.heals else None
@@ -190,24 +210,33 @@ class Spell:
             else f"{how} after {took} min, under the {least} that count"
 
 
+def keyless(part: str, conf) -> bool:
+    """Does `part` name a file lifecycle.yml `repeats.keyed` names, with no key after it? A whole code or rules file
+    groups defects that share nothing (STK-5622: each of the 4 such requests not cancelled came back, against 4 of the
+    10 that named a key), so an escape line on one counts nothing, and a doctor's sort names no class by it."""
+    return bool(part) and ": " not in part and any(fnmatchcase(part, p) for p in conf.get("keyed") or ())
+
+
 def floor(conf, normal: float | None) -> int:
     """The minutes a spell must outlast to count: its normal time, at least `min_open_min` (module doc)."""
     return max(int(conf["min_open_min"]), int(-(-(normal or 0) // 1)))
 
 
 def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), ops: bool = False,
-           heard: str = "") -> dict[tuple[str, str], list[Spell]]:
+           heard: str = "", ids: list[str] | None = None) -> dict[tuple[str, str], list[Spell]]:
     """The spells that began after `since`, by their finding's kind and cause, oldest first; the ones that do not count
     among them (`Spell.out`). Reads the finding rows changed since then alone, none of a kind in `skip` (the rules'
     `skip`) or a lever, nor Ops' (core.health OPS) unless `ops`: an alert's cause is its incident's `key`. `heard`: the
-    spells of that kind of HEARD alone (`heard`), since `since` or ever."""
+    spells of that kind of HEARD alone (`heard`), since `since` or ever. `ids`: the finding rows of those ids alone, of
+    any kind (core.metrics `escapes`)."""
     out: dict[tuple[str, str], list[Spell]] = {}
-    rows = {r.id: r for r in ledger.rows(kind="finding", since=since)}
-    if since is not None and not heard:         # an open spell however old: it holds its class open (`_quiet`)
+    rows = {r.id: r for r in ledger.rows(kind="finding", since=since)} if ids is None else \
+        {i: r for i in ids if (r := ledger.get(i)) is not None}
+    if since is not None and not heard and ids is None:     # an open spell however old: it holds its class open
         rows.update({r.id: r for r in ledger.rows(kind="finding", open_only=True) if r.closed is None})
     for row in rows.values():
         kind = row.data.get("kind")
-        if heard and kind != heard or not heard and kind in HEARD:
+        if ids is None and (heard and kind != heard or not heard and kind in HEARD):
             continue                            # a comment heard is no finding, and the other way round
         if kind in (*LEVERS, *skip) or (kind in health.OPS and not ops):
             continue                            # a lever that stands, Ops', or one the rules skip
@@ -223,33 +252,42 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
             elif found and found[-1]["cleared"] is None and t.rule in (heals.ESCALATED, heals.SORTED):
                 found[-1]["acted"] = True
                 found[-1]["cause"] = str(t.data.get(heals.CLASS) or found[-1]["cause"])    # the class a sort named
-        alert = _alert_key(row, ledger) if kind in health.OPS else ""
+        alert, left = _alert(row, ledger) if kind in health.OPS else ("", "")
         for f in found:
             if since is None or f["seen"] > since or f["cleared"] is None:
                 tried = len(f["heals"]) if f["cleared"] else max(len(f["heals"]), int(row.data.get("attempts") or 0))
                 cause = f["cause"] or alert or health.cause_of(kind, row.data.get("subject") or "", ledger, f["seen"])
                 out.setdefault((kind, cause), []).append(Spell(
                     row.id, row.data.get("subject") or "", f["seen"], f["cleared"], tried, tuple(f["heals"]), cause,
-                    kind, f["acted"], source_of(kind), f["said"]))
+                    kind, f["acted"], source_of(kind), f["said"], left if not f["cause"] else ""))
     return {k: sorted(v, key=lambda s: (s.seen, s.row)) for k, v in out.items()}
 
 
-def _alert_key(row: Row, ledger: Ledger) -> str:
-    """An alert's cause: its incident's `key` (core.incidents), so each firing of one alert counts as it coming back."""
+def _alert(row: Row, ledger: Ledger) -> tuple[str, str]:
+    """An alert's cause: its incident's `key` (core.incidents), so each firing of one alert counts as it coming back;
+    and with no key, why its spells never count (module doc): a red main's incident (core.mainline `OF`) is counted
+    under `main` by its repository and check, and any other keyless one names no alert (STK-5603)."""
     inc = ledger.get(str(row.data.get("subject") or ""))
-    return str(inc.data.get("key") or "") if inc is not None else ""
+    key = str(inc.data.get("key") or "") if inc is not None else ""
+    if key:
+        return key, ""
+    if inc is not None and inc.data.get("of") == mainline.OF:
+        return "", "a red main: counted under `main` by its repository and check"
+    return "", "its incident names no alert `key`"
 
 
 def _incident_open(cause: str, ledger: Ledger) -> bool:
-    """Is an incident of the alert `cause` (its `key`) open: Ops works it, so no repeat is filed beside it."""
-    return any(str(r.data.get("key") or "") == cause for r in ledger.rows(kind="incident", open_only=True)
-               if r.closed is None)
+    """Is an incident of the alert `cause` (its `key`) open: Ops works it, so no repeat is filed beside it. No key
+    names no alert, so it matches no incident (a red main's has none, STK-5603)."""
+    return bool(cause) and any(str(r.data.get("key") or "") == cause
+                               for r in ledger.rows(kind="incident", open_only=True) if r.closed is None)
 
 
 def normal_times(found: dict[tuple[str, str], list[Spell]], conf, since: datetime, now: datetime) -> dict:
     """Each kind's and cause's normal time over the spells in `found` that began after `since` (module doc):
-    {kind: {cause: {"min": the minutes or None, "spells": how many began, "own": how many cleared on their own,
-    "longest": the longest in minutes}}}."""
+    {kind: {cause: {"min": the minutes or None, "spells": how many began, "own": how many cleared on their own}}}.
+    Nothing in it moves while no spell begins or ends, so a quiet pass keeps the mark as it was (`keep_normal`), and
+    moves no screen (STK-5468: the longest spell, an open one's minutes, rewrote it on every pass)."""
     rule = conf.get("normal") or {}
     least, pct = int(rule.get("spells") or 5), int(rule.get("percentile") or 90)
     out: dict = {}
@@ -257,11 +295,10 @@ def normal_times(found: dict[tuple[str, str], list[Spell]], conf, since: datetim
         mine = [s for s in mine if s.seen > since]
         if not mine:
             continue
-        own = sorted(s.minutes(now) for s in mine if s.own())
-        at = max(0, -(-pct * len(own) // 100) - 1)          # the nearest rank
-        out.setdefault(kind, {})[cause] = {"min": round(own[at], 1) if len(own) >= least else None,
-                                           "spells": len(mine), "own": len(own),
-                                           "longest": round(max(s.minutes(now) for s in mine), 1)}
+        own = sorted(s.minutes(now) for s in mine if s.own())       # its normal time: the nearest rank's
+        out.setdefault(kind, {})[cause] = {"min": round(own[max(0, -(-pct * len(own) // 100) - 1)], 1)
+                                           if len(own) >= least else None,
+                                           "spells": len(mine), "own": len(own)}
     return out
 
 
@@ -306,11 +343,13 @@ def span(minutes: float) -> str:
 
 def times(found: list[Spell]) -> int:
     """How many times the spells came back: each pass that opened one counts once, and only when it found something
-    not found before (the kind as a whole, with no subject, is found anew each time)."""
+    not found before (the kind as a whole, with no subject, is found anew each time, and so is a subject that is its
+    own cause, a job of `failed_jobs`: each time it failed again is a time, as each red run of `main` is)."""
     n, known = 0, set()
     for at in sorted({s.seen for s in found}):
         mine = {s.subject for s in found if s.seen == at}
-        n, known = n + bool(mine - known or "" in mine), known | mine
+        anew = any(s.cause == s.subject for s in found if s.seen == at)
+        n, known = n + bool(mine - known or "" in mine or anew), known | mine
     return n
 
 
@@ -318,7 +357,8 @@ def class_of(kind: str, cause: str) -> str:
     """The class a spell counts in (module doc): its cause where that names a part, a path (an escape line's, a part
     a detector or a sort names: `.mandately/lifecycle.yml: request.states.built`), so findings, fixes by hand and
     escapes of one part count as one; else its kind, and the cause after it (`refused:command.release`, as a
-    request's signature named it before STK-5238); a product alert's by its kind always."""
+    request's signature named it before STK-5238; `failed_jobs:liveness`, a job's); a product alert's by its kind
+    always."""
     if cause and (kind in HEARD or "/" in cause and kind not in health.OPS):
         return cause
     return f"{kind}:{cause}" if cause else kind
@@ -392,7 +432,7 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
             found.setdefault(row_class(to), []).extend(found.pop(cls))
     hands = srcs.get("hand_fixes") is not None and srcs["hand_fixes"].times >= 1
     can = writes and board is not None and offers(board, "issues")
-    failed: list[str] = []
+    failed: list[str] = _tell(board, ledger, cutoff.get(SOURCES[ESCAPE]) or days, now) if can else []
     for cls in sorted(set(found) | set(latest)):
         row, mine = latest.get(cls), sorted(found.get(cls, []), key=lambda s: (s.seen, s.row))
         src = srcs.get(_source(mine, row))
@@ -580,27 +620,58 @@ def heard(e, policy: PolicySet, ledger: Ledger) -> str | None:
     m = ESCAPE_LINE.search(FENCED.sub("", text)) if "escapes" in srcs and srcs["escapes"].times >= 1 else None
     part = escape_class(m["says"]) if m is not None else ""
     if part:                                    # a line that names no part files nothing (`escape_class`)
-        return _keep(ESCAPE, f"board:{e.ref.upper()}", part, m.group(0).strip(), e, ledger)
+        return _keep(ESCAPE, f"board:{e.ref.upper()}", part, m.group(0).strip(), e, ledger,
+                     keyless(part, policy.repeats))
     return None
+
+
+def _tell(board, ledger: Ledger, since: datetime, now: datetime) -> list[str]:
+    """Tell the writer of each escape line heard since `since` that names a whole file (KEYLESS), once, on the issue it
+    was written on: it counts nothing, and what to add. What the board did not take is told on the next pass."""
+    failed = []
+    for row in ledger.rows(kind="finding", since=since):
+        if row.data.get("kind") != ESCAPE:
+            continue
+        ts = list(ledger.transitions(row.id))
+        told = {t.event for t in ts if t.rule == TOLD}
+        for t in [t for t in ts if t.rule == health.SEEN and t.data.get(KEYLESS)]:
+            event, issue, part = f"{row.id}#told@{t.data[KEYLESS]}", row.data["subject"].removeprefix("board:"), \
+                t.data.get(health.CAUSE)
+            if event in told:
+                continue
+            try:
+                board.comment(issue, f"Your escape line names `{part}` with no key, so it counts nothing toward a "
+                                     "repeat: a whole file groups defects that share nothing. Write it again with the "
+                                     "part that failed after the file: the function, the rule key or the rule's words "
+                                     "in a code span, as in `-> .mandately/lifecycle.yml: reactions.red`.\n\nAdded by "
+                                     "Mandately from lifecycle.yml `repeats`.")
+            except Exception as err:  # noqa: BLE001 - told on the next pass
+                failed.append(f"{issue}, whose escape line names no key: {err}")
+                continue
+            ledger.record(Transition(row.id, now, row.state, health.BOT.id, health.BOT.type, from_state=row.state,
+                                     event=event, rule=TOLD, reason=f"Told {issue} that `{part}` names no key."))
+    return failed
 
 
 def escape_class(says: str) -> str:
     """The part an escape line names, as counted (STK-5035): the file an `->` points at, as written (a path with its
     extension, without a repository's name before it or a line number after it), and the rule key after it, in a code
-    span or dotted (`Escape class: repeated (WX-1, WX-2) -> .mandately/lifecycle.yml: `reactions.red``). Never the
-    triage word (`one-off`, `repeated`, `design`) or the repository (`-> mandately`), nor a file the line's prose
-    names: a line whose `->` points at no file gives "", and counts nothing. So one part is one cause, whichever class
-    each writer gave it."""
+    span or dotted (`Escape class: repeated (WX-1, WX-2) -> .mandately/lifecycle.yml: `reactions.red``); a key in a
+    code span may be a phrase, as written and trimmed (`-> .mandately/agents/conductor.md: `Nothing waits on a date``,
+    STK-5579: read as the file alone, it grouped any two of the Conductor's rules). Never the triage word (`one-off`,
+    `repeated`, `design`) or the repository (`-> mandately`), nor a file the line's prose names: a line whose `->`
+    points at no file gives "", and counts nothing. So one part is one cause, whichever class each writer gave it."""
     m = PART.search(says)
     if m is None:
         return ""
-    key = next((k for k in m.groups()[1:] if k), "")
+    key = next((k for k in m.groups()[1:] if k), "").strip()
     return m[1].removeprefix("./") + (f": {key}" if key else "")
 
 
-def _keep(kind: str, subject: str, cause: str, said: str, e, ledger: Ledger) -> str | None:
+def _keep(kind: str, subject: str, cause: str, said: str, e, ledger: Ledger, bare: bool = False) -> str | None:
     """Record one heard spell on the finding row of `kind` and `subject`: `seen` and `cleared` at the comment's time,
-    the row closed (`heard`). None when this comment's spell is there already (a pass read it again)."""
+    the row closed (`heard`). `bare`: an escape line that names a whole file (KEYLESS), which `_tell` tells its writer
+    about once. None when this comment's spell is there already (a pass read it again)."""
     rid = health.finding_id(kind, subject)
     event = f"{rid}#seen@{e.id}"
     if any(t.event == event for t in ledger.transitions(rid)):
@@ -613,7 +684,8 @@ def _keep(kind: str, subject: str, cause: str, said: str, e, ledger: Ledger) -> 
     ledger.put(row)
     words = redact.text(said[:SAID])[0]
     ledger.record(Transition(rid, e.at, health.OPEN, health.BOT.id, health.BOT.type, from_state=was, event=event,
-                             rule=health.SEEN, reason=words, data={health.CAUSE: cause} if cause else {}))
+                             rule=health.SEEN, reason=words,
+                             data={**({health.CAUSE: cause} if cause else {}), **({KEYLESS: e.id} if bare else {})}))
     ledger.record(Transition(rid, e.at, health.RESOLVED, health.BOT.id, health.BOT.type, from_state=health.OPEN,
                              event=f"{rid}#cleared@{e.id}", rule=health.CLEARED,
                              reason="A comment is one moment: core.repeats counts it."))

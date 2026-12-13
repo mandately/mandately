@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
@@ -1137,6 +1138,8 @@ def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
     - changes: each change that came back, with its class, craft, gate verdict and what found it, with when.
     - incidents: incidents (`incident` rows, smoke tests left out) that opened in the window. The ledger links no alert
       to the change behind it, so they stand beside the escapes, never in them.
+    - by_repeat: each class with a repeat request filed before `until` (core.repeats), whether its fixes hold
+      (`_fixes_hold`).
     """
     by_row = _by_row(ledger)
     rows = {r.id: r for r in ledger.rows()}
@@ -1161,11 +1164,13 @@ def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
     by_craft: dict[str, dict] = {}
     by_gate: dict[str, dict] = {}
     changes, reverted, reopened = [], 0, 0
+    fixes: list[tuple[datetime, Row]] = []      # every change merged before `until`, for `_fixes_hold`
     for rid, ts in by_row.items():
         row = rows.get(rid)
         if row is None or row.kind != "land":
             continue
         merge = next((t for t in ts if t.to_state in merged_states), None)
+        fixes += [(merge.at, row)] if merge is not None and merge.at < until else []
         if merge is None or not _in(merge.at, since, until):
             continue
         merged += 1
@@ -1193,7 +1198,43 @@ def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
             "escape_rate": _per(escaped, merged), "reverted": reverted, "reopened": reopened,
             "by_class": dict(sorted(by_class.items())), "by_craft": dict(sorted(by_craft.items())),
             "by_gate": dict(sorted(by_gate.items())),
-            "changes": sorted(changes, key=lambda c: c["merged"]), "incidents": incidents}
+            "changes": sorted(changes, key=lambda c: c["merged"]), "incidents": incidents,
+            "by_repeat": _fixes_hold(policy, ledger, rows, fixes, until)}
+
+
+def _fixes_hold(policy: PolicySet, ledger: Ledger, rows: dict[str, Row], fixes: list[tuple[datetime, Row]],
+               until: datetime) -> dict[str, dict]:
+    """Whether the fixes of each class with a repeat request hold (STK-5622: of 27 such requests done from 3 to 12
+    December 2026, 5 came back after their fix), by its class: {class: {issue, fixes: the changes merged before `until`
+    for its request or any work under it, back: the times its class came back after the first of them merged and
+    counted, as core.repeats counts them on the finding rows its request lists (None before a fix merged),
+    engine_lines: the lines those changes add to lifecycle.yml `repeats.engine`'s files, as the merge check last read
+    each (core.minter `keep_seen`'s `added`; None where one was read before it kept them)}}. The monthly escapes review
+    reads it from `mand report`."""
+    from mandately.core import engine, minter, repeats     # each reads this module
+    filed = [r for r in ledger.rows(kind=repeats.KIND) if r.data.get("issue") and r.opened < until]
+    if not filed:
+        return {}
+    conf, out = policy.repeats or {}, {}
+    hands = getattr(policy.repeat_sources.get("hand_fixes"), "times", 0) >= 1
+    kept = repeats.normals(ledger)
+    under: dict[str, set[str]] = {}             # each change's issues and the issues above them
+    for _, c in fixes:
+        under[c.id] = {i.removeprefix("board:") for k in change_issues(c) for i in engine.lineage(
+            f"board:{k}", (rows[f"board:{k}"].data.get("parent") if f"board:{k}" in rows else None), ledger)}
+    for r in filed:
+        key = str(r.data["issue"]).upper()
+        mine = sorted((at, c) for at, c in fixes if key in under[c.id])
+        added = [(c.data.get(minter.SEEN) or {}).get("added") for _, c in mine]
+        cls, back = repeats.row_class(r), None
+        if mine:
+            found = [s for got in repeats.spells(ledger, mine[0][0], ops=True, ids=list(r.data.get("rows") or ()))
+                     .values() for s in got if s.cls == cls and mine[0][0] < s.seen < until and
+                     not s.out(conf, repeats.normal_of(ledger, s.kind, s.cause, kept), until, hands)]
+            back = repeats.times(found)
+        out[cls] = {"issue": key, "fixes": len(mine), "back": back, "engine_lines": None if None in added else sum(
+            n for a in added for p, n in a.items() if any(fnmatchcase(p, g) for g in conf.get("engine") or ()))}
+    return dict(sorted(out.items()))
 
 
 def _version(rule: str) -> str | None:

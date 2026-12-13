@@ -13,6 +13,12 @@
 // `[data-word=<word>]`, its `button` (`[data-said=<time>]` once said, `[data-word-said]` its description),
 // `.confirm .q`, `.confirm .btn.primary`, `p.status.bad`.
 //
+// An ask's words drawn as one group (`Words`, STK-5450 build 4, design/kit/ board 7) may each show the answer at once
+// (`atOnce`): Yes draws the word said before the stack answers, every word of the group off, so nobody says two, and the
+// screen drops what it counts (`onSaying`); a refusal undoes it, says so in the stack's words, and the words are on
+// again. On the ask the keyboard is on (`keys`), a word's number key (`n`) opens its question, Enter says it and Escape
+// closes it, the question as today's.
+//
 // `Allow` is the word an ask's `appetite <n>` reply gives (core.appetite): how many more agent runs, then Allow, the
 // same word as above with its number (`[data-appetite=<issue>]`, the Inbox's and the issue page's).
 import * as React from "react";
@@ -22,7 +28,7 @@ import { cn } from "@/lib/cn";
 import { useRights } from "@/lib/rights";
 import { clockOf } from "@/lib/words";
 import { Confirm, QUESTION } from "./confirm";
-import { Button, Input } from "./controls";
+import { Button, Input, Key, typing } from "./controls";
 import { toasts } from "./overlays";
 import { MayNot } from "./people";
 import { Hint, Said } from "./parts";
@@ -33,7 +39,32 @@ const AFTER = "Mandately records it on its next pass.";
 const ASKING = new Map<string, Asked>();
 const LIVE = new Map<string, number>();
 
-export type WordProps = {
+type Group = { keys: boolean; saying: string | null; say: (w: string | null) => void; open: Map<number, () => void> };
+const InWords = React.createContext<Group | null>(null);
+
+/** An ask's words as one group: while one is said the others are off; with `keys`, each word's number key opens it. */
+export function Words({ keys = false, said = null, className, children }: { keys?: boolean;
+  /** the word of the group said already (a read that says so; the states page's) */
+  said?: string | null; className?: string; children: React.ReactNode }) {
+  const [saying, say] = React.useState<string | null>(said);
+  const [open] = React.useState(() => new Map<number, () => void>());
+  React.useEffect(() => {
+    if (!keys) return;
+    const on = (e: KeyboardEvent) => {
+      const go = open.get(Number(e.key));
+      if (go && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) { e.preventDefault(); go(); }
+    };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, [keys, open]);
+  return (
+    <InWords.Provider value={{ keys, saying, say, open }}>
+      <div className={cn("words flex min-w-0 flex-wrap items-start gap-gap", className)} data-words="">{children}</div>
+    </InWords.Provider>
+  );
+}
+
+type WordProps = {
   /** the word as the confirm and the said line name it (`down`, `release`, `ship`) */
   word: string;
   /** the button's words; the word itself where none */
@@ -59,18 +90,27 @@ export type WordProps = {
   keep?: string;
   /** run once it was said (a screen that reads again) */
   onSaid?: (answer: unknown) => void;
+  /** drawn said on Yes, before the stack answers, and undone if it refuses (in `Words`) */
+  atOnce?: boolean;
+  /** its number key in its `Words` group with `keys` */
+  n?: number;
+  /** said at once (true), or undone by a refusal (false): the screen's count follows */
+  onSaying?: (on: boolean) => void;
   className?: string;
-  /** the states page's: the question drawn open in place (asking, or its Yes on its way), or a refusal */
-  demo?: "asking" | "sending" | { refused: string };
+  /** the states page's: the question drawn open in place (asking, or its Yes on its way), said at once at 12:05 before
+   *  the stack answers, or a refusal */
+  demo?: "asking" | "sending" | "said" | { refused: string };
 };
 
-export function Word({ word: w, label, target, does, issue, text, say, after = AFTER, primary, right, said, keep, onSaid, className, demo }: WordProps) {
+export function Word({ word: w, label, target, does, issue, text, say, after = AFTER, primary, right, said, keep, onSaid, atOnce, n, onSaying,
+  className, demo }: WordProps) {
   const rights = useRights();
+  const group = React.useContext(InWords);
   const client = useQueryClient();
   const saidId = React.useId();
   const key = keep ? `${keep} ${w} ${issue || ""} ${target || ""}` : null;
   const [st, setSt] = React.useState<Asked>(() => (!said && key && ASKING.get(key))
-    || (demo ? { state: typeof demo === "string" ? "asking" : "idle", at: "", error: typeof demo === "string" ? "" : demo.refused }
+    || (demo ? { state: demo === "said" ? "done" : typeof demo === "string" ? "asking" : "idle", at: "12:05", error: typeof demo === "string" ? "" : demo.refused }
       : { state: said ? "done" : "idle", at: said ? clockOf(said) : "", error: "" }));
   const set = React.useCallback((next: Partial<Asked>) => setSt((prev) => {
     const v = { ...prev, ...next };
@@ -89,6 +129,12 @@ export function Word({ word: w, label, target, does, issue, text, say, after = A
   const mutation = useMutation({
     mutationFn: async () => call!(),
     meta: { inPlace: true },
+    onMutate: () => {
+      if (!atOnce) return;
+      set({ state: "done", at: clockOf(new Date().toISOString()), error: "" });
+      group?.say(w);
+      onSaying?.(true);
+    },
     onSuccess: (r) => {
       const at = clockOf((r as { at?: string } | undefined)?.at || new Date().toISOString());
       set({ state: "done", at, error: "" });
@@ -96,14 +142,25 @@ export function Word({ word: w, label, target, does, issue, text, say, after = A
       void client.invalidateQueries({ queryKey: ["/api/words"] });
       onSaid?.(r);
     },
-    onError: (e: Error) => set({ state: "idle", error: e.message }),
+    onError: (e: Error) => {
+      set({ state: "idle", error: atOnce ? `Your ${w} was undone: ${e.message}` : e.message });
+      if (atOnce) { group?.say(null); onSaying?.(false); }
+    },
+  });
+  const keyed = !!(group?.keys && n);
+  React.useEffect(() => {                      // its number key opens its question
+    if (!keyed || !call) return;
+    group!.open.set(n!, () => set({ state: "asking", error: "" }));
+    return () => { group!.open.delete(n!); };
   });
   // a read that says the word was said (in another tab, by the watch's pass) wins over an open question or a refusal
   const shown = said && st.state !== "done" ? { ...st, state: "done" as const, at: clockOf(said), error: "" } : st;
   React.useEffect(() => { if (said && key) ASKING.delete(key); }, [said, key]);   // its question is no longer kept
+  // in a group, its button is one of the row's and what it says goes under the row (`contents`, `order-last`)
   const box = (kids: React.ReactNode) => (
-    <div className={cn("word grid min-w-0 justify-items-start gap-inline", className)} data-word={w}>{kids}</div>
+    <div className={cn("word grid min-w-0 justify-items-start gap-inline", group && "contents", className)} data-word={w}>{kids}</div>
   );
+  const under = group ? "order-last basis-full" : undefined;
 
   if (right !== undefined && !rights.may(right)) {
     return box(<MayNot label={label || w} right={right} what={`say ${w}`} />);
@@ -120,7 +177,12 @@ export function Word({ word: w, label, target, does, issue, text, say, after = A
     return box(
       <>
         <Button tone={primary ? "primary" : "quiet"} disabled data-said={shown.at} aria-describedby={saidId}>{label || w}</Button>
-        <span id={saidId} className="sr-only" data-word-said="">{`You said ${w} on ${target} at ${shown.at}. ${after}`}</span>
+        {atOnce ? (
+          <Hint as="span" className={cn("text-text", group && "order-last")}>
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="me-inline inline size-icon align-text-bottom fill-none stroke-current text-accent"><path d="M3 8.5l3 3 7-7" strokeWidth="1.5" /></svg>
+            <span id={saidId} data-word-said="">{`You said ${w} at ${shown.at}.${mutation.isPending || demo === "said" ? "" : ` ${after}`}`}</span>
+          </Hint>
+        ) : <span id={saidId} className="sr-only" data-word-said="">{`You said ${w} on ${target} at ${shown.at}. ${after}`}</span>}
       </>,
     );
   }
@@ -128,21 +190,39 @@ export function Word({ word: w, label, target, does, issue, text, say, after = A
   if (demo === "asking" || demo === "sending") {      // the states page: the question drawn open in place
     return box(
       <>
-        <Button tone={primary ? "primary" : "quiet"}>{label || w}</Button>
-        <div role="group" aria-label={`Say ${w}`} className={QUESTION}>
+        <Button tone={primary ? "primary" : "quiet"}>{label || w}{keyed ? <Key>{n}</Key> : null}</Button>
+        <div role="group" aria-label={`Say ${w}`} className={cn(QUESTION, under)}>
           <p className="q m-0 text-small"><Said text={question} /></p>
           <div className="flex flex-wrap items-center gap-gap">
-            <Button tone="primary" busy={demo === "sending"}>{label || w}</Button>
-            <Button tone="ghost" disabled={demo === "sending"}>Cancel</Button>
+            <Button tone="primary" busy={demo === "sending"}>{label || w}{keyed ? <Key>Enter</Key> : null}</Button>
+            <Button tone="ghost" disabled={demo === "sending"}>Cancel{keyed ? <Key>Esc</Key> : null}</Button>
           </div>
         </div>
       </>,
     );
   }
   return box(
-    <Confirm label={label || w} tone={primary ? "primary" : "quiet"} question={question} yes={label || w} title={`Say ${w}`}
+    <Confirm label={<>{label || w}{keyed ? <Key>{n}</Key> : null}</>} keys={keyed} disabled={!!group?.saying && group.saying !== w}
+      className={group ? "contents [&>.status]:order-last [&>.status]:basis-full" : undefined}
+      tone={primary ? "primary" : "quiet"} question={question} yes={label || w} title={`Say ${w}`}
       onYes={() => mutation.mutate()} busy={mutation.isPending} refused={shown.error || undefined}
       open={st.state === "asking"} onOpenChange={(open) => set({ state: open ? "asking" : "idle", ...(open ? { error: "" } : {}) })} />,
+  );
+}
+
+/** A word on one job of schedule.yml (Run now, Stop this run: core.queue `ask`, `stop_run`, STK-4491, STK-4762): the Word
+ *  over POST /api/jobs/<job>/<act>, which its scheduler takes once on its next beat, who asked while it waits
+ *  (`[data-run-asked]`, `[data-stop-asked]`), the lines under it and the rules it names. With no stack, no call. */
+export function JobWord({ job, act = "run", hook, asked, rules, team = true, className, children, ...word }: Omit<WordProps, "say" | "className"> & {
+  job: string; act?: "run" | "stop"; hook: Record<string, string>; asked?: string | null; rules: React.ReactNode; team?: boolean;
+  className: string; children?: React.ReactNode }) {
+  return (
+    <div className={cn("grid min-w-0 gap-inline", className)} {...hook}>
+      <Word right="release" {...word} say={team ? () => api("/api/jobs/" + encodeURIComponent(job) + "/" + act, {}) : undefined} />
+      {asked ? <Hint {...{ [act === "stop" ? "data-stop-asked" : "data-run-asked"]: "" }}>{asked}</Hint> : null}
+      {children}
+      {rules}
+    </div>
   );
 }
 

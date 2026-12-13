@@ -2,8 +2,8 @@
 """Go to (UI36): the one search in the stack page's header, its read and its matching.
 
 It finds four kinds, each from what decides it:
-- an issue, by key or title: the ledger's board issues (key, title, state), stored as one screen by core.reads' Keeper
-  (`data`, kept as `KEY`) and matched in the request, never read whole there; the board's own search, with the signed-in
+- an issue, by key or title: the ledger's board issues (key, title, state), made once for each snapshot of the page
+  (`data`, its memo `KEY`, STK-5472) and matched in the request; the board's own search, with the signed-in
   person's own token (cli/signin.py `board_reader`), only for a text the ledger holds no issue for (cli/admin.py);
 - a screen, by name: the page's menu (admin/shell.js `AREAS`), matched on the page, so the menu and Go to never differ;
 - a setting, by its title or key: each rules file's schema (admin/schemas, `settings`), the settings a screen holds,
@@ -20,7 +20,7 @@ from datetime import datetime
 from mandately.core import commands
 from mandately.core import schema as core_schema
 
-KEY = "goto"                # read_store's key for the ledger's issues
+KEY = "goto"                # the snapshot's memo of the ledger's issues
 LIMIT = 8                   # results a kind shows
 MAX_Q = 100                 # characters of a search read
 MIN_BOARD = 3               # characters before the board is searched for a title the ledger lacks

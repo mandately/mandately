@@ -31,13 +31,17 @@ the canvas's AppShips): each train from main to users, read from the ledger the 
   alone, `preflight_runs`, so the page says what is run apart from what must hold); None when
   nothing waits. With a departed train, only what merged after its pin, and no departure's ask of its own: the ask
   that stands is the departed train's;
-- deploys: deploys per week over the last five weeks (core.metrics `dora`).
+- this_week: the deploys this week so far (core.metrics `dora`), which the line of numbers says.
+
+Deploys per week over the last five weeks (`deploys`, five reads of core.metrics `dora`, most of the screen's time) is a
+part of its own, `/api/ships-deploys`, built behind the page (cli/page.py `Kept.behind`, STK-5474), so the trains draw at
+once and the chart fills in.
 
 Every row names the rule that decides it, with its file (`rule`, UI31). `said_on` reads a word the person gave on the
 page on top of the stored screen, so it shows at once (core.words `waiting`).
 
 Its calls (cli/page.py): `/api/ships` is Work > Ships (STK-3712): each train with its changes, its checks and its state,
-what waits on main for a `ship`, and deploys per week; its words (`rollback`, `rollforward`, `ship`, `hold`, and on a
+and what waits on main for a `ship`; `/api/ships-deploys` deploys per week, built behind; its words (`rollback`, `rollforward`, `ship`, `hold`, and on a
 departed train whose candidate failed `repin`) go through `/api/word`.
 
 For a change here: neither the recorded week nor the made history holds a train (no `ship` is said there, and the made
@@ -85,7 +89,7 @@ def data(policy: PolicySet, ledger: Ledger, folder, conns: dict, now: datetime, 
     gone, nxt = ship_reads.ahead(policy, ledger, folder, conns, now, control, forge, rows)
     return {"read": True, "trains": listed[:LISTED], "older": max(0, len(listed) - LISTED), "failed": failed,
             "preflight": preflight, "departed": [{k: v for k, v in d.items() if k != "pins"} for d in gone],
-            "next": nxt, "deploys": deploys(policy, ledger, now),
+            "next": nxt, "this_week": deploys(policy, ledger, now, 1)["weeks"][0]["n"],
             "rules": {"train": rule(ship_reads.SHIPPER, "shipper.train"), "issue": rule("selection.yml", "train_file"),
                       "ask": rule(ship_reads.SHIPPER, "shipper.told"), "ship": rule("people.yml", "roles.ship")}}
 
@@ -103,11 +107,11 @@ def runs(train: dict, ledger: Ledger) -> dict:
     return train
 
 
-def deploys(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
-    """Deploys per week, the last WEEKS ISO weeks, this one last (core.metrics `dora`: the deploys that succeeded)."""
+def deploys(policy: PolicySet, ledger: Ledger, now: datetime, n: int = WEEKS) -> dict:
+    """Deploys per week, the last `n` ISO weeks, this one last (core.metrics `dora`: the deploys that succeeded)."""
     monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     weeks = []
-    for i in range(WEEKS - 1, -1, -1):
+    for i in range(n - 1, -1, -1):
         since = monday - timedelta(weeks=i)
         until = min(since + timedelta(weeks=1), now)
         weeks.append({"week": f"W{since.isocalendar().week}", "since": since.isoformat(),
@@ -134,11 +138,16 @@ def counted(call, ledger) -> dict:
 
 
 # /api/ships: Work > Ships, each train with its changes, checks and words (`data`), with the control issue and the
-# watch's git connection, the person's own words that wait for the next pass read on top (`said_on`).
+# watch's git connection, the person's own words that wait for the next pass read on top (`said_on`); deploys per week
+# its own part, built behind.
 SCREEN = page.Screen("ships", counted=counted, paths={"area:ships": "/work/ships"}, views=("area:ships",),
                      kept=(page.Kept(route="/api/ships", key="ships", control=True, said=said_on, renamed=renamed,
                                      known=True, refused=page.on_stack("Ships"),
                                      compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder,
                                                                                 pg.connections(), now,
-                                                                                pg.control(snap), pg.forge())),),
+                                                                                pg.control(snap), pg.forge()),
+                                     reads=("*", "mark:asking:", "mark:control:", "mark:ship:", "mark:ui:word:")),
+                           page.Kept(route="/api/ships-deploys", key="ships-deploys", behind=True, reads=("*",),
+                                     refused=page.on_stack("Ships"),
+                                     compute=lambda pg, policy, snap, now: deploys(policy, snap, now))),
                      words={w: "area:ships" for w in ("ship", "hold", "rollback", "rollforward", "repin")})

@@ -4,8 +4,8 @@ docs/operating-company-runbook/11_ui_gaps.md, the canvas's AppRunner): where the
 hold, read from the rules and from the ledger the runner and the watch write, never counted here. Its name keeps clear
 of `mand runner` (cli/runner.py), which this module never imports.
 
-`data(...)` reads, over the snapshot (core.reads), the isolation, the seats, the boxes and where each rules file's values
-come from as core.runner_reads decides them:
+`part(...)` reads each section, over the snapshot (core.reads), the isolation, the seats, the boxes and where each rules
+file's values come from as core.runner_reads decides them:
 
 - isolation: the last isolation check, from the mark `mand runner check` keeps (core.health `ISOLATION`): `clean`,
   `found` (its count, and each kind it found in each zone, by count: the mark holds no container's or credential's
@@ -31,8 +31,9 @@ Every row names the rule that decides it, with its file (`rule`, UI31), and each
 which file it came from (`origins`: your rules, or the default pack's file). `said_on` reads a `down` the person gave on
 the page on top of the stored screen, so a box shows it given at once (core.words `waiting`).
 
-Its calls (cli/page.py): `/api/runner` is Agents > Runner (STK-3728): the last isolation check, each zone of zones.yml
-with what it may hold, the jobs the runner took and the queue, the seats and the test boxes; a person's own box's Stop
+Its calls (cli/page.py): `/api/runner` is Agents > Runner (STK-3728): the last isolation check and each zone of zones.yml
+with what it may hold; `/api/runner-jobs` the jobs the runner took and the queue, `/api/runner-seats` the seats and
+`/api/runner-boxes` the test boxes, each its own read (STK-5473); a person's own box's Stop
 says `down` on its issue through `/api/word`, and a person's own `down` shows on the stored screen through `said_on`.
 The isolation check's Run it now (STK-4501) is the schedule job's Run now (`POST /api/jobs/<name>/run`, core.queue
 `ask`, STK-4491) on the job of schedule.yml that runs `mand runner check`; a Run now that waits for the scheduler's next
@@ -69,29 +70,33 @@ rule = page.rule
 
 
 
-def data(policy: PolicySet, ledger: Ledger, folder: str | Path, conns: dict, now: datetime) -> dict:
-    """Everything Agents > Runner shows (above), from the snapshot `ledger`; `folder` the rules as merged on main and
-    `conns` its connections.yml."""
-    folder = Path(folder)
+# Runner's sections, each its own read (STK-5473): the isolation check with each zone and zones.yml, the jobs the runner
+# took with its queue, the seats, and the test boxes.
+PARTS = {"check": "/api/runner", "jobs": "/api/runner-jobs", "seats": "/api/runner-seats", "boxes": "/api/runner-boxes"}
+
+
+def part(name: str, policy: PolicySet, ledger: Ledger, folder: Path, conns: dict, now: datetime) -> dict:
+    """One section of Agents > Runner (`PARTS`, above), from the snapshot `ledger`, with the rules each row names and
+    where each rules file's values come from; `folder` the rules as merged on main and `conns` its connections.yml."""
+    out = {"read": True, "origins": {f: runner_reads.origin(folder, f) for f in (
+               runner_zones.FILE, "routing.yml", "prices.yml", "schedule.yml", "people.yml")},
+           "rules": {"isolation": rule("core/health.py", "isolation"), "zones": rule(runner_zones.FILE, "zones"),
+                     "jobs": rule("runner/jobs.py", "bounds"), "queue": rule("runner/jobs.py", "LedgerJobs"),
+                     "run_now": rule("core/queue.py", "ask"), "seats": rule("routing.yml", "seats"),
+                     "lend": rule("routing.yml", "lend"), "boxes": rule("connections.yml", "cloud.max_hours"),
+                     "own": rule("people.yml", personal.KEY), "stop": rule("core/personal.py", personal.DOWN),
+                     "right": rule("people.yml", f"roles.{personal.RIGHT}")}}
+    if name != "check":
+        return {**out, **{"jobs": lambda: {"jobs": jobs(ledger, now), "queue": queue(ledger), "terminal": terminal()},
+                          "seats": lambda: {"seats": runner_reads.seats(policy, ledger, now)},
+                          "boxes": lambda: {"boxes": runner_reads.boxes(policy, ledger, conns, now)}}[name]()}
     iso = runner_reads.isolation(ledger, folder, now)
     try:
         named, zones_error = zones(folder, iso.get("seen") or {}), None
     except PolicyError as e:
         named, zones_error = [], str(e)
-    return {"read": True, "isolation": iso, "zones": named, "zones_error": zones_error,
-            "jobs": jobs(ledger, now), "queue": queue(ledger), "terminal": terminal(),
-            "seats": runner_reads.seats(policy, ledger, now), "boxes": runner_reads.boxes(policy, ledger, conns, now),
-            "zones_text": (folder / runner_zones.FILE).read_text() if (folder / runner_zones.FILE).is_file() else None,
-            "origins": {f: runner_reads.origin(folder, f) for f in (runner_zones.FILE, "routing.yml", "prices.yml",
-                                                                     "schedule.yml", "people.yml")},
-            "rules": {"isolation": rule("core/health.py", "isolation"), "zones": rule(runner_zones.FILE, "zones"),
-                      "jobs": rule("runner/jobs.py", "bounds"), "queue": rule("runner/jobs.py", "LedgerJobs"),
-                      "run_now": rule("core/queue.py", "ask"), "seats": rule("routing.yml", "seats"),
-                      "lend": rule("routing.yml", "lend"), "boxes": rule("connections.yml", "cloud.max_hours"),
-                      "own": rule("people.yml", personal.KEY), "stop": rule("core/personal.py", personal.DOWN),
-                      "right": rule("people.yml", f"roles.{personal.RIGHT}")}}
-
-
+    return {**out, "isolation": iso, "zones": named, "zones_error": zones_error,
+            "zones_text": (folder / runner_zones.FILE).read_text() if (folder / runner_zones.FILE).is_file() else None}
 
 
 def zones(folder: Path, seen: dict) -> list[dict]:
@@ -212,12 +217,13 @@ def menu_counts(folder: Path) -> dict[str, int]:
     return {"area:runner": len(doc["zones"]) if isinstance(doc.get("zones"), dict) else 0}
 
 
-# /api/runner: Agents > Runner, the last isolation check, each zone with what it may hold, the jobs the runner took,
-# the seats and the test boxes (`data`), with the rules' version alone, the person's own `down` on a box's issue that
-# waits for the next pass read on top (`said_on`).
+# /api/runner and each section's route (`PARTS`): Agents > Runner, the last isolation check with each zone, the jobs the
+# runner took and its queue, the seats and the test boxes (`part`), each with the rules' version alone, the person's own
+# `down` on a box's issue that waits for the next pass read on top (`said_on`).
 SCREEN = page.Screen("runner", paths={"area:runner": "/agents/runner"}, views=("area:runner",), counts=menu_counts,
-                     kept=(page.Kept(route="/api/runner", key="runner", said=said_on, renamed=renamed,
-                                     refused=page.on_stack("Runner"),
-                                     compute=lambda pg, policy, snap, now: data(policy, snap, pg.folder,
-                                                                                pg.connections(), now)),),
+                     kept=tuple(page.Kept(route=route, key=f"runner-{name}", said=said_on, renamed=renamed,
+                                          refused=page.on_stack("Runner"), compute=lambda pg, policy, snap, now, n=name:
+                                          part(n, policy, snap, pg.folder, pg.connections(), now),
+                                          reads=("box", "run", "seat", "mark:run-now:", "mark:runner-job:", "mark:runner:"))
+                                for name, route in PARTS.items()),
                      verbs={"runner check": "area:runner"})

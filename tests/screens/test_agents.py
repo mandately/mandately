@@ -12,7 +12,7 @@ import pytest
 from mandately.cli import admin
 from mandately.core.ledger import Row, SQLiteLedger
 from stack_page import (AGENT_FILES, AGENT_ROUTING, HISTORY_CONTROL, OWNER, SCHEMES, WIDTHS,  # noqa: F401 - fixtures
-                        _agent_file, _agents_on_board, _Frames, _listed, _own_token, _shots, _slug, _team_agents,
+                        _agent_file, _agents_on_board, _Frames, keep_board, _listed, _own_token, _shots, _slug, _team_agents,
                         _team_rules, address, frame, made_weeks, scenario, scenario_files)
 from test_signin import ENV, _menu, call, multica, sh, sign_in  # noqa: F401 - fixtures
 
@@ -56,7 +56,7 @@ def _old(p, srv, old: str) -> None:
 
 # --- Agents > Agents, Roles and Skills (STK-3727, the canvas's AppAgents; UI19, UI31) ---------------------------------
 # The board's four scenarios (Three online, No agent yet, Board unread, Read only) on a stack whose rules hold three
-# agent files, two skills on main and a routing.yml, a board read with the person's own sign-in, and a ledger with each
+# agent files, two skills on main and a routing.yml, the board's agents as the watch keeps them, and a ledger with each
 # agent's runs, a capacity word on the control issue and a seat at its usage limit; then the inventory's "Agents"
 # scenarios on the made week. Every row names its rule with its file; the three tabs draw from one read.
 AGENTS_BOARD = ("Three online", "No agent yet", "Board unread", "Read only")
@@ -107,6 +107,8 @@ def agents_board(request, tmp_path, monkeypatch, multica):  # noqa: F811
                            announce=lambda _: None, ledger=lambda: SQLiteLedger(state / "ledger.db"))
     srv.ledger, srv.rules, srv.name = state / "ledger.db", work / ".mandately", name
     srv.token = "tok-cara" if name == "Read only" else "tok-ann"
+    if name != "Board unread":                          # the watch kept the board's agents after a pass
+        keep_board(srv, multica)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv
     srv.shutdown()
@@ -115,9 +117,12 @@ def agents_board(request, tmp_path, monkeypatch, multica):  # noqa: F811
 
 @pytest.mark.parametrize("agents_board", ["Three online"], indirect=True)
 def test_the_agents_read_holds_the_register_routing_and_who_holds_each_skill(agents_board):
-    """/api/agents (cli/agents.py `data`): each role with its capacity word, routing.yml's routes, seats and lends with
+    """/api/roles and /api/skills (cli/agents.py `data`, `VIEWS`): each role with its capacity word, routing.yml's routes, seats and lends with
     the seat at its limit, and each skill with its folder and who holds it, every row naming its rule with its file."""
-    got = call(agents_board, "GET", "/api/agents", headers=sign_in(agents_board, "tok-ann")[0])[2]
+    h = sign_in(agents_board, "tok-ann")[0]
+    got = {**call(agents_board, "GET", "/api/roles", headers=h)[2],
+           "accounts": call(agents_board, "GET", "/api/agents", headers=h)[2]["accounts"],
+           "skills": call(agents_board, "GET", "/api/skills", headers=h)[2]["skills"]}
     builder = next(r for r in got["roles"] if r["name"] == "Builder")
     assert builder["at_once"]["n"] == 3 and builder["at_once"]["file"] == 1
     assert builder["at_once"]["word"]["by"] == "Ann Smith" and builder["at_once"]["word"]["issue"] == HISTORY_CONTROL
@@ -143,6 +148,45 @@ def test_the_agents_read_holds_the_register_routing_and_who_holds_each_skill(age
     assert (days["Builder"]["runs"], days["Builder"]["failed"], days["Builder"]["cost"]) == (4, 1, 5.0)
 
 
+class _Refusing:
+    """A board that refuses the watch's read of its agents."""
+
+    def agents(self):
+        raise RuntimeError("401 Unauthorized")
+
+
+@pytest.mark.parametrize("agents_board", ["Board unread"], indirect=True)
+def test_the_board_banner_tells_a_failed_read_and_no_board_from_one_not_read_yet(agents_board, browser, tmp_path):
+    """STK-5469: the banner over every tab says which it is (cli/agents.py `keep_board`): a read the board refused, with
+    its error and since when, the watch's error line said once; a stack with no board in connections.yml; or a board
+    not read yet (the four scenarios' test). Frames `agents-board-<state>-...` at 400 and 1280 px, light and dark."""
+    from mandately.cli import agents as agents_cli
+    said: list[str] = []
+    for state, board, title, hint in (
+            ("failed", _Refusing(), "Mandately could not read your board's agents (401 Unauthorized).",
+             r"Since \d\d:\d\d\. It tries again every 5 minutes\. The files and the ledger show below until then\."),
+            ("none", None, "Your stack has no board connection.",
+             r"Name your board in \.mandately/connections\.yml to see where each agent runs\. The files and the ledger "
+             r"show below\.")):
+        led = SQLiteLedger(agents_board.ledger)
+        try:
+            agents_cli.keep_board(board, led, float("-inf"), said.append)
+        finally:
+            led.db.close()
+        for width, scheme in [(w, c) for w in WIDTHS for c in SCHEMES]:
+            frames = _Frames(agents_board, browser, width, scheme, _shots(tmp_path))
+            try:
+                frames.show("area:agents")
+                banner = frames.page.locator("[data-main] [data-board-unread]")
+                assert banner.get_attribute("data-board-unread") == state
+                assert banner.locator(".banner-h").inner_text() == title
+                assert re.fullmatch(hint, banner.locator(".hint").inner_text()), banner.locator(".hint").inner_text()
+                frames.save(f"agents-board-{state}")
+            finally:
+                frames.page.close()
+    assert said == ["Mandately could not read your board's agents (401 Unauthorized)"]     # once, as the watch's line
+
+
 @pytest.mark.parametrize("agents_board", AGENTS_BOARD, indirect=True, ids=[_slug(s) for s in AGENTS_BOARD])
 def test_agents_roles_and_skills_in_the_boards_four_scenarios(agents_board, browser, tmp_path):
     """The canvas's AppAgents: Three online, No agent yet, Board unread and Read only, each tab drawn at 400 and 1280
@@ -163,9 +207,9 @@ def test_agents_roles_and_skills_in_the_boards_four_scenarios(agents_board, brow
     p, main = frames.page, frames.page.locator("[data-main]")
     try:
         frames.show("area:agents")
-        tabs = p.get_by_role("tablist", name="Agents, roles, skills and the runner")
-        assert tabs.get_by_role("tab").all_inner_texts() == ["Agents", "Roles", "Skills", "Runner"]
-        assert tabs.locator("[aria-selected=true]").inner_text() == "Agents"
+        tabs = p.get_by_role("navigation", name="Agents, roles, skills and the runner")      # each list an address
+        assert tabs.get_by_role("link").all_inner_texts() == ["Agents", "Roles", "Skills", "Runner"]
+        assert tabs.locator("[aria-current=page]").inner_text() == "Agents"
         cards = main.locator(".ag-items [data-agent]")
         if name == "No agent yet":
             none = main.locator("[data-agents-none]")
@@ -186,7 +230,7 @@ def test_agents_roles_and_skills_in_the_boards_four_scenarios(agents_board, brow
             assert b.locator("[data-failed]").inner_text() == "1 failed run"
             if name == "Board unread":
                 assert main.locator("[data-board-unread] .banner-h").inner_text() == \
-                    "Your stack names no board it can read with your sign-in."
+                    "Mandately has not read your board's agents yet."
                 assert b.inner_text().count("Not on your board") == 1 and main.locator(".ag-list-h [data-online]").inner_text() == "0 online"
             else:
                 assert main.locator("[data-board-unread]").count() == 0 and main.locator(".ag-list-h [data-online]").inner_text() == "3 online"
@@ -251,7 +295,7 @@ def test_agents_tabs_in_each_inventory_scenario(scenario, browser, tmp_path):
         for view in ("area:agents", "area:roles", "area:skills"):
             frames.show(view)
             assert frames.check(view) == [], view
-            selected = p.get_by_role("tablist", name="Agents, roles, skills and the runner").locator("[aria-selected=true]")
+            selected = p.get_by_role("navigation", name="Agents, roles, skills and the runner").locator("[aria-current=page]")
             assert selected.get_attribute("data-tab") == view
             assert main.locator("[data-not-built]").count() == 0
         rows = main.locator("tr[data-role-row]")

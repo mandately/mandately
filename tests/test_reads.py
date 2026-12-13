@@ -29,6 +29,7 @@ import statistics
 import threading
 import time
 import weakref
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1614,6 +1615,11 @@ def copy(src: Path, into: Path) -> SQLiteLedger:
 
 
 # --- a snapshot reads as the store does -----------------------------------------------------------------------------
+def runner_read(pol, snap, folder, conns: dict, now: datetime) -> dict:
+    """Agents > Runner's sections as one (cli/runner_page.py `PARTS`, each `part`)."""
+    return {k: v for name in runner_cli.PARTS for k, v in runner_cli.part(name, pol, snap, folder, conns, now).items()}
+
+
 def test_a_snapshot_reads_every_row_and_transition_as_the_store_does(made, tmp_path):
     led = copy(made[0], tmp_path / "l.db")
     grow(led, 3)                                    # copies opened at the same times: ties in the order
@@ -1658,6 +1664,97 @@ def test_the_change_feed_moves_a_snapshot_on_to_what_a_whole_read_gives(made, tm
     assert lineage == {(rid, k, how) for rid, row in whole._rows.items() for k, how in reads.relations(row)}
 
 
+def test_the_keeper_notes_what_each_move_changed_and_a_version_catches_up_on_them(made, tmp_path):
+    """STK-5469: each move of the snapshot notes the kinds of row, the marks and the issues it changed (`since`), which
+    the page's push names reads by (`touches`); a version of another process, one older than the log, a whole read or
+    new rules in between say everything changed."""
+    led = copy(made[0], tmp_path / "l.db")
+    keeper = reads.Keeper()
+    keeper.advance(led)
+    v0, nothing = keeper.since(None)
+    assert keeper.since(v0) == (v0, nothing) and nothing == (frozenset(),) * 3
+    ask = next(r for r in led.rows(kind="ask") if r.refs)
+    ask.data = {**ask.data, "noted": True}
+    led.put(ask)
+    led.set_mark("projects:zoom:Launch", "C")
+    keeper.advance(led)
+    v1, change = keeper.since(v0)
+    assert change == (frozenset({"ask"}), frozenset({"projects:zoom:Launch"}),
+                      frozenset(k for k, _ in reads.relations(ask)))
+    assert reads.touches(("ask",), change) and reads.touches(("mark:projects:",), change)
+    assert reads.touches(("*",), change) and reads.touches(None, change) and reads.touches((), None)
+    assert not reads.touches(("run", "mark:ui:word:"), change) and not reads.touches((), change)
+    led.set_mark("ui:word:1", "x")                     # a mark alone: a read of every kind of row is not touched
+    keeper.advance(led)
+    v2, marks = keeper.since(v1)
+    assert not reads.touches(("*",), marks) and reads.touches(("mark:ui:",), marks) and reads.touches(("mark:",), marks)
+    assert keeper.since(v0)[1][1] == {"projects:zoom:Launch", "ui:word:1"}
+    assert keeper.since("0.1")[1] is None and keeper.since(v2 + "0")[1] is None      # another process's; one to come
+    watch = reads.Keeper()                             # the watch apart, as the stack runs it
+    watch.passed(led, "rules 1")
+    keeper.follow(led)
+    watch.passed(led, "rules 2")                       # new rules: everything
+    keeper.follow(led)
+    assert keeper.since(v2)[1] is None
+
+
+def test_a_move_while_since_reads_the_log_is_the_next_versions_never_lost_in_this_one():
+    """STK-5469: a move made while `since` reads the log (another thread's pass) waits for it, so the version `since`
+    gives never counts a move whose change it left out, and two moves at once never share a number."""
+    keeper, moved = reads.Keeper(), (frozenset({"ask"}), frozenset(), frozenset({"WX-3"}))
+    v0 = keeper.since(None)[0]
+
+    class Racing(deque):
+        def __iter__(self):
+            if racing:                                  # once
+                return super().__iter__()
+            held = list(super().__iter__())
+            mover = threading.Thread(target=keeper._moved_by, args=(moved,))
+            mover.start()
+            mover.join(0.3)                             # it waits for `since`: it ends after it returned
+            racing.append(mover)
+            return iter(held)
+
+    racing: list[threading.Thread] = []
+    keeper.log = Racing(keeper.log, maxlen=reads.LOG)
+    v1, change = keeper.since(v0)
+    racing[0].join(5)
+    assert v1 == v0 and change == (frozenset(),) * 3       # the move is not in this version
+    assert keeper.since(v1)[1] == moved                    # it is the next one's
+    threads = [threading.Thread(target=keeper._moved_by, args=(moved,)) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(5)
+    assert [n for n, _ in keeper.log] == list(range(1, 10)) and keeper.moves == 9
+
+
+def test_a_slow_screen_holds_no_other_screens_read_and_is_read_once_for_two_asking(made, tmp_path):
+    """STK-5469: one lock for each screen, not one for every screen: a 9 s Reports held the Inbox's 0.3 s."""
+    path, folder, _ = made
+    copy(path, tmp_path / "l.db")
+    pol, keeper = team_rules(folder), reads.Keeper()
+    reading, done, ran = threading.Event(), threading.Event(), []
+
+    def slow(snap, now):
+        ran.append(1)
+        reading.set()
+        assert done.wait(60)
+        return {"slow": True}
+    asked = [threading.Thread(target=lambda: keeper.refresh(SQLiteLedger(tmp_path / "l.db"), "reports", pol.version,
+                                                            slow)) for _ in range(2)]
+    asked[0].start()
+    assert reading.wait(60)
+    asked[1].start()
+    t0 = time.perf_counter()
+    assert keeper.refresh(SQLiteLedger(tmp_path / "l.db"), "inbox", pol.version, lambda s, n: {"n": len(s)})[0]["n"]
+    assert time.perf_counter() - t0 < 5 and asked[0].is_alive()
+    done.set()
+    for t in asked:
+        t.join(60)
+    assert ran == [1]                                   # the second took what the first stored
+
+
 def test_a_write_that_changes_nothing_adds_nothing_to_the_feed(made, tmp_path):
     led = copy(made[0], tmp_path / "l.db")
     reads.Keeper().advance(led)
@@ -1677,6 +1774,72 @@ def test_a_write_that_changes_nothing_adds_nothing_to_the_feed(made, tmp_path):
     led.set_mark(name, value + "!")
     assert led.db.execute("SELECT row_id FROM read_changes WHERE seq > ?", (mark,)).fetchall() == [
         ("board:WX-1",), (f"meta:mark:{name}",)]
+
+
+BEATING = ("beat:scheduler", "schedule:rerun", "running:rerun", "stack:takes:baseline", "step:runner:ann@wexby.test",
+           "step:taken:WX-3", "idle:2026-11-08", "idle:now", "dashboards:wrote")
+OLD_META_OUT = ("CREATE TRIGGER read_meta_out AFTER DELETE ON meta WHEN OLD.key NOT LIKE 'cursor:%' BEGIN "
+                "INSERT INTO read_changes (row_id) VALUES ('meta:' || OLD.key); END;")
+
+
+def test_a_mark_that_only_says_a_clock_moved_moves_no_screen_and_old_triggers_are_made_again_in_place(made, tmp_path):
+    """STK-5468: a beat (core.reads `BEATS`: the scheduler's beat, a job's run and its minute, the stack's word that it
+    takes a Run now, a person's runner's look and the Run it runs, the minutes idle, the dashboards' write), kept,
+    changed or dropped, adds nothing to the feed, so the watch says nothing moved and no open screen reads again; a
+    person's own step mark and any other mark still do. Each is its module's own name. Triggers made before the list
+    are made again where they stand, each stored screen kept."""
+    from mandately.core import idle, notify, steps
+    named = (notify.BEAT, queue.MARK, queue.ALIVE, queue.TAKES, steps.RUNNER, steps.TAKEN, idle.MARK, idle.NOW,
+             reads.DASHBOARDS)
+    assert all(any(n.startswith(b) for b in reads.BEATS) for n in named) and len(reads.BEATS) == 8
+    led = copy(made[0], tmp_path / "l.db")
+    keeper = reads.Keeper()
+    keeper.advance(led)
+    keeper.keep(led, "overview", "v", reads.position(led), datetime.now(timezone.utc), {"n": 1})
+    assert keeper.passed(led, "v") is True
+    mark = reads.position(led)
+    for name in BEATING:
+        led.set_mark(name, "1")
+        led.set_mark(name, "2")
+        led.set_mark(name, None)
+    assert reads.position(led) == mark and keeper.passed(led, "v") is False
+    led.set_mark(f"{steps.RUN}WX-3", "{}")                  # a person's Run: a change
+    assert reads.position(led) == mark + 1 and keeper.passed(led, "v") is True
+    led.db.executescript(f"DROP TRIGGER read_meta_out; {OLD_META_OUT}")     # the triggers a base before the list made
+    assert reads._triggers(led) is False
+    assert reads.ensure(led) is True and reads._triggers(led) is True and reads.ensure(led) is False
+    assert keeper.stored(led, "overview")["value"] == {"n": 1}
+    led.set_mark("beat:scheduler", None)
+    led.set_mark("beat:scheduler", "3")
+    assert reads.position(led) == mark + 1
+
+
+def test_in_postgres_a_beat_moves_no_screen_and_an_old_function_is_made_again(made, tmp_path, postgres_dsn):
+    """The same in Postgres' triggers (core.reads `POSTGRES`): a beat adds nothing to the feed, another mark does, and
+    the function made before the list (`read_meta_changed` with the cursors alone) is replaced where it stands."""
+    from mandately.adapters.postgres import PostgresLedger, copy_from_sqlite
+    dsn = postgres_dsn()
+    copy_from_sqlite(copy(made[0], tmp_path / "l.db"), PostgresLedger(dsn))
+    led = PostgresLedger(dsn)
+    reads.Keeper().advance(led)
+    old = reads.POSTGRES.split("CREATE OR REPLACE FUNCTION read_meta_changed")[1]
+    for b in reads.BEATS:
+        old = old.replace(f" AND OLD.key NOT LIKE 'mark:{b}%'", "").replace(f" AND NEW.key NOT LIKE 'mark:{b}%'", "")
+    with led.db.transaction():
+        led.db.execute("CREATE OR REPLACE FUNCTION read_meta_changed" + old)
+    assert reads._triggers(led) is False
+    mark = reads.position(led)
+    led.set_mark("beat:scheduler", "1")
+    assert reads.position(led) == mark + 1                  # the old function: a beat moved it
+    assert reads.ensure(led) is True and reads._triggers(led) is True
+    mark = reads.position(led)
+    for name in BEATING:
+        led.set_mark(name, "1")
+        led.set_mark(name, "2")
+        led.set_mark(name, None)
+    assert reads.position(led) == mark
+    led.set_mark("step:run:WX-3", "{}")
+    assert reads.position(led) == mark + 1
 
 
 def test_the_read_tables_sit_beside_the_ledger_and_leave_its_chain_alone(made, tmp_path):
@@ -1927,8 +2090,11 @@ def test_overview_reads_what_is_off_where_work_sits_and_the_numbers_as_the_core_
     pol = team_rules(folder)
     rules = folder / ".mandately"
     led = copy(path, tmp_path / "overview.db")
-    d = overview_cli.data(pol, reads.read(led), folder=rules, register=admin._register(rules), person="ann@wexby.test",
-                          workspace="wexby", control_issue=None, state=None, now=end)
+    snap, register = reads.read(led), admin._register(rules)
+    d = {**overview_cli.data(pol, snap, folder=rules, register=register, person="ann@wexby.test", workspace="wexby",
+                             control_issue=None, state=None, now=end),        # and its sections' reads (STK-5472)
+         **overview_cli.what_is_off(pol, snap, rules, register, end), **overview_cli.sits(pol, snap, None, end),
+         "numbers": overview_cli.numbers(pol, snap, None, end)}
     for r in d["off"]["rows"]:
         how, _, _ = overview_reads.ACTIONS[r["kind"]]
         assert r["how"] in (how, "out") and r["rule"] == {"file": "core/health.py", "key": f"health.{r['kind']}"}, r
@@ -2057,7 +2223,8 @@ def test_ships_reads_every_train_with_its_state_changes_and_checks_as_the_shippe
     assert (pre["n"], pre["issue"], [w["text"] for w in pre["words"]]) == (3, "WX-505", ["ship WX-505", "hold"])
     assert pre["places"][0]["steps"][0]["checks"] == [
         {"check": "preflight: migrations-check", "result": "failed", "detail": "exit 1"}]
-    assert out["next"] is None and out["deploys"]["weeks"][-1]["n"] == 2                  # two deploys came back
+    assert out["next"] is None and out["this_week"] == 2                                   # two deploys came back
+    assert ships_cli.deploys(pol, reads.read(led), now)["weeks"][-1]["n"] == 2
     people = ["ann@wexby.test", "bo@wexby.test", "cara@wexby.test"]
     assert same_numbers(pol, tmp_path / ".mandately", path, now, people, []) == {}
 
@@ -2431,17 +2598,20 @@ def test_record_pages_the_ledger_newest_first_by_index_and_finds_by_key_rule_and
     large = copy(path, tmp_path / "large.db")
     grow(large, 10)
     seqs = [r[0] for r in large.db.execute("SELECT seq FROM transitions ORDER BY seq DESC")]
-    took, seen, before = [], [], None
+    took, seen, at = [], [], 1
     while True:
         t0 = time.perf_counter()
-        found = record_cli.page(large, pol, names, before=before)
+        found = record_cli.page(large, pol, names, at=at)
         took.append(time.perf_counter() - t0)
         seen += [r["seq"] for r in found["rows"]]
-        if found["next"] is None:
+        assert found["total"] == len(seqs) and found["page"] == at
+        if len(seen) >= found["total"]:
             break
         assert len(found["rows"]) == record_cli.PAGE
-        before = found["next"]
+        at += 1
     assert seen == seqs and len(seqs) > 10_000
+    assert record_cli.page(snap, pol, names, "key", "WX-3", at=2, limit=2) == record_cli.page(small, pol, names, "key", "WX-3",
+                                                                                            at=2, limit=2)
     t0 = time.perf_counter()
     for by, q, _ in finds:
         record_cli.page(large, pol, names, by, q)
@@ -2450,7 +2620,7 @@ def test_record_pages_the_ledger_newest_first_by_index_and_finds_by_key_rule_and
 
 
 def test_record_reads_retention_keys_training_and_exports_as_the_rules_and_the_watch_keep_them(made, tmp_path):
-    """Record's stored read (cli/record.py `data`) over a made week with its record (`make_record`): each kind
+    """Record's stored reads, each tab's (cli/record.py `part`), over a made week with its record (`make_record`): each kind
     lifecycle.yml keeps, in the file's order, with tonight's removals as core.retention `due` reads them at the next
     `mand retention` run; each key by name only, its state as the watch's `rotation` row keeps it, the team's and the
     default pack's told apart, the one keys.yml no longer names retired; each person's training, current or due; the
@@ -2463,7 +2633,8 @@ def test_record_reads_retention_keys_training_and_exports_as_the_rules_and_the_w
     pol = core_policy.load(rules)
     led = copy(path, tmp_path / "l.db")
     make_record(led, end)
-    d = _json(record_cli.data(pol, reads.read(led), rules, end))
+    snap = reads.read(led)
+    d = _json({k: v for tab in record_cli.KEPT for k, v in record_cli.part(tab, pol, snap, rules, end).items()})
     r = d["retention"]
     assert [(k["kind"], k["days"]) for k in r["kinds"]] == [("run", 2), ("ask", 400)]
     at = datetime.fromisoformat(r["at"])
@@ -2500,7 +2671,7 @@ def test_record_reads_retention_keys_training_and_exports_as_the_rules_and_the_w
     assert named["training"]["records"][1]["by"] == "bo@wexby.test"     # nobody signed in as Bo: their people.yml id
     every = [*r["kinds"], *keys.values(), *t["records"], *d["exports"]]
     assert all(x["rule"]["file"] and x["rule"]["key"] for x in every)
-    assert all(v["file"] and v["key"] for v in [*d["rules"].values(), r["rule"], r["job_rule"], r["erasure_rule"]])
+    assert all(v["file"] and v["key"] for v in [*record_cli.RULES.values(), r["rule"], r["job_rule"], r["erasure_rule"]])
 
 
 def test_projects_counts_outcome_items_done_each_week_from_their_last_close(tmp_path):
@@ -2885,6 +3056,12 @@ def opener(path: Path):
 
 
 # --- Reports > Reports and Spend (STK-3730) ------------------------------------------------------------------------------
+def reports_read(pol, snap, state, now: datetime, week: str | None = None, by=None, **k) -> dict:
+    """Reports' parts as one (cli/reports.py `PARTS`, each `part`), over one snapshot."""
+    return {key: v for name in reports_cli.PARTS for key, v in reports_cli.part(name, pol, snap, state, now, week, by=by,
+                                                                                  **k).items()}
+
+
 def test_reports_reads_every_number_and_section_as_the_core_counts_them(made, tmp_path):
     """Reports (cli/reports.py) on a made-up team's week, held to core.metrics: every MEASURES key in its order as
     `measure` counts the week, the three of HEADLINE marked, each naming core/metrics.py and its key and the definition
@@ -2897,7 +3074,7 @@ def test_reports_reads_every_number_and_section_as_the_core_counts_them(made, tm
     pol = team_rules(folder)
     led = copy(path, tmp_path / "reports.db")
     week = reports_cli.iso(end - timedelta(days=1))                  # the made week: this week has nothing yet
-    d = reports_cli.data(pol, reads.read(led), None, end, week)
+    d = reports_read(pol, reads.read(led), None, end, week)
     since, until = END_WEEK = (end - timedelta(days=7), end)
     m = metrics.measure(pol, led, since, until)
     assert (d["week"]["iso"], d["week"]["recorded"], d["week"]["last_recorded"]) == (week, True, False)
@@ -2920,17 +3097,17 @@ def test_reports_reads_every_number_and_section_as_the_core_counts_them(made, tm
     dora = metrics.dora(pol, led, *END_WEEK)
     assert d["delivery"]["rows"][0] == {"key": "deploys", "label": "Deploys", "text": str(dora["deploys"]),
                                         "last": None, "baseline": None}
-    assert [s_["name"] for s_ in d["reports"]] == [n for n, _ in dashboards.REPORTS] + ["literacy"]
-    esc = next(s_ for s_ in d["reports"] if s_["name"] == "escapes")
+    assert [s_["name"] for s_ in d["sections"]] == [n for n, _ in dashboards.REPORTS] + ["literacy"]
+    esc = next(s_ for s_ in d["sections"] if s_["name"] == "escapes")
     assert [r["text"] for r in esc["rows"]] == [dashboards.report_cell(f"escapes.{k}", metrics.escapes(
         pol, led, *END_WEEK)) for k, _ in metrics.ESCAPE_KEYS]
-    assert all(s_["rule"] == {"file": "core/metrics.py", "key": s_["name"]} for s_ in d["reports"])
-    lit = next(s_ for s_ in d["reports"] if s_["name"] == "literacy")
+    assert all(s_["rule"] == {"file": "core/metrics.py", "key": s_["name"]} for s_ in d["sections"])
+    lit = next(s_ for s_ in d["sections"] if s_["name"] == "literacy")
     assert [(r["key"], r["text"]) for r in lit["rows"]] == [("literacy.current", "0"), ("literacy.due", "0"),
                                                             ("literacy.no_record", "2")]   # Ann and Bo, no record
     assert d["baseline"]["recorded"] is False and d["watch"] is None
     # this week, two days in, holds nothing: not measured, and the week before is the made week
-    later = reports_cli.data(pol, reads.read(led), None, end + timedelta(hours=1))
+    later = reports_read(pol, reads.read(led), None, end + timedelta(hours=1))
     assert (later["week"]["recorded"], later["week"]["last_recorded"]) == (False, True)
     assert next(x for x in later["measures"] if x["key"] == "merged_changes")["last"] == str(m["merged_changes"])
     # a baseline recorded: each number beside it, as Overview reads it (core.metrics `rebase`)
@@ -2939,12 +3116,12 @@ def test_reports_reads_every_number_and_section_as_the_core_counts_them(made, tm
     first = metrics.measure(pol, led, START, START + timedelta(days=3))
     (state / "baseline.json").write_text(json.dumps({**first, "window": {
         "from": START.isoformat(), "to": (START + timedelta(days=3)).isoformat(), "weeks": first["weeks"]}}))
-    based = reports_cli.data(pol, reads.read(led), state, end, week)
+    based = reports_read(pol, reads.read(led), state, end, week)
     base = metrics.rebase(pol, led, first, (START, START + timedelta(days=3)), True)[0]
     tile = next(x for x in based["measures"] if x["key"] == "merged_per_week")
     assert based["baseline"]["recorded"] and tile["baseline"] == f"{base['merged_per_week']:g}"
     assert based["merged"]["baseline"] == base["merged_per_week"]
-    assert all(r["baseline"] is not None for s_ in based["reports"][:3] for r in s_["rows"])
+    assert all(r["baseline"] is not None for s_ in based["sections"][:3] for r in s_["rows"])
 
 
 def test_reports_names_oversight_hours_caps_as_mandatelys_own_default_read_from_the_constant(made, tmp_path, monkeypatch):
@@ -2960,7 +3137,7 @@ def test_reports_names_oversight_hours_caps_as_mandatelys_own_default_read_from_
                       "set": True},
              "caps": c, "says": f"Each answer counts up to {c['ask']} min, each step {c['step']}, each review {c['review']}."}
     for by in (None, metrics.Slice("class", None)):
-        d = reports_cli.data(pol, reads.read(led), None, end, week, by=by)
+        d = reports_read(pol, reads.read(led), None, end, week, by=by)
         assert {x["key"]: x["own_default"] for x in d["measures"] if x["own_default"]} == {
             "oversight_hours_per_merged": named}
     monkeypatch.setattr(metrics, "OVERSIGHT_CAPS", {"ask": 5, "step": 45, "review": 20})
@@ -2983,10 +3160,10 @@ def test_reports_over_a_slice_counts_what_core_metrics_counts_for_it_and_says_wh
     first = metrics.measure(pol, led, START, START + timedelta(days=3))
     (state / "baseline.json").write_text(json.dumps({**first, "window": {
         "from": START.isoformat(), "to": (START + timedelta(days=3)).isoformat(), "weeks": first["weeks"]}}))
-    whole = reports_cli.data(pol, reads.read(led), state, end, week)
-    assert whole == reports_cli.data(pol, reads.read(led), state, end, week, by=None)
+    whole = reports_read(pol, reads.read(led), state, end, week)
+    assert whole == reports_read(pol, reads.read(led), state, end, week, by=None)
     assert whole["slicing"]["by"] is None and whole["slicing"]["baseline"] is None
-    assert all(s_["not_sliced"] is None for s_ in whole["reports"])
+    assert all(s_["not_sliced"] is None for s_ in whole["sections"])
     facts = {f["fact"]: f for f in whole["slicing"]["facts"]}
     assert list(facts) == list(metrics.FACTS) and whole["slicing"]["rule"] == {"file": "core/metrics.py",
                                                                                "key": "sliced"}
@@ -2998,7 +3175,7 @@ def test_reports_over_a_slice_counts_what_core_metrics_counts_for_it_and_says_wh
             assert metrics.sliced(pol, led, metrics.Slice(f["fact"], o["value"])) & requests, o
     assert [o["value"] for o in facts["class"]["options"]] and facts["agent"]["options"]
     by = metrics.Slice("class", facts["class"]["options"][0]["value"])
-    part = reports_cli.data(pol, reads.read(led), state, end, week, by=by)
+    part = reports_read(pol, reads.read(led), state, end, week, by=by)
     m = metrics.measure(pol, led, *span, by)
     assert [(x["key"], x["value"]) for x in part["measures"]] == [(k, m.get(k)) for k, _ in metrics.MEASURES]
     assert part["measures"] != whole["measures"]
@@ -3015,9 +3192,9 @@ def test_reports_over_a_slice_counts_what_core_metrics_counts_for_it_and_says_wh
     assert all(r["baseline"] is None for r in part["delivery"]["rows"])
     assert part["slicing"]["baseline"] == {"says": "whole team, not sliced", "rule": {"file": "core/metrics.py",
                                                                                       "key": "rebase"}}
-    assert [s_["not_sliced"] for s_ in part["reports"]] == [
+    assert [s_["not_sliced"] for s_ in part["sections"]] == [
         {"says": "whole team, not sliced", "rule": {"file": "core/metrics.py", "key": s_["name"]}}
-        for s_ in part["reports"]]
+        for s_ in part["sections"]]
     assert part["slicing"]["by"]["key"] == reports_cli.by_key(by) and reports_cli.parse_by("project:") == \
         metrics.Slice("project", None)
     for wrong in ("class", "colour:red", "nothing"):
@@ -3317,15 +3494,19 @@ def test_on_a_ledger_ten_times_as_large_the_screens_read_in_the_same_time_and_a_
 
 
 # --- the stack's page reads through it ------------------------------------------------------------------------------
-from test_signin import _signed_in, call, multica, repo, sign_in  # noqa: E402,F401
+from test_signin import _signed_in, call, current, multica, repo, sign_in  # noqa: E402,F401
 from test_words import team, watch_pass  # noqa: E402,F401
 from test_forming import Forge, stack  # noqa: E402,F401
 from test_overview import seed  # noqa: E402
-from stack_page import kept_routes  # noqa: E402
+from stack_page import NOT_SCREENS, kept_routes  # noqa: E402
 
 
-@pytest.mark.parametrize("path", kept_routes())               # every kept read, each screen's (cli/page.py `Kept`)
-def test_each_screen_is_served_as_stored_until_the_ledger_changes(team, path):
+# built behind their page: each screen's `Kept.behind` (cli/page.py) and the rules forming (cli/admin.py `_forming`)
+BEHIND = ("/api/forming", *(k.route for s in page.found() for k in s.kept if k.behind))
+
+
+@pytest.mark.parametrize("path", [r for r in kept_routes() if r not in BEHIND])    # every kept read (`Kept`) the page
+def test_each_screen_is_served_as_stored_until_the_ledger_changes(team, path):      # reads in the request
     seed(team)
     h, _ = sign_in(team, "tok-ann")
     keeper = team.keeper
@@ -3344,10 +3525,68 @@ def test_each_screen_is_served_as_stored_until_the_ledger_changes(team, path):
     assert status == 200 and data["as_of"] != first["as_of"]        # read at the ask, as of the new position
     assert keeper.reads == n + 1 and not data.get("reading")
     assert call(team, "GET", path, headers=h)[2]["as_of"] == data["as_of"] and keeper.reads == n + 1
+    once = _once(team)
     watch_pass(team)                                                # the pass recorded it
     assert call(team, "GET", path, headers=h)[0] == 200
     keeper.settle()
-    assert keeper.reads == n + 2
+    # the pass settles last week, so Overview's numbers keep it and the baseline once (cli/overview.py `settled`): a
+    # read each
+    assert keeper.reads == n + 2 + _once(team) - once
+
+
+def _once(team) -> int:
+    """How many past parts the page keeps once (read_store's `once:` keys)."""
+    led = SQLiteLedger(team.ledger)
+    try:
+        return led.db.execute("SELECT COUNT(*) FROM read_store WHERE key LIKE 'once:%'").fetchone()[0]
+    finally:
+        led.db.close()
+
+
+@pytest.mark.parametrize("path", BEHIND)
+def test_a_part_built_behind_its_page_answers_at_once_and_is_kept_in_the_queue(team, path):
+    """STK-5472: a slow part of a page (What is off, the rules forming) is never read in the request. With nothing kept
+    it answers no value, only that it reads, and the keeper's queue reads it and tells the push; once the ledger moved
+    the last one kept is served at once, marked `reading`, and read again behind it."""
+    seed(team)
+    h, _ = sign_in(team, "tok-ann")
+    told: list[str] = []
+    team.keeper.listeners.append(lambda key, _at: told.append(key))
+    status, _, first = call(team, "GET", path, headers=h)
+    assert status == 200 and first == {"as_of": None, "reading": True}
+    team.keeper.settle()
+    assert told                                                     # kept anew: the push names it (cli/events.py)
+    kept = call(team, "GET", path, headers=h)[2]
+    assert kept["as_of"] and kept["reading"] is False
+    assert call(team, "POST", "/api/word", {"issue": "WX-8", "text": "go"}, headers=h)[0] == 200    # the ledger moved
+    stale = call(team, "GET", path, headers=h)[2]
+    assert (stale["as_of"], stale["reading"]) == (kept["as_of"], True)
+    team.keeper.settle()
+    assert call(team, "GET", path, headers=h)[2]["as_of"] != kept["as_of"]
+
+
+@pytest.mark.parametrize("path", BEHIND)
+def test_a_part_whose_queued_read_ends_before_the_answer_still_says_it_reads(team, path, monkeypatch):
+    """The keeper's queue can read a fast part and end before the request asks whether it reads (a fast part did,
+    under load in CI): the answer still says it reads, the first
+    time and once the ledger moved, so the page asks again (core.reads `Keeper.asked`). Each read ends here before the
+    request answers."""
+    seed(team)
+    h, _ = sign_in(team, "tok-ann")
+    screen = team.keeper.screen
+
+    def screen_then_settle(*a, **k):
+        out = screen(*a, **k)
+        team.keeper.settle()
+        return out
+    monkeypatch.setattr(team.keeper, "screen", screen_then_settle)
+    status, _, first = call(team, "GET", path, headers=h)
+    assert status == 200 and first == {"as_of": None, "reading": True}
+    kept = call(team, "GET", path, headers=h)[2]
+    assert kept["as_of"] and kept["reading"] is False                # nothing queued by this ask
+    assert call(team, "POST", "/api/word", {"issue": "WX-8", "text": "go"}, headers=h)[0] == 200    # the ledger moved
+    stale = call(team, "GET", path, headers=h)[2]
+    assert (stale["as_of"], stale["reading"]) == (kept["as_of"], True)
 
 
 def test_after_a_pass_no_screen_is_read_and_a_page_asking_again_gets_it_as_of_the_new_position(team):
@@ -3376,11 +3615,12 @@ def test_after_a_pass_no_screen_is_read_and_a_page_asking_again_gets_it_as_of_th
     assert team.passed() is True and keeper.reads == n              # said; no screen read for it
     after = open_every_screen()                                     # each page asks again: read then
     assert keeper.reads > n
-    assert [k for k, at in after.items() if at is not None and at == before[k]] == []       # the first answer: new
+    assert [k for k, at in after.items() if at is not None and at == before[k] and k[1] not in BEHIND] == []  # new
+    # (a part built behind its page answers the last one kept, marked `reading`, and is read again in the queue)
     led = SQLiteLedger(team.ledger)
     try:
         marks = {k: m for k, m in led.db.execute("SELECT key, mark FROM read_store").fetchall()
-                 if k not in reads.NOT_SCREENS and not k.startswith(reads.ASIDE) and k != reads.TYPICAL}
+                 if k not in NOT_SCREENS and not k.startswith((reads.ASIDE, "once:")) and k != reads.TYPICAL}
         assert set(marks.values()) == {reads.position(led)}, marks
     finally:
         led.db.close()
@@ -3401,17 +3641,16 @@ def test_a_pass_that_records_nothing_says_nothing(team):
 
 def test_a_persons_own_word_shows_on_the_forming_list_asked_after_it(stack):
     """Not now, Never propose this, Undo and Propose: each moves the ledger, so the rules forming asked after it is read
-    then, as of the new position (STK-4782), once for each, and shows it, with nothing queued."""
+    again behind the Inbox (STK-5472: served as kept, read in the keeper's queue), once for each, and shows it."""
     from test_forming import ISSUES as ANSWERED, PAST, PR, REPO, decide, put
     put(stack, ANSWERED, shift=PAST)
     h, _ = sign_in(stack, "tok-ann")
-    (f,) = call(stack, "GET", "/api/forming", headers=h)[2]["forming"]
+    (f,) = current(stack, "/api/forming", headers=h)[2]["forming"]
     assert f["state"] == "ready"
-    stack.keeper.opened = None                                      # no queue: what shows is read at the ask
     n = stack.keeper.reads
 
     def shown():
-        data = call(stack, "GET", "/api/forming", headers=h)[2]
+        data = current(stack, "/api/forming", headers=h)[2]
         return data["forming"][0], data["as_of"]
     first = shown()[1]
     assert decide(stack, "not_now")[0] == 200
@@ -3658,7 +3897,7 @@ def test_runner_reads_the_isolation_check_zones_jobs_seats_and_boxes_as_each_par
     led = SQLiteLedger(path)
     pol, now = make_runner(tmp_path, led, "Findings", PINNED)
     folder = tmp_path / ".mandately"
-    out = runner_cli.data(pol, reads.read(led), folder, {"cloud": {"kind": "hetzner", "max_hours": 3}}, now)
+    out = runner_read(pol, reads.read(led), folder, {"cloud": {"kind": "hetzner", "max_hours": 3}}, now)
     iso = out["isolation"]
     assert (iso["state"], iso["findings"], iso["zones"], iso["containers"]) == ("found", 2, 3, 5)
     assert [(k["zone"], k["kind"], k["n"]) for k in iso["kinds"]] == [("builders", "docker-socket", 1),
@@ -3705,11 +3944,12 @@ def test_runner_says_a_clean_check_and_one_never_run_with_the_schedules_job(tmp_
     from mandately.core import health
     led = SQLiteLedger(tmp_path / "runner.db")
     pol, now = make_runner(tmp_path, led, upto, PINNED)
-    iso = runner_cli.data(pol, reads.read(led), tmp_path / ".mandately", {}, now)["isolation"]
+    iso = runner_cli.part("check", pol, reads.read(led), tmp_path / ".mandately", {}, now)["isolation"]
     assert (iso["state"], iso.get("findings", 0), iso["job"]["run"]) == (state, 0, "mand runner check")
     if upto == "Clean":
         later = now + health.ISOLATION_AFTER
-        assert runner_cli.data(pol, reads.read(led), tmp_path / ".mandately", {}, later)["isolation"]["state"] == "late"
+        assert runner_cli.part("check", pol, reads.read(led), tmp_path / ".mandately", {}, later)["isolation"]["state"] == \
+            "late"
         assert any(f.kind == "isolation" for f in health.check(pol, led, later, since=now - timedelta(days=1)))
 
 

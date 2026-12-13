@@ -41,4 +41,14 @@ A person who holds `release` can also change the list or the zoom on your stack'
 That change is recorded as their word, so it asks nothing: the watch's next pass writes the block on your board, and
 plans are checked against the new list from then on.
 
+An issue names the item it serves by its number, in its `serves` metadata. When a change from the Projects page removes
+or reorders items, each issue of the project takes its item's new number, open or closed. The same pass says so on the
+issue in one line. An issue whose item was removed loses its `serves`, and that line asks for a new one. An item
+reworded in place keeps its number. A plan line keeps the item it named, whatever its number becomes.
+
+A plan line for the request itself serves the item its own `serves` names, when that is an item of the list.
+
+At the last stage, such as retire, nothing moves the project on. An item that no done issue serves reads dropped, by
+the word that moved the project there, and is not flagged.
+
 <!-- screens: app -->

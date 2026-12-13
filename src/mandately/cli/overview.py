@@ -70,6 +70,7 @@ board scenarios in the headless check are `OVERVIEW_SEEN` (tests/screens/test_ov
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 from datetime import datetime, timedelta
@@ -77,9 +78,9 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Collection
 
-from mandately.cli.common import _fmt, _week, _window
+from mandately.cli.common import SETTLED, _fmt, _week, _window
 from mandately.cli import local, page, watch_lines
-from mandately.core import control, health, metrics, needs_you, reads, repeats, shift, shipper, writing
+from mandately.core import control, health, metrics, needs_you, passes, reads, repeats, shift, shipper, writing
 from mandately.core import overview_reads, report_reads, ship_reads
 from mandately.core.ledger import Ledger, Transition
 from mandately.core.policy import PolicySet
@@ -428,16 +429,32 @@ NOUNS = {"release_to_done_n": ("issue", "issues"), "merged_changes": ("merged ch
 NO_ACT = "no person acted in a counted window yet"     # baseline.NO_ACT, as a tile says it
 
 
-def numbers(policy: PolicySet, ledger: Ledger, base: dict | None, now: datetime) -> list[dict]:
+def settled(ledger: Ledger, end: datetime) -> bool:
+    """Is what the ledger holds of the time before `end` final? Once a pass ran SETTLED after it: events are recorded
+    at their own time (core.engine), so a watch down over a week's end records that week's last moves late, on the
+    first pass back (core.passes `last`, kept as the pass ends, beside a snapshot's store)."""
+    return ((at := (passes.last(getattr(ledger, "live", None) or ledger) or {}).get("at")) is not None
+            and datetime.fromisoformat(at) - end >= SETTLED)
+
+
+def numbers(policy: PolicySet, ledger: Ledger, base: dict | None, now: datetime,
+            keep=lambda key, make: make()) -> list[dict]:
     """The three headline numbers (core.metrics HEADLINE): this week so far, the whole week before and the baseline,
     each with the count behind it and its definition (`rule`), as `mand report` reads them (cli/report.py
     `report_data`): its weeks, a last week with nothing recorded not measured (core.metrics `recorded`). Oversight
-    hours with nobody acting in a counted window are "not measured", never 0 (baseline.NO_ACT)."""
+    hours with nobody acting in a counted window are "not measured", never 0 (baseline.NO_ACT). What a past week reads
+    never changes once it settled (`settled`), so last week's and the baseline's numbers are made once through
+    `keep(key, make)` (the page keeps each once, STK-5472)."""
     from mandately import baseline as baseline_
     (since, until, _), (lsince, luntil, _) = _week(None, False, now), _week(None, True, now)
+    past = keep if settled(ledger, luntil) else (lambda key, make: make())
     this, seen = metrics.measure(policy, ledger, since, until), metrics.recorded(ledger, lsince, luntil)
-    last = metrics.measure(policy, ledger, lsince, luntil) if seen else {}
-    base = metrics.rebase(policy, ledger, base, _window(base), this.get("deploys") is not None)[0]
+    last = past(f"once:week:{lsince.isoformat()}",
+                lambda: metrics.measure(policy, ledger, lsince, luntil)) if seen else {}
+    deploys = this.get("deploys") is not None
+    said = hashlib.sha256(json.dumps(base, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    base = past(f"once:baseline:{said}:{deploys}",
+                lambda: metrics.rebase(policy, ledger, base, _window(base), deploys)[0])
     labels, cur = dict(metrics.MEASURES), policy.currency
     out = []
     for key in metrics.HEADLINE:
@@ -623,19 +640,47 @@ def links(ledger: Ledger, jobs, failed_jobs: int, open_n: int) -> dict:
             "ledger": _n(rows, "row", "rows")}
 
 
-# --- the page --------------------------------------------------------------------------------------------------------
+# --- the page: its sections, each its own read (STK-5472) ---------------------------------------------------------
 def data(policy: PolicySet, ledger: Ledger, *, folder: Path, register: list[Role], person: str, workspace: str,
          control_issue: str | None, state: Path | None, now: datetime, forge=None) -> dict:
-    """Everything Overview shows, for `person` (their id under people.yml). What is everyone's is read once per
-    snapshot of the ledger (core.reads), however many people's Overview the watch reads after its pass; `forge` is the
-    watch's git connection, which the words read what waits for `ship` through."""
-    shared = reads.kept(ledger, ("overview", now, str(folder), tuple(map(repr, register)), workspace, control_issue,
-                                 str(state)), policy,
-                        lambda: _everyones(policy, ledger, folder, register, workspace, control_issue, state, now))
-    out = dict(shared)
-    out["words"] = words(policy, ledger, person, control_issue, now, forge)
-    out["inbox"] = needs_you.count(policy, ledger, person, now)
-    return {k: out[k] for k in ("at", "words", "inbox", *(k for k in shared if k != "at"))}     # `watch`: `bar`
+    """Overview's own read for `person` (their id under people.yml): the first week, what the rules would have asked,
+    how the team ships, your words, healing and the links out. What is everyone's is read once for every person's
+    Overview on a snapshot of the ledger (cli/page.py `team`), theirs on top; `forge` is the watch's git connection,
+    which the words read what waits for `ship` through. The status card with What is off, the numbers, Where work sits
+    and Controls are reads of their own (`OFF`, `NUMBERS`, `SITS`, `CONTROLS`)."""
+    shared = page.team(ledger, ("overview", policy.version, str(folder), workspace, control_issue, str(state)), now,
+                       lambda: _everyones(policy, ledger, folder, state, now))
+    return {"at": now.isoformat(), "words": words(policy, ledger, person, control_issue, now, forge),
+            "inbox": needs_you.count(policy, ledger, person, now), **shared,
+            "asked": asked(policy, ledger, control.levers(control_issue, ledger), now)}
+
+
+def _everyones(policy: PolicySet, ledger: Ledger, folder: Path, state: Path | None, now: datetime) -> dict:
+    """What Overview's own read shows everyone alike."""
+    conns = local.load_connections(folder)
+    jobs = core_schedule.jobs_watched(folder)
+    failed = health.failed_jobs(ledger, now, jobs, core_schedule.limits_of(jobs).silent, policy.tz)
+    base = report_reads.baseline(state)
+    return {"baseline": {"recorded": base is not None, "weeks": ((base or {}).get("window") or {}).get("weeks")},
+            "ship_question": ship_question(conns, overview_reads.ships_measured(ledger)),
+            "system": overview_reads.system(ledger, now),
+            "links": links(ledger, jobs, failed.count if failed else 0, len(overview_reads.open_work(policy, ledger)))}
+
+
+def what_is_off(policy: PolicySet, ledger: Ledger, folder: Path, register: list[Role], now: datetime) -> dict:
+    """What is off and the ships that failed, everyone's: the status card's read with its cards (`OFF`)."""
+    found = off(policy, ledger, now, core_schedule.jobs_watched(folder), register, loop_jobs(folder))
+    return {"at": now.isoformat(), "failed": ship_reads.failed(ledger),
+            "off": {k: v for k, v in found.items() if k not in ("late", "failed_jobs")}}
+
+
+def sits(policy: PolicySet, ledger: Ledger, control_issue: str | None, now: datetime) -> dict:
+    """Where work sits (`SITS`): the path of requests, and of builds when the ledger holds one, each state's late work
+    (core.health's `late` finding) and its median hours this week and last."""
+    late = list(f.units) if (f := health._late(policy, ledger, now)) else []
+    builds = any(r.closed is None for r in ledger.rows(kind="build"))
+    return {"path": overview_reads.path(policy, ledger, control_issue, late, times=_times(policy, ledger, now)),
+            "builds": overview_reads.path(policy, ledger, control_issue, late, "build") if builds else None}
 
 
 def _times(policy: PolicySet, ledger: Ledger, now: datetime) -> tuple[dict, dict]:
@@ -644,39 +689,33 @@ def _times(policy: PolicySet, ledger: Ledger, now: datetime) -> tuple[dict, dict
     return metrics.flow(policy, ledger, since, until), metrics.flow(policy, ledger, lsince, luntil)
 
 
-def _everyones(policy: PolicySet, ledger: Ledger, folder: Path, register: list[Role], workspace: str,
-               control_issue: str | None, state: Path | None, now: datetime) -> dict:
-    """What Overview shows everyone alike: all but the words that wait for one person."""
-    conns = local.load_connections(folder)
-    writes = local.board_writes(conns).any
-    jobs = core_schedule.jobs_watched(folder)
-    lv = control.levers(control_issue, ledger)
-    base = report_reads.baseline(state)
-    nums = numbers(policy, ledger, base, now)
-    gone = off(policy, ledger, now, jobs, register, loop_jobs(folder))
-    late = gone.pop("late")
-    open_n = len(overview_reads.open_work(policy, ledger))
-    builds = any(r.closed is None for r in ledger.rows(kind="build"))
-    return {"at": now.isoformat(), "failed": ship_reads.failed(ledger),           # `watch`: the header's (`bar`)
-            "levers": levers(policy, ledger, register, control_issue, writes), "numbers": nums,
-            "baseline": {"recorded": base is not None,
-                         "weeks": ((base or {}).get("window") or {}).get("weeks")},
-            "ship_question": ship_question(conns, overview_reads.ships_measured(ledger)), "off": gone,
-            "system": overview_reads.system(ledger, now), "idle": {"day": now.date().isoformat(),
-                                                    "agents": overview_reads.idle_day(ledger, now.date().isoformat())},
-            "asked": asked(policy, ledger, lv, now),
-            "path": overview_reads.path(policy, ledger, control_issue, late, times=_times(policy, ledger, now)),
-            "builds": overview_reads.path(policy, ledger, control_issue, late, "build") if builds else None,
-            "links": links(ledger, jobs, gone.pop("failed_jobs"), open_n)}
-
-
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-# Overview as the page keeps it for each person (core.reads), with the control issue.
-KEPT = page.Kept(route="/api/overview", key="overview", people=True, control=True,
+# Overview's reads as the page keeps them (core.reads): its own for each person, with the control issue; the status
+# card with What is off, built behind the page as it is the slowest (`behind`), with each word the person gave on a
+# failed ship's card that waits for the next pass (`said_at`); the numbers, a past week's kept once, never read again
+# however far the ledger moves (core.reads `Keeper.screen`, `again`); Where work sits; and Controls.
+KEPT = page.Kept(route="/api/overview", key="overview", people=True, control=True, refused=page.on_stack("Overview"),
                  compute=lambda pg, policy, snap, now, person: data(
                      policy, snap, folder=pg.folder, register=pg.register(), person=person,
                      workspace=pg.team.workspace, control_issue=pg.control(snap), state=pg.state, now=now,
-                     forge=pg.forge()))
+                     forge=pg.forge()),
+                 reads=("*", "mark:"))
+OFF = page.Kept(route="/api/overview-off", key="overview-off", behind=True, said=page.said_at("failed.[].words.[]"),
+                compute=lambda pg, policy, snap, now: what_is_off(policy, snap, pg.folder, pg.register(), now),
+                reads=("*", "mark:"), refused=page.on_stack("Overview"))
+NUMBERS = page.Kept(route="/api/overview-numbers", key="overview-numbers", refused=page.on_stack("Overview"),
+                    compute=lambda pg, policy, snap, now: {"numbers": numbers(
+                        policy, snap, report_reads.baseline(pg.state), now, keep=lambda k, make: pg.keeper.screen(
+                            snap.live, k, policy.version, lambda *_: make(), moved=False, again=False)[0]
+                        if getattr(snap, "live", None) is not None and getattr(pg, "keeper", None) else make())},
+                    reads=("*", "mark:"))
+SITS = page.Kept(route="/api/overview-sits", key="overview-sits", control=True, refused=page.on_stack("Overview"),
+                 compute=lambda pg, policy, snap, now: sits(policy, snap, pg.control(snap), now), reads=("*", "mark:"))
+CONTROLS = page.Kept(route="/api/overview-controls", key="overview-controls", control=True,
+                     refused=page.on_stack("Overview"), reads=("*", "mark:"),
+                     compute=lambda pg, policy, snap, now: {"levers": levers(
+                         policy, snap, pg.register(), pg.control(snap), local.board_writes(
+                             local.load_connections(pg.folder)).any)})
 
 
 def bar(pg, led, ci: str | None, policy: PolicySet) -> dict:
@@ -697,23 +736,38 @@ def bar(pg, led, ci: str | None, policy: PolicySet) -> dict:
                   readings=ready_cli.readings(led), policy=policy, measured=report_reads.baseline(pg.state) is not None)
 
 
-def api_overview(call) -> dict:
-    """GET /api/overview: everything Overview shows, for the signed-in person (`data`)."""
+def _now(call, out: dict, idle: bool = True) -> dict:
+    """A read of Overview with what is read on each call on top: the header's state (`bar`), the setup check, and with
+    `idle` the minutes idle today."""
     from mandately.cli import ready as ready_cli
     pg = call.page
-    if pg.team is None:
-        raise page.Refused("Overview reads your ledger, on your stack's page, where you sign in with Multica. Here, "
-                           "mand admin shows your rules only.", HTTPStatus.NOT_FOUND)
-    policy = pg.team.rules()
-    person = call.who(policy)
     with pg.opened() as led:
-        ci = pg.control(led)
-        out, at = call.screen(led, KEPT.of(pg, policy, person), page.read_with(policy, ci),
-                              said=lambda v, led_, _: said_on(v, policy, led_, person))
-        out["watch"] = bar(pg, led, ci, policy)
+        out["watch"] = bar(pg, led, pg.control(led), pg.team.rules())
         out["setup"] = setup_check.setup(ready_cli.readings(led))
-        out["headline"] = overview_reads.headline(out, out.get("inbox"))
-    return {**out, "as_of": at, "reading": pg.keeper.reading(f"overview:{person}")}
+        day = pg.keeper.clock().date().isoformat()          # its marks move the feed no more (core.reads BEATS)
+        if idle:
+            out["idle"] = {"day": day, "agents": overview_reads.idle_day(led, day)}
+    return out
+
+
+def api_overview(call) -> dict:
+    """GET /api/overview: Overview's own read for the signed-in person (`data`), with the header's own read and the
+    setup check."""
+    return _now(call, page.serve(KEPT, call))
+
+
+def api_off(call) -> dict:
+    """GET /api/overview-off: the status card and What is off (`what_is_off`), with the status card decided on top
+    (core.overview_reads `headline`) from the header's state, the setup check, the baseline and this person's Inbox
+    count (core.needs_you `count`); with nothing kept yet, it says it reads (`OFF` is built behind)."""
+    out, pg = page.serve(OFF, call), call.page
+    if out["as_of"] is None:
+        return out
+    with pg.opened() as led:            # the issue a word that clears a card is said on, and the Inbox's count
+        ci, inbox = pg.control(led), needs_you.count(pg.team.rules(), led, call.who(pg.team.rules()), pg.keeper.clock())
+    out = {**_now(call, out, idle=False), "control": ci,
+           "baseline": {"recorded": report_reads.baseline(pg.state) is not None}}
+    return {**out, "headline": overview_reads.headline(out, inbox)}
 
 
 def api_adoption(call) -> dict:
@@ -726,10 +780,8 @@ def api_adoption(call) -> dict:
     from mandately.cli import adopt as adopt_cli
     from mandately.cli.local import CliError
     from mandately.core import adoption as core_adoption
-    pg = call.page
-    if pg.team is None:
-        raise page.Refused("Adoption reads your ledger, on your stack's page, where you sign in with Multica. Here, "
-                           "mand adopt --preview shows the first pass with writes on.", HTTPStatus.NOT_FOUND)
+    pg = call.stack("Adoption reads your ledger, on your stack's page, where you sign in with Multica. Here, "
+                    "mand adopt --preview shows the first pass with writes on.")
     conn, _, lock = pg.board() if pg.board else (None, None, threading.Lock())
     forge = pg.forge()
     with lock, pg.opened() as led:
@@ -750,8 +802,8 @@ def api_adoption(call) -> dict:
 
 SCREEN = page.Screen("overview", paths={"area:overview": "/overview"},
                      views=("area:overview",),
-                     get={"/api/overview": api_overview, "/api/adoption": api_adoption},
-                     kept=(KEPT,),
+                     get={"/api/overview": api_overview, "/api/overview-off": api_off, "/api/adoption": api_adoption},
+                     kept=(KEPT, OFF, NUMBERS, SITS, CONTROLS),
                      verbs={v: "area:overview" for v in ("headline", "health", "adopt")},
                      words={w: "area:overview" for w in ("release", "go", "hold", "ship", "rollback", "rollforward",
                                                          "watch", "rules on", "shift", "shift end", "pause",
