@@ -226,12 +226,14 @@ def runs(repo: str, ledger: Ledger) -> list[tuple[str, datetime]]:
 
 
 def _shipped(ledger: Ledger) -> dict:
-    """Each repository's deploys that came back and shipped, a train's left out (`change_live`)."""
+    """Each repository's deploys that came back and shipped, a train's left out, each read with the cut of the commit
+    it built (core.shipper `_cuts`): a rollback ships nothing it took out (`change_live`)."""
+    from mandately.core import shipper           # core.shipper reads this module
     out: dict = {}
     for d in reads.peek(ledger, "ship"):
         if d.data.get("state") == "success" and d.data.get("via") != "train":
             out.setdefault(d.data.get("repo"), []).append(d)
-    return out
+    return {repo: shipper._cuts(ds, ledger) for repo, ds in out.items()}
 
 
 def _merges(ledger: Ledger) -> dict:
