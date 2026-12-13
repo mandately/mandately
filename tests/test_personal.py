@@ -114,6 +114,17 @@ def test_a_box_made_without_an_up_runs_until_the_next_working_days_stop(pol):
     assert personal.next_stop(dataclasses.replace(b, days=()), at(0, 9)) == at(7, 9)    # no working day: a week on
 
 
+def test_hours_past_midnight_end_the_morning_after_so_a_friday_night_never_runs_the_box_all_weekend(tmp_path):
+    (b,) = policy.load(rules(tmp_path, start="22:00", stop="06:00")).boxes
+    assert personal.in_hours(b, at(4, 23))                      # Friday night's hours
+    assert not any(personal.in_hours(b, t) for t in (at(5, 7), at(6, 12), at(7, 5)))   # the weekend is not paid for
+    assert personal.newest_edge(b, at(5, 7)) == ("stop", at(5, 6))     # Friday's hours end Saturday 06:00
+    assert personal.in_hours(b, at(1, 5))                       # Monday night's hours, on Tuesday morning
+    assert personal.next_stop(b, at(4, 23)) == at(5, 6)         # a box made Friday night says it runs until then
+    assert personal.up_until(b, at(5, 1), 1) == at(5, 6)        # an `up` inside Friday night's hours runs to their end
+    assert personal.up_until(b, at(0, 1), 1) == at(0, 2)        # Sunday has no hours to end on Monday morning
+
+
 @pytest.mark.parametrize("box,says", [
     ({"start": "6:00 am"}, "boxes.dev@wexby.example.start is a time of day as HH:MM"),
     ({"stop": "06:00"}, "`start` and `stop` are the same time"),
