@@ -11,6 +11,23 @@ import yaml
 LOADER = yaml.CSafeLoader if getattr(yaml, "__with_libyaml__", False) else yaml.SafeLoader
 
 
+class _Loader(LOADER):
+    """LOADER, but a timestamp the calendar has not (2026-02-30, or 2026-12-01T25:00:00Z) is a YAMLError, as other bad
+    YAML is: PyYAML raises its date's ValueError, which a reader that refuses bad YAML by name does not catch."""
+
+
+def _timestamp(loader, node):
+    try:
+        return yaml.constructor.SafeConstructor.construct_yaml_timestamp(loader, node)
+    except ValueError as e:
+        raise yaml.constructor.ConstructorError(None, None, f"{node.value} is no day or time the calendar has",
+                                                node.start_mark) from e
+
+
+_Loader.add_constructor("tag:yaml.org,2002:timestamp", _timestamp)
+
+
 def yaml_load(stream):
-    """The one YAML document in `stream` (text, bytes or an open file), as `yaml.safe_load` reads it."""
-    return yaml.load(stream, Loader=LOADER)  # noqa: S506 - a safe loader, libyaml's or PyYAML's own
+    """The one YAML document in `stream` (text, bytes or an open file), as `yaml.safe_load` reads it, except that a
+    timestamp the calendar has not, such as 2026-02-30, raises a YAMLError and not a ValueError."""
+    return yaml.load(stream, Loader=_Loader)  # noqa: S506 - a safe loader, libyaml's or PyYAML's own

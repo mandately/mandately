@@ -50,8 +50,8 @@ def reading(ledger: Ledger, now: datetime) -> Iterator[None]:
 
 def came(until: object, ledger: Ledger | None = None, now: datetime | None = None) -> datetime | None:
     """When the end `until` came: the issue's close, or the day's start; None while it has not, for an issue's close
-    with no ledger to read (given, else the pass's, `reading`), and for a value that is no end (the schema refuses
-    one)."""
+    with no ledger to read (given, else the pass's, `reading`), for a value that is no end (the schema refuses one),
+    and for a day the calendar has not, such as 2026-02-30 (selection `problems` refuses it)."""
     m = UNTIL.match(str(until or ""))
     if m is None:
         return None
@@ -59,7 +59,10 @@ def came(until: object, ledger: Ledger | None = None, now: datetime | None = Non
         ledger, now = _AT.get() or (None, now)
     now = now or datetime.now(timezone.utc)
     if m["day"]:
-        day = datetime.fromisoformat(m["day"]).replace(tzinfo=timezone.utc)
+        try:
+            day = datetime.fromisoformat(m["day"]).replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
         return day if day <= now else None
     row = ledger.get(f"board:{m['issue'].upper()}") if ledger is not None else None
     return row.closed if row is not None and row.closed is not None and row.closed <= now else None

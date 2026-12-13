@@ -12,7 +12,7 @@ from datetime import timedelta
 import pytest
 import yaml
 
-from mandately.core import cracks, ends, health, intake, roles, schema, selection, watch
+from mandately.core import cracks, ends, health, intake, policy, roles, schema, selection, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from test_headline_health import AGENT, NOW, _slot, _slots, apply, clean, pol, rules  # noqa: F401 - `pol`, `rules`: fixtures
@@ -175,6 +175,10 @@ def test_the_watch_reads_an_end_on_its_own_ledger_during_its_pass(pol):
     ("loop:\n  - {when: [over_line], then: trip, why: loops, until: STK-3281 closed}\n"
      "  - {when: [tripped], then: stopped, why: stands, until: 2026-12-01}\n  - {when: [], then: act, why: one}\n",
      None),
+    # in a day's form, so the schema's pattern takes it, but the calendar has no 30 February
+    ("loop:\n  - {when: [over_line], then: trip, why: loops, until: \"2026-02-30\"}\n"
+     "  - {when: [], then: act, why: one}\n",
+     "Loop breaker, row 1: its Until, 2026-02-30, is no day of the calendar. Write one that is, such as 2026-12-01"),
     # STK-3765 item 10: an unquoted comma cuts the `why` short, and the rest is a key with nothing after it
     ("loop:\n  - {when: [], then: act, why: the rest wakes, as its rule says}\n",
      "loop[0]: a row takes `when`, `then` and `why`, and may take `until`"),
@@ -182,6 +186,26 @@ def test_the_watch_reads_an_end_on_its_own_ledger_during_its_pass(pol):
 def test_selection_yml_takes_an_end_and_refuses_what_is_none(text, problem):
     got = selection.problems({"format": 5, **yaml.safe_load(text)})
     assert got == ([problem] if problem else [])
+
+
+def test_a_day_the_calendar_has_not_never_stops_a_decision(pol):
+    """A file that holds `until: "2026-02-30"` anyway, past the draft check, still decides: every admission, release
+    and loop pass reads its table, so one bad row must not stop them all. The row holds, as one whose day is to come."""
+    rows = [{**FROZEN[0], "until": "2026-02-30"}, FROZEN[1]]
+    assert ends.came("2026-02-30") is None
+    assert selection.decide(rows, {"backlog": True})[0] == "skip"
+    assert ends.ended({"auto_candidate": rows}, clean(pol), NOW) == []
+
+
+@pytest.mark.parametrize("until", ["2026-02-30", "2026-02-30T00:00:00Z"])
+def test_an_unquoted_day_the_calendar_has_not_is_bad_yaml_named_with_its_line(rules, until):
+    """Unquoted, YAML reads the day as a date, and PyYAML raises the ValueError of a day that is none: the rules' load
+    let it through and crashed. It is bad YAML, refused as any other is, by the file, the day and the line."""
+    (rules / "selection.yml").write_text(f"loop:\n  - {{when: [over_line], then: trip, why: loops, until: {until}}}\n"
+                                         "  - {when: [], then: act, why: one}\n")
+    with pytest.raises(policy.PolicyError,
+                       match=rf"^selection\.yml: not valid YAML \({until} is no day or time the calendar has\n.* line 2,"):
+        policy.load(rules)
 
 
 def test_an_unknown_key_with_nothing_after_it_is_refused_and_a_known_one_is_unset():

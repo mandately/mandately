@@ -410,8 +410,9 @@ def problems(raw: object) -> list[str]:
     """The control plane's check (cp/selection.py problems) on a parsed selection.yml, plus `params`: first its schema
     (admin/schemas/selection.yml.json: every table, each row's facts and verdict its table's, a `why`, every order key
     known, each param's shape), then what a schema cannot say: a catch-all last row, a row that takes a fact's value
-    holding that fact, an `unasked` row's project or title, the time zone, and a split that makes 100. Each in the
-    page's words (a table's title, its rows counted from 1, Otherwise for the catch-all), then what to do (STK-4144)."""
+    holding that fact, an `until` that is no day of the calendar, an `unasked` row's project or title, the time zone,
+    and a split that makes 100. Each in the page's words (a table's title, its rows counted from 1, Otherwise for the
+    catch-all), then what to do (STK-4144)."""
     if not isinstance(raw, dict):           # an empty file reads as nothing, which a schema passes as unset
         return ["it holds no tables. Write each table as its name, with its rows under it, such as `loop:`"]
     try:
@@ -450,6 +451,15 @@ def problems(raw: object) -> list[str]:
                     (row["then"], True) not in [term(t) for t in row.get("when") or []]:
                 out.append(f"{title(name)}, row {i + 1}: its Then, {row['then']}, gives that fact's value, so the row "
                            f"needs the fact. Add {row['then']} to its When, or choose another Then")
+    for name, rows in ends._tables(raw):    # a day's form the schema takes, on a day the calendar has not (2026-02-30)
+        for i, row in enumerate(rows):
+            m = ends.UNTIL.match(str(row.get("until") or ""))
+            if m and m["day"]:
+                try:
+                    datetime.fromisoformat(m["day"])
+                except ValueError:
+                    out.append(f"{title(*name.split('.'))}, row {i + 1}: its Until, {m['day']}, is no day of the "
+                               "calendar. Write one that is, such as 2026-12-01")
     params = raw.get("params") or {}
     unnamed = [i for i, r in enumerate(params.get("unasked") or []) if not r or not (r.get("project") or r.get("title_prefix"))]
     if unnamed:
