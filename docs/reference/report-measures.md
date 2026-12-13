@@ -73,12 +73,13 @@ review that approved a change.
 
 <!-- measure: cost_per_merged_change -->
 
-The window's spend over its merged changes. The spend is what the ledger holds for the window with a cost, such as
-your spend source's bills. Each seat in `prices.yml` `subscriptions` counts too, at its list price for the days of the
-window. Without any, it is the cost of the agents' runs that finished in the window: their usage, priced by
-`prices.yml`. Mandately never adds both, so nothing counts twice: a run on a seat is already paid for by the seat. While a finished run has no price, the
-cost is a lower bound, and the report says so. Only spend in the currency of `prices.yml` counts. A bill in another
-currency is left out, and its total for the window is kept apart, by currency (`spend_other_currency`).
+The window's spend over its merged changes. The spend is what the ledger holds for the window with a cost, such as your
+spend source's bills, each for the days of the window it covers. Each seat in `prices.yml` `subscriptions` counts too,
+at its list price for the days of the window. Without any, it is the cost of the agents' runs that finished in the
+window: their usage, priced by `prices.yml`. Mandately never adds both, so nothing counts twice: a run on a seat is
+already paid for by the seat. While a finished run has no price, the cost is a lower bound, and the report says so. Only
+spend in the currency of `prices.yml` counts. A bill in another currency is left out, and its total for the window is
+kept apart, by currency (`spend_other_currency`).
 
 <!-- measure: oversight_hours_per_merged -->
 
