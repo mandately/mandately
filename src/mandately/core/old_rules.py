@@ -106,7 +106,9 @@ TO_3: dict[str, dict[str, dict]] = {
         "parked": {"when": ["parked_mark", "not released_since_park"], "then": "parked",
                    "why": "its issue is parked: it merges once that ends"},
         "land_after": {"when": ["land_after_to_come"], "then": "land_after",
-                       "why": "its land_after mark's day is still to come"}},
+                       "why": "its land_after mark's day is still to come"},
+        "trial": {"when": ["mark.public_pr"], "then": "trial",
+                  "why": "a trial of an outside pull request: the import brings it in after the public merge"}},
     "landing.holds": {
         "change": {"when": ["change_open"], "then": "change", "why": "a change that names it is still open"},
         "pass": {"when": ["pass_owed"], "then": "pass", "why": "a commit the Reviewer passed no change carries yet"},

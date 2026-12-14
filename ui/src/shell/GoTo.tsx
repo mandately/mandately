@@ -6,7 +6,7 @@
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, FIELD } from "@/kit/controls";
-import { Hint, Label, Status } from "@/kit/parts";
+import { Cut, Hint, Label, Status } from "@/kit/parts";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { pathOf } from "@/lib/paths";
@@ -146,7 +146,7 @@ export function GoTo({ files, issueLink, home, keep, phone = false }: { files: s
     return (
       <button key={`${r.kind}-${key}-${name}`} type="button" className="goto-r grid w-full cursor-pointer rounded-control border-0 bg-transparent px-control-x py-inline text-left text-text hovered:bg-page keyed:outline-offset-0"
         data-goto-kind={r.kind} data-goto-key={key} onClick={() => pick(r)}>
-        <span className="goto-n truncate text-small font-medium">{name}</span><Hint as="span" className="truncate text-label">{what}</Hint>
+        <Cut className="goto-n text-small font-medium">{name}</Cut><Hint as="span" cut className="text-label">{what}</Hint>
       </button>
     );
   };

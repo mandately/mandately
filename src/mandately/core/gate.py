@@ -71,7 +71,9 @@ change (`files`: each file's path, status, patch, added lines and size):
 - the box check (core.minter): when the issue asks for one, or a row of connections.yml `cloud.parts` names one for a
   path the change touches (core.policy `box_parts`, read from the same paths the Minter reads), a FAIL at the change's
   head fails it, until a new commit or a new `recheck` passes; while no verdict has come, a check that would pass
-  waits for it;
+  waits for it, and so it does on the pass of a record run (`recorded`: the prices.yml `box_checks` row that prices
+  its command says `record: true`), which records what the next head replays and is never the change's check
+  (STK-5667);
 - generated output (`generated`), a file over `max_blob_mb` or whose size the forge did not give, and, on an issue
   whose consent has a `keys:` line, a file whose added lines the forge did not give, wait for the owner's go, as a path
   in `go_paths` does; consent never covers them;
@@ -106,7 +108,8 @@ import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
-from mandately.core import asks, boxes, consent, control, deputies, engine, metrics, minter, review, steward, waits
+from mandately.core import asks, boxes, consent, control, deputies, engine, metrics, minter, review, spend, steward, \
+    waits
 from mandately.core import checks, workflows
 from mandately.core.lines import or_list
 from mandately.core.playbooks import WAIT_MARKS
@@ -200,7 +203,8 @@ def merge_check(ref: str, paths: list[str], policy: PolicySet, ledger: Ledger, i
                             policy) if issue else None
     unready = box is not None and not policy.readies(box[0].repo)    # no box readies it: nothing to wait for
     box = None if unready else box
-    part = box_part(box)
+    record = recorded(box, policy)
+    part = box_part(box, record)
 
     def _known(check: Check, known: list[tuple[str, str]]) -> Check:
         check = _unboxed(check, ref, policy) if unready else check
@@ -235,8 +239,8 @@ def merge_check(ref: str, paths: list[str], policy: PolicySet, ledger: Ledger, i
     if own:
         check = _session(check, own, issue, v)
     check = _look(check, ref, issue, head, ledger, policy, paths, repo)
-    if box is not None and box[1] is None:
-        return _known(_box_waits(box[0], check), known)
+    if box is not None and (box[1] is None or record):
+        return _known(_box_waits(box[0], check, record), known)
     return _known(check, known)
 
 
@@ -268,7 +272,13 @@ def _issue_waits(issue: str | None, policy: PolicySet, ledger: Ledger, at: datet
     `Parked:` that stands, as core.waits reads it) and `land_after` (the mark's day still to come) keep it pending.
     The control plane's gate/gatekeeper.py:1052 `hold_parts` and :1045 `land_after_verdict`; its PARKED was the
     board's status (backlog or cancelled, :1028), where here parked is the mark or the first line, the one reading
-    every other wait uses. A person's own session change is held alike."""
+    every other wait uses. A person's own session change is held alike.
+
+    `trial` (the default pack's row: the issue's `public_pr` mark names an outside pull request it tries against
+    main) keeps it pending "Trial" at every head, a review's pass included, so the check never passes and nothing
+    merges it by the rules; its change landed as a draft (core.lander `_land`). The import brings the outside change
+    in after its public merge. New (STK-5702): the control plane had no outside change to try, and read no verdict
+    on a fork's head (gate/gatekeeper.py:1879-1887 `branch_head`)."""
     row = ledger.get(f"board:{issue}") if issue else None
     got = waits.merge(row, policy, ledger, checks.instant(at)) if row is not None else None     # as dispatch (STK-5555)
     if got is None:
@@ -280,7 +290,12 @@ def _issue_waits(issue: str | None, policy: PolicySet, ledger: Ledger, at: datet
     if verdict == "parked":
         return Check("pending", "Parked", f"{issue} is {said}, so its change waits: it merges once the park ends.",
                      why="parked")
-    mark = (policy.playbooks.waits if policy.playbooks else WAIT_MARKS)["land_after"]
+    marks = policy.playbooks.waits if policy.playbooks else WAIT_MARKS
+    if verdict == "trial":
+        pr = str((row.data.get("metadata") or {}).get(marks["public_pr"]) or "").strip() or "an outside pull request"
+        return Check("pending", "Trial", f"{issue} tries {pr} against main, so it stays a draft. The import brings it "
+                     f"in once {pr} merges.", why="trial")
+    mark = marks["land_after"]
     return Check("pending", f"Holds the merge until {said}", f"{issue}'s `{mark}` holds the merge until {said}.",
                  why="land_after")
 
@@ -768,19 +783,34 @@ def _box_failed(want: minter.Want) -> Check:
                  "a new `recheck` value on the issue, passes the check. A `go` changes nothing here.", why="box")
 
 
-def _box_waits(want: minter.Want, check: Check) -> Check:
+def recorded(box: tuple[minter.Want, bool | None] | None, policy: PolicySet) -> tuple[str, float] | None:
+    """The pot a box pass was paid from (core.spend `box_pot`, the read the Minter prices its runs by), when the check
+    ran a record command: the prices.yml `box_checks` row that prices its command says `record: true`. Such a pass
+    records what the next head replays, so it is a step toward that head, never the change's own check (STK-5667:
+    STK-5663's first head held a README line, its `verify` ran `replay-record.sh`, and its pass merged #2036 with no
+    recording, main still red). None for a FAIL, no verdict yet, a check no row prices (a replay pays nothing), or one
+    whose row does not say it records: a priced check that calls a model provider is the change's own check, and its
+    pass merges as any. The control plane had no answer:
+    its only paid-check rule (tools/boxminter.py:3922 `paid`, STK-1798) carried a paid pass over a docs-only head, and
+    recording in a change's own pull request (STK-4784) came after it retired."""
+    return spend.box_pot(box[0].command, policy, record=True) if box is not None and box[1] is True else None
+
+
+def _box_waits(want: minter.Want, check: Check, record: tuple[str, float] | None = None) -> Check:
     """A check that would pass waits for the box verdict; one that waits for a word says it waits for that too. One
     that waits for the look waits for the box first (`then`): the look is asked with the box's frames, so until the
     verdict nobody can ask it, and a `look` row woke builders who could not (STK-4933: the product's #1838 at 11:09
     and 11:41 on 2026-12-03, its box held by its issue's wait, its verdict at 11:53; #1867 at 09:34 and 10:04 on
-    2026-12-04, its verdict at 10:55)."""
-    line = f"Waits for the box check at {want.at}: it merges once the check passes there."
+    2026-12-04, its verdict at 10:55). A pass of a record run (`recorded`, from pot `record[0]`) waits the same way,
+    for the check at the head that commits its recordings, and says so."""
+    line = (f"Waits for the box check at a new head: the pass at {want.at} was a record run (prices.yml "
+            f"`caps.{record[0]}.box_checks`); commit its recordings and put `verify` back, and it merges once the check "
+            "passes at that head." if record else
+            f"Waits for the box check at {want.at}: it merges once the check passes there.")
     if check.conclusion == "success" or check.why == "look":
         return Check("pending", "Waits for the box check", f"{line}\n{check.summary}", why="box",
                      then="look" if check.why == "look" else "")
-    if check.conclusion == "pending":
-        return replace(check, summary=f"{check.summary}\n{line}")
-    return check
+    return replace(check, summary=f"{check.summary}\n{line}") if check.conclusion == "pending" else check
 
 
 def _unboxed(check: Check, ref: str, policy: PolicySet) -> Check:
@@ -791,17 +821,18 @@ def _unboxed(check: Check, ref: str, policy: PolicySet) -> Check:
     return replace(check, summary=f"{check.summary}\n{line}" if check.summary else line)
 
 
-def box_part(box: tuple[minter.Want, bool | None] | None) -> dict:
+def box_part(box: tuple[minter.Want, bool | None] | None, record: tuple[str, float] | None = None) -> dict:
     """The box check's part of a merge check at a head, as kept on the change's row (`Check.box`): `asked` False when
     the issue asks for no box check there; else what it asks (`verify`, `shots`, and its `parts` by name when it has
     more than its own) and its verdict there: `pass`, `fail`
-    or None while none has come. The control plane's gate judged a box part at each head
-    (gate/gatekeeper.py:2680 `needs_box_verdict`); here the part is kept, so a merge says whether a check was asked."""
+    or None while none has come, and the pot that paid a record run's pass (`record`, `recorded`). The control plane's
+    gate judged a box part at each head (gate/gatekeeper.py:2680 `needs_box_verdict`); here the part is kept, so a
+    merge says whether a check was asked."""
     if box is None:
         return {"asked": False}
     want, verdict = box
     return {"asked": True, "verify": want.verify, "shots": want.shots, **({"parts": want.names} if want.parts else {}),
-            "verdict": {True: "pass", False: "fail"}.get(verdict)}
+            "verdict": {True: "pass", False: "fail"}.get(verdict), **({"record": record[0]} if record else {})}
 
 
 def _known_red(check: Check, known: list[tuple[str, str]]) -> Check:

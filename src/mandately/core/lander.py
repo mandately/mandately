@@ -86,6 +86,7 @@ from mandately.adapters.base import Refused, Unpermitted, WritesOff, offers
 from mandately.core import agents as core_agents, asks, engine, integrator, permits, reads
 from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.policy import PolicySet
 from mandately.core import review as core_review
 from mandately.core.review import PASS
@@ -450,14 +451,22 @@ def _land(forge, source: str, repo: str, issue: str, sha: str, latest: dict, iss
     """Land `sha` of `repo` from the repository `source` for `issue`: the forge's push of `head` (`sha`, or `sha` less
     its commits that only copy main, `_without_echoes`) and pull request, then its land row and transition (`made`:
     where the commit came from, kept in `landed_for`; `where`: the same, in the body). False when the forge's writes
-    are off or it cannot land: the pass stops, and nothing changes."""
+    are off or it cannot land: the pass stops, and nothing changes.
+
+    An issue that tries an outside pull request (its `public_pr` mark, playbooks.yml `marks`) lands as a draft
+    (`Forge.land`'s `draft`), which core.integrator never merges nor brings up to date, and its merge check holds
+    pending "Trial" (lifecycle.yml `waits.merge`, core.gate `_issue_waits`): nothing reaches main before the public
+    merge, and the import brings it in after. New (STK-5702): the control plane had no outside change to try."""
     title = f"{issue}: {issue_row.data.get('title') or 'the reviewed change'}"
     less = (f", less its {len(made['dropped'])} commits that only copy main's files, which wait for a review at "
             f"`{head}`: the passed range with those commits skipped" if head != sha else "")
+    trial = _trial(issue_row, policy)
     body = (f"Lands {issue} at `{head}`: `{sha}`, the commit {latest['name']} passed{less}.\n\n"
-            f"The agent that made it may not push, so Mandately opened this pull request {where}.")
+            f"The agent that made it may not push, so Mandately opened this pull request {where}."
+            + (f"\n\nIt is a draft: {issue} tries {trial} against main. The import brings it in once {trial} "
+               "merges." if trial else ""))
     try:
-        got = forge.land(repo, issue, head, source, title, body)
+        got = forge.land(repo, issue, head, source, title, body, **({"draft": True} if trial else {}))
     except (WritesOff, NotImplementedError):
         return False                            # writes are off, or this forge cannot land: nothing changes
     except Unpermitted as err:                  # the connection may not push it: a person lands it, asked once
@@ -498,6 +507,13 @@ def _land(forge, source: str, repo: str, issue: str, sha: str, latest: dict, iss
                                      if opened else f"Moved {got['ref']} to {sha[:7]}{less}, the newer commit "
                                      f"{latest['name']} passed.")))
     return True
+
+
+def _trial(row: Row, policy: PolicySet) -> str:
+    """The outside pull request issue row `row` tries against main: its `public_pr` mark (playbooks.yml `marks`), else
+    ""."""
+    marks = policy.playbooks.waits if policy.playbooks else WAIT_MARKS
+    return str((row.data.get("metadata") or {}).get(marks["public_pr"]) or "").strip()
 
 
 def _looked(again: dict, issue: str, repo: str | None, ledger: Ledger) -> None:

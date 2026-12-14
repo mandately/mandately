@@ -777,7 +777,7 @@ function Healing({ s }: { s: NonNullable<Data["system"]> }) {
                   const [words, tone] = STATES[f.state] || [f.state, "neutral" as Tone];
                   return (
                     <div key={f.key} className={ROW} data-finding={f.key}>
-                      <AppLink to={findingPath(f.key)} className="min-w-0 break-words text-small"><code className="font-code text-code">{f.kind}</code>{f.subject ? ` on ${subjectOf(f.subject)}` : ""}</AppLink>
+                      <AppLink to={findingPath(f.key)} className="min-w-0 text-small"><code className="font-code text-code">{f.kind}</code>{f.subject ? ` on ${subjectOf(f.subject)}` : ""}</AppLink>
                       <span className="inline-flex items-center gap-inline"><Badge tone={tone}>{words}</Badge><Hint as="span">since {whenShort(f.since)}</Hint></span>
                     </div>
                   );

@@ -801,6 +801,17 @@ def not_admitted(req: Row, verdicts: tuple[str, ...] | None = None) -> str:
     return ""
 
 
+def asks_slot(req: Row) -> bool:
+    """Does the request that holds no slot ask the admission for one, as this pass's `admit` left its row: not given up
+    while its work waits (`_keep_freed`: a freed one asks again with `back` alone), nor skipped by the `admission`
+    rows (`_record`)? core.idle names its work as waiting for a place only then (STK-5745: on 2026-12-08 the Lander was
+    found idle with STK-5227 waiting for a place while its request STK-4677 read "A8: nothing to admit")."""
+    freed = req.data.get("freed")
+    if freed:
+        return bool(freed.get("back"))
+    return (req.data.get("admission") or {}).get("verdict") != "skip"
+
+
 def gate(req: Row, item: plans.Item, row: Row | None, policy: PolicySet, ledger: Ledger, register: list[Role],
          now: datetime, levers: control.Levers, agents, used: dict[str, int]) -> str | tuple[Actor, Role, str]:
     """Why `run` does not give the planned `item` (its row `row`) of the request `req` that may start (`shut_why`), or
@@ -813,6 +824,22 @@ def gate(req: Row, item: plans.Item, row: Row | None, policy: PolicySet, ledger:
     slots in use, read once a pass. core.reactions' `waits_slot` hold reads it too (STK-3803)."""
     if not waiting(row, policy, ledger):
         return ""                               # nothing waits: done, given, or someone holds it on the board
+    routed = held_back(req, item, row, policy, ledger, register, now)
+    if isinstance(routed, str):
+        return routed
+    who = board_agent(routed[0], agents(), policy)
+    if who is None:
+        return no_agent(routed[0])
+    return busy(who, routed[0], policy, ledger, now, levers, used, past_full(req, policy, ledger)) or (who, *routed)
+
+
+def held_back(req: Row, item: plans.Item, row: Row, policy: PolicySet, ledger: Ledger, register: list[Role],
+              now: datetime) -> str | tuple[Role, str]:
+    """Why `run` holds the waiting planned `item` (its row `row`) of `req` back, whoever its agent is and whatever
+    slots it has free (`gate`'s reasons before the board's agents), or the role whose agent takes it and the words of
+    its routing row (`item_role`). core.idle reads it before it names an item work an idle agent could take, so the
+    watch's finding and dispatch read one rule (STK-5745: on 2026-12-12 the Lander was found idle with STK-5538 and
+    then STK-5540 to give, while dispatch held each for the box check its filing lacked, `intake.filing`)."""
     if not item.role:
         return Quiet("its plan names no role for it")
     own = row.id == req.id                      # planned onto itself: its own build is the item (core.plans)
@@ -833,13 +860,7 @@ def gate(req: Row, item: plans.Item, row: Row | None, policy: PolicySet, ledger:
         return lacking(lacks, row, policy)
     if not checks.serves(row, policy, ledger, register):
         return Quiet("the ask about the outcome item it serves waits for a person's word (core.checks)")
-    routed = spend.holds(req, item.key, ledger) or item_role(row, item, policy, register)
-    if isinstance(routed, str):
-        return routed
-    who = board_agent(routed[0], agents(), policy)
-    if who is None:
-        return no_agent(routed[0])
-    return busy(who, routed[0], policy, ledger, now, levers, used, past_full(req, policy, ledger)) or (who, *routed)
+    return spend.holds(req, item.key, ledger) or item_role(row, item, policy, register)
 
 
 def run(board, policy: PolicySet, ledger: Ledger, register: list[Role], now: datetime,

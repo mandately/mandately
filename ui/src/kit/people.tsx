@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { READ_ONLY, useRights } from "@/lib/rights";
 import { orList } from "@/lib/words";
 import { Button } from "./controls";
-import { Hint, Row, Said, type Hooks } from "./parts";
+import { Cut, Hint, Row, Said, type Hooks } from "./parts";
 
 export { IssueRef } from "./parts";
 
@@ -45,7 +45,7 @@ export function Who({ name, kind = "person", sub, online = null, mark = false, i
     <span className={cn("who-is inline-flex min-w-0 items-center gap-gap", className)} {...hooks}>
       {shape}
       <span className="who-t grid min-w-0">
-        <span className="who-n min-w-0 truncate" {...(id && id !== name ? { title: id, "data-id": id } : {})}>{name}</span>
+        <Cut className="who-n" {...(id && id !== name ? { title: id, "data-id": id } : {})}>{name}</Cut>
         {under ? <Hint as="span">{under}</Hint> : null}
       </span>
       <span className="sr sr-only">{agent ? `An agent${state}.` : "A person."}</span>

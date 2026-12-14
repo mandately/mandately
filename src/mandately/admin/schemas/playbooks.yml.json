@@ -5,6 +5,7 @@
   "description": "How each kind of item gets to done. Each playbook's phases, what each leaves behind and the words that end it, a project's stages and the board metadata Mandately reads.",
   "x-files-only": {
     "kinds": "Mandately's own four kinds of work: a pack names all four or none, and never adds or removes one",
+    "marks.public_pr": "the key a trial of an outside pull request is marked by, which the job that files the trial writes: Flows draws it once a screen shows trials (STK-5702)",
     "playbooks.[].name": "a row's name, which other rules and the ledger know it by: a new name is a new row",
     "playbooks.[].phases.[].again": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
     "playbooks.[].phases.[].exit_check": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
@@ -28,7 +29,7 @@
       "title": "Board marks",
       "description": "The board metadata keys Mandately reads from each item, each optional.",
       "additionalProperties": false,
-      "x-says": "`marks` takes `kind`, `playbook`, `serves`, `due`, `after`, `waits_on`, `parked`, `until`, `more_lands`, `land_after`, `after_kind`, `zoom`, `type`, `released_at`, `held_at`, `release_pos`, `signature`, `severity`, `ship` and `host`: each the board metadata key it is read from, and for `ship` and `host` the values that mark one",
+      "x-says": "`marks` takes `kind`, `playbook`, `serves`, `due`, `after`, `waits_on`, `parked`, `until`, `more_lands`, `land_after`, `after_kind`, `public_pr`, `zoom`, `type`, `released_at`, `held_at`, `release_pos`, `signature`, `severity`, `ship` and `host`: each the board metadata key it is read from, and for `ship` and `host` the values that mark one",
       "properties": {
         "kind": {
           "type": "string",
@@ -106,6 +107,13 @@
           "description": "The key that says what an item waits for. Of the issues its after names: code, for their code live where it runs, else their close. A waits row in lifecycle.yml reads it. after_kind unless you say otherwise.",
           "minLength": 1,
           "x-says": "{path} is a board metadata key, such as after_kind"
+        },
+        "public_pr": {
+          "type": "string",
+          "title": "Tries a public pull request",
+          "description": "The key that names the outside pull request an item tries against main, such as owner/repo#12. Its change lands as a draft, and a waits row in lifecycle.yml holds its merge. public_pr unless you say otherwise.",
+          "minLength": 1,
+          "x-says": "{path} is a board metadata key, such as public_pr"
         },
         "zoom": {
           "type": "string",

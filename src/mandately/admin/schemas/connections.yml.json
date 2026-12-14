@@ -1303,16 +1303,16 @@
         "unboxed": {
           "type": "array",
           "title": "Paths no box check reads",
-          "description": "Optional: path patterns no box check reads, such as docs. A change that touches only these asks no box check, and its paths ask no other issue's.",
+          "description": "Optional: path patterns no box check reads, such as docs. A change that touches only these asks no box check, and its paths ask no other issue's. They read in order, and the last that matches a path decides: one that starts with ! puts back a path an earlier one took out.",
           "x-unset": "Every path a change touches may ask a box check.",
           "minItems": 1,
           "items": {
             "type": "string",
             "title": "Path pattern",
-            "description": "A path pattern, read as go_paths are, such as docs/* or api:README.md.",
-            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:]+)$",
+            "description": "A path pattern, read as go_paths are, such as docs/* or api:README.md. A ! before it, such as !api:docs/setup.md, puts back a path an earlier entry took out.",
+            "pattern": "^!?([A-Za-z0-9][A-Za-z0-9_.\\-]*(/[A-Za-z0-9_.\\-]+)?:[^\\s:]+|[^:!][^:]*)$",
             "minLength": 1,
-            "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:docs/*"
+            "x-says": "`{parent}` entry \"{value}\" is a path pattern, or a repository, a colon and a path pattern, such as api:docs/*, with a ! before it to put a path back"
           },
           "format": "table",
           "x-says": "`cloud.unboxed` is a list of path patterns, such as [docs/*]"

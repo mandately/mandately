@@ -3750,9 +3750,11 @@ def test_in_postgres_the_feed_the_tables_and_every_screen_read_as_in_sqlite(made
     assert n[0] == 1                                      # the watch's cursors change no screen
     other.set_mark("projects:zoom:Launch", "B")
     keeper.screen(led, "flows", pol.version, compute)
-    assert n[0] == 1                                      # served as stored; the watch's re-read reads it again
+    assert n[0] == 2                                      # the feed moved: the first ask reads it (STK-4782)
+    assert keeper.stored(led, "flows", value=False)["mark"] == reads.position(led)
+    keeper.screen(PostgresLedger(dsn), "flows", pol.version, compute)
     keeper.refresh(led, "flows", pol.version, compute)
-    assert n[0] == 2
+    assert n[0] == 2                                      # kept by that position
 
 
 def test_in_postgres_an_issue_page_never_waits_for_a_screen_being_read_again(made, tmp_path, postgres_dsn):
@@ -3786,7 +3788,8 @@ def test_loops_reads_every_reactions_row_and_job_with_its_rule_its_runs_and_its_
     # its words, each with its rule (STK-3867); its runs say what happened in words: no ISO time, no email
     assert after["words"] == {
         "title": {"text": "After lifted", "rule": {"file": "lifecycle.yml", "key": "reactions.after.title"}},
-        "does": {"text": "Wakes whoever holds an item once every issue its after names has closed.",
+        "does": {"text": "Wakes whoever holds an item once every issue its after names has closed, or a step or an "
+                         "ask its wait names.",
                  "rule": {"file": "lifecycle.yml", "key": "reactions.after.does"}}}
     assert [r["said"] for r in after["runs"]][-1] == ("WX-20 closed, so WX-21 waits on nothing. The last of them closed "
                                                       "before this rule first ran on this ledger: nobody was woken.")

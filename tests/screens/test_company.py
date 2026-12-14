@@ -303,7 +303,7 @@ def test_company_shows_the_names_with_each_id_as_its_title(frame, monkeypatch, b
         named = lambda sel: people.locator(f"{sel} .who-n").evaluate_all(       # noqa: E731
             "els => els.map((e) => [e.textContent, e.getAttribute('title')])")
         assert named("[data-person]") == [["Ann", "ann@wexby.test"], ["Bo", "bo"]]
-        assert named("[data-agent]") == [["Builder", NAMED_AGENT], [BARE_AGENT, None]]
+        assert named("[data-agent]") == [["Builder", NAMED_AGENT], [BARE_AGENT, BARE_AGENT]]   # a cut name's words whole
         assert page.evaluate("document.documentElement.scrollWidth") <= width
         page.locator("[data-co-edit=people]").click()                       # Edit rules: the file in Files
         page.wait_for_selector("[data-main][data-shown='file:people.yml'] .studio h1")

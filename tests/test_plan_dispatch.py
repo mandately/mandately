@@ -185,6 +185,9 @@ class Board(Fake):
             self.issues[key]["metadata"][parts[4]] = data["value"]
             return {}
         issue = self.issues[key]
+        if "description" in data:               # set_description: Multica's timeline says it changed, not to what
+            self._log(key, by, "description_updated")
+            issue.update(description=data["description"], **({"title": data["title"]} if "title" in data else {}))
         if "assignee_id" in data:
             self._log(key, by, "assignee_changed", details={"to_id": data["assignee_id"],
                                                             "to_type": data["assignee_type"]})
@@ -200,11 +203,12 @@ def connect(board: Board, token: str, writes: bool = True) -> multica.MulticaBoa
 
 
 def planner_call(pol, reg, board: Board, args: dict, task: str = "t-plan", token: str = "mul_planner",
-                 on: bool = True, control: str | None = None) -> dict:
+                 on: bool = True, control: str | None = None, ledger: SQLiteLedger | None = None) -> dict:
     """The `plan` tool, called in the Planner's run on WX-7 (MULTICA_TASK_ID), through the MCP server; `control`: the
-    control issue, as connections.yml `control` names it."""
+    control issue, as connections.yml `control` names it; `ledger`: the watch's, where the server holds it."""
     env = {"MULTICA_TASK_ID": task} if task else {}
-    ctx = tools.Context(policy=pol, board=connect(board, token), env=env, repo="wexby/api", on=on, roles=reg)
+    ctx = tools.Context(policy=pol, board=connect(board, token), env=env, repo="wexby/api", on=on, roles=reg,
+                        ledger=ledger)
     ctx.control = control
     s = mcp.Server(tools.TOOLS, lambda: ctx, tools.INSTRUCTIONS, "0.0.0")
     out = s.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "plan", "arguments": args}})
@@ -571,6 +575,173 @@ def test_a_board_that_stops_part_way_keeps_what_it_filed_on_the_plan(pol, reg, r
     released._write = real.__get__(released)
     r = planner_call(pol, reg, released, {"issue": "WX-7", "items": ITEMS})
     assert r["structuredContent"]["filed"] == ["WX-33"]
+
+
+def merge(pol, led: SQLiteLedger, key: str, number: int, minutes: float) -> None:
+    """A pull request named for `key` opens and merges, as the git connection sends it to the watch."""
+    from mandately.core import engine
+    from mandately.core.events import Actor, Event
+    data = {"repo": "wexby/api", "number": number, "title": f"{key}: the change", "issue": key,
+            "issue_from": "title", "author": "agent-claude", "author_type": "agent", "paths": ["src/form.py"]}
+    who, when = Actor("agent-claude", "Claude", "agent"), T0 + timedelta(minutes=minutes)
+    engine.apply(Event("git", "pr.opened", when, f"wexby/api#{number}", who, data, id=f"gh:{number}:opened"), pol, led)
+    engine.apply(Event("git", "pr.merged", when, f"wexby/api#{number}", who, {**data, "sha": f"{number:07d}"},
+                       id=f"gh:{number}:merged"), pol, led)
+
+
+def test_stk_5227_a_plan_on_an_item_whose_own_change_merged_is_refused_toward_its_request(pol, reg, released):
+    """STK-5227 was planned from a run on STK-4677, an item whose own change (#1858) had merged, and no admission could
+    give it out. The plan is refused, nothing filed, and the refusal names the request above it; that request takes
+    the same item, and new items still once its own change merged (the control plane's cp/request.py:309-313)."""
+    b, led = released, SQLiteLedger()
+    assert not planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})["isError"]      # WX-31
+    pass_(pol, reg, b, led, first=True)
+    b.tick()
+    merge(pol, led, "WX-31", 41, b.clock)
+    b.run("WX-31", "t-plan-31", "a-planner")
+    sent = len(b.sent)
+    r = planner_call(pol, reg, b, {"issue": "WX-31", "items": [ITEMS[1]]}, task="t-plan-31", ledger=led)
+    assert refused(r) == ("Refused, nothing filed: WX-31 is an item whose own change merged, and nothing is given out "
+                          "under merged work. Plan it on WX-7, which takes new items for work that must land with a "
+                          "merged one.")
+    assert b.sent[sent:] == [] and "WX-32" not in b.issues
+    r = planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:2]}, ledger=led)
+    assert not r["isError"] and r["structuredContent"]["filed"] == ["WX-32"]
+    b.tick()
+    merge(pol, led, "WX-7", 42, b.clock)                            # the request's own change merges
+    r = planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS}, ledger=led)
+    assert not r["isError"] and r["structuredContent"]["filed"] == ["WX-33"]
+
+
+def test_stk_5747_the_watch_marks_a_merged_item_on_the_board_so_a_run_with_no_ledger_refuses_its_plan(pol, reg,
+                                                                                                    released):
+    """STK-4677 shows `in_review` on the board after its change merged, and a run's replay of the board holds no land
+    rows, so `plan` from a run saw nothing merged. The watch marks the item with its merged commit; the run's plan,
+    with no ledger, is refused naming the request. A revert clears the mark, and the plan is filed."""
+    from mandately.core import closing, engine
+    from mandately.core.events import Actor, Event
+    b, led = released, SQLiteLedger()
+    assert not planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})["isError"]      # WX-31
+    b.issues["WX-31"]["metadata"]["more_lands"] = "true"           # another part lands later: it stays open
+    b.say("WX-31", "Another part lands later.")
+    pass_(pol, reg, b, led, first=True)
+    b.tick()
+    merge(pol, led, "WX-31", 41, b.clock)
+    pass_(pol, reg, b, led)
+    assert b.issues["WX-31"]["status"] != "done"
+    assert b.issues["WX-31"]["metadata"][closing.MERGED_MARK] == "0000041"
+    marks = len([d for m, p, _, d in b.sent if p.endswith(f"/metadata/{closing.MERGED_MARK}")])
+    pass_(pol, reg, b, led)                                         # written once: the row holds it now
+    assert len([d for m, p, _, d in b.sent if p.endswith(f"/metadata/{closing.MERGED_MARK}")]) == marks
+    b.run("WX-31", "t-plan-31", "a-planner")
+    sent = len(b.sent)
+    r = planner_call(pol, reg, b, {"issue": "WX-31", "items": [ITEMS[1]]}, task="t-plan-31")    # no ledger: a run's
+    assert refused(r) == ("Refused, nothing filed: WX-31 is an item whose own change merged, and nothing is given out "
+                          "under merged work. Plan it on WX-7, which takes new items for work that must land with a "
+                          "merged one.")
+    assert b.sent[sent:] == [] and "WX-32" not in b.issues
+    b.tick()
+    engine.apply(Event("git", "change.reverted", T0 + timedelta(minutes=b.clock), "wexby/api#41",
+                       Actor("agent-claude", "Claude", "agent"),
+                       {"repo": "wexby/api", "by": "wexby/api#43", "by_sha": "0000043"}, id="gh:43:reverts:41"),
+                 pol, led)
+    pass_(pol, reg, b, led)
+    assert b.issues["WX-31"]["metadata"][closing.MERGED_MARK] == ""
+    r = planner_call(pol, reg, b, {"issue": "WX-31", "items": [ITEMS[1]]}, task="t-plan-31")
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["filed"] == ["WX-32"]
+
+
+def descriptions(b: Board) -> list[dict]:
+    return [d for m, _, _, d in b.sent if m == "PUT" and "description" in d]
+
+
+def test_stk_5737_a_brief_given_with_the_requests_own_key_goes_into_its_description_once(pol, reg, released):
+    """STK-5737's brief, given with the request's own key, went nowhere. It is written above the consent block, which
+    stays byte for byte, and the same call again writes nothing."""
+    b = released
+    tail = b.issues["WX-7"]["description"][b.issues["WX-7"]["description"].index("## Consent"):]
+    call = {"issue": "WX-7", "items": [{"key": "WX-7", "role": "Builder",
+                                        "brief": "Build the form alone.\n\nCheck its three states."}]}
+    r = planner_call(pol, reg, b, call)
+    assert not r["isError"], text(r)
+    assert r["structuredContent"]["described"] == ["WX-7"] and r["structuredContent"]["filed"] == []
+    assert ("It wrote the brief of WX-7 into its description, above the consent block, which it left as it was."
+            in text(r))
+    assert b.issues["WX-7"]["description"] == ("Move the login page.\n\n## Brief\n\nBuild the form alone.\n\n"
+                                               f"Check its three states.\n\n{tools.BRIEF_END}\n\n" + tail)
+    assert multica.consent_block(b.issues["WX-7"]["description"]) == CONSENT and len(descriptions(b)) == 1
+    r = planner_call(pol, reg, b, call)
+    assert not r["isError"] and "described" not in r["structuredContent"] and len(descriptions(b)) == 1
+
+
+def test_stk_5737_a_sub_issue_named_by_key_takes_its_brief_and_marks_and_a_second_call_writes_nothing(pol, reg,
+                                                                                                    released):
+    """A keyed sub-issue's brief replaces the `## Brief` section there, the rest kept; its `after_kind` and `waits_on`
+    become its marks, as a filed item's do, and its `after` is on the plan, which dispatch reads."""
+    b = released
+    b.file("Login form", f"Filed by hand.\n\n## Brief\n\nOld words.\n\n## Notes\nKeep me.\n\n## Consent\n{CONSENT}\n",
+           {"impact": "C"}, ("member", "u-ann"), key="WX-8", parent="id-WX-7", status="todo")
+    item = {"key": "WX-8", "role": "Builder", "brief": "Mirror the form.", "after": [1], "after_kind": "code",
+            "waits_on": "Ann: the copy"}
+    call = {"issue": "WX-7", "items": [ITEMS[0], item]}
+    r = planner_call(pol, reg, b, call)
+    assert not r["isError"], text(r)
+    assert b.issues["WX-8"]["description"] == (f"Filed by hand.\n\n## Brief\n\nMirror the form.\n\n{tools.BRIEF_END}\n\n"
+                                               f"## Notes\nKeep me.\n\n## Consent\n{CONSENT}\n")
+    assert b.issues["WX-8"]["metadata"] == {"impact": "C", "after_kind": "code", "waiting_on": "Ann: the copy"}
+    (plan,) = [d for m, p, _, d in b.sent if m == "POST" and p.endswith("/comments")]
+    assert "\n2. WX-8 for Builder, after WX-31: Login form\n" in plan["content"]
+    sent = len(b.sent)
+    r = planner_call(pol, reg, b, call)
+    assert not r["isError"] and b.sent[sent:] == []                 # its brief and its marks are there already
+
+
+def test_stk_5739_a_brief_with_its_own_headings_is_replaced_whole_and_the_sections_after_it_stay_once(pol, reg,
+                                                                                                    released):
+    """The review of STK-5739: a brief with its own `##` headings, replaced by another, left its later sections under
+    the new one, as the section ended at its first heading. The section the tool writes ends with its own line, so a
+    replace removes exactly it: the next brief alone is there, `## Filed by Mandately` after it stays once, and the
+    consent block is byte for byte. A `## Brief` written by hand, as STK-5739's, ends at its next heading."""
+    b = released
+    b.file("Login form", "Filed by hand.\n\n## Brief\n\nFirst words, by hand.\n\n## Filed by Mandately\n\nFrom an escape."
+           f"\n\n## Consent\n{CONSENT}\n",
+           {"impact": "C"}, ("member", "u-ann"), key="WX-8", parent="id-WX-7", status="todo")
+    tail = f"## Consent\n{CONSENT}\n"
+
+    def brief(words: str) -> str:
+        assert not planner_call(pol, reg, b, {"issue": "WX-7", "items": [
+            {"key": "WX-8", "role": "Builder", "brief": words}]})["isError"]
+        return b.issues["WX-8"]["description"]
+
+    old = brief("Old goal.\n\n## Why\n\nOld why.\n\n## Change\n\nOld change.")
+    assert old == ("Filed by hand.\n\n## Brief\n\nOld goal.\n\n## Why\n\nOld why.\n\n## Change\n\nOld change.\n\n"
+                   f"{tools.BRIEF_END}\n\n## Filed by Mandately\n\nFrom an escape.\n\n" + tail)
+    new = brief("New goal.\n\n## Why\n\nNew why.")
+    assert new == (f"Filed by hand.\n\n## Brief\n\nNew goal.\n\n## Why\n\nNew why.\n\n{tools.BRIEF_END}\n\n"
+                   "## Filed by Mandately\n\nFrom an escape.\n\n" + tail)
+    assert new.count("## Filed by Mandately") == new.count("## Brief") == new.count(tools.BRIEF_END) == 1
+    assert "Old" not in new and new.endswith(tail) and multica.consent_block(new) == CONSENT
+    shorter = brief("New goal.")                                    # a brief inside the one there is still new
+    assert shorter == f"Filed by hand.\n\n## Brief\n\nNew goal.\n\n{tools.BRIEF_END}\n\n" + new.split(
+        f"{tools.BRIEF_END}\n\n", 1)[1] and len(descriptions(b)) == 3
+    assert brief("New goal.") == shorter and len(descriptions(b)) == 3  # and the same one again writes nothing
+
+
+def test_stk_5737_a_brief_the_board_does_not_write_goes_under_its_item_in_the_plan(pol, reg, released, monkeypatch):
+    def no(self, ref, text, title=None):
+        raise NotImplementedError("this board writes no description")
+    monkeypatch.setattr(multica.MulticaBoard, "set_description", no)
+    b = released
+    r = planner_call(pol, reg, b, {"issue": "WX-7", "items": [{"key": "WX-7", "role": "Builder",
+                                                               "brief": "Build the form alone."}]})
+    assert not r["isError"] and r["structuredContent"]["brief_in_plan"] == ["WX-7"]
+    assert ("The board did not write WX-7's description (this board writes no description), so its brief is under "
+            "it in the plan comment.") in text(r)
+    (plan,) = [d["content"] for m, p, _, d in b.sent if m == "POST" and p.endswith("/comments")]
+    assert plan.startswith("Plan for WX-7, in order:\n1. WX-7 for Builder: WX-7\n   > Build the form alone.\n\n")
+    assert plans.parse(plan) == ("WX-7", [plans.Item("WX-7", "WX-7", "Builder", 1)])
+    assert b.issues["WX-7"]["description"].startswith("Move the login page.\n\n## Consent")
 
 
 # --- the pieces ------------------------------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ import { Button, NativeSelect } from "@/kit/controls";
 import { BarList, Metric, Metrics, WeekBars } from "@/kit/figures";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { AppLink, OutLink } from "@/kit/link";
-import { Badge, Banner, Card, Hint, Label, NotBuiltSays, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
+import { Badge, Banner, CELL_BREAKS, Card, Hint, Label, NotBuiltSays, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
 import { Part, sectionsAt } from "@/kit/section";
 import { ChartSkeleton, FeedSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { Word } from "@/kit/word";
@@ -348,18 +348,18 @@ function Numbers({ rows, d, attr, rule }: { rows: Numbered[]; d: Data; attr: str
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} {...{ [attr]: r.key }}>
-              <th scope="row" className={`rp-l ${cell} text-left font-normal [overflow-wrap:anywhere]`}>
+              <th scope="row" className={`rp-l ${cell} text-left font-normal ${CELL_BREAKS}`}>
                 <span className="grid gap-px">
                   <span>{r.label}</span>
                   {r.who?.length ? <Hint as="span" small={false}>{r.who.join(", ")}</Hint> : null}
                   {rule ? rule(r) : null}
                 </span>
               </th>
-              <td className={`${cell} font-semibold break-words`} data-this="">{r.text ?? "not measured"}</td>
-              <td className={`${cell} break-words`} aria-label={`last week: ${r.last ?? "not measured"}`}>{r.last ?? (last ? "" : "not measured")}</td>
+              <td className={`${cell} font-semibold`} data-this="">{r.text ?? "not measured"}</td>
+              <td className={`${cell}`} aria-label={`last week: ${r.last ?? "not measured"}`}>{r.last ?? (last ? "" : "not measured")}</td>
               {whole && attr !== "data-key"
-                ? <td className={`${cell} text-muted break-words`} data-not-sliced="baseline">{whole.says}</td>
-                : <td className={`${cell} break-words`} aria-label={`baseline: ${r.baseline ?? "no baseline"}`}>{r.baseline ?? (base ? "" : "no baseline")}</td>}
+                ? <td className={`${cell} text-muted`} data-not-sliced="baseline">{whole.says}</td>
+                : <td className={`${cell}`} aria-label={`baseline: ${r.baseline ?? "no baseline"}`}>{r.baseline ?? (base ? "" : "no baseline")}</td>}
             </tr>
           ))}
         </tbody>
@@ -533,7 +533,7 @@ function Differed({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]
         <ul className="m-0 grid gap-gap pl-0 [list-style:none]">
           {v.differed.map((r) => (
             <li key={r.rule} className="grid gap-px" data-differed-rule={r.rule}>
-              <span className="font-code text-small [overflow-wrap:anywhere]">{r.rule}</span>
+              <span className="font-code text-small">{r.rule}</span>
               <Hint as="span" small={false}>{r.times}: {r.units.join(", ")}{r.more ? " and more" : ""}</Hint>
             </li>
           ))}

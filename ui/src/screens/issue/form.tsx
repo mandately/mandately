@@ -35,7 +35,7 @@ function Frow({ label, value, hint, extra, field, rule }: {
   label: string; value: string | null; hint?: string; extra?: React.ReactNode; field: string; rule?: RuleAt;
 }) {
   return (
-    <div className="frow grid grid-cols-1 gap-px border-0 border-t border-solid border-border py-gap text-small [overflow-wrap:anywhere] roomy:grid-cols-[var(--container-tile-small)_minmax(0,1fr)] roomy:gap-stack"
+    <div className="frow grid grid-cols-1 gap-px border-0 border-t border-solid border-border py-gap text-small roomy:grid-cols-[var(--container-tile-small)_minmax(0,1fr)] roomy:gap-stack"
       data-field={field}>
       <span className="frow-l text-muted">{label}</span>
       <span className="frow-v min-w-0">

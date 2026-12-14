@@ -15,7 +15,7 @@ import { AppLink } from "./link";
 import { RowItem, type Kept } from "./page";
 import { PagedList, usePage, type PageOf } from "./paged";
 import { Beside } from "./panel";
-import { Badge, Bone, Card, ClassBadge, Hint, IssueRef, Label, Table, TableState } from "./parts";
+import { Badge, Bone, Card, ClassBadge, Cut, Hint, IssueRef, Label, Table, TableState } from "./parts";
 import { ReadFold, Section, SectionLinks, type SectionLink } from "./section";
 import { ChartSkeleton, FactsSkeleton, FeedSkeleton, RowsSkeleton, TilesSkeleton } from "./shapes";
 import { InRouter, KitRow, State, States, type Sample } from "./story-states";
@@ -124,7 +124,7 @@ export const SHAPES: [string, React.ReactNode, React.ReactNode][] = [
   ["rows", <Card key="s" className="gap-0 p-0 wide:p-0"><RowsSkeleton /></Card>,
     <Card key="c" className="gap-0 p-0 wide:p-0">{[["WX-49", "Request WX-49", "D"], ["WX-18", "Request WX-18 for the signup page", "C"], ["WX-10", "Build WX-10", "E"]].map(([k, t, c]) => (
       <div key={k} className="flex min-h-control min-w-0 items-center gap-x-gap border-0 border-b border-solid border-border px-card py-inline text-small last:border-b-0">
-        <span className="-ml-inline inline-grid size-control shrink-0 place-items-center"><Chevron className="-rotate-90" /></span><span className="w-1/6"><IssueRef issue={k} /></span><span className="min-w-0 grow truncate">{t}</span><ClassBadge letter={c} />
+        <span className="-ml-inline inline-grid size-control shrink-0 place-items-center"><Chevron className="-rotate-90" /></span><span className="w-1/6"><IssueRef issue={k} /></span><Cut className="grow">{t}</Cut><ClassBadge letter={c} />
       </div>))}</Card>],
   ["number tiles", <TilesSkeleton key="s" n={2} />,
     <Metrics key="c"><Metric label="Merged changes" value={23} sub="this week" /><Metric label="Oversight hours" value="0.4 h" sub="per merged change" /></Metrics>],
@@ -164,7 +164,7 @@ const pageOf = (page: number): PageOf<Line> => ({ as_of: AS_OF, total: TOTAL, ro
 }) });
 const LineRow = ({ l }: { l: Line }) => (
   <div className="grid min-h-control grid-cols-[minmax(0,1fr)_auto] items-center gap-x-gap px-card py-inline text-small wide:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
-    <span className="min-w-0 truncate">{l.what}</span>
+    <Cut>{l.what}</Cut>
     <span className="max-wide:row-start-2">{l.issue ? <IssueRef issue={l.issue} /> : <Hint as="span">none</Hint>}</span>
     <span className="text-muted tabular-nums max-wide:col-start-2 max-wide:row-start-1">{l.at}</span>
   </div>
@@ -243,7 +243,7 @@ export function PanelSample({ start = "WX-49" }: { start?: string | null }) {
         open={open} onOpen={(i) => setOpen(i.id)} row={(i) => (
           <button type="button" onClick={() => setOpen(i.id)}
             className="flex min-h-control w-full min-w-0 cursor-pointer items-center gap-gap border-0 bg-transparent px-card py-inline text-left font-text text-small text-text">
-            <span className="min-w-0 grow truncate"><span className="font-code text-code text-accent">{i.id}</span> {i.title}</span>
+            <Cut className="grow" title={`${i.id} ${i.title}`}><span className="font-code text-code text-accent">{i.id}</span> {i.title}</Cut>
             <ClassBadge letter={i.klass} /><span className="w-number text-muted">{i.holder ?? "No slot"}</span>
           </button>
         )} />}>

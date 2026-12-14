@@ -351,7 +351,7 @@ function FileView({ path }: { path: string }) {
               ready done={(x) => void prDone(x)} />
           ) : many ? <Button tone="danger" startsChange onClick={() => setView((v) => ({ ...v, deleting: true }))}>Delete file</Button> : null}
         </Row>
-        <p role="status" aria-live="polite" className={cn("status m-0 min-h-stack whitespace-pre-wrap break-words", st?.kind,
+        <p role="status" aria-live="polite" className={cn("status m-0 min-h-stack whitespace-pre-wrap", st?.kind,
           st?.kind === "ok" && "text-accent", st?.kind === "bad" && "text-danger")}>{line ? <Said text={line} /> : null}</p>
       </div>
     );
@@ -391,7 +391,7 @@ function FileView({ path }: { path: string }) {
       ) : null}
       {h ? (
         <div className="head grid min-w-0 gap-gap">
-          <p className="file m-0 text-muted [overflow-wrap:anywhere]">{kept}</p>
+          <p className="file m-0 text-muted">{kept}</p>
           <Row>
             <Badge>{h.section}</Badge>
             {!h.in_folder ? <Badge tone="warn">{h.new ? "Not set up" : "The default pack's applies"}</Badge> : null}
@@ -522,7 +522,7 @@ function useKeySlots(holder: HTMLElement | null, keys?: Keys): [KeyRow, HTMLElem
       const box = holder.querySelector(`[data-schemapath="root.${CSS.escape(k.key)}"]`);
       if (!box || box.querySelector(`:scope > .set-key[data-key="${CSS.escape(k.key)}"]`)) continue;
       const el = document.createElement("div");
-      el.className = "set-key grid min-w-0 gap-inline mt-inline mb-gap [overflow-wrap:anywhere] in-data-[folded=true]:hidden";   // folds with its key
+      el.className = "set-key grid min-w-0 gap-inline mt-inline mb-gap in-data-[folded=true]:hidden";   // folds with its key
       el.dataset.key = k.key;
       const inner = box.querySelector(":scope > .je-indented-panel, :scope > div > .je-indented-panel, :scope > .je-object__container");
       if (inner && inner.parentElement === box) box.insertBefore(el, inner); else box.append(el);
@@ -558,7 +558,7 @@ function KeyMeta({ k, said }: { k: KeyRow; said: string }) {
   const only = k.files_only, whole = only.length === 1 && only[0].key === k.key;
   return (
     <>
-      <p className="from m-0 font-code text-label text-muted [overflow-wrap:anywhere]" data-key-from={k.key}>{k.line}</p>
+      <p className="from m-0 font-code text-label text-muted" data-key-from={k.key}>{k.line}</p>
       {k.held.length ? (
         <p className={HINT} data-key-held={k.held.map((x) => x.place).join(" ")}>
           {k.whole ? "On " : "Also on "}{k.held.map((x, i) => <React.Fragment key={x.place}>{i ? ", " : ""}<PlaceLink place={x.place} /></React.Fragment>)}.
@@ -605,7 +605,7 @@ function Versions({ path, versions, git, sha, as, pick, show, putBack }: { path:
               className={cn("version grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-stack gap-y-px rounded-control border-0 bg-transparent px-gap py-inline text-left font-text text-small text-text hovered:bg-page",
                 sha === v.sha && "bg-page outline-1 outline-solid outline-border")}>
               <span className="sha font-code text-code text-muted">{v.short}</span>
-              <span className="s min-w-0 [overflow-wrap:anywhere]">{v.subject}</span>
+              <span className="s min-w-0">{v.subject}</span>
               <span className="m col-start-2 text-muted">{`${when(v.at)} · ${v.author}`}</span>
             </button>
           </li>

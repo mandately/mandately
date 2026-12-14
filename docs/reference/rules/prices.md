@@ -100,7 +100,10 @@ How a paid step is approved from a pot, one step at a time, is on
 
 A pot can pay for box checks that cost money too, such as a check that calls a model provider. Its `box_checks` rows
 each give a `match`, a regular expression found in the check's command, and `per_run`, what one run costs. The
-first row whose `match` is in a check's command prices it, pots taken in the file's order.
+first row whose `match` is in a check's command prices it, pots taken in the file's order. A row that says
+`record: true` prices a record run, one that records what the next head replays: its pass never merges the change,
+which waits for the check at the next head, the one that commits the recordings. Without it, the check is the
+change's own, and its pass merges as any other.
 
 ```yaml title=".mandately/prices.yml"
 caps:
@@ -108,7 +111,7 @@ caps:
     month: 5
     counts: approved
     box_checks:
-      - {match: "record --grep", per_run: 0.30}
+      - {match: "record --grep", per_run: 0.30, record: true}
 ```
 
 How the Minter holds such a check to its pot is on

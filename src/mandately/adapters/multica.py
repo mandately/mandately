@@ -88,7 +88,7 @@ What becomes an event (timeline entry -> kind, data):
     any other change by a person  issue.edited     action (Multica's name for it: description_updated, ...)
 An issue marked as a step (`steps`) is a person's step instead, and its timeline gives (data: step_id, request (its
 parent issue), person (its `step_person` metadata, else its assignee), title, what, command, expected, reply from its
-`## Step` section):
+`## Step` section, and its metadata, whose `after`, `after_kind` and day marks it waits on, core.steps `waiting`):
     created                       step.opened      the above, and filed_by
     its person's reply, or        step.closed      step_id, request, result: ok (the reply word, or a done status),
     a done or cancelled status,                    failed (a reply starting `failed`), cancelled (marked a duplicate
@@ -679,19 +679,22 @@ class MulticaBoard(Board):
         run = next((r for r in runs if isinstance(r, dict) and r.get("id") == task), None)
         return {"parent_id": str(run["trigger_comment_id"])} if run and run.get("trigger_comment_id") else {}
 
-    def file_step(self, request: str, person: str, title: str, description: str, blocks: str | None = None) -> str:
+    def file_step(self, request: str, person: str, title: str, description: str, blocks: str | None = None,
+                  metadata: Mapping[str, str] | None = None) -> str:
         """File a person's step under issue `request` ("WX-12"), marked as a step (`steps`) and as the member
         `person`'s (an actor id this board emits) in its `step_person` metadata: its `## Step` section is in
         `description`. It is filed unassigned, so it never reaches their board Inbox, which holds asks only (STK-3435):
         their step shows in the stack's Inbox and on their runner. `blocks`, what waits on it (issue keys, or `live`),
-        is its `blocks` metadata, which a rule may ask its person on at once (core.reactions). Its key ("WX-31")."""
+        is its `blocks` metadata, which a rule may ask its person on at once (core.reactions), and each of `metadata`,
+        the marks it waits on (core.steps `waiting`), is set too. Its key ("WX-31")."""
         who = str(person).lower()
         if not any(kind == "member" and a.id == who for (kind, _), a in self._actor_map().items()):
             raise ValueError(f"multica: {person} is not a member of this workspace")
         parent = self._get(f"/api/issues/{urllib.parse.quote(str(request), safe='')}") or {}
         if not parent.get("id"):
             raise ValueError(f"multica: no issue {request} to file the step under")
-        mark = {**self.step_mark, STEP_PERSON: who, **({STEP_BLOCKS: blocks} if blocks else {})}
+        mark = {**self.step_mark, STEP_PERSON: who, **({STEP_BLOCKS: blocks} if blocks else {}),
+                **{str(k): str(v) for k, v in (metadata or {}).items() if v}}
         body = {"title": str(title), "description": str(description), "parent_issue_id": parent["id"],
                 "status": "todo", "metadata": mark}
         made = self.http.send("POST", "/api/issues", body, {"workspace_id": self.workspace["id"]})
@@ -1743,7 +1746,8 @@ class MulticaBoard(Board):
                 "command": step.command if step else None, "expected": step.expected if step else None,
                 **({"returns": step.returns} if step and step.returns else {}),
                 **({"action": step.action} if step and step.action else {}),
-                "reply": step.reply if step else "done", **({"blocks": blocks} if blocks else {})}
+                "reply": step.reply if step else "done", **({"blocks": blocks} if blocks else {}),
+                "metadata": dict(issue.get("metadata") or {})}
 
     def _step_events(self, issue: dict, entries: list[dict], since: datetime, until: datetime) -> list[Event]:
         """A step's timeline: its filing, then what closed it (its person's reply, or a done or cancelled status), and

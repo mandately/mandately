@@ -71,6 +71,19 @@ line that says no more than its fix. A change of tests, docs or rules alone need
 The review tool reads the commit with git, in the repository it runs in and the clones beside it. Where it finds the
 commit in none of them, a line that names a fix other than `rule row` stands.
 
+### Its plan names the class and a check beyond the times
+
+Each repeat request carries two sections for its plan to fill before any build: `## The class`, what the times share
+beyond themselves, and `## Done when`, a check that fails on a new time of the class. Mandately refuses a pass of the
+work, or of any work under the request, while either section holds only the words it was filed with. It refuses it too
+while each line of the done-when names only issues the request lists: in its text, or in the comments Mandately added
+with later times. A line that names no issue, or one the request never listed, is a check of the class. You word the
+two sections in `repeats.sections` in `lifecycle.yml` ([`repeats`](../reference/rules/lifecycle.md#repeats)).
+
+A request filed before the sections existed lacks their headings, and the refusal says so: its plan adds each under
+its heading. A drain, such as a request to write back learnings, asks for no fix, so it carries neither section and its
+work passes without them.
+
 ## A release it checks
 
 With `delegated_release: true` in `selection.yml` `params`, work in a class that starts `alone` waits for a release,

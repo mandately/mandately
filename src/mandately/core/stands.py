@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+from datetime import datetime, timezone
 
 from mandately.core import asks, selection
 from mandately.core.ledger import Ledger
@@ -142,9 +143,10 @@ def why_rule(why: str | None) -> dict:
     return rule(*WHY_RULES.get(why or "", ("core/gate.py", "merge_check")))
 
 
-def node(n: dict, ix, ledger: Ledger, policy: PolicySet) -> dict:
+def node(n: dict, ix, ledger: Ledger, policy: PolicySet, today: str = "") -> dict:
     """What a node of the tree says beside its name, and the rule that sets it: this, building, waits on a key, done;
-    an ask's state; a review passed or changes; a pull request's state."""
+    an ask's state; a review passed or changes; a pull request's state; a step that waits, what for ("waits: after
+    WX-12", core.steps `waiting` at `today`, an instant or YYYY-MM-DD, the clock's when "")."""
     if n["kind"] == "project":
         return {"says": "", "rule": rule("playbooks.yml", "projects")}
     if n["kind"] == "ask":
@@ -169,6 +171,11 @@ def node(n: dict, ix, ledger: Ledger, policy: PolicySet) -> dict:
         return {"says": n["state"], "rule": rule("lifecycle.yml", "states")}
     if r.closed is not None:
         return {"says": r.outcome or r.state, "rule": rule("lifecycle.yml", "states")}
+    if r.kind == "step":
+        from mandately.core import checks, steps     # core.steps reads core.engine, which reads more: read at the call
+        words = steps.waiting(r, policy, ledger, today or checks.instant(datetime.now(timezone.utc)))
+        return {"says": f"waits: {words}", "rule": rule("lifecycle.yml", "waits.holds")} if words else \
+            {"says": r.state.replace("_", " "), "rule": rule("lifecycle.yml", "states")}
     after = str((r.data.get("metadata") or {}).get(selection.marks_of(policy)["after"]) or "")
     waits = [a.strip().upper() for a in re.split(r"[,\s]+", after) if a.strip()]
     open_ = [a for a in waits if (ix.get(a) is None or ix.get(a).closed is None)]

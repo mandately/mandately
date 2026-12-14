@@ -281,7 +281,11 @@ def test_the_copy_lint_reads_ui_src_with_its_jsx_text(tmp_path):
         "const e = <p className=\"x\">\n  The team's config.\n</p>;\n"
         'const f = (x?: number) => (x || 0) > 1 ? "s" : "";\n'                # a comparison, no tag's end
         "const g = (n: number) => n > 1 ? `at most ${n} times` : \"once\";\n"
-        'const h = <span>{a}/{b} · {c}: <b>{d}</b></span>; const i = "the config";\n')      # 3/5, no regex's slash
+        'const h = <span>{a}/{b} · {c}: <b>{d}</b></span>; const i = "the config";\n'       # 3/5, no regex's slash
+        'const j = { status: <Badge tone="warn">One item</Badge>, lead: n ? `${n} config` : "" };\n'
+        'type Files = { files: [string, string][] };\n'                        # a type after JSX is code (STK-5666)
+        'const l = <p>Each type of file</p>;\n'
+        'const m = api<Row>(`/api/rows/${k}`, { says: "the config" });\n')               # a type argument's `>` (STK-5437)
     lint.ROOT = tree
     import io
     from contextlib import redirect_stdout
@@ -293,6 +297,10 @@ def test_the_copy_lint_reads_ui_src_with_its_jsx_text(tmp_path):
     assert ":3:" not in hits and ":4:" not in hits and ":5:" not in hits
     assert "ui/src/a.tsx:7: glossary 'Not' word 'config'" in hits          # a text on its own line under its tag
     assert "ui/src/a.tsx:11: glossary 'Not' word 'config'" in hits         # the string after `{a}/{b}` still read
+    assert "ui/src/a.tsx:12: glossary 'Not' word 'config'" in hits         # a template after a closing tag: a string
+    assert ":13:" not in hits                                               # and the code after it no copy
+    assert "ui/src/a.tsx:14: glossary 'Not' word 'type'" in hits           # a JSX text after it still read
+    assert "ui/src/a.tsx:15: glossary 'Not' word 'config'" in hits
     assert "do not read" not in hits
 
 
@@ -412,6 +420,49 @@ def test_the_hint_check_names_a_hand_written_hint_by_its_file_and_line(tmp_path)
         'export const A = () => <div>\n  <Hint as="span">fine</Hint>\n  <a className="hint text-small" href="/">a link</a>\n'
         '  <span key="k"\n    className="hint text-small text-muted">by hand</span>\n  <p className={cn("hint m-0", x)}>too</p>\n</div>;\n')
     assert hand_hints(tmp_path / "ui" / "src") == ["ui/src/screens/made/index.tsx:5", "ui/src/screens/made/index.tsx:6"]
+
+
+# --- long words: one rule wraps them, one part cuts them (STK-5638) --------------------------------------------------
+# The page wraps a long word at any point by one rule (ui/src/theme.css), and the places kept to one line cut theirs
+# through the kit's `Cut`, with the words in its title (ui/src/kit/parts.tsx, which alone spells the classes, beside a
+# table cell's `CELL_BREAKS`). An element's own class that cuts or breaks words is the patch the rule replaced.
+OWN_WRAP = re.compile(r"(?<![\w-])(truncate|line-clamp-\d+|break-words|break-all|text-ellipsis|\[overflow-wrap:[a-z-]+\])(?![\w-])")
+
+
+def own_wraps(root: Path) -> list[str]:
+    """Each class in ui/src outside kit/parts.tsx that cuts or breaks words itself, `file:line class`."""
+    out = []
+    for p in sorted(root.rglob("*.tsx")):
+        if p == root / "kit" / "parts.tsx":
+            continue
+        for n, line in enumerate(p.read_text().splitlines(), 1):
+            for m in OWN_WRAP.finditer(line):
+                if m.group(1) == "[overflow-wrap:normal]" and "max-wide:whitespace-nowrap" in line:
+                    continue                    # a word kept whole on a phone (screens/agents/roles.tsx `WHOLE`)
+                out.append(f"{p.relative_to(root.parents[1]).as_posix()}:{n} {m.group(1)}")
+    return out
+
+
+@pytest.mark.skipif(not SRC.is_dir(), reason="ui/ is not in this tree")
+def test_words_are_cut_only_by_the_kits_cut_and_broken_only_by_the_pages_one_rule():
+    """No screen, shell part or kit part but parts.tsx says `truncate`, `line-clamp-*`, `break-words`, `break-all` or an
+    `overflow-wrap` of its own: a one-line place is the kit's `Cut` (or `Hint cut`), a two-line one `Cut lines={2}`, and
+    every other word wraps by the theme's base rule, so the next screen inherits it instead of copying a class."""
+    assert own_wraps(SRC) == []
+
+
+def test_the_wrap_check_names_a_cut_or_a_break_by_its_file_and_line(tmp_path):
+    (tmp_path / "ui" / "src" / "kit").mkdir(parents=True)
+    (tmp_path / "ui" / "src" / "kit" / "parts.tsx").write_text('const CUT = "min-w-0 truncate";\n')
+    (tmp_path / "ui" / "src" / "screens").mkdir()
+    (tmp_path / "ui" / "src" / "screens" / "made.tsx").write_text(
+        '<Cut className="grow">fine</Cut>\n<span className="min-w-0 truncate">cut</span>\n'
+        '<p className="m-0 [overflow-wrap:anywhere]">broken</p>\n<code className="break-all">x</code>\n'
+        '<span className="truncated-hook">a hook</span>\n<p className="line-clamp-2">two lines</p>\n')
+    assert own_wraps(tmp_path / "ui" / "src") == ["ui/src/screens/made.tsx:2 truncate",
+                                                  "ui/src/screens/made.tsx:3 [overflow-wrap:anywhere]",
+                                                  "ui/src/screens/made.tsx:4 break-all",
+                                                  "ui/src/screens/made.tsx:6 line-clamp-2"]
 
 
 # --- AGENTS.md's "How to build a screen" names only what exists ------------------------------------------------------

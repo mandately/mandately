@@ -1050,7 +1050,7 @@ def test_the_list_says_its_numbers_groups_by_stage_and_opens_a_row_in_place(stac
             "No agent run has finished this week so far.")
         groups = page.locator("[data-scope=projects][data-group]")
         assert [(g.get_attribute("data-group"), g.locator(".grp-h").inner_text().casefold().split("\n"),    # the kit
-                 g.locator(".grp-h").get_attribute("aria-expanded")) for g in groups.all()] == [      # draws a name in capitals
+                 g.locator(".grp-h").get_attribute("aria-expanded")) for g in groups.all()] == [      # draws a name in any case
             ("new_development", ["new development", "1", "0 of 1 item done"], "true"),
             ("business_as_usual", ["business as usual", "1", "1 of 2 items done"], "true"),
             ("no-list", ["no outcome list", "1"], "false")]

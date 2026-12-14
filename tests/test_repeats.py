@@ -24,6 +24,10 @@ from test_headline_health import AGENT, NOW, apply, clean, pol, rules  # noqa: F
 from test_reads import BoardSource
 
 KIND = "failed_runs"
+CLASS = ("What its times share beyond themselves, read from each time's own comment and not only its line. Its plan "
+         "writes it here before any build.")
+DONE = ("A check that fails on a new time of this class, not only on the times listed above. Its plan writes it here "
+        "before any build. The review sends back a change whose check names only the listed issues.")
 RUN_A, RUN_B, RUN_C = "board:WX-2/runs/r1", "board:WX-3/runs/r2", "board:WX-4/runs/r3"
 
 
@@ -680,8 +684,9 @@ def test_each_request_names_the_project_playbook_class_outcome_and_consent_the_r
     [req] = board.filed
     assert req["project"] == "Upkeep" and req["metadata"] == {
         "kind": "defect", "signature": "repeat:failed_runs", "playbook": "change", "serves": "3", "impact": "D"}
-    assert req["description"].endswith("Filed by Mandately from lifecycle.yml `repeats`.\n\n## Consent\n"
-                                       "scope: wexby:.mandately/heals.yml\nkeys: none")
+    assert req["description"].endswith(f"Filed by Mandately from lifecycle.yml `repeats`.\n\n## The class\n{CLASS}\n\n"
+                                       f"## Done when\n{DONE}\n\n## Consent\nscope: wexby:.mandately/heals.yml\n"
+                                       "keys: none")
 
 
 # --- escapes and learnings join (STK-5011 step 5) ---------------------------------------------------------------------
@@ -732,6 +737,77 @@ def test_an_escape_class_said_on_two_issues_in_14_days_files_one_request_for_its
     assert set(repeats.spells(led, None, heard="escape")) == {("escape", ".mandately/lifecycle.yml: reactions.red")}
     assert repeats.spells(led, NOW - timedelta(days=1)).get(("escape", ".mandately/lifecycle.yml: reactions.red")) \
         is None                                                                 # no finding of the watch's
+
+
+def test_a_request_carries_the_class_and_done_when_its_plan_fills_and_a_pass_waits_for_both(pol):
+    """STK-5744: of 31 repeat requests closed in the week to 14 December 2026, 17 opened again, each fixed for the
+    times it listed. Each request carries `## The class` and `## Done when` (lifecycle.yml `repeats.sections`), and a
+    pass of its work is refused while either holds only the words it was filed with, or while each item of the
+    done-when names only issues the request lists."""
+    led, board = SQLiteLedger(), Filing()
+    own = counting(pol, escapes={"days": 14})
+    repeats.heard(said("WX-1", LINE, 0), own, led)
+    repeats.heard(said("WX-5", LINE.replace("repeated (WX-8, WX-9)", "one-off"), 70), own, led)
+    repeats.run(board, own, led, NOW + timedelta(hours=2), True)
+    [req] = board.filed
+    filed = req["description"]
+    assert filed.endswith(f"Filed by Mandately from lifecycle.yml `repeats`.\n\n## The class\n{CLASS}\n\n"
+                          f"## Done when\n{DONE}")
+
+    def review(text: str, *comments: str) -> str:
+        return repeats.unplanned("WX-120", "WX-101", [
+            Event("board", "issue.created", NOW, "WX-101", health.BOT, {"description": text}, id="multica:g1"),
+            *(said("WX-101", c, 200 + n) for n, c in enumerate(comments))], own, led)
+
+    assert review(filed) == (
+        "Refused, nothing posted: WX-120 is work for the repeat request WX-101, and its request's `## The class` and "
+        "`## Done when` hold only the words it was filed with. Its plan writes under `## The class` what the times "
+        "share beyond themselves, and under `## Done when` a check that fails on a new time of the class, not only on "
+        "the times listed. Then call review again.")
+    the_class = "A rule row that wakes nobody is read by no test of its own."
+    planned = filed.replace(CLASS, the_class)
+    assert "`## Done when` holds only the words" in review(planned)
+    listed = planned.replace(DONE, "- WX-1's red change wakes its builder.\n- So does WX-5's,\n  and WX-8's.")
+    assert "each line of its request's `## Done when` names only issues it lists (WX-1, WX-5, WX-8, WX-9)" in \
+        review(listed)
+    assert review(listed.replace("WX-1's red", "A made-up WX-77's red")) == ""         # a new time of the class
+    assert review(planned.replace(DONE, "- A test runs every rule row that wakes: each wakes someone.")) == ""
+    assert review(planned.replace(DONE, f"{DONE}\n\nEvery row of `reactions` names whom it wakes.")) == ""
+    later = planned.replace(DONE, "- WX-77's red change wakes its builder.")
+    assert review(later) == "" and "names only issues it lists" in review(
+        later, f"The escape came back on WX-77.\n\n{repeats.ADDED}")                    # a time added later
+    assert review(later, "The plan: WX-77 is a new time.") == ""                       # anyone else's comment
+    assert repeats.unplanned("WX-120", "WX-101", [], rules_of(pol, {"times": 2, "days": 14}), led) == ""
+    before = filed.split("\n\n## The class\n")[0]                       # a request filed before STK-5744
+    assert review(before) == (
+        "Refused, nothing posted: WX-120 is work for the repeat request WX-101, and its request lacks `## The class` "
+        "and `## Done when`, which its plan adds under those headings. Its plan writes under `## The class` what the "
+        "times share beyond themselves, and under `## Done when` a check that fails on a new time of the class, not "
+        "only on the times listed. Then call review again.")
+    assert repeats.unplanned("WX-120", "WX-101", [], own, led) == review(before)   # its `issue.created` cut off
+    half = f"{before}\n\n## The class\n{CLASS}"
+    assert "its request lacks `## Done when`, which its plan adds under that heading, and its `## The class` holds " \
+        "only the words it was filed with." in review(half)
+    assert "its request lacks `## Done when`, which its plan adds under that heading. Its plan" in \
+        review(half.replace(CLASS, the_class))
+
+
+def test_a_learnings_drain_files_with_no_sections_and_a_pass_of_its_work_stands(pol):
+    """STK-5744: a drain (`files: drain`, as `learnings`) asks for a write-back, not a fix of a class, so its request
+    carries neither section and the review never waits on them (core.repeats `unplanned`)."""
+    led, board = SQLiteLedger(), Filing()
+    own = dataclasses.replace(counting(pol, learnings={"open": 2, "issue": "WX-79", "files": "drain"}),
+                              learnings_key="learnings")
+    for i in range(2):
+        repeats.heard(said("WX-79", f"Learning (api): fact {i}.", i, eid=f"multica:l{i}"), own, led)
+    repeats.run(board, own, led, NOW + timedelta(minutes=10), True)
+    [req] = board.filed
+    assert req["title"] == "Write back the learnings on WX-79: 2 open"
+    assert "## The class" not in req["description"] and "## Done when" not in req["description"]
+    created = Event("board", "issue.created", NOW, "WX-101", health.BOT, {"description": req["description"]},
+                    id="multica:g1")
+    assert repeats.unplanned("WX-120", "WX-101", [created], own, led) == ""
+    assert repeats.unplanned("WX-120", "WX-101", [], own, led) == ""
 
 
 @pytest.mark.parametrize("says,part", [

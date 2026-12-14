@@ -96,6 +96,13 @@ A check your main branch requires can end red on main itself, after a merge. Man
    role named, each pass of `mand watch` says it once, and `mand health` lists it.
 4. **Still red past its time limit** asks the person your rules name. Read [Timeouts](../reference/rules/lifecycle.md#timeouts).
 
+Where your CI does not run on a push to main, a check has no verdict of its own at a fix's merge. Mandately then reads
+that check on the pull request whose merge made main's head. Its verdict counts when its run checked exactly main's
+files. That holds when the pull request's files are main's, and it held main as it was before the merge. Green there
+ends the red at the merge, naming the pull request and its run, and nobody is asked at the time limit. Red there stays
+red. A merge through a merge queue, or onto a main that moved, proves nothing: the red waits for main's own run. Main's
+own run, once it reports, decides.
+
 What a red main holds is narrow. A change that is green in its own checks merges as before. A change that is red only
 in checks that are red on main too waits for main, and its agent is not told to fix a test it did not touch. The match
 is by check and by job, or by test where the jobs' names differ: a pull request that runs fewer test files can name its

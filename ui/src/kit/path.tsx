@@ -8,6 +8,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { InLink } from "@/lib/in-link";
 import { arrowTo } from "./controls";
+import { Cut } from "./parts";
 
 export type Step = {
   /** its kind, above its name ("Stage", "End") */
@@ -73,12 +74,12 @@ export function PathView({ steps, label, mini, className }: { steps: readonly St
         if (mini) return <MiniStep key={i} s={s} {...at} />;
         const kids = (
           <>
-            <span className="pstep-k truncate text-label font-semibold uppercase opacity-80" title={s.kind}>{s.kind}</span>
-            <span className="pstep-n truncate font-semibold" title={s.name}>{s.name}</span>
-            <span className={cn("pstep-s truncate text-small opacity-90", s.asks && "font-semibold opacity-100 before:mr-inline before:inline-block before:size-gap before:rounded-full before:align-middle before:content-['']",
-              s.asks && (s.on ? "before:bg-on-accent" : "before:bg-accent"))} title={s.sub}>{s.sub}</span>
+            <Cut className="pstep-k text-label font-semibold uppercase opacity-80" title={s.kind}>{s.kind}</Cut>
+            <Cut className="pstep-n font-semibold" title={s.name}>{s.name}</Cut>
+            <Cut className={cn("pstep-s text-small opacity-90", s.asks && "font-semibold opacity-100 before:mr-inline before:inline-block before:size-gap before:rounded-full before:align-middle before:content-['']",
+              s.asks && (s.on ? "before:bg-on-accent" : "before:bg-accent"))} title={s.sub}>{s.sub}</Cut>
             {s.people ? <span className="pstep-p flex gap-inline" aria-hidden="true">{s.people}</span> : null}
-            {s.ev === undefined || s.ev === null ? null : <span className="pstep-e truncate font-code text-code opacity-80" title={s.ev}>{s.ev}</span>}
+            {s.ev === undefined || s.ev === null ? null : <Cut className="pstep-e font-code text-code opacity-80" title={s.ev}>{s.ev}</Cut>}
           </>
         );
         const look = cn("pstep relative box-border flex min-w-0 flex-col justify-center gap-nudge rounded-control border-0 px-control-x py-control-y text-left font-text text-text",

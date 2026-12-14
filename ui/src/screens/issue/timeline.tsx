@@ -27,7 +27,7 @@ function folds(list: Line[]): Fold[] {
   return out;
 }
 
-const ROW = "tl grid min-w-0 grid-cols-1 gap-px border-0 border-t border-solid border-border px-card py-gap text-small [overflow-wrap:anywhere] first:border-t-0 "
+const ROW = "tl grid min-w-0 grid-cols-1 gap-px border-0 border-t border-solid border-border px-card py-gap text-small first:border-t-0 "
   + "roomy:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,8fr)] roomy:gap-stack";
 
 export function Timeline({ h }: { h: History }) {

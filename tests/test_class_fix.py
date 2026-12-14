@@ -7,18 +7,23 @@ says which, in a line `Class fix:`, and refuses `rule row` beside engine code; t
 fix each was. Every name here is made up for the test."""
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from mandately.core import mcp, review, tools
+from mandately.core import mcp, review, schema, tools
 from fake_http import entry, issue
 from test_mcp import DESCRIPTION, RUN, call, connect, posts, timeline
 from test_review_check import claude_reviews  # noqa: F401 - the fixture: claude, the run's agent, reviews
 
 SIGNATURE = {"signature": "repeat:src/mandately/core/asks.py: relayed"}
 COVERS = "verifier: every ask relayed from a sub-issue, not only the two listed"
+LISTED = ("Escape lines named `src/mandately/core/asks.py: relayed` 2 times in the last 14 days.\n\nEach escape:\n"
+          "- board:WX-1: at 10:00 UTC on 18 November 2026.\n- board:WX-2: at 11:00 UTC on 18 November 2026.\n\n")
+PLANNED = (LISTED + "## The class\nAn ask relayed from a sub-issue loses its reach.\n\n## Done when\n"
+           "- A made-up ask relayed from a sub-issue reaches its person.\n\n" + DESCRIPTION.split("\n\n", 1)[1])
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -51,16 +56,18 @@ def repo(tmp_path: Path) -> dict[str, Path | str]:
 
 
 def server(pol, repo, said: str = "", metadata: dict | None = SIGNATURE, folders=None, by: str = "a-bob",
-           more: tuple = ()):
+           more: tuple = (), description: str = PLANNED):
     """claude's review run on WX-7, which Ann gave to bob to build, with the end note `said` on it from `by` (bob, the
-    builder), then the comments `more` (actor type, id, text), and the repeat request's signature in `metadata`."""
+    builder), then the comments `more` (actor type, id, text), the repeat request's signature in `metadata`, and its
+    `description`, its plan's two sections filled (core.repeats `unplanned`)."""
     tl = [*timeline(), entry("g4", 15, "member", "u-ann", "assignee_changed",
                              details={"to_id": "a-bob", "to_type": "agent"}),
           *([entry("n1", 20, "agent", by, content=said)] if said else []),
           *(entry(f"m{i}", 30 + i, t, a, content=c) for i, (t, a, c) in enumerate(more))]
-    one = issue("WX-7", 10, created=0, labels=[{"name": "impact-d"}], description=DESCRIPTION,
+    one = issue("WX-7", 10, created=0, labels=[{"name": "impact-d"}], description=description,
                 metadata=metadata or {})
-    b, fake = connect(tl, extra={"/api/issues/WX-7": one, "/api/issues": lambda q: {"issues": [one]}})
+    b, fake = connect(tl, extra={"/api/issues/WX-7": one, "/api/issues": lambda q: {"issues": [one]}},
+                      description=description)
     ctx = tools.Context(policy=pol, board=b, env=RUN, repo="wexby/api", on=True,
                         folders=(repo["path"],) if folders is None else folders)
     return mcp.Server(tools.TOOLS, lambda: ctx, tools.INSTRUCTIONS, "0.0.0"), fake
@@ -141,6 +148,39 @@ def test_a_commit_in_no_repository_the_server_reads_needs_a_line_that_names_a_fi
     assert out["isError"] and f"its engine code is unread here: {repo['engine'][:7]} is in no repository" in said(out)
     s, _ = server(claude_reviews, repo, said=f"Class fix: {COVERS}", folders=())
     assert not call(s, "review", {"issue": "WX-7", "sha": repo["engine"], "verdict": "pass"}).get("isError")
+
+
+def test_a_pass_waits_for_the_requests_plan_to_name_its_class_and_a_done_when_beyond_the_listed_issues(
+        claude_reviews, repo):
+    """STK-5744: a repeat request's plan fills `## The class` and `## Done when` before any build, and the review sends
+    back a change whose done-when names only the issues the request lists, with engine code or without."""
+    filed = LISTED + "## The class\nWhat its times share.\n\n## Done when\nA check.\n"
+    words = rules_of(claude_reviews, {"class": {"heading": "The class", "asks": "What its times share."},
+                                      "done_when": {"heading": "Done when", "asks": "A check."}})
+    s, fake = server(words, repo, said=f"Class fix: {COVERS}", description=filed)
+    out = call(s, "review", {"issue": "WX-7", "sha": repo["plain"], "verdict": "pass"})
+    assert out["isError"] and "its request's `## The class` and `## Done when` hold only the words it was filed " \
+                              "with" in said(out)
+    only = PLANNED.replace("- A made-up ask relayed from a sub-issue reaches its person.",
+                           "- WX-1's ask reaches its person.\n- WX-2's ask reaches its person.")
+    for sha in (repo["plain"], repo["engine"]):
+        s, fake = server(claude_reviews, repo, said=f"Class fix: {COVERS}", description=only)
+        out = call(s, "review", {"issue": "WX-7", "sha": sha, "verdict": "pass"})
+        assert out["isError"] and said(out).startswith(
+            "Refused, nothing posted: WX-7 is work for the repeat request WX-7, and each line of its request's "
+            "`## Done when` names only issues it lists (WX-1, WX-2). Its plan writes under `## The class`")
+        assert posts(fake, "/api/issues/WX-7/comments") == []
+        assert not call(s, "review", {"issue": "WX-7", "sha": sha, "verdict": "changes",
+                                      "findings": ["The done-when names only WX-1 and WX-2."]}).get("isError")
+    s, _ = server(claude_reviews, repo, said=f"Class fix: {COVERS}")
+    assert not call(s, "review", {"issue": "WX-7", "sha": repo["engine"], "verdict": "pass"}).get("isError")
+    s, _ = server(claude_reviews, repo, metadata={"signature": "consent-parse"}, description=only)   # other work
+    assert not call(s, "review", {"issue": "WX-7", "sha": repo["engine"], "verdict": "pass"}).get("isError")
+
+
+def rules_of(pol, sections: dict):
+    """`pol` with lifecycle.yml `repeats.sections` as `sections`."""
+    return dataclasses.replace(pol, repeats=schema.over(pol.repeats, sections=sections))
 
 
 def test_the_note_writes_the_class_fix_on_its_own_line(claude_reviews, repo):

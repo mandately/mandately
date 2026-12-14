@@ -375,7 +375,7 @@ function RunnerLine({ n }: { n: Need }) {
   return (
     <div className="in-run grid gap-inline" data-runner="">
       <div className="code-line flex min-w-0 items-start gap-gap rounded-control border border-solid border-border bg-page py-inline pl-gap pr-inline">
-        <code className="min-w-0 flex-1 self-center whitespace-pre-wrap font-code text-code [overflow-wrap:anywhere]" data-command="">
+        <code className="min-w-0 flex-1 self-center whitespace-pre-wrap font-code text-code" data-command="">
           <span aria-hidden="true" className="select-none text-muted">$ </span>{text}
         </code>
         <Button tone="ghost" data-copy="" onClick={() => void copy()}>{copied === "yes" ? "Copied" : "Copy"}</Button>
@@ -471,7 +471,7 @@ function RunStep({ a, n, onNote }: ActProps) {
       <Confirm label={a.label} tone="primary" yes={a.label} title={`Run ${n.issue}`} open={open}
         onOpenChange={(o) => { setOpen(o); if (o) m.reset(); }} busy={m.isPending} onYes={() => m.mutate()}
         question={a.does || ""} refused={m.error?.message}>
-        {n.command ? <code className="font-code text-code break-all" data-run-command="">{n.command}</code> : null}
+        {n.command ? <code className="font-code text-code" data-run-command="">{n.command}</code> : null}
       </Confirm>
     </div>
   );

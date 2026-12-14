@@ -22,7 +22,8 @@ for `muse`, three jobs with three causes and none its fix. Within a class
 each pass that opened spells counts once, and only when it found a subject not found before: one issue blocked twice
 is one instance, two late issues are two (`times`); a subject that is its own cause, a job, is found anew each time,
 so one job that failed twice is two. A spell counts only when nothing cleared it on its own: one a
-heals.yml row cleared by rule (its last heal a core.heals `HEALING` transition with no `hand`) is a heal working, and
+heals.yml row cleared by rule (its last heal a core.heals `HEALING` transition with no `hand`, a heal whose act changed
+nothing, `nothing`, left out as if it never came, STK-5745) is a heal working, and
 one that cleared within its normal time a timer or a retry working (2026-12-03: of the nine requests the first pass
 filed on 18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as
 designed: STK-4738, STK-4740, STK-4741, STK-4743, STK-4744). A fix by hand counts, however soon it cleared: a role, an
@@ -66,7 +67,12 @@ files: its filing check, its class and its release.
 The request carries the evidence: each spell counted, with its finding row, its subject, when it was seen and when it
 cleared, its attempts and each heal tried in it (a transition on the row whose rule is core.heals `HEALING`, one per
 heal, as core.heals `healed` records it; the row's other moves, as `findings.verifying`, are no heal), and each spell
-left out with why. A spell still open counts its row's `attempts` when more were tried than recorded.
+left out with why. A spell still open counts its row's `attempts` when more were tried than recorded. Below it, two
+sections its plan fills before any build (lifecycle.yml `repeats.sections`, their headings and the words each asks
+there): what the times share beyond themselves, and a check that fails on a new time of the class. core.tools `_review`
+refuses a pass of its work while either is missing or holds only those words, or while each item of the check names
+only issues the request lists (`unplanned`, STK-5744: 17 of the 31 requests closed in the week to 14 December 2026
+opened again). A drain asks for no fix, so it carries neither.
 
 On the ledger each request is a row of kind `repeat` (`repeat:<class>/<round>`, its `class` in its data), its round 1:
 a class's request is never filed again. A row from before STK-5238 has no `class`, which its kind and cause give
@@ -151,6 +157,9 @@ DOES = {"findings": "Fix what keeps causing it, or add a rule that heals it.",
                    "entry.",
         "learnings": "Write each one back where it belongs, such as the AGENTS.md, skill or runbook it names. This "
                      "request names their comments, so its close resolves them."}
+ADDED = "Added by Mandately from lifecycle.yml `repeats`."    # the last line of each comment it adds to a request
+ISSUE = re.compile(r"\b[A-Z][A-Z0-9]*-[0-9]+\b")    # an issue's key, as a request names the times it lists
+ITEM = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*(?:[-*+]|[0-9]+[.)])[ \t])")    # where a section's next item starts
 WORK = "defect"                         # the kind of work a repeat's request is filed as (playbooks.yml `kinds`)
 LEVERS = tuple(k for k in health.KINDS if k.startswith("control_"))     # chosen, never counted (module doc)
 
@@ -194,6 +203,8 @@ class Spell:
         if self.source != "findings":
             return ""                           # a comment heard: one moment that always counts
         last = self.heals[-1] if self.cleared is not None and self.heals else None
+        if last is not None and last.data.get(heals.NOTHING):
+            last = None                         # the last heal changed nothing: as though no heal came (STK-5745)
         if last is not None and not last.data.get(heals.HAND_FIX):
             return "a heal cleared it"
         if last is not None and not hands:
@@ -565,7 +576,7 @@ def _closed(row: Row, req: Row, mine: list[Spell], counts: list[Spell], board, p
                 board.comment(issue, f"Not closed: {why}. This request stands for its class, "
                                      f"{name(row_class(row), '', code=True)}, and closes once nothing of it is found "
                                      f"for {conf['quiet_days']} days since its work closed; Mandately closes it then. "
-                                     "Cancel it to end it now.\n\nAdded by Mandately from lifecycle.yml `repeats`.")
+                                     f"Cancel it to end it now.\n\n{ADDED}")
             except Exception as err:  # noqa: BLE001 - tried again on the next pass
                 return [f"{issue}, closed before its class was quiet: {err}"]
             ledger.put(row)
@@ -588,8 +599,7 @@ def _reopen(row: Row, new: list[Spell], board, policy: PolicySet, ledger: Ledger
     try:
         board.move_issue(issue, timeouts.status_of(policy, "request", wait) or wait)
         board.comment(issue, f"{name(row_class(row), '', code=True)} came back {_times(times(new))} since this request "
-                             f"closed, so it is open again:\n{_list(new)}\n\nAdded by Mandately from lifecycle.yml "
-                             "`repeats`.")
+                             f"closed, so it is open again:\n{_list(new)}\n\n{ADDED}")
     except Exception as err:  # noqa: BLE001 - tried again on the next pass
         return [f"{issue}, whose class came back: {err}"]
     row.closed = row.outcome = None
@@ -763,7 +773,8 @@ def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spe
             told[mark] = str(value)
     if src.files == "drain" and policy.learnings_key:  # its close resolves them (core.closing `_learnings`)
         told[policy.learnings_key] = ",".join(dict.fromkeys(s.subject.split(":", 1)[-1] for s in counted))
-    text = body(*key, window, conf, normal, src, why)
+    text = "\n\n".join([body(*key, window, conf, normal, src, why),   # a drain asks for no fix: no sections
+                         *(f"## {s['heading']}\n{s['asks']}" for s in _sections(conf) if src.files != "drain")])
     if conf.get("consent"):
         text += "\n\n## Consent\n" + "\n".join(str(line) for line in conf["consent"])
     try:
@@ -782,13 +793,73 @@ def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spe
     return []
 
 
+def _sections(conf) -> tuple:
+    """The sections a request carries for its plan to fill (lifecycle.yml `repeats.sections`): `class`, then
+    `done_when`; none in a block given whole without them, which the loader never leaves (core.policy)."""
+    got = conf.get("sections")
+    return (got["class"], got["done_when"]) if got else ()
+
+
+def _split(text: str, headings: tuple[str, ...]) -> tuple[str, dict[str, str | None]]:
+    """`text` outside the sections `headings` name, and the lines under each of them, up to the next heading (None for
+    one it lacks)."""
+    out, under, at = [], {h: [] for h in headings}, None
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            at = next((h for h in headings if line.strip().lstrip("#").strip().lower() == h.lower()), None)
+        (under[at] if at is not None else out).append(line)
+    return "\n".join(out), {h: "\n".join(lines[1:]) if lines else None for h, lines in under.items()}
+
+
+def unplanned(key: str, request: str, events: list, policy: PolicySet, ledger: Ledger) -> str:
+    """Why a pass of `key`, work for the repeat request `request`, is refused, in words; "" when it stands. Its fix
+    covers its class, not only the times its request listed (STK-5744: of 31 such requests closed in the week to 14
+    December 2026, 17 opened again as their class came back), so the request's plan fills its two sections
+    (`_sections`) before any build: each holds more than the words it was filed with, and `done_when` an item (a list
+    line or a paragraph) that names no issue, or one the request never listed. The listed issues are those its
+    description names outside the two sections, and those named in Mandately's comments that add later times (ADDED).
+    A drain's request (its source `files: drain`, as `learnings`) asks for no fix, so it carries neither and passes.
+    `events`: the request's history on the board, whose `issue.created` carries its description as it reads now; one
+    filed before STK-5744, or whose `issue.created` a long history cut, lacks the headings, which its plan adds."""
+    conf = policy.repeats
+    mine = next((r for r in reads.peek(ledger, KIND) if str(r.data.get("issue") or "").upper() == request), None)
+    src = policy.repeat_sources.get(source_of(mine.data["kind"])) if mine is not None else None
+    if not _sections(conf) or src is not None and src.files == "drain":
+        return ""
+    text = next((str(e.data.get("description") or "") for e in reversed(events) if e.kind == "issue.created"), "")
+    cls, done = _sections(conf)
+    outside, under = _split(text, (cls["heading"], done["heading"]))
+    lacks = [f"`## {s['heading']}`" for s in (cls, done) if under[s["heading"]] is None]
+    wrote = {s["heading"]: (under[s["heading"]] or "").replace(s["asks"], "") for s in (cls, done)
+             if under[s["heading"]] is not None}
+    blank = [f"`## {h}`" for h, said in wrote.items() if not said.strip()]
+    listed = set(ISSUE.findall(outside)) | {k for e in events if e.kind == "issue.comment"
+                                             and ADDED in str(e.data.get("text") or "")
+                                             for k in ISSUE.findall(str(e.data["text"]))}
+    items = [i for i in ITEM.split(wrote.get(done["heading"]) or "") if i.strip()]
+    only = not lacks and not blank and all((named := set(ISSUE.findall(i))) and named <= listed for i in items)
+    why = [f"its request lacks {' and '.join(lacks)}, which its plan adds under "
+           f"{'that heading' if len(lacks) == 1 else 'those headings'}"] if lacks else []
+    if blank:
+        whose = "its" if lacks else "its request's"
+        why.append(f"{whose} {' and '.join(blank)} {'holds' if len(blank) == 1 else 'hold'} only the words it was "
+                   "filed with")
+    if only:
+        why.append(f"each line of its request's `## {done['heading']}` names only issues it lists "
+                   f"({', '.join(sorted(listed))})")
+    return (f"Refused, nothing posted: {key} is work for the repeat request {request}, and {', and '.join(why)}. "
+            f"Its plan writes under `## {cls['heading']}` what the times share beyond themselves, and under "
+            f"`## {done['heading']}` a check that fails on a new time of the class, not only on the times listed. "
+            "Then call review again.") if why else ""
+
+
 def _back(row: Row, new: list[Spell], board, ledger: Ledger, now: datetime) -> list[str]:
     """Add the spells that began since the last one the request names to it, as one comment."""
     kind, cause, key = row.data["kind"], row.data.get("cause") or "", row.data["issue"]
     what = name(kind, cause)
     try:
         board.comment(key, f"The watch found {name(kind, cause, code=True)} {_times(times(new))} more since this "
-                           f"request last listed it:\n{_list(new)}\n\nAdded by Mandately from lifecycle.yml `repeats`.")
+                           f"request last listed it:\n{_list(new)}\n\n{ADDED}")
     except Exception as err:  # noqa: BLE001 - tried again on the next pass
         return [f"{key}, which {what} keeps coming back to: {err}"]
     row.data.update(told=new[-1].seen.isoformat(), told_at=now.isoformat(),

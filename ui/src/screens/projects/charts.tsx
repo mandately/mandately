@@ -4,6 +4,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { dayOf } from "@/lib/words";
+import { Cut } from "@/kit/parts";
 import { kindOf, NOTCH, shownKinds, type BurnWeek as Week, type Health, type Phase, type Shape } from "./model";
 
 const CIRCLE = 87.96;           // the ring's length: 2 pi 14
@@ -30,10 +31,10 @@ const mark = (d: string, width: string) => (
 export function HealthLabel({ h, className }: { h: Health; className?: string }) {
   return (
     <span data-health={h.tone} data-flag={h.tone === "warn" ? "" : undefined} title={h.words}
-      className={cn("pj-health inline-flex min-w-0 max-w-full items-center gap-inline truncate rounded-button border px-gap py-px text-small",
+      className={cn("pj-health inline-flex min-w-0 max-w-full items-center gap-inline rounded-button border px-gap py-px text-small",
         h.tone === "warn" ? "border-solid border-warning text-warning" : h.tone === "ok" ? "border-solid border-muted text-accent" : "border-dashed border-muted text-muted", className)}>
       {h.tone === "warn" ? mark("M8 2.5l6 11H2z M8 7v3", "1.6") : h.tone === "ok" ? mark("M3 8.5l3 3 7-7", "2") : null}
-      <span className="truncate">{h.words}</span>
+      <Cut>{h.words}</Cut>
     </span>
   );
 }

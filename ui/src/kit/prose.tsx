@@ -6,7 +6,7 @@ import * as React from "react";
 import { Table } from "./parts";
 import { OutLink } from "./link";
 
-const PROSE = "prose grid min-w-0 max-w-reading gap-stack [overflow-wrap:anywhere] [&>*]:m-0 [&_h2]:text-heading [&_h3]:text-subheading [&_h4]:font-text "
+const PROSE = "prose grid min-w-0 max-w-reading gap-stack [&>*]:m-0 [&_h2]:text-heading [&_h3]:text-subheading [&_h4]:font-text "
   + "[&_h4]:text-body [&_h4]:font-semibold [&_ul]:grid [&_ul]:gap-inline [&_ul]:pl-card [&_ol]:grid [&_ol]:gap-inline [&_ol]:pl-card "
   + "[&_li::marker]:text-muted";
 const CODE = "rounded-control border border-solid border-border bg-page px-inline font-code text-code";

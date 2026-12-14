@@ -116,7 +116,8 @@ def test_a_marked_issue_gives_step_events_and_no_issue_events():
     opened, closed = evs
     assert opened.data == {"step_id": "WX-7", "request": "WX-1", "person": "dev@wexby.example",
                            "title": "Title WX-7", "what": "Upload the new key", "command": "upload-key",
-                           "expected": "saved", "reply": "done", "filed_by": "ann@wexby.example"}
+                           "expected": "saved", "reply": "done", "filed_by": "ann@wexby.example",
+                           "metadata": {"ledger_kind": "step"}}      # the marks it waits on come with it (STK-5655)
     assert closed.data == {"step_id": "WX-7", "request": "WX-1", "result": "ok"}
 
 

@@ -1,8 +1,8 @@
 # Mandately plugin
 
 Mandately for the sessions people start by hand: the brief for the issue you work on, Mandately's tools, and a skill
-that says how to work inside your team's mandate. It reads the rules merged on your repository's main branch and the
-issue on your board.
+that says how to work inside your team's mandate. The brief reads the rules merged on your repository's main branch
+and the issue on your board.
 
 ## Install
 
@@ -33,6 +33,20 @@ It starts in your next session.
 In the watch week, the hook stays silent and each tool says your rules are not on yet. `mand init` writes the same hook
 and server into a repository's `.claude/settings.json` and `.mcp.json`. In a repository that has them, the plugin adds
 only the skill, and the brief comes twice after a compaction.
+
+## What it reads and sends
+
+The plugin runs nothing of its own: its hook and its server start `mand`, on your machine. `mand` reads your rules in
+`.mandately/` and the connections you set up, such as your board and GitHub, with the access you gave it at setup. It
+writes nothing in the watch week. After that, it writes only what your rules turn on in `connections.yml`, such as an
+ask or a note on the issue, or the pull request `propose` opens. Nothing goes to Mandately the company: no telemetry, no
+copy of your code or your ledger.
+
+## Licence
+
+The plugin is part of Mandately's source, under the Business Source License 1.1: read the
+[licence](https://github.com/mandately/mandately/blob/main/LICENSE), and the
+[licensing questions](https://github.com/mandately/mandately/blob/main/LICENSING.md) in plain words.
 
 ## Cursor
 

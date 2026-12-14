@@ -104,13 +104,16 @@ class Item:
     adopted: str | None = None      # why adoption mapped it (`adopt`): an issue filed before its plan, None for any other
 
 
-def text(request: str, items: list[Item], spend_line: str | None = None) -> str:
-    """The plan comment for `request`, its items in order, and the paid step it names (core.spend `line`), if any."""
+def text(request: str, items: list[Item], spend_line: str | None = None, briefs: dict[str, str] | None = None) -> str:
+    """The plan comment for `request`, its items in order, and the paid step it names (core.spend `line`), if any.
+    `briefs`: {an item's key: its brief}, quoted under its line, for an item named by key whose description the board
+    did not write (core.tools `_keyed`); `parse` reads no quoted line."""
     lines = [f"Plan for {request}, in order:"]
     for i in sorted(items, key=lambda i: i.order):
         after = f", after {', '.join(i.after)}" if i.after else ""
         serves = f", serves {i.serves}" if i.serves else ""
         lines.append(f"{i.order}. {i.key} for {i.role}{after}{serves}: {i.title}")
+        lines += [f"   > {ln}".rstrip() for ln in (briefs or {}).get(i.key, "").strip().splitlines()]
     spent = f"\n\n{spend_line}" if spend_line else ""
     return "\n".join(lines) + f"{spent}\n\n{FOOT}\n\n{MARK}"
 

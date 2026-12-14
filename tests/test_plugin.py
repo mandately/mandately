@@ -76,7 +76,7 @@ def test_the_skill_names_every_tool_and_no_provider():
     assert re.findall(r"\b(?:Claude|Anthropic|Codex|OpenAI|ChatGPT|Cursor)\b", text) == []
 
 
-@pytest.mark.parametrize("path", ["plugin/skills/mandately/SKILL.md", "plugin/README.md",
+@pytest.mark.parametrize("path", ["plugin/skills/mandately/SKILL.md", "plugin/README.md", "plugin/listings.md",
                                   "plugin/.claude-plugin/plugin.json", "plugin/.cursor-plugin/plugin.json",
                                   "plugin/hooks/claude-code.json", ".claude-plugin/marketplace.json"],
                          ids=lambda p: p)

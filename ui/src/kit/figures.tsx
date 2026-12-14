@@ -7,7 +7,7 @@
 // screen gives from 0 to 1; a share is the one inline style the kit allows (a CSS variable).
 import * as React from "react";
 import { cn } from "@/lib/cn";
-import { Hint, Label, type Hooks, type Tone } from "./parts";
+import { Cut, Hint, Label, type Hooks, type Tone } from "./parts";
 
 type Vars = React.CSSProperties & Record<`--${string}`, number>;
 
@@ -80,7 +80,7 @@ export function WeekBars({ bars, label, baseline, className, ...rest }: Hooks & 
         {bars.map((b) => (
           <li key={b.key} aria-label={b.aria} title={b.title} {...b.hooks}
             className="grid min-w-0 grid-rows-[var(--row)_var(--spacing-chart)_auto] justify-items-center gap-y-inline text-center">
-            <span className="strong truncate text-small font-semibold">{b.value}</span>
+            <Cut className="strong text-small font-semibold">{b.value}</Cut>
             <span className="flex w-full items-end justify-center">
               <span style={{ "--n": share(b.share), "--d": share(b.done ?? 1) } as Vars}
                 className={cn("bar flex w-2/3 max-w-control flex-col justify-end overflow-hidden rounded-t-control min-h-px h-[calc(100%*var(--n))]",
@@ -88,7 +88,7 @@ export function WeekBars({ bars, label, baseline, className, ...rest }: Hooks & 
                 {b.done !== undefined ? <i className="block w-full bg-accent h-[calc(100%*var(--d))]" /> : null}
               </span>
             </span>
-            <Hint as="span" className="min-w-0 [overflow-wrap:anywhere]">{b.label}</Hint>
+            <Hint as="span" className="min-w-0">{b.label}</Hint>
           </li>
         ))}
         {baseline ? (
@@ -130,7 +130,7 @@ export function BarList({ bars, label, className, ...rest }: Hooks & { bars: rea
         {bars.map((b) => (
           <li key={b.key} title={b.title} {...b.hooks}
             className={cn("col-span-full grid min-w-0 grid-cols-subgrid items-center gap-y-inline", b.className)}>
-            <span className="bar-l min-w-0 text-small [overflow-wrap:anywhere]">{b.label}</span>
+            <span className="bar-l min-w-0 text-small">{b.label}</span>
             <span className="col-span-full row-start-2 @bars:col-span-1 @bars:row-start-auto">
               {b.share === null ? null : <span style={{ "--n": share(b.share) } as Vars}
                 className={cn("bar block h-gap min-w-px rounded-button w-[calc(100%*var(--n))]", b.quiet ? "bg-muted/40" : "bg-accent")} />}

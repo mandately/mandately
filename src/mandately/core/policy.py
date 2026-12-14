@@ -71,7 +71,8 @@ lifecycle.yml   the states a request moves through, and which board status means
                 ask or assign, once (core.reactions; the default pack's rows without it), and on a state its
                 `limits` (rows of the same kind), its `unless`, its `ask` and `ask_routes` (`_limits`); `run.starts`,
                 how long a run may take to start and how often it is tried again (core.starts); `step.refuse`, the
-                commands the step tool refuses to file, each a pattern and why (`_step_refuse`); optionally the
+                commands the step tool refuses to file, each a pattern and why (`_step_refuse`), and `step.conditions`,
+                the `do` it refuses without an `after` or a day, alike; optionally the
                 team's own words for a command (`words:`, such as `expedite` for `release`); the commands whose
                 word lifts a `hold` (`hold: lifted_by:`, the default pack's without it); optionally
                 `retention:`, how many days a closed row of each kind is kept (core.retention; a kind it does not
@@ -208,7 +209,7 @@ WAITING_MOVES = ("Answer", "Host session", "Release", "Decide", "Hand-work")
 # acts on (`none`, the catch-all's: nothing holds) and `when` the facts core.waits supplies, each optionally `not`.
 # `holds` and `box` take WAIT_HOLDS, `merge` WAIT_MERGE. A file of format 2 listed these names (core.old_rules `to_3`).
 WAIT_HOLDS = ("after", "date", "parked", "person", "above")
-WAIT_MERGE = ("parked", "cancelled", "land_after")
+WAIT_MERGE = ("parked", "cancelled", "land_after", "trial")
 WAIT_FACTS = ("after_open", "after_live", "day_to_come", "parked_mark", "person_wait", "above_waits",
               "released_since_park", "released_since_wait", "named_closed", "ended_undone", "land_after_to_come")
 # The tables' rows where nothing is read from a file: the default pack's lists of format 2 as rows, and for `landing`
@@ -239,7 +240,7 @@ STAND_WAITS = ("person", "agent", "rule", "none")
 STAND_FACTS = (
     "passed", "ci_red", "ci_main", "ci_unstarted", "ci_with", "ci_refused", "ci_own", "ci_running", "steward_passed",
     "go", "steward_changes", "owner_paths", "review", "changes", "rounds", "consent", "consent_keys", "hold", "steward",
-    "parked", "cancelled", "land_after", "box", "unjudged", "sha", "issue", "class", "ci_rule", "ci_names",
+    "parked", "cancelled", "land_after", "trial", "box", "unjudged", "sha", "issue", "class", "ci_rule", "ci_names",
     "ci_names_or", "lands_with", "with_said", "forge_said", "review_passed", "stewards", "changes_by", "owners",
     "go_from", "reviewers_or", "round", "round_n", "rounds_of", "rounds_set", "consent_lines", "held_by",
     "steward_name", "day", "builder", "reviewers", "steward_agent", "go_people", "release_people", "go_holders",
@@ -590,6 +591,8 @@ class PolicySet:
     step_events: dict[str, object] = field(default_factory=dict)  # step.* -> a state, or {result: state}
     step_refuse: tuple[tuple[re.Pattern, str], ...] = ()     # lifecycle.yml `step.refuse`: a command the step tool
     #                                 refuses to file, by its pattern, and why (core.steps `refused`, `_step_refuse`)
+    step_conditions: tuple[tuple[re.Pattern, str], ...] = ()     # lifecycle.yml `step.conditions`: a `do` that opens
+    #                                 with a condition, refused without an `after` or a day (core.steps `conditioned`)
     prices: dict[str, dict] = field(default_factory=dict)          # model (a glob) -> price per million tokens
     currency: str = ""
     class_text: re.Pattern | None = None    # classes.yml `text`: its one group names a class, on the first line
@@ -1052,9 +1055,21 @@ class PolicySet:
     def boxless(self, repo: str | None, paths: list[str]) -> bool:
         """Does a change in `repo` that touches `paths` touch only paths no box check reads (connections.yml
         `cloud.unboxed`, each read as `go_paths` are, `holds`)? Such a change asks no box check, and its paths ask no
-        other issue's (core.minter `wanted`, core.intake `_covered`). False with no paths, or none named."""
-        return bool(self.unboxed) and bool(paths) and all(any(holds(g, str(p), repo or "") for g in self.unboxed)
-                                                          for p in paths)
+        other issue's (core.minter `wanted`, core.intake `_covered`). False with no paths, or none named. The entries
+        read in order and the last that holds a path decides, as gitignore reads them: one that starts with `!` puts
+        back a path an earlier one took out, so a pattern can unbox every doc page but the few a check reads
+        (STK-5742). A path in a repository not known is held by every entry, so a `!` entry keeps it boxed."""
+        return bool(self.unboxed) and bool(paths) and all(self._unboxes(repo, str(p)) for p in paths)
+
+    def _unboxes(self, repo: str | None, path: str) -> bool:
+        """Does `cloud.unboxed` take `path` in `repo` out of the box check: is the last entry that holds it a plain one
+        (`boxless`)?"""
+        out = False
+        for g in self.unboxed:
+            back = g.startswith("!")
+            if holds(g[1:] if back else g, path, repo or ""):
+                out = not back
+        return out
 
     def state_for(self, board_status: str) -> str | None:
         return self.board_status.get(board_status)
@@ -1267,7 +1282,7 @@ def load(directory: str | Path) -> PolicySet:
                             unless=("paused", "on_hold", "parked", "after_open", "run_since"))
                    for kind, to in changes_to.items()))
     run_starts = _starts(run)
-    step_refuse = _step_refuse(step)
+    step_refuse, step_conditions = _step_refuse(step), _step_refuse(step, "conditions")
     for where, sdict in (("run", rstates), ("step", sstates)):
         for name, spec in sdict.items():
             _waits(f"lifecycle.yml: {where}.states.{name}", spec or {}, roles, ends=rstates if where == "run" else None)
@@ -1309,7 +1324,7 @@ def load(directory: str | Path) -> PolicySet:
     session_for = timedelta(minutes=cracks_block.get("session_min") or     # a block written before the key: the pack's
                             _default_block("lifecycle.yml", "cracks").get("session_min") or 480)
     repeats = docs["lifecycle.yml"].get("repeats") or _default_block("lifecycle.yml", "repeats")
-    for key in ("min_open_min", "normal", "quiet_days", "keyed", "engine"):  # a block written before the key: the pack's
+    for key in ("min_open_min", "normal", "quiet_days", "keyed", "engine", "sections"):  # a block before the key: the pack's
         if key not in repeats:
             repeats = schema.over(repeats, **{key: _default_block("lifecycle.yml", "repeats")[key]})
     if wrong := _unknown_kinds(repeats.get("skip") or ()):
@@ -1394,7 +1409,7 @@ def load(directory: str | Path) -> PolicySet:
                      run_states=rstates, run_events=revents, reactions=reactions, heals=heals,
                      heal_commands=heal_commands, heal_consents=heal_consents, escalations=escalations,
                      digest_at=digest_at, run_starts=run_starts,
-                     step_states=sstates, step_refuse=step_refuse,
+                     step_states=sstates, step_refuse=step_refuse, step_conditions=step_conditions,
                      step_events=sevents, merged_to=merged_to, merged_from=merged_from, landing_holds=landing_holds,
                      landing_leaves=landing_leaves, landing_refused=landing_refused, verdicts=verdicts,
                      change_stands=change_stands,
@@ -1479,7 +1494,8 @@ def _box_rows(d: Path) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
 
 def _unboxed(d: Path) -> tuple[str, ...]:
     """connections.yml `cloud.unboxed`: the paths no box check reads (read as `go_paths` are), so a change that touches
-    only those asks none and is asked none (`boxless`, STK-5021). Read here, beside the rules, as `cloud.parts` is."""
+    only those asks none and is asked none (`boxless`, STK-5021), in their order: a `!` entry puts a path back
+    (STK-5742). Read here, beside the rules, as `cloud.parts` is."""
     return tuple(str(g) for g in _cloud(d)[1].get("unboxed") or ())
 
 
@@ -2410,7 +2426,7 @@ WAITS = "waits"                 # where a change's row keeps it: `data.judged.wa
 # judge (core.watch `_checks`), and in place of `passed` the forge's reason (FORGE_WAITS): what a `change.waits` row's
 # `why` reads (core.reactions)
 CHANGE_WAITS = ("passed", "review", "changes", "rounds", "go", "steward", "consent", "box", "hold", "parked",
-                "cancelled", "land_after", "look", "unjudged", *FORGE_WAITS)
+                "cancelled", "land_after", "trial", "look", "unjudged", *FORGE_WAITS)
 LIMIT_REPLIES = ("continue", "park", "cancel")    # a state's `ask_replies`: its time limit's ask's words (core.timeouts)
 ROUTES = ("request", "item", "ask", "step", "host")    # the routes core.intake gives work (its KINDS), read by `routes`
 ROUTED = ("request", "build")   # the row kinds whose work intake routes
@@ -2982,18 +2998,18 @@ def _starts(block: dict) -> Starts:
     return Starts(float(raw["within_min"]), raw["retries"], float(raw["every_min"]))
 
 
-def _step_refuse(block: dict) -> tuple[tuple[re.Pattern, str], ...]:
-    """`step.refuse`, the default pack's when the team's `step:` has none: each row's `pattern`, a regular expression
-    a command is searched for, compiled, with its `why`. The schema holds each row's shape; here, that the pattern
-    compiles."""
-    rows = block["refuse"] if "refuse" in block else \
-        _default_block("lifecycle.yml", "step").get("refuse")
+def _step_refuse(block: dict, key: str = "refuse") -> tuple[tuple[re.Pattern, str], ...]:
+    """`step.refuse` (a step's command) or `step.conditions` (its `do` with no `after` and no day), the default pack's
+    when the team's `step:` has none: each row's `pattern`, a regular expression searched for, compiled, with its
+    `why`. The schema holds each row's shape; here, that the pattern compiles."""
+    rows = block[key] if key in block else \
+        _default_block("lifecycle.yml", "step").get(key)
     out = []
     for i, r in enumerate(rows or ()):
         try:
             out.append((re.compile(str(r["pattern"])), str(r["why"]).strip()))
         except re.error as e:
-            raise PolicyError(f"lifecycle.yml: step.refuse[{i}].pattern is no regular expression Python reads ({e})")
+            raise PolicyError(f"lifecycle.yml: step.{key}[{i}].pattern is no regular expression Python reads ({e})")
     return tuple(out)
 
 
@@ -3456,8 +3472,9 @@ def _caps(doc: dict) -> dict[str, dict]:
     (`stops_work`, false unless it says). `counts: approved` makes it a pot (STK-3343): it counts only the paid steps
     approved from it, as estimates, never a run or a bill, and `kinds` names the other kinds of paid step that draw on
     it (the control plane's `credit_follows`); its `box_checks` rows (`match`, a regular expression over a box check's
-    command, and `per_run`, what one run costs) make a box check that runs such a command draw on it, each run (core.spend
-    `box_pot`, STK-4783). Empty when there are none."""
+    command, `per_run`, what one run costs, and `record`, true when it records what the next head replays, STK-5667)
+    make a box check that runs such a command draw on it, each run (core.spend `box_pot`, STK-4783). Empty when there
+    are none."""
     out = {}
     for name, spec in (doc.get("caps") or {}).items():      # each key's shape: the schema
         where = f"prices.yml: caps.{name}"
@@ -3471,7 +3488,7 @@ def _caps(doc: dict) -> dict[str, dict]:
         box_checks = []     # what `runs: false`, a pot, `kinds` and `box_checks` take beside them: the schema
         for i, r in enumerate(spec.get("box_checks") or [], 1):
             try:
-                box_checks.append((re.compile(r["match"]), float(r["per_run"])))
+                box_checks.append((re.compile(r["match"]), float(r["per_run"]), r.get("record", False)))
             except re.error as e:
                 raise PolicyError(f"{where}.box_checks row {i}'s `match` is not a regular expression ({e})") from e
         out[name] = {"month": float(spec["month"]) if "month" in spec else None,

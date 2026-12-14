@@ -73,7 +73,7 @@ function AgentCard({ a, d }: { a: Agent; d: AgentsRead }) {
       <span className="row ag-i-h flex min-w-0 items-center gap-gap">
         <Who name={a.name} kind="agent" online={rt ? online(a) : null} mark />
         <span className="ag-i-t grid min-w-0 gap-px">
-          <span className="ag-n font-semibold [overflow-wrap:anywhere]">{a.name}</span>
+          <span className="ag-n font-semibold">{a.name}</span>
           <Hint as="span">{runsOn(a)}</Hint>
         </span>
       </span>
@@ -232,7 +232,7 @@ function Col({ kind, label, question, children, hook }: { kind: "decide" | "conn
 }
 const Say = ({ children, ...rest }: { children: React.ReactNode; [k: `data-${string}`]: string }) => <p className="say m-0" {...rest}>{children}</p>;
 const Kv = ({ children }: { children: React.ReactNode }) => (
-  <dl className="ag-kv m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-gap gap-y-inline text-small [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-muted">{children}</dl>
+  <dl className="ag-kv m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-gap gap-y-inline text-small [&_dd]:m-0 [&_dt]:text-muted">{children}</dl>
 );
 /** The tab's content, its agent named for the tests and a screen reader. */
 const Shown = ({ a, children }: { a: Agent; children: React.ReactNode }) => (

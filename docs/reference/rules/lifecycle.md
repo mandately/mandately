@@ -250,7 +250,7 @@ alone, such as `{builder}`, is given whole. Left out, the default pack's rows de
 
 | facts | what holds |
 |---|---|
-| the merge check's reason | `passed`, `go`, `review`, `changes` (changes asked), `rounds` (past the review rounds), `consent`, `hold`, `steward` (waits for the Steward), `parked`, `cancelled`, `land_after`, `box` (its test box check), `unjudged` |
+| the merge check's reason | `passed`, `go`, `review`, `changes` (changes asked), `rounds` (past the review rounds), `consent`, `hold`, `steward` (waits for the Steward), `parked`, `cancelled`, `land_after`, `trial` (a trial of an outside pull request), `box` (its test box check), `unjudged` |
 | its required checks, once the merge check passed | `ci_red`, `ci_main` (red only where main is red too), `ci_unstarted`, `ci_with` (green, waiting for the changes it lands with), `ci_refused` (the forge did not merge it), `ci_own` (a person's own change), `ci_running` |
 | besides | `steward_passed`, `steward_changes` (the Steward asked for changes on an owner's path), `owner_paths` (a path waits for the owner's go), `consent_keys` (only credential names are outside the consent) |
 
@@ -363,6 +363,25 @@ A run of a step that did not work stays open on its person's Inbox: its command 
 lacked the text `expect` names, or a file it sends back (`returns`) was missing, too big or not sent. The runner sends only the result, never the output, which stays on the person's
 machine. The watch names it as [`failed_steps`](#work-that-does-not-flow), and its
 [heal](heals.md#a-step-that-did-not-work) wakes the agent that filed it to fix the command.
+
+### `step.conditions`
+
+Optional: the `do` an agent's `step` tool refuses to file when the step names no `after` and no day, each a `pattern`
+and `why`. A `pattern` is a regular expression, searched for anywhere in the step's `do`. The refusal tells the agent
+the row's `why`, so `why` says which mark to set. A step with a mark waits as work does: its person sees it once that
+is met. Read [A step that waits](../../work-and-ships/steps-for-a-person.md#a-step-that-waits). Without
+`conditions`, your file takes the default pack's row:
+
+```yaml title="The default pack's row"
+step:
+  conditions:
+    - pattern: '^\W*(?i:after|once|when|as soon as)\b'
+      why: "`do` opens with what the step waits for, so its person would see it before that is met. ..."
+```
+
+It refuses a `do` that opens with After, Once, When or As soon as, in any case and after any markup, such as "Once
+WX-12 has merged, upload the key". Such a step reached its person the moment it was filed, its due time running. A
+`step` block of yours with its own `conditions` replaces this row. Name `conditions: []` to refuse none.
 
 ### `step.refuse`
 
@@ -865,8 +884,10 @@ for some waits only, such as the test box asking whether an `after` holds, reads
   catch-all.
 - `box`: a change gets no test box while its issue waits so. One line on its issue says so, once for each wait, and
   its box starts once the wait is over. `then` takes the same names as `holds`.
-- `merge`: a change does not merge while its issue waits so. `cancelled` fails the merge check; `parked` and
-  `land_after` keep it waiting. `then` is one of those, or `none`.
+- `merge`: a change does not merge while its issue waits so. `cancelled` fails the merge check; `parked`,
+  `land_after` and `trial` keep it waiting. `then` is one of those, or `none`. `trial` is for an issue that tries an
+  outside pull request, its `public_pr` mark: its check stays pending at every head. Read
+  [A trial of an outside change](../../reviews/how-a-change-merges.md#a-trial-of-an-outside-change).
 
 The facts, each with the words a person reads when its row decides:
 
@@ -880,7 +901,7 @@ The facts, each with the words a person reads when its row decides:
 | `above_waits` | open work above it waits, as the `holds` rows asked for but `after` and `above` read that work. A closed issue above it holds nothing | WX-3 above it parked |
 | `released_since_park` | a release said on the work itself after the park was written: a person's `release`, a release by delegation, or a host session's take. A release of the work above it, or work that starts alone, does not count, and neither does a move into the start state. A wait Mandately found standing when it first dated it is not answered by a release from before | |
 | `released_since_wait` | the same, after the person's wait was written | |
-| `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. The work itself and an issue above it count as closed, since they stay open while it is: such a wait never ends, so Mandately reads it as nothing, and the doctor's `heal` tool refuses to write one. New: a team's previous system read such a wait as no wait at all | |
+| `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. The work itself and an issue above it count as closed, since they stay open while it is: such a wait never ends, so Mandately reads it as nothing, and the doctor's `heal` tool refuses to write one. A wait a step or an ask answered ends too, whatever else its words name (a person, a later part): a step or an ask it names by key, or a step whose `blocks` names the work, closed (done or cancelled) after the wait was written, once every issue it names and every step that blocks the work closed; the `after` reaction wakes its holder. One that closed before the wait was written is its evidence. New: a team's previous system read such a wait as no wait at all | |
 | `ended_undone` | its issue ended in a state that is final and not done, such as cancelled | |
 | `land_after_to_come` | the day its `land_after` mark names is still to come. The mark is a day written `YYYY-MM-DD`, alone or as the date of a date-time. Any other mark, such as `Dec 20` or `12/20/2026`, holds the merge until it is written as a day, and the check says so | 2026-11-19 |
 
@@ -900,6 +921,7 @@ waits:
     - {when: [ended_undone], then: cancelled, why: 'its issue ended undone: it does not merge'}
     - {when: [parked_mark, not released_since_park], then: parked, why: 'its issue is parked: it merges once that ends'}
     - {when: [land_after_to_come], then: land_after, why: its land_after mark's day is still to come}
+    - {when: [mark.public_pr], then: trial, why: 'a trial of an outside pull request: the import brings it in after the public merge'}
     - {when: [], then: none, why: nothing keeps it from merging}
 ```
 
@@ -1315,7 +1337,7 @@ set none of these: each reads the marks, asks and states your rules already name
 | `twins` | Two open requests that read alike, as the note at an admission said, and that nothing tells apart now. | One of them closes, or they are told apart, such as by a different `signature` mark. |
 | `standing_closed` | A standing issue that closed. It is named in `selection.yml` `params.standing`, or by its key in a `standing` row of [classes.yml](classes.md). | It opens again, or leaves those lists. |
 | `blocked_unasked` | Work an agent or a squad holds in the state your board's `blocked` means, for 2 hours. No ask is open anywhere in its lineage, or in the lineage of an issue its `after` names. No day, park or person's wait holds it. Its [heal](heals.md#blocked-work-with-no-open-ask) wakes the agent that holds it. | An ask opens, or it moves on. |
-| `machine_held` | Work in a state no person moves that stood still for 6 hours, counted past its `timeout_h` when it has one. Such a state's `owner` is `assignee` while an agent holds the work, or `reviewer`. A state whose `owner` is a person (`owner`, or a role a person holds) counts too while no person's Inbox lists the work, such as released work moved back to backlog. Merged work in the state [`merged`](#merged) moves it to counts too, as does a deploy still `riding`. Work in review that an agent holds counts after [`cracks.after_min`](#cracks) when no open change names it, counted from the last time it moved. Mandately waking someone on it or moving it counts, such as its review on the hand-in or a send-back. When no change names it at all, and its reviewer's run since the hand-in ended without passing it with nothing to land ([Close on landing](#close-on-landing)) or sending it back, that is named as its hold, `unpassed`, and the `machine_held` heal tells your Conductor to pass it so or send it back. When its review is still to come, with no reviewer's run since the hand-in and no send-back, its hold is `review`. The same heal then tells your Conductor to review it or send it back. A time limit of its state that reads it wakes whom it names instead, and a head that carries files outside the work waits for its worker first. Work counts only with nothing open under it, a person's step included, no run on it and nothing named holding it, and never a request [`repeats`](#repeats) holds open until its class is quiet. Once its change merged, it is read for what holds its close ([`landing`](#landing)): a person's open step or ask leaves it out, and with only its `quiet` time holding it, it counts from when that time ends. Any other hold, such as a phase's `exit_check`, is named on it, and the `machine_held` heal tells your Conductor. Such work 6 hours past its limit with nothing named holding it is `stuck`'s, unless a time limit of its state reads it. | It moves on, or a wait names what holds it. |
+| `machine_held` | Work in a state no person moves that stood still for 6 hours, counted past its `timeout_h` when it has one. Such a state's `owner` is `assignee` while an agent holds the work, or `reviewer`. A state whose `owner` is a person (`owner`, or a role a person holds) counts too while no person's Inbox lists the work, such as released work moved back to backlog. Merged work in the state [`merged`](#merged) moves it to counts too, as does a deploy still `riding`. Work in review that an agent holds counts after [`cracks.after_min`](#cracks) when no open change names it, counted from the last time it moved. Mandately waking someone on it or moving it counts, such as its review on the hand-in or a send-back. When no change names it at all, and its reviewer's run since the hand-in ended without passing it with nothing to land ([Close on landing](#close-on-landing)) or sending it back, that is named as its hold, `unpassed`, and the `machine_held` heal tells your Conductor to pass it so or send it back. When its review is still to come, with no reviewer's run since the hand-in and no send-back, its hold is `review`. The same heal then tells your Conductor to review it or send it back. A time limit of its state that reads it wakes whom it names instead, and a head that carries files outside the work waits for its worker first. Work counts only with nothing open under it, a person's step included, no run on it and nothing named holding it, and never a request [`repeats`](#repeats) holds open until its class is quiet. Work that waits for its own release, with people who may give it, is held by that release, even before their Inbox lists it or while Mandately proposes it to your Reviewer instead. Once its change merged, it is read for what holds its close ([`landing`](#landing)): a person's open step or ask leaves it out, and with only its `quiet` time holding it, it counts from when that time ends. Any other hold, such as a phase's `exit_check`, is named on it, and the `machine_held` heal tells your Conductor. Such work 6 hours past its limit with nothing named holding it is `stuck`'s, unless a time limit of its state reads it. | It moves on, or a wait names what holds it. |
 | `asked_again` | An open ask whose question a person answered before on the same issue, or that is open on another issue too. A time limit's and an incident's asks ask again by design. | The ask is answered or closed. |
 | `ask_issues` | An ask and its own issue out of step for 15 minutes: the ask is over and its issue is open, or the issue closed and the ask is open. | Both are over, or both are open. |
 | `stale_asks` | An open ask to a person, 15 minutes after its reason ended. The work it is about closed after it was asked, the change it waits on merged or closed, a change carries the commit it asks a person to land, or a departure's `ship` ask names nothing left to ship. Each place is read alone: a request its train names has nothing left there once each of its merged changes was reverted or shipped by that place's deploy, so an ask over two trains (cd-prod and eas-release) stands until both shipped. An ask over several trains that name no requests is left alone. An ask whose own issue closed is `ask_issues`. Its [heal](heals.md#work-that-does-not-flow) closes it with a note saying why. | The ask closes. |
@@ -1338,8 +1360,14 @@ Other kinds name the rest. A request that holds its place with nothing moving is
 ### Agents idle with work
 
 `idle_with_work` names an agent that has a free slot and no run going while there is work it could take. That work is
-an open item of a plan for the agent's role, released with its request, that no agent holds yet. Its `after` items are
-closed, and it waits on no person, day, other issue or check. One finding is kept for each such agent, by its id.
+an open item of a plan for the agent's role, as [routing.yml](../../workspace-management/how-rules-work.md#routing)
+routes it, released with its request, that no agent holds yet. Its `after` items are closed, and it waits on no person,
+day, other issue or check. One finding is kept for each such agent, by its id.
+
+The finding reads the same rules as the pass that gives out items, so it names only work that pass would give. It
+leaves out an item the pass holds back from every agent. Its filing may lack a part, such as its own box check. Its
+request's first phase may not have ended, or the outcome item it serves may wait for a word. It also leaves out the
+items of a request the admission's rows skip. The pass names its reason on the item instead.
 
 Something a person set, or a limit, may hold that work. Then the agent is no finding, and `mand health` names the
 reason:
@@ -1400,7 +1428,8 @@ request. The doctor's sort can name the class too, and a `defect` sort must
 It counts each time the watch found it: the first time, and each time again after it cleared. Two late issues count
 as 2 times. Things one pass finds together count once, and so do the times one thing is found again: one issue
 blocked twice is 1 time. A job is the exception, as it is its own class: one job that failed twice is 2 times.
-A time a heals.yml row cleared by rule does not count: that is a heal working. A time that cleared on its own within
+A time a heals.yml row cleared by rule does not count: that is a heal working. A heal that changed nothing says so on
+its record, and the time it was tried in counts as though no heal came. A time that cleared on its own within
 its kind's normal time does not count either: a timer or a retry did its work. A time fixed by hand counts, though it
 cleared at once: a role, an agent or a person had to step in. The one exception is a `wait` the doctor recorded on a
 day, a person or open work elsewhere: that is a real wait. A time still open counts toward a new request once it
@@ -1435,6 +1464,14 @@ for different classes are never [likely duplicates](../../intake/likely-duplicat
   ([A fix names its class](../../reviews/the-reviewer.md#a-fix-for-a-repeat-request-names-its-class)), and the
   [escapes report](../../insights/how-reports-are-derived.md#changes-that-came-back) counts those lines. Without it,
   `src/mandately/*.py`, as in the default.
+- `sections`: optional, the two sections each request carries for its plan to fill before any build. Each has its
+  `heading` and the words it `asks` there: `class`, what the times share beyond themselves, read from each time's own
+  comment, and `done_when`, a check that fails on a new time of the class, not only on the times listed. The review
+  sends back a change while either section holds only the words it was filed with, or while each line of the
+  done-when names only issues the request lists
+  ([Its plan names the class](../../reviews/the-reviewer.md#its-plan-names-the-class-and-a-check-beyond-the-times)).
+  A drain (`files: drain`) asks for no fix and carries neither.
+  Without it, The class and Done when, with the default pack's words.
 - `normal`: optional, how a kind's normal time is read: `spells`, the fewest times that cleared on their own before a
   kind has one, such as 5, and `percentile`, which of those times it is, such as 90. Without it, the 90th percentile
   of at least 5 times, as in the default.
@@ -1675,6 +1712,7 @@ reactions:
   | `parked` | waits while its issue is parked |
   | `cancelled` | fails: its issue was cancelled |
   | `land_after` | waits for its issue's `land_after` day |
+  | `trial` | waits for good: its issue tries an outside pull request, which merges where it was opened first |
   | `unjudged` | could not be judged at the head: what it needs was not read |
 
   A change that passed and has not merged reads by the forge's reason instead, once Mandately read one. Read
@@ -2013,6 +2051,11 @@ A merge is written on the row of the work it is for in the pass that reads it, b
 | `close.voided` | that record no longer stands: a change opened, a commit passed or `more_lands` was set after it |
 | `close.held` | why the work is not closed yet, in words. Once for each merge and reason, so a new reason is a new record |
 
+While the work is open, Mandately also keeps its metadata `merged_sha` on your board: the commit its newest merged
+change made. It clears it to an empty value when that change is reverted, or when a person reopens the work after the
+merge. An agent's run reads your board, not your ledger, so this is how its `plan` tool sees that the work merged
+([`plans`](#plans)). Mandately writes it only when it changes.
+
 ### `merged`
 
 ```yaml
@@ -2156,7 +2199,7 @@ plans:
 
 | name | no plan is filed on |
 |---|---|
-| `closed` | a closed issue. A person reopens it first |
+| `closed` | a closed issue. A person reopens it first. Also an item whose own change merged: nothing under merged work is given out, so the refusal names the request above it, which takes new items. An agent's run reads the item's metadata `merged_sha` for this, since your board shows merged work in the status of its review ([A merge is recorded](#a-merge-is-recorded)). A request whose own change merged still takes new items |
 | `parked` | a parked issue, or work under one |
 | `run` | an issue another agent's run is live on. The planner's own run refuses nothing |
 
@@ -2169,6 +2212,15 @@ build is then an item's: the time limits that read items read it (so `waits_slot
 counts as that build. Planned onto itself alone, the request closes when that change merges, as an item does; with
 items beside it, it closes by them once that change merged too. Once a review passed its own build, a plan names new
 items only. The control plane built most requests this way (its `planned_onto_itself` and `own_work`).
+
+An item named by its `key`, the request itself or a sub-issue filed already, takes what the plan gives it as a filed
+item does. A brief is written into that issue's description as its `## Brief` section, in place of one there, else
+just above its `## Consent` heading. The section ends with a line of its own (`<!-- mandately: end of brief -->`), so
+the next brief replaces all of it, the brief's own `##` headings included, and the sections after it stay. A `## Brief`
+written by hand has no such line and ends at its next heading. From the consent heading on, the description stays byte for byte, as the consent bound at
+its release is hashed. Its `after_kind`, `waits_on` and `cell` are set as its metadata, and its title, role, `after`
+and `serves` go on the plan. A brief the description holds already is not written again. When the board does not write
+the description, the brief goes under the item in the plan comment, and the tool says so.
 
 ### `more_lands`
 

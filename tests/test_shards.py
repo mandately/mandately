@@ -385,6 +385,27 @@ def test_a_published_tree_whose_test_fails_turns_the_tests_lane_red(tmp_path):
     assert published.returncode == 1 and "test_asks_git" in published.stdout, published.stdout[-2000:]
 
 
+def test_a_red_in_the_published_tree_is_named_at_the_lanes_end_after_the_run_here(tmp_path):
+    """The run here prints after the published tree's, so the merge check's quote of the log's end (adapters/github.py
+    `log_tail`) showed only its green count and named no case (main at 93d54347, STK-5683): the lane says the published
+    tree's failures again, last."""
+    from mandately.adapters.github import log_tail
+    private(ROOT / "scripts" / "check.sh")
+    clone = _clone_with(tmp_path, {
+        "tests/test_asks_git.py": "from pathlib import Path\n\ndef test_asks_git():\n"
+                                  "    assert (Path(__file__).resolve().parents[1] / '.git').exists()\n",
+        "tests/test_skips_there.py": "from pathlib import Path\nimport pytest\n\n\n"   # as many as a part runs here
+                                     "@pytest.mark.parametrize('n', range(1000))\ndef test_skips_there(n):\n"
+                                     "    if not (Path(__file__).resolve().parents[1] / '.git').exists():\n"
+                                     "        pytest.skip('no git')\n"})
+    done = subprocess.run(["bash", "scripts/check.sh", "tests", "1/1", "tests/test_asks_git.py",
+                           "tests/test_skips_there.py"], cwd=clone, capture_output=True, text=True, timeout=600,
+                          env=_env(PYTHONPATH=str(clone / "src"), CHECK_PUBLISHED="1"))
+    assert done.returncode == 1 and "== here:" in done.stdout, done.stdout[-3000:] + done.stderr[-2000:]
+    tail = log_tail(done.stdout)
+    assert "FAILED tests/test_asks_git.py::test_asks_git" in tail and "1 failed, 1000 skipped" in tail, tail
+
+
 def test_every_part_of_a_run_reads_the_one_record_the_run_chose():
     """ci.yml: the `changes` job restores the record from the cache (or none) and hands it on as one artifact; every
     part of the tests and pages lanes balances by that file, and writes what it measured; the run on main folds them into

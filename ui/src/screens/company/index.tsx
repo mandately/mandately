@@ -19,7 +19,7 @@ import { AppLink, DocsLink, useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { Page, type Kept } from "@/kit/page";
 import { ReadOnlySays, Who } from "@/kit/people";
-import { AsOf, Badge, Breaks, Card, ClassBadge, Hint, NotRead, Row, RuleRef, Status, Table, TableState,
+import { AsOf, Badge, Breaks, Card, CELL_BREAKS, ClassBadge, Hint, NotRead, Row, RuleRef, Status, Table, TableState,
   type Rule } from "@/kit/parts";
 import { Part } from "@/kit/section";
 import { FactsSkeleton } from "@/kit/shapes";
@@ -95,7 +95,7 @@ function From({ given }: { given: (Origin | { from: Origin; rule?: Rule })[] }) 
             data-counts="false">{`no ${o.file} in your folder or the default pack`}</p>;
         }
         return (
-          <p key={n} className="from m-0 font-code text-label text-muted [overflow-wrap:anywhere]" data-from={`${c ? c.layer : "none"} ${c ? c.file : o.file}`}
+          <p key={n} className="from m-0 font-code text-label text-muted" data-from={`${c ? c.layer : "none"} ${c ? c.file : o.file}`}
             data-counts={String(!!c)} data-own-default={!c && d ? `${d.file} ${d.key}` : undefined}>
             {c ? `${c.layer === "default pack" ? "the default pack" : c.layer} · ` : null}<Breaks text={c ? c.file : o.file} after={<DocsLink file={c ? c.file : o.file} className="ms-inline" />} />{" · "}
             {keys.map((r, i) => (
@@ -430,7 +430,7 @@ function People() {
                   </td>
                 ))}
                 {/* an id in one piece on a wide screen: the column keeps its width beside Asked in's chips */}
-                <td data-signs-in={r.id}><span className="chips flex flex-wrap gap-inline">{r.signs_in_as.map((x) => <code key={x} className="font-code text-code [overflow-wrap:anywhere] wide:whitespace-nowrap">{x}</code>)}</span></td>
+                <td className={CELL_BREAKS} data-signs-in={r.id}><span className="chips flex flex-wrap gap-inline">{r.signs_in_as.map((x) => <code key={x} className="font-code text-code wide:whitespace-nowrap">{x}</code>)}</span></td>
                 <td data-asked-in={r.id}><AskedIn owner={r.owner} holds={(x) => holds(r.id, x)} rights={p.rights.map((y) => y.right)} /></td>
                 <td className="c text-center">
                   {r.owner ? null : (
@@ -655,7 +655,7 @@ function Prices() {
             <tr key={m.model} data-model={m.model}>
               <td><RowName file={F} table="models" name={m.model} rule={m.rule} /></td>
               {num(m.input)}{num(m.output)}{num(m.cache_read)}{num(m.cache_write)}
-              <td className="co-src [overflow-wrap:anywhere]">{m.source || "-"}</td><td className="co-on">{m.as_of || "-"}</td>
+              <td className={cn("co-src", CELL_BREAKS)}>{m.source || "-"}</td><td className="co-on">{m.as_of || "-"}</td>
             </tr>
           ))}
         </Table>
@@ -707,7 +707,7 @@ function Zones() {
   const { d } = useCo();
   const z = d.zones;
   const list = (xs: string[], none: string) => (xs.length
-    ? <span className="chips flex flex-wrap gap-inline">{xs.map((x) => <code key={x} className="font-code text-code [overflow-wrap:anywhere]">{x}</code>)}</span>
+    ? <span className="chips flex flex-wrap gap-inline">{xs.map((x) => <code key={x} className="font-code text-code">{x}</code>)}</span>
     : <Hint as="span" small={false}>{none}</Hint>);
   return (
     <>

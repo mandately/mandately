@@ -83,7 +83,7 @@ def idle_with_work(tmp_path, act: str) -> Case:
     pol, reg, led, board = start(tmp_path)
     led.put(Row(id=f"agent:{BUILDER.id}", kind="agent", state="pushed", opened=mins(0), updated=mins(0),
                 data={"name": BUILDER.name}))
-    planned(led)
+    planned(led, creator=ANN)               # a person's request, so dispatch gives its item (core.dispatch `held_back`)
     # the Conductor gives it the work: WX-31 to the Builder, on the board
     return Case(pol, reg, led, board, "idle_with_work", f"agent:{BUILDER.id}", issue=CONTROL,
                 says={"wake Conductor": "The Builder is idle while WX-31 waits: give it WX-31."},

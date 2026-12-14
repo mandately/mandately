@@ -19,7 +19,7 @@ import { FirstRows } from "@/kit/first-rows";
 import { AppLink, LinkButton, useGo } from "@/kit/link";
 import { Again, Page, Read, type Kept } from "@/kit/page";
 import { PagedList, usePage, type PageOf } from "@/kit/paged";
-import { AsOf, Badge, Card, Hint, IssueRef, NOT_READ, NotRead, Row, type Rule, RuleRef, Status, Tabs } from "@/kit/parts";
+import { AsOf, Badge, Card, Cut, Hint, IssueRef, NOT_READ, NotRead, Row, type Rule, RuleRef, Status, Tabs } from "@/kit/parts";
 import { PathView, type Step } from "@/kit/path";
 import { ReadOnlySays, Who } from "@/kit/people";
 import { dropKept, Setting, SettingChange, useSettingChange, useWheres, type Control, type Op, type Where } from "@/kit/setting";
@@ -661,7 +661,7 @@ function Runs({ id }: { id: string }) {
           row={(r) => (
             <div data-run={r.mark} className="grid min-w-0 gap-px px-card py-inline">
               <div className="flex min-w-0 items-center gap-gap"><i aria-hidden="true" className={`lp-mark ${r.mark} inline-block size-gap shrink-0 ${SHAPE[r.mark] || SHAPE.failed}`} />
-                <IssueRef issue={r.issue} /><span className="truncate" title={r.said}>{r.said}</span></div>
+                <IssueRef issue={r.issue} /><Cut>{r.said}</Cut></div>
               <Row className="hint text-small text-muted"><Who name={r.by} kind="agent" mark />{`${r.by} · ${day(r.at)}`}</Row>
             </div>
           )} />

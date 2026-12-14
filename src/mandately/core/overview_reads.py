@@ -455,7 +455,8 @@ def system(ledger: Ledger, now: datetime) -> dict:
             continue
         spell = [s for s in ledger.transitions(t.row_id) if s.at <= t.at]
         seen = max((s.at for s in spell if s.rule == health.SEEN), default=None)
-        if seen is not None and any(s.rule == heals.HEALING and s.at >= seen for s in spell):
+        if seen is not None and any(s.rule == heals.HEALING and s.at >= seen and not s.data.get(heals.NOTHING)
+                                    for s in spell):            # a heal that changed nothing held nothing (STK-5745)
             healed.append((t.at - seen).total_seconds() / 60)
     return {"states": {s: sum(1 for r in open_ if r.state == s) for s in health.STATES if s != health.RESOLVED},
             "open": [finding(r) for r in open_[:LISTED]], "more": max(0, len(open_) - LISTED),

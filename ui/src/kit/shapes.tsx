@@ -16,9 +16,13 @@ export function RowsSkeleton({ n = 3 }: { n?: number }) {
   return (
     <div aria-hidden="true" className="grid min-w-0">
       {lines(n).map((i) => (
-        <div key={i} className="flex min-h-control min-w-0 items-center gap-x-gap border-0 border-b border-solid border-border px-card py-inline last:border-b-0">
+        <div key={i} className="flex min-h-control min-w-0 items-start gap-x-gap border-0 border-b border-solid border-border px-card py-gap last:border-b-0">
           <span className="-ml-inline inline-grid size-control shrink-0 place-items-center text-muted"><Chevron className="-rotate-90" /></span>
-          <Bone w="w-1/6" /><span className="min-w-0 grow"><Bone w={WIDE[i % 3]} /></span><Bone type="label" w="w-number" className="rounded-button" />
+          <span className="grid min-w-0 grow basis-0 gap-y-nudge">
+            <span className="flex min-h-control items-center gap-gap"><Bone w="w-1/6" /><span className="min-w-0 grow"><Bone w={WIDE[i % 3]} /></span></span>
+            <span className="-mt-inline"><Bone type="label" w={WIDE[(i + 1) % 3]} className="opacity-60" /></span>
+          </span>
+          <span className="flex min-h-control items-center"><Bone type="label" w="w-number" className="rounded-button" /></span>
         </div>
       ))}
     </div>

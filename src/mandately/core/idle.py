@@ -5,10 +5,16 @@ the ledger alone in the watch's pass (core.health `idle_with_work`), and the min
 `read(policy, ledger, now, register)` gives each agent of the register that takes items (a role that builds or plans,
 core.roles `takes_items`) and is idle now: no live run of its (core.metrics `counted_runs`, a run a person's word alone
 woke holding none, as core.dispatch counts) and a free slot (core.dispatch `_used` under its role's slots, a
-`capacity` word's included). The work it could take is each open item of a plan (core.plans) for its role that
-dispatch waits to give (core.dispatch `waiting`), released with its request, whose `after` items are met and whose
-work waits on no agent (core.selection `lineage_wait`): work that waits on a person, a day, another issue or a check is
-no work it could take. What holds such an item, first match:
+`capacity` word's included). The work it could take is each open item of a plan (core.plans) that dispatch waits to
+give (core.dispatch `waiting`) to its role, as routing.yml routes it (core.dispatch `item_role`), released with its
+request, whose `after` items are met and whose work waits on no agent (core.selection `lineage_wait`): work that waits
+on a person, a day, another issue or a check is no work it could take. Nor is work dispatch holds back whoever takes
+it, read from dispatch's own rules, after the reasons a person set below (core.dispatch `shut_why` and `held_back`: a
+filing that lacks a part, a first phase not ended, an outcome it does not serve yet, being planned), nor work whose
+request the admission's rows skip (core.dispatch `asks_slot`), so what is named `give` is what the pass's dispatch
+gives (STK-5745: in the week to 2026-12-14, 20 of 23 heals of this finding came back within 48 hours, the work held by
+its filing's box check, its first phase or its request's `skip`, which this module did not read). What holds such an
+item, first match:
 
 - a reason a person set or a limit, named and never a finding (REASONS): a park on it or its request (lifecycle.yml
   `waits.holds` `parked`), a `hold` on it or above it, or the appetite's hold, which is a spend cap (core.appetite), a
@@ -102,10 +108,13 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
         return memo["slots"]
     for req in plans.planned(ledger):
         for item in plans.items(req) if req.closed is None else ():
-            role = plans.role(item.role, register or [])
             row = ledger.get(f"board:{item.key}")
-            if role is None or not role.agent or not role.takes_items or not dispatch.waiting(row, policy, ledger):
+            if not dispatch.waiting(row, policy, ledger):
                 continue
+            routed = dispatch.item_role(row, item, policy, register or [])
+            if isinstance(routed, str):
+                continue                                    # no role takes it, or a routing row gives it to no agent
+            role = routed[0]                                # the role whose agent dispatch gives it to
             agent = who.get(role.name)
             if agent is None:
                 continue                                    # no id its runs carry: whether it runs is not known
@@ -113,7 +122,8 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
                 used[agent] = dispatch._used(agent, policy, ledger)
             if agent in live or used[agent] >= levers.slots(role):
                 continue
-            hold = _hold(req, item, row, role, agent, policy, ledger, now, today, levers, sel, params, slots)
+            hold = _hold(req, item, row, role, agent, policy, ledger, register or [], now, today, levers, sel, params,
+                         slots)
             if hold is None:
                 continue
             idle = got.setdefault(agent, Idle(agent, role.name))
@@ -126,7 +136,8 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
 
 
 def _hold(req: Row, item: plans.Item, row: Row, role: Role, agent: str, policy: PolicySet, ledger: Ledger,
-          now: datetime, today: str, levers: control.Levers, sel, params: dict, slots) -> str | None:
+          register: list[Role], now: datetime, today: str, levers: control.Levers, sel, params: dict,
+          slots) -> str | None:
     """What holds an item the agent could take (module doc): a REASONS name, `slot`, `admit` or `give`; None when it is
     no work an agent could take now."""
     rkey = req.id.removeprefix("board:")
@@ -147,8 +158,13 @@ def _hold(req: Row, item: plans.Item, row: Row, role: Role, agent: str, policy: 
         return "seat"
     if spend.holds(req, item.key, ledger):
         return "spend"
+    if dispatch.shut_why(req, policy, ledger, now, levers) is not None or \
+            isinstance(dispatch.held_back(req, item, row, policy, ledger, register, now), str):
+        return None                                         # dispatch holds it back, whoever takes it (module doc)
     if sel is None or dispatch.holds_slot(req, ledger):
         return "give"
+    if not dispatch.asks_slot(req):
+        return None                                         # the admission reads its work as waiting (module doc)
     if not selection.in_window(now, params):
         return "window"
     full, waiting, quiet = slots()

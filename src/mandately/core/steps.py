@@ -158,6 +158,14 @@ def named(files: Collection[str]) -> str:
     return and_list(f"`{f}`" for f in files)
 
 
+def conditioned(what: str, rows) -> str | None:
+    """Why the step tool refuses a `do` that opens with a condition when the step names no `after` and no day: the
+    `why` of the first row of lifecycle.yml `step.conditions` (core.policy `step_conditions`, each a compiled pattern
+    and its why) whose pattern `what` holds, else None. 39 of 228 steps filed from 2026-11-11 opened with "After" or
+    "Once": each reached its person when filed, its due time running, before what it waited for (STK-5655)."""
+    return next((why for pattern, why in rows if pattern.search(what)), None)
+
+
 def refused(command: str, rows) -> str | None:
     """Why the step tool refuses to file `command`: the `why` of the first row of lifecycle.yml `step.refuse` (core.policy
     `step_refuse`, each a compiled pattern and its why) whose pattern it holds, else None. Each says what to write
@@ -175,6 +183,88 @@ def unreadable(command: str) -> str | None:
         return None
     said = " ".join((r.stderr or r.stdout or "").split())
     return said.split(": ", 1)[-1] if said else f"{shell_.rsplit('/', 1)[-1]} -n exited {r.returncode}"
+
+
+# --- a step that waits (STK-5655) -------------------------------------------------------------------------------------
+WAITS = ("after", "date")       # the verdicts of lifecycle.yml `waits.holds` a step reads: an `after`, a day to come
+
+
+def waiting(row: Row, policy: PolicySet, ledger: Ledger, today: str) -> str | None:
+    """What the open step on `row` waits for before it is offered, in a few words ("after WX-12"), or None once it is:
+    a step that waits is in no Inbox (core.needs_you `own_steps`), not listed or run by `mand runner steps`, and its
+    time limits wait (core.reactions `waits_elsewhere`). Its marks are work's, read from the step issue's metadata as the
+    board's connection reads them for work: `after` (issue keys), `after_kind` (`code`: also until their code is live
+    where it runs) and a day (the `until` mark), and lifecycle.yml `waits.holds`' `after` and `date` rows read them as
+    they read work's (core.waits `read`, `after_left`). `today`: YYYY-MM-DD, or an instant (core.checks `instant`).
+    The request the step is for and the issues above it stay open while the step is (a step that does its work's
+    action holds it open, core.closing `_action`), so an `after` on one of them waits for its merge instead, or for
+    its code where the step waits for code (`_own_met`), as core.dispatch `_after_met` waits for a request's own land.
+    New: the control plane listed a person's step for the owner when filed, an assigned ask child or an `owner_step`
+    mark, with no `after` or date read (cp/steps/needs_you.py:425-430 `bucket`), and held only host-session work until
+    its start date (:431 `future_start`), so a step that opened "After STK-N has merged" reached its person at once."""
+    from mandately.core import waits       # core.waits reads core.engine, which reads this module: read at the call
+    if row.closed is not None:
+        return None
+    own = _own(row, ledger)
+    got = waits.read(policy.waits_holds, row, policy, ledger, today, WAITS, mine=own)
+    if got is not None:
+        return got[1]
+    code = waits.for_code(row, policy)
+    left = [k for k in _after_keys(row, policy) if k in own and _own_met(k, code, ledger) is None]
+    if not left:
+        return None
+    return f"after the code of {and_list(left)} is live" if code else f"after {and_list(left)} merges"
+
+
+def offered(row: Row, policy: PolicySet, ledger: Ledger, today: str) -> datetime | None:
+    """When the open step on `row` was offered to its person, or None while it waits (`waiting`): the latest of its
+    filing, each `after` met (an issue's close, a merge of its own request, or the code live where it waits for code)
+    and its day. Its due time counts from then: the Inbox reads its age from it."""
+    from mandately.core import checks, waits     # read at the call, as `waiting`
+    if waiting(row, policy, ledger, today) is not None:
+        return None
+    own, code = _own(row, ledger), waits.for_code(row, policy)
+    times = [row.opened]
+    for k in _after_keys(row, policy):
+        r = ledger.get(f"board:{k}")
+        times.append(_own_met(k, code, ledger) if k in own else waits.code_met(k, ledger) if code else
+                     r.closed if r is not None else None)
+    day = checks.DAY.findall(str((row.data.get("metadata") or {}).get(_marks(policy)["until"]) or ""))[:1]
+    times += [datetime.fromisoformat(day[0]).replace(tzinfo=timezone.utc)] if day else []
+    return max(t for t in times if t is not None)
+
+
+def _marks(policy: PolicySet) -> dict[str, str]:
+    from mandately.core import selection     # read at the call, as `waiting`
+    return selection.marks_of(policy)
+
+
+def _after_keys(row: Row, policy: PolicySet) -> list[str]:
+    from mandately.core import checks         # read at the call, as `waiting`
+    return list(dict.fromkeys(checks.ISSUE.findall(checks.after_of(row, policy).upper())))
+
+
+def _own(row: Row, ledger: Ledger) -> frozenset:
+    """The upper-case keys of the request the step is for and the issues above it."""
+    from mandately.core import engine         # core.engine reads this module: read at the call
+    req = str(row.data.get("request") or "").upper()
+    up = ledger.get(f"board:{req}") if req else None
+    return frozenset(r.removeprefix("board:").upper() for r in engine.lineage(
+        f"board:{req}", up.data.get("parent") if up is not None else None, ledger)) if req else frozenset()
+
+
+def _own_met(key: str, code: bool, ledger: Ledger) -> datetime | None:
+    """When a step's `after` on its own request or an issue above it (`_own`) was met, None while it waits: for code,
+    once its code is live (core.waits `code_met`); else its close, or its merge once every change of it has merged."""
+    from mandately.core import waits         # read at the call, as `waiting`
+    if code:
+        return waits.code_met(key, ledger)
+    r, mine = ledger.get(f"board:{key}"), waits.changes(key, ledger)
+    if r is not None and r.closed is not None:
+        return r.closed
+    if mine and all(c.closed is not None for c in mine) and any(c.data.get("merged_sha") for c in mine):
+        return max(c.closed for c in mine if c.data.get("merged_sha"))
+    return None
 
 
 # --- a step answered on the stack's page (STK-3110) -------------------------------------------------------------------

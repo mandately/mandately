@@ -4,7 +4,7 @@
 // today's words, `data-banner` and its role (a state `status`, a problem `alert`), its rule line `data-banner-rule`.
 import * as React from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Badge, Hint, Label, RuleRef, Said as SaidText, type Rule } from "@/kit/parts";
+import { Badge, Cut, Hint, Label, RuleRef, Said as SaidText, type Rule } from "@/kit/parts";
 import { cn } from "@/lib/cn";
 import { Word } from "@/kit/word";
 import { useRights } from "@/lib/rights";
@@ -43,10 +43,10 @@ export function Team({ session, watch, state }: { session: Session; watch?: Watc
   // signed in on the stack, a phone leaves it out beside the state pill; signed out it names the stack (admin.css `.team`)
   const signedIn = session.mode === "team" && !!session.person;
   return (
-    <span className={cn("team min-w-0 truncate font-code text-label text-muted", signedIn && "max-wide:hidden")} data-team=""
+    <Cut className={cn("team font-code text-label text-muted", signedIn && "max-wide:hidden")} data-team=""
       title={full} data-signed-in={signedIn ? "" : undefined}>
       <span aria-hidden="true" data-team-shown="">{shown}</span><span className="sr sr-only">{full}</span>
-    </span>
+    </Cut>
   );
 }
 
@@ -150,7 +150,7 @@ export function StatePill({ watch, states, problems = [], say }: { watch?: Watch
             </Popover.Portal>
           </Popover.Root>
         ) : pill}
-        {sub ? <Hint as="span" className="truncate max-roomy:hidden" title={sub}>{sub}</Hint> : null}
+        {sub ? <Hint as="span" cut className="max-roomy:hidden">{sub}</Hint> : null}
       </span>
     </span>
   );

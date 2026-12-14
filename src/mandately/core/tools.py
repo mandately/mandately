@@ -80,13 +80,13 @@ import json
 import posixpath
 import re
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from typing import Mapping
 
 from mandately.adapters.base import PartlyFiled, WritesOff, offers
-from mandately.core import asks, brief, checks, commands, consent, deputies, engine, heals, intake, metrics, permits
-from mandately.core import plans, proposals, review
+from mandately.core import asks, brief, checks, closing, commands, consent, deputies, engine, heals, intake, metrics
+from mandately.core import permits, plans, proposals, repeats, review
 from mandately.core import selection, spend, steward, zoom
 from mandately.core import playbooks as core_playbooks
 from mandately.core import roles as core_roles
@@ -257,11 +257,29 @@ def _ask(ctx: Context, args: dict) -> Result:
         raise Refused(f"Refused, nothing posted: the ask holds what looks like a credential ({', '.join(leak)}). "
                       "Never write a secret on the board: name it instead.")
     kept = asks.asked(key, ctx.ledger) if ctx.ledger is not None else []     # a quiet ask is on the watch's alone
-    same = [r for r in [*asks.asked(key, ledger), *kept] if r.closed is None and asks.norm(r.data.get("what") or "")
-            == asks.norm(ask.what)]
+    alike = asks.asking([*asks.asked(key, ledger), *kept], ask.what)
+    same = [r for r in alike if r.closed is None]
     if same:
         return Result(f"An equal ask is open on {key} since {same[0].opened:%d %B %H:%M} UTC. Nothing was posted: it "
                       "waits for the reply.", {"issue": key, "posted": None, "open": same[0].id})
+    # a person answered it before (an answer that was no verdict needs a second ask, STK-5301): it opens by naming that
+    # answer, so its question is not the one answered (core.asks `answered_before`, health `_asked_again`, STK-5712)
+    done = max((r for r in alike if r.closed is not None and r.data.get("by")), key=lambda r: (r.closed, r.id),
+               default=None)
+    if done is None:
+        return _ask_posted(ctx, key, row, ledger, ask, role)
+    said = asks.answered_before(done)
+    res = _ask_posted(ctx, key, row, ledger, replace(ask, what=said + ask.what), role, ask.what)
+    return Result(f"{res.text} A person answered the same question before, so your ask opens with that answer: "
+                  f"{said.strip()}", {**(res.data or {}), "asked_again": {
+                      "row": done.id, "by": done.data["by"], "reply": asks.said_word(done) or None,
+                      "at": done.closed.isoformat()}})
+
+
+def _ask_posted(ctx: Context, key: str, row, ledger, ask: asks.Ask, role: str | None, title: str | None = None
+                ) -> Result:
+    """Post `ask` as `_ask` checked it: to a role (`_ask_role`), quiet on the watch's ledger (`_ask_quiet`), on the
+    issue, or on its own ask issue titled with the question as the agent asked it (`title`, else `ask.what`)."""
     if role:
         return _ask_role(ctx, key, ask, role)
     who = asks.whose(key, ask.needs, ctx.policy, ledger)
@@ -289,8 +307,8 @@ def _ask(ctx: Context, args: dict) -> Result:
     elif not asks.files(ctx.board, ctx.policy):
         comment, on = ctx.board.comment(key, ask.text(), mention=ids), key
     else:                                               # its own sub-issue, assigned to them (core.asks `on_child`)
-        posted = asks.on_child(ctx.board, ctx.policy, key, person, ids[0], ask.what, replace(ask, about=key).text(),
-                               deputy is not None)
+        posted = asks.on_child(ctx.board, ctx.policy, key, person, ids[0], title or ask.what,
+                               replace(ask, about=key).text(), deputy is not None)
         comment, on, nobody = posted.comment, posted.child, posted.unassigned
         if comment is None:
             raise Refused(f"Filed {on} for {person}, but the board did not take the ask on it"
@@ -377,6 +395,7 @@ def _step(ctx: Context, args: dict) -> Result:
     if not ids:
         raise Refused(f"Refused, nothing filed: {', '.join(people) or 'nobody'} is not on the board.")
     ctx.who(key)
+    marks = _step_marks(ctx, args)
     reply = (args.get("reply") or "done").strip()
     run = (args.get("run") or "").strip()
     lines = ["## Step", f"do: {args['do'].strip()}"]
@@ -414,12 +433,49 @@ def _step(ctx: Context, args: dict) -> Result:
     if files:
         lines.append(core_steps.sends_back(", ".join(files), key, key))     # read by its person, as the reply line
     # filed unassigned, naming its person (Board `file_step`): it is a row of their Inbox, never an assignment
-    ref = filer(key, ids[0], args["do"].strip()[:120], "\n".join(lines), **({"blocks": blocks} if blocks else {}))
+    ref = filer(key, ids[0], args["do"].strip()[:120], "\n".join(lines), **({"blocks": blocks} if blocks else {}),
+                **({"metadata": marks} if marks else {}))
     back = f" After a run that worked, their runner attaches {', '.join(files)} to {key}." if files else ""
-    return Result(f"Filed {ref} for {people[0]}: {args['do'].strip()} It shows in their Inbox, and closes on their "
+    names = selection.marks_of(ctx.policy)
+    after, day = marks.get(names["after"]), marks.get(names["until"])
+    waits = [*([f"after {after}" + ("'s code is live" if marks.get(names["after_kind"]) else "")] if after else []),
+             *([f"from {day}"] if day else [])]
+    shows = f"It shows in their Inbox and on their runner {' and '.join(waits)}" if waits else \
+        "It shows in their Inbox"
+    return Result(f"Filed {ref} for {people[0]}: {args['do'].strip()} {shows}, and closes on their "
                   f"`{reply}`.{back}",
                   {"issue": key, "step": ref, "person": people[0], "reply": reply,
-                   **({"returns": files} if files else {}), **({"action": True} if args.get("action") else {})})
+                   **({"returns": files} if files else {}), **({"action": True} if args.get("action") else {}),
+                   **({"after": after} if after else {}), **({"after_kind": "code"} if marks.get(names["after_kind"])
+                                                             else {}), **({"day": day} if day else {})})
+
+
+def _step_marks(ctx: Context, args: dict) -> dict[str, str]:
+    """The marks a step waits on, as work's (core.steps `waiting`): `after`, its issue keys; `after_kind`, `code`; and
+    `day`, the pack's `until` mark. Refused: an `after` that names no issue, an `after_kind` with no `after`, a day no
+    calendar has, and a `do` that opens with a condition (lifecycle.yml `step.conditions`) with neither mark."""
+    names = selection.marks_of(ctx.policy)
+    after = (args.get("after") or "").strip()
+    keys = list(dict.fromkeys(checks.ISSUE.findall(after.upper())))
+    if after and not keys:
+        raise Refused(f"Refused, nothing filed: `after` names no issue ({after}). Name the issues the step waits for "
+                      "by their keys, like WX-12, WX-13.")
+    if args.get("after_kind") and not keys:
+        raise Refused("Refused, nothing filed: the step waits for the code of no issue. Give it `after` with the "
+                      "issues whose code it waits for, or leave `after_kind` out.")
+    day = (args.get("day") or "").strip()
+    try:
+        day = date.fromisoformat(day).isoformat() if day else ""
+    except ValueError:
+        raise Refused(f"Refused, nothing filed: `day` is {day}, which is no day on the calendar. Write it as "
+                      "YYYY-MM-DD, like 2026-12-20.") from None
+    if not keys and not day:
+        why = core_steps.conditioned(args["do"].strip(), ctx.policy.step_conditions)   # lifecycle.yml `step.conditions`
+        if why:
+            raise Refused(f"Refused, nothing filed: {why} Then file the step again.")
+    return {**({names["after"]: ", ".join(keys)} if keys else {}),
+            **({names["after_kind"]: str(args["after_kind"])} if keys and args.get("after_kind") else {}),
+            **({names["until"]: day} if day else {})}
 
 
 def _returns(raw: str | None, run: str) -> list[str]:
@@ -580,10 +636,12 @@ def _inbox(ctx: Context, args: dict) -> Result:
         if ask_issue and (who == person or (who is None and owner)):
             asked.append({"issue": r.id.removeprefix("board:"), "what": "an ask on the board.", "replies": None,
                           "since": r.opened, "exception": None})
+    today = checks.instant(ctx.now or datetime.now(timezone.utc))      # a step that waits is not offered yet (STK-5655)
     steps = [{"step": r.id.removeprefix("board:"), "issue": r.data.get("request"), "what": r.data.get("what"),
-              "reply": r.data.get("reply") or "done", "since": r.opened}
+              "reply": r.data.get("reply") or "done", "since": since}
              for r in sorted(led.rows(kind="step"), key=lambda r: (r.opened, r.id))
-             if r.closed is None and r.data.get("person") and pol.person(str(r.data["person"])) == person]
+             if r.closed is None and r.data.get("person") and pol.person(str(r.data["person"])) == person
+             and (since := core_steps.offered(r, pol, led, today)) is not None]
     releases = [{"issue": r.id.removeprefix("board:"), "class": r.impact, "since": r.opened}
                 for r in intake.waiting_release(pol, led, person)]
     strays = [{"issue": r.id.removeprefix("board:"), "since": datetime.fromisoformat(r.data["stray"]["at"])}
@@ -638,6 +696,13 @@ def _unplannable(ctx: Context, key: str, row, ledger, agent) -> str | None:
     if "closed" in refuses and row.closed is not None:
         return (f"{key} is closed (`{row.state}`), and a plan starts nothing on closed work. If more of it is to be "
                 "done, ask a person to reopen it, then plan it.")
+    if "closed" in refuses and intake.kind_of(row) == "item" and _landed(ctx, key, row, ledger):
+        up = next((r.id.removeprefix("board:") for rid in engine.lineage(row.id, row.data.get("parent"), ledger)[1:]
+                   if (r := ledger.get(rid)) is not None and intake.kind_of(r) == "request"), None)
+        where = f"Plan it on {up}, which takes new items" if up else "Plan it on the request above it, which takes " \
+            "new items"
+        return (f"{key} is an item whose own change merged, and nothing is given out under merged work. {where} for "
+                "work that must land with a merged one.")
     if "parked" in refuses:
         for rid in engine.lineage(row.id, row.data.get("parent"), ledger):
             up = ledger.get(rid)
@@ -655,6 +720,22 @@ def _unplannable(ctx: Context, key: str, row, ledger, agent) -> str | None:
                 return (f"a run of {who or 'another agent'} is live on {key}, and a plan is for work no other run is "
                         "live on. Plan it once that run has ended.")
     return None
+
+
+def _landed(ctx: Context, key: str, row, ledger) -> bool:
+    """Did the issue's own change merge: its row in the state lifecycle.yml `merged` moves work to, or a merged change
+    that names it (core.intake `_merged`, a reverted one not counted), on the replayed ledger or on the watch's where
+    this server holds it (`ctx.ledger`), whose rows a replay of the board lacks; or, in a run, which holds no ledger,
+    the board mark the watch keeps on it while such a merge counts (core.closing `MERGED_MARK`, STK-5747). Ported from
+    the control plane's
+    `not_plannable` (cp/request.py:309 PAST "merged": "part of it merged: a plan does not start a second land"),
+    which only a request past its land escaped, for new children (:311-313 AFTER_LAND). On 2026-12-08 STK-5227 was
+    planned on STK-4677, an item whose change #1858 had merged on 12-03, and no admission could give it out."""
+    merged = set(ctx.policy.merged_to.values())
+    own = ctx.ledger.get(row.id) if ctx.ledger is not None else None
+    return row.state in merged or (own is not None and own.state in merged) or \
+        bool(str((row.data.get("metadata") or {}).get(closing.MERGED_MARK) or "").strip()) or \
+        any(intake._merged(key, ctx.policy, led) for led in (ledger, ctx.ledger) if led is not None)
 
 
 def _plan(ctx: Context, args: dict) -> Result:
@@ -763,13 +844,15 @@ def _plan(ctx: Context, args: dict) -> Result:
     unset: list[str] = []
     loose: list[str] = []
     order = max((i.order for i in have), default=0)
+    unwritten: dict[str, str] = {}              # a keyed item's brief the board did not write: on the plan instead
 
     def post(stopped: str = "") -> str | None:
         """The plan comment; Refused, naming every item on no plan, when the board does not take it."""
         try:
             listed = [i for i in have if i.key not in {m.key for m in made}]
             return ctx.board.comment(key, plans.text(key, [*listed, *made],
-                                                     spend.line(step, ctx.policy.currency) if step else None))
+                                                     spend.line(step, ctx.policy.currency) if step else None,
+                                                     unwritten))
         except Exception as e:  # noqa: BLE001 - the items exist: the refusal names them, so none is filed twice
             listed = ", ".join(i.key for i in made)
             are = "is" if len(made) == 1 else "are"
@@ -810,8 +893,8 @@ def _plan(ctx: Context, args: dict) -> Result:
                 raise Refused(f"Refused after {len(made)} filed: the board did not file item {n} ({why}). The plan "
                               f"on {key} lists the {len(made)} filed. Call `plan` again with the same items to file "
                               "the rest.") from e
-        if n in cells and (n in filed_as or titles[n - 1] in earlier):     # filed already: its cell is set on it
-            unset.append(_set_cell(ctx.board, new, cells[n]))
+        if n in cells and n not in filed_as and titles[n - 1] in earlier:  # filed already: its cell is set on it
+            unset.append(_set_marks(ctx.board, new, {plans.CELL_MARK: cells[n]}))
         place = next((i.order for i in have if i.key in roleless and i.key == new), None)    # adopted: its place
         if place is None:
             order += 1
@@ -821,10 +904,22 @@ def _plan(ctx: Context, args: dict) -> Result:
         made.append(plans.Item(new, item["title"].strip(), r.name, place, after, serves))
         if row.data.get("matrix") and n not in cells and n not in filed_as:
             loose.append(new)                   # under a mapped request, with no cell: asked about (core.checks)
+    wrote, failed, marked = _keyed(ctx, wanted, filed_as, cells)
+    unwritten.update({k: b for k, (b, _) in failed.items()} if made else {})
+    said = "".join(f" {u}" for u in marked if u)
+    if wrote:
+        said += (f" It wrote the brief of {and_list(wrote)} into {'its' if len(wrote) == 1 else 'their'} "
+                 "description, above the consent block, which it left as it was.")
+    for k, (_, why) in failed.items():
+        said += (f" The board did not write {k}'s description ({why}), so its brief is under it in the plan comment."
+                 if made else f" The board did not write {k}'s description ({why}), and no plan comment was posted: "
+                 "its brief is not on the board. Write it into its description by hand.")
     if not made:
         unheld = " Its spend holds no item, so it was not named." if step else ""
         return Result(f"Nothing filed: every item is on {key}'s plan already ({', '.join(i.key for i in have)})."
-                      f"{unheld}", {"issue": key, "filed": [], "plan": [i.key for i in have]})
+                      f"{unheld}{said}", {"issue": key, "filed": [], "plan": [i.key for i in have],
+                                          **({"described": wrote} if wrote else {}),
+                                          **({"brief_unwritten": list(failed)} if failed else {})})
     comment = post()
     keyed = {k for k, _ in filed_as.values()}
     fresh = [i for i in made if i.key not in earlier.values() and i.key not in keyed]
@@ -848,10 +943,12 @@ def _plan(ctx: Context, args: dict) -> Result:
     notes = "".join(f"\n{a} and {b} both change `{p}`, with no `after` between them, so they may run at once and "
                     f"conflict: give one an `after` on the other, or make the shared piece its own item first."
                     for a, b, p in shared)
-    return Result(f"{head}{before}{again}{left} The watch gives each item to its role's agent when it is released, "
-                  f"what it waits on is closed and a slot is free.{paid}{notes}",
+    return Result(f"{head}{before}{again}{left}{said} The watch gives each item to its role's agent when it is "
+                  f"released, what it waits on is closed and a slot is free.{paid}{notes}",
                   {"issue": key, "filed": [i.key for i in fresh], "found": found, "named": [i.key for i in kept],
                    "plan": [i.key for i in [*have, *made]], "posted": comment, "as": by.name,
+                   **({"described": wrote} if wrote else {}),
+                   **({"brief_in_plan": list(unwritten)} if unwritten else {}),
                    **({"spend": {"pot": step.kind, "usd": step.usd, "what": step.what}} if step else {}),
                    **({"same_files": [list(x) for x in shared]} if shared else {})})
 
@@ -1284,15 +1381,102 @@ def _cells(ctx: Context, key: str, row, ledger, wanted: list[dict]) -> dict[int,
     return out
 
 
-def _set_cell(board, key: str, mark: str) -> str:
-    """Set the `cell` mark on an item filed already: "" once set, else a sentence saying it is not."""
+BRIEF_HEADING = re.compile(r"^\s{0,3}##\s*brief\s*$", re.I)     # the section `_with_brief` writes, and replaces
+BRIEF_END = "<!-- mandately: end of brief -->"                   # the line that ends it, past the brief's own headings
+SECTION_END = re.compile(r"^\s{0,3}#{1,2}\s")                    # what ends a `## Brief` without that line (a person's)
+
+
+def _keyed(ctx: Context, wanted: list[dict], filed_as: dict[int, tuple[str, str]], cells: dict[int, str]) \
+        -> tuple[list[str], dict[str, tuple[str, str]], list[str]]:
+    """Apply what an item named by its `key` gives beyond its place on the plan, as a filing does (STK-5737: a brief
+    given with a key went nowhere): its brief into its description (`_with_brief`), and its `after_kind`, `waits_on`
+    and `cell` marks, which the watch reads from the issue's metadata alone (core.waits `for_code` and `_words`,
+    core.plans `CELL_MARK`), each only where it differs. Its `title`, `role`, `after` and `serves` are the plan
+    comment's, read from there (core.dispatch `gate`), as a filed item's. Returns (the keys whose description it
+    wrote, {key: (its brief, why not)} for each the board did not write, which the plan comment carries under its
+    item, a sentence for each whose marks it could not set). New: the control plane's `plan --children STK-a:<lane>`
+    (cp/request.py:8) took no brief."""
+    names = selection.marks_of(ctx.policy)
+    wrote: list[str] = []
+    failed: dict[str, tuple[str, str]] = {}
+    unset: list[str] = []
+    for n, (k, _) in sorted(filed_as.items()):
+        item = wanted[n - 1]
+        brief_text = item["brief"].strip()
+        marks = {**({names["after_kind"]: item["after_kind"]} if item.get("after") and item.get("after_kind") else {}),
+                 **({names["waits_on"]: item["waits_on"]} if item.get("waits_on") else {}),
+                 **({plans.CELL_MARK: cells[n]} if n in cells else {})}
+        if not brief_text and not marks:
+            continue
+        try:
+            text, meta = _issue_now(ctx.board, k)
+        except Exception as e:  # noqa: BLE001 - nothing was written: the brief goes on the plan, the marks are named
+            text, meta, unread = None, {}, str(e).rstrip(".") or type(e).__name__
+        else:
+            unread = "the board gave no description to keep around it"
+        marks = {m: v for m, v in marks.items() if str(meta.get(m) or "") != v}
+        if marks:
+            unset.append(_set_marks(ctx.board, k, marks))
+        new = _with_brief(text, brief_text) if brief_text and text is not None else None
+        if brief_text and text is None:
+            failed[k] = (brief_text, unread)
+        elif new is not None:
+            try:
+                ctx.board.set_description(k, new)
+                wrote.append(k)
+            except Exception as e:  # noqa: BLE001 - NotImplementedError, WritesOff or the board's refusal: on the plan
+                failed[k] = (brief_text, str(e).rstrip(".") or type(e).__name__)
+    return wrote, failed, unset
+
+
+def _issue_now(board, key: str) -> tuple[str | None, dict]:
+    """(issue `key`'s description as it reads now, its metadata) from its history: its `issue.created` carries the
+    description as the board holds it now (the Multica connection's), every event the whole metadata; None for a
+    description no event carries."""
+    events = list(board.history(key))
+    text = next((str(e.data.get("description") or "") for e in events
+                 if e.kind == "issue.created" and "description" in e.data), None)
+    meta = next((e.data["metadata"] for e in reversed(events) if isinstance(e.data.get("metadata"), dict)), {})
+    return text, meta
+
+
+def _with_brief(text: str, brief_text: str) -> str | None:
+    """`text` with `brief_text` as its `## Brief` section, in place of the one there or else just above its consent
+    heading (consent.HEADING), the rest kept; from that heading on, byte for byte, as the consent bound at a release
+    is hashed (core.intake `digest`). The section it writes ends with the line `BRIEF_END`, so a later brief replaces
+    exactly it, its own `##` headings included; a `## Brief` without that line (a person's) ends at its next heading,
+    as nothing tells its own headings from the sections after it. None when its brief, or the text above that
+    heading where it has none, holds the brief already."""
+    lines = text.splitlines(keepends=True)
+    cut = next((i for i, ln in enumerate(lines) if consent.HEADING.match(ln)), len(lines))
+    head, tail = lines[:cut], "".join(lines[cut:])
+    start = next((i for i, ln in enumerate(head) if BRIEF_HEADING.match(ln)), None)
+    if start is None and brief_text in "".join(head):
+        return None
+    marked = None if start is None else \
+        next((i + 1 for i in range(start + 1, len(head)) if head[i].strip() == BRIEF_END), None)
+    end = len(head) if start is None else marked or \
+        next((i for i in range(start + 1, len(head)) if SECTION_END.match(head[i])), len(head))
+    if start is not None and "".join(head[start + 1:end]).replace(BRIEF_END, "").strip() == brief_text:
+        return None
+    before = "".join(head if start is None else head[:start]).strip("\n")
+    after = "".join(head[end:]).strip("\n") if start is not None else ""
+    body = "\n\n".join(p for p in (before, f"## Brief\n\n{brief_text}\n\n{BRIEF_END}", after) if p)
+    return body + ("\n\n" if tail else "\n") + tail
+
+
+def _set_marks(board, key: str, marks: dict[str, str]) -> str:
+    """Set the marks `marks` on an item filed already (its `cell`: a `matrix` maps it too): "" once set, else a
+    sentence naming those left unset."""
     try:
         if offers(board, "issues"):
-            board.set_metadata(key, {plans.CELL_MARK: mark})
+            board.set_metadata(key, marks)
             return ""
-    except Exception:  # noqa: BLE001 - the item is on the plan; its cell waits for the matrix or a person
+    except Exception:  # noqa: BLE001 - the item is on the plan; its marks wait for a person
         pass
-    return f"{key}'s cell is not set: map it with `matrix`, or set its `{plans.CELL_MARK}` metadata on the board."
+    one = len(marks) == 1
+    return (f"{key}'s {and_list(f'`{m}`' for m in marks)} {'mark is' if one else 'marks are'} not set: set "
+            f"{'it' if one else 'them'} as metadata on the board.")
 
 
 # --- review -----------------------------------------------------------------------------------------------------------
@@ -1334,10 +1518,14 @@ def _review(ctx: Context, args: dict) -> Result:
     if none and ctx.ledger is not None and (why := review.pending(key, ctx.policy, ctx.ledger)):
         raise Refused(f"Refused, nothing posted: something on {key} lands: {'; '.join(why)}. Review it at its head.")
     if word == review.PASS and not none and (request := review.repeat_of(row, ctx.policy, ledger)):
-        said = [str(e.data.get("text") or "") for e in sorted(ctx.board.history(key), key=lambda e: e.at)
+        mine = sorted(ctx.board.history(key), key=lambda e: e.at)
+        said = [str(e.data.get("text") or "") for e in mine
                 if e.kind == "issue.comment" and _builder(ctx, e.actor, row, ctx.who(key))]
         lines = review.engine_lines(ctx.folders, sha, list(ctx.policy.repeats.get("engine") or ()))
         if why := review.class_fix(key, request, sha, lines, review.fix_of("\n".join(said))):
+            raise Refused(why)
+        theirs = mine if request == key else sorted(ctx.board.history(request), key=lambda e: e.at)
+        if why := repeats.unplanned(key, request, theirs, ctx.policy, ledger):     # its plan named its class
             raise Refused(why)
     leak = _secret(*findings)
     if leak:
@@ -1643,7 +1831,17 @@ TOOLS = [
                                          "out when nothing waits on it"},
                "action": {"type": "boolean",
                           "description": "true when this step carries out the action the consent of the work it is "
-                                         "on, or that `blocks` names, gives in an `action:` line"}}, ["do"]),
+                                         "on, or that `blocks` names, gives in an `action:` line"},
+               "after": {"type": "string", "maxLength": 200,
+                         "description": "the issues it can only be done after, by key (WX-12, WX-13): its person sees "
+                                        "it once each is done, or, for your own issue or one above it, once its "
+                                        "change has merged. Leave it out when it can be done now"},
+               "after_kind": {"type": "string", "enum": ["code"],
+                              "description": "code when it waits for the code of the issues in `after`, merged and "
+                                             "live where it runs, not only for them to be done"},
+               "day": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$",
+                       "description": "the day it can be done from, YYYY-MM-DD: its person sees it that day"}},
+              ["do"]),
          _guard(_step)),
     Tool("note", "Leave your end note",
          "Post your end note on your issue: what you did, what you changed, what you checked, and what is still "
@@ -1696,7 +1894,9 @@ TOOLS = [
          "an agent's branch of it has a commit main lacks. A closed issue takes no review: file more work as a new "
          "request with plan's `request`, or ask a person to reopen it. A pass of work for a repeat request that adds "
          "engine code is refused until its builder's end note names its class fix, in a line `Class fix:`. Only the "
-         "builder's comments count: its assignee's, or a building role's, never yours.",
+         "builder's comments count: its assignee's, or a building role's, never yours. Any pass of such work is "
+         "refused until the request's plan has filled its two sections, its class and its done-when, with a check "
+         "that names more than the issues the request lists.",
          _obj({"issue": _issue_arg(),
                "sha": {"type": "string", "pattern": "^[0-9a-fA-F]{40}$",
                        "description": "the commit you reviewed, the change's latest: its full 40-character hash, as "
@@ -1748,7 +1948,10 @@ TOOLS = [
                                                 "description": "a sub-issue filed under the request already, to plan "
                                                                "as it is instead of filing one, or the request "
                                                                "itself, for a request one worker builds alone: its "
-                                                               "title and brief may then be left out"},
+                                                               "title and brief may then be left out. A brief given "
+                                                               "with it is written into that issue's description, "
+                                                               "above its consent block, which stays as it is, and "
+                                                               "its after_kind, waits_on and cell are set on it"},
                                         "title": {"type": "string", "minLength": 1, "maxLength": 200,
                                                   "pattern": r"^[^\n]+$", "description": "one line"},
                                         "brief": {"type": "string", "minLength": 1, "maxLength": 20_000,

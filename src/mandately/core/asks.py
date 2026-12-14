@@ -82,7 +82,10 @@ own endings: the work leaving the state (`moved`, `ask.moved`), the wait's next 
 
 An agent's ask (STK-2675) is the same row too, marked with who raised it (`data.asked_by`). The agent posts it on its
 issue through Mandately's `ask` tool (core.tools), in the same shape, refused unless it is clear (`problems`), and the
-tool alone ends it with the line `TOOL_MARK`. `track` knows the ask by that line, whoever's login posted it: a daemon
+tool alone ends it with the line `TOOL_MARK`. The tool posts nothing while an equal ask of the agent's is open on its
+issue; one a person answered (closed with `by`), asked again, opens its question with that answer (`answered_before`:
+who, the reply and when, as the shipper's re-ask does), found by `asking` whole, never parsed, so core.health
+`_asked_again` passes by it (STK-5712). `track` knows the ask by that line, whoever's login posted it: a daemon
 agent's, or a person's in a session they started by hand; Mandately's own asks never carry it, so they are never tracked
 twice. It opens the row when the comment is recorded, and closes it on the first reply that answers it, the control
 plane's rule (cp/intake.py:173-175, STK-3436): a `release`, `go` or `ship` ask on its word (`took`: one of its replies,
@@ -133,7 +136,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from mandately.adapters.base import NotAllowed, PartlyFiled, WritesOff, offers
 from mandately.core import commands, deputies, engine, plans, selection, steps
@@ -1922,3 +1925,30 @@ def asked(ref: str, ledger: Ledger) -> list[Row]:
     """The asks agents raised on issue `ref`, oldest first, open or closed."""
     return sorted((mine(ledger, r) for r in peek(ledger, "ask") if r.data.get("asked_by") and f"board:{ref}" in r.refs),
                   key=lambda r: r.opened)
+
+
+AGAIN_WORDS = 80                # a person's own words a re-ask names (`answered_before`), cut to this length
+
+
+def answered_before(row: Row) -> str:
+    """What an agent's ask opens with when a person answered the same ask on its issue before (`row`, closed with `by`,
+    found by `asking`): whose answer, the reply and when, as the shipper's re-ask says it (core.shipper
+    `_asked_before`). Its question then differs from the one answered, so core.health `_asked_again` passes by a second
+    ask the answer needed (an answer that was no verdict, STK-5301) and still finds an ask posted again with no answer
+    between (STK-5712). The reply it took (`said_word`), else the person's own words, on one line and cut."""
+    if answer_of(row) is not None or row.state == "held":
+        said = f"said `{said_word(row)}`"
+    else:
+        words = " ".join(str(row.data.get("text") or row.data.get("word") or "").replace("`", "'").split())
+        said = f'answered "{words if len(words) <= AGAIN_WORDS else words[:AGAIN_WORDS - 3].rstrip() + "..."}"'
+    at = row.closed.astimezone(timezone.utc)
+    return f"Asked again: {row.data['by']} {said} to the same ask at {at.day} {at:%B %H:%M} UTC. "
+
+
+def asking(rows: list[Row], what: str) -> list[Row]:
+    """The agents' asks among `rows` (`asked`, one issue's) that ask `what`: as it was asked, or opening with
+    `answered_before` for an answer among them, built whole and compared (`norm`), never parsed, so a third asking
+    finds the second."""
+    done = [r for r in rows if r.closed is not None and r.data.get("by")]
+    forms = {norm(what), *(norm(answered_before(b) + what) for b in done)}
+    return [r for r in rows if norm(str(r.data.get("what") or "")) in forms]

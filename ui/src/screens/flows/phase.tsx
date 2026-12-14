@@ -8,7 +8,7 @@ import { Button } from "@/kit/controls";
 import { EvidenceRow, WeekBars } from "@/kit/figures";
 import { FormingPanel } from "@/kit/forming";
 import { AppLink } from "@/kit/link";
-import { AsOf, Bone, Breaks, Card, Chip, Hint, Label, NotRead, Row, RuleRef, Says, Status, WIDE } from "@/kit/parts";
+import { AsOf, Bone, Breaks, Card, Chip, Cut, Hint, Label, NotRead, Row, RuleRef, Says, Status, WIDE } from "@/kit/parts";
 import { Part } from "@/kit/section";
 import { ChartSkeleton } from "@/kit/shapes";
 import { useWheres, type Where } from "@/kit/setting";
@@ -30,7 +30,7 @@ const lines = (n: number) => <><Bone type="subheading" w="w-2/5" />{Array.from({
 /** Where a value comes from: your rules or the default pack, its file and its key. */
 function FlFrom({ file, k }: { file: string; k: string }) {
   const ctx = useCtx();
-  return <p className="from m-0 font-code text-label text-muted [overflow-wrap:break-word]" data-from={`${file} ${k}`}>
+  return <p className="from m-0 font-code text-label text-muted" data-from={`${file} ${k}`}>
     {`${ctx.files[file]?.in_folder ? "your rules" : "the default pack"} · `}<Breaks text={file} />{" · "}<Breaks text={k} /></p>;
 }
 
@@ -171,7 +171,7 @@ function WordSet({ ph }: { ph: Phase }) {
           <>
             <div className="crows grid gap-gap">{Object.keys(cls).map((k) => (
               <div key={k} className={`crow2 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-gap text-small${k === ctx.klass ? " on font-semibold" : ""}`} data-class={k}>
-                <span className="cname truncate">{className(k)}</span><span>{whoSays(ctx.people, whoOf(ph, k))}</span>
+                <Cut className="cname">{className(k)}</Cut><span>{whoSays(ctx.people, whoOf(ph, k))}</span>
               </div>
             ))}</div>
             <Says data-says="">{`For ${className(ctx.klass)} work: ${name} ends when ${whoSays(ctx.people, whoOf(ph, ctx.klass))} says ${exit.join(" or ")}.`
@@ -242,7 +242,7 @@ function Template() {
           const lines = Array.isArray(cls[k]?.consent) ? (cls[k].consent as string[]) : [];
           return (
             <div key={k} className={`crow2 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-gap text-small${k === ctx.klass ? " on font-semibold" : ""}`} data-consent={k}>
-              <span className="cname truncate">{(cls[k]?.name as string) || k}</span>
+              <Cut className="cname">{(cls[k]?.name as string) || k}</Cut>
               {lines.length ? <span className="chips flex min-w-0 flex-wrap gap-inline">{lines.map((l) => <Chip key={l}>{`${l}:`}</Chip>)}</span>
                 : <Hint as="span" small={false}>none: a release agrees to the work as filed</Hint>}
             </div>
@@ -301,7 +301,7 @@ function Marks({ keys, fields, add, off }: { keys: string[][]; fields: (w: strin
     const m = w.of(["marks", which]) as (Where & { line?: string }) | null;
     if (!m) return w.error && !fields(which).length ? <Status tone="bad" data-marks-refused={which}>{w.error}</Status> : null;
     const none = isObj(m.value) && !Object.keys(m.value).length;
-    return <p className="from m-0 font-code text-label text-muted [overflow-wrap:anywhere]" data-marks-from={which}
+    return <p className="from m-0 font-code text-label text-muted" data-marks-from={which}
       data-counts={m.counts || "none"}>{`${m.line || ""}${none ? " · no fields" : ""}`}</p>;
   };
   const matched = (which: string, label: string) => (

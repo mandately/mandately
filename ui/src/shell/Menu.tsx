@@ -9,6 +9,7 @@
 // not drawn.
 import * as React from "react";
 import { MENU_LINE as LINE } from "@/kit/controls";
+import { Cut } from "@/kit/parts";
 import { cn } from "@/lib/cn";
 import { countSays, itemOf, menu, menuOf, PATHS, SETTINGS, VIEWS, type Which } from "./screens";
 
@@ -89,7 +90,7 @@ export function Menu({ view, counts, phone, go }: { view: string | null; counts:
       className={cn(LINE, current(v) && "bg-card font-semibold ring-1 ring-border ring-inset",
         top && "border-0 border-l-2 border-solid border-transparent", top && current(v) && "border-accent")}>
       {top ? <Icon of={VIEWS[v]?.menu?.icon} /> : null}
-      <span className="name min-w-0 grow truncate">{label}</span>
+      <Cut className="name grow">{label}</Cut>
       {count(v)}
     </a>
   );
@@ -97,7 +98,7 @@ export function Menu({ view, counts, phone, go }: { view: string | null; counts:
   const swapButton = (to: Which, label: string, className?: string) => (
     <button type="button" ref={to === "settings" ? toSettings : toWork} data-menu-swap={to} onClick={() => swap(to)}
       className={cn(LINE, "cursor-pointer border-0 border-l-2 border-solid border-transparent bg-transparent", className)}>
-      <Icon of={to} /><span className="name min-w-0 grow truncate">{label}</span>
+      <Icon of={to} /><Cut className="name grow">{label}</Cut>
     </button>
   );
 

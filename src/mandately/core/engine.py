@@ -714,10 +714,10 @@ RUN_DATA = ("job_id", "request", "agent", "runner", "trigger", "attempt", "zone"
 # taken (runner.outbox, STK-3029)
 RUN_FINISH = ("outcome", "minutes", "usage", "error", "head", "repo", "bundle")
 # A person's step (a `step` row) keeps whose it is, what it asks, who filed it, what waits on it (`blocks`, its board
-# metadata: core.reactions `step.blocks`), whether it does its work's action (`action`, core.steps `does_action`) and,
-# once closed, how it ended.
+# metadata: core.reactions `step.blocks`), whether it does its work's action (`action`, core.steps `does_action`), its
+# board metadata (`metadata`: the marks it waits on, core.steps `waiting`) and, once closed, how it ended.
 STEP_DATA = ("step_id", "request", "person", "what", "command", "expected", "returns", "reply", "filed_by", "title",
-             "blocks", "action")
+             "blocks", "action", "metadata")
 
 
 def _refs(event: Event) -> list[str]:

@@ -24,8 +24,8 @@ export function SaidRow({ w }: { w: Said }) {
     <div className="s-row said flex min-w-0 flex-wrap items-start justify-between gap-gap border-0 border-b border-solid border-border p-card last:border-b-0"
       data-said={w.id} data-from={w.from} data-state={w.waiting ? "waiting" : w.verdict || undefined}>
       <div className="s-row-l grid min-w-0 grow basis-tile gap-inline">
-        <p className="s-row-t m-0 [overflow-wrap:anywhere]">{w.name} said {w.word} on {w.issue}</p>
-        {w.reason ? <p className="s-row-d m-0 text-small text-muted [overflow-wrap:anywhere]"><SaidText text={w.reason} /></p> : null}
+        <p className="s-row-t m-0">{w.name} said {w.word} on {w.issue}</p>
+        {w.reason ? <p className="s-row-d m-0 text-small text-muted"><SaidText text={w.reason} /></p> : null}
       </div>
       <div className="s-row-c said-c flex min-w-0 flex-wrap items-center gap-gap">
         <AppLink to={`/issues/${encodeURIComponent(w.issue)}`} className="mono whitespace-nowrap font-code text-code" data-open-issue={w.issue}>Open {w.issue}</AppLink>

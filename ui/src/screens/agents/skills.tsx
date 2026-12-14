@@ -58,12 +58,12 @@ function SkillRow({ s, ui, editing, said, onEdit }: { s: Skill; ui: UiOf; editin
   const k = `${s.path}/SKILL.md`, on = !!ui.ui.open[k];
   return (
     <div className={`ag-skill grid min-w-0 grid-cols-1 items-start gap-stack border-0 border-b border-solid border-border px-card py-stack ${COLS}`} data-team-skill={s.name}>
-      <div className="ag-skill-n grid min-w-0 content-start gap-inline [overflow-wrap:anywhere]">
+      <div className="ag-skill-n grid min-w-0 content-start gap-inline">
         <p className="strong mono m-0 font-code font-semibold">{s.name}</p>
         <Hint>{s.description}</Hint>
         <Hint className="mono font-code text-code" data-skill-version={s.version} data-skill-board={s.board || ""}>{versionLine(s)}</Hint>
       </div>
-      <div className="ag-skill-f grid min-w-0 content-start gap-inline [overflow-wrap:anywhere]">
+      <div className="ag-skill-f grid min-w-0 content-start gap-inline">
         <span className="mono font-code text-code" data-skill-folder={s.path}>{s.path}</span>
         {s.files.length ? <Hint as="span">{pluralOf(s.files.length, "supporting file", "supporting files")}</Hint> : null}
         <RuleRef rule={{ file: `${s.path}/SKILL.md`, key: "name" }} />

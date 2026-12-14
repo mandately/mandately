@@ -158,7 +158,7 @@ function ZoneCard({ z, from }: { z: Zone; from?: Origin }) {
     : z.containers ? `${pluralOf(z.containers, "container", "containers")} at the last check` : "No running container at the last check";
   return (
     <Card className="rn-zone content-start gap-gap" data-zone={z.name} aria-label={`Zone ${z.name}`}>
-      <Head><span className="strong font-semibold [overflow-wrap:anywhere]">{z.name}</span><Chip data-match="">{match}</Chip></Head>
+      <Head><span className="strong font-semibold">{z.name}</span><Chip data-match="">{match}</Chip></Head>
       <Hint data-containers="">{seen}</Hint>
       <div className="rn-kv grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-stack gap-y-inline">
         <Label as="span">Keys</Label>
@@ -166,7 +166,7 @@ function ZoneCard({ z, from }: { z: Zone; from?: Origin }) {
           ? <span className="chips flex min-w-0 flex-wrap gap-inline" data-keys="">{z.keys.map((k) => <Chip key={k}>{k}</Chip>)}</span>
           : <Hint as="span" data-keys="">no credentials</Hint>}
         <Label as="span">Writes</Label>
-        <span className="rn-writes font-code text-code [overflow-wrap:anywhere]" data-writes="">{z.writes.length ? z.writes.join(", ") : "nothing"}</span>
+        <span className="rn-writes font-code text-code" data-writes="">{z.writes.length ? z.writes.join(", ") : "nothing"}</span>
         <Label as="span">Push</Label>
         <span data-push={String(z.push)}>{z.push ? "yes" : "no"}</span>
       </div>
@@ -190,7 +190,7 @@ function Jobs({ jobs, rule }: { jobs: Job[]; rule: Rule }) {
                   "grid-cols-[minmax(0,1fr)_auto] roomy:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_minmax(0,3fr)_auto_minmax(0,1.6fr)]")}>
                 <span className="rn-job-t flex min-w-0 flex-wrap items-baseline gap-x-gap"><IssueRef issue={j.issue} /><Hint as="span" className="font-code text-code">{j.job || ""}</Hint></span>
                 <Who name={j.agent || "an agent"} kind="agent" sub={j.zone ? `in ${j.zone}` : ""} />
-                <span className="rn-job-s col-span-full grid min-w-0 justify-items-start gap-inline [overflow-wrap:anywhere] roomy:col-span-1">
+                <span className="rn-job-s col-span-full grid min-w-0 justify-items-start gap-inline roomy:col-span-1">
                   <Badge tone={TONE[tone]} data-job-state="">{said}</Badge>
                   {j.why ? <Hint as="span" data-why=""><Said text={j.why} /></Hint> : null}
                 </span>
@@ -250,7 +250,7 @@ function Seats({ d }: { d: RunnerRead }) {
         const price = s.price ? `${s.price.list} ${s.price.currency} a month at list price, ${s.price.billed} billed` : null;
         return (
           <div key={s.name} className="rn-seat grid min-w-0 gap-inline border-0 border-t border-solid border-border pt-gap" data-seat={s.name}>
-            <Head><span className="strong font-semibold [overflow-wrap:anywhere]">{s.name}</span><Badge tone={tone} data-seat-state={s.state}>{said}</Badge></Head>
+            <Head><span className="strong font-semibold">{s.name}</span><Badge tone={tone} data-seat-state={s.state}>{said}</Badge></Head>
             <Hint data-seat-agents="">{s.agents.length ? `Its agents: ${s.agents.join(", ")}.` : s.other ? "Every agent no seat lists." : "No agent listed."}</Hint>
             <Hint data-seat-runs="">{`${pluralOf(s.runs, "run", "runs")} this month${s.waiting ? `, ${s.waiting} stopped by its limit, waiting for the reset` : ""}.`}</Hint>
             {price ? <Hint data-seat-price="">{price}</Hint> : null}
@@ -292,7 +292,7 @@ function Boxes({ d }: { d: RunnerRead }) {
       ))}
       {b.gone.map((x) => (
         <div key={x.id} className={BOX} data-box-gone={x.name}>
-          <Head><span className="strong font-semibold [overflow-wrap:anywhere]">{x.name}</span>{x.issue ? <IssueRef issue={x.issue} /> : null}</Head>
+          <Head><span className="strong font-semibold">{x.name}</span>{x.issue ? <IssueRef issue={x.issue} /> : null}</Head>
           <Hint as="span" data-box-gone-state={x.state}>{`${x.state === "deleted" ? "Deleted" : x.state === "lost" ? "Lost" : "Dropped"} at ${clockOf(x.at)}.`}</Hint>
           {x.why ? <Hint as="span" data-box-why=""><Said text={x.why} /></Hint> : null}
           <RuleRef rule={x.rule} />

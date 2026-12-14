@@ -79,7 +79,8 @@ def test_the_default_lists_read_as_the_default_packs_rows():
     doc = policy.upgraded("lifecycle.yml", _lifecycle(**DEFAULTS))
     pack = policy.default_document("lifecycle.yml")
     assert pack["format"] == policy.RULES_FORMAT
-    assert doc["waits"] == {k: pack["waits"][k] for k in ("holds", "box", "merge")}
+    # the pack's rows but `trial` (STK-5702), which no list of format 2 named
+    assert doc["waits"] == {k: [r for r in pack["waits"][k] if r["then"] != "trial"] for k in ("holds", "box", "merge")}
     assert doc["format"] == policy.RULES_FORMAT
     assert [r["then"] for r in doc["landing"]["holds"]] == ["change", "run", "none"]     # the list's order
     assert [r["then"] for r in doc["landing"]["leaves"]] == ["unreleased", "host", "none"]

@@ -290,10 +290,12 @@ class Issues(Protocol):
         has it."""
         ...
 
-    def file_step(self, request: str, person: str, title: str, description: str, blocks: str | None = None) -> str:
+    def file_step(self, request: str, person: str, title: str, description: str, blocks: str | None = None,
+                  metadata: Mapping[str, str] | None = None) -> str:
         """A person's step under `request`, for Mandately's `step` tool; its key. `person` is an actor id it emits,
         kept as the step's person, never its assignee: a person's board Inbox holds asks only (STK-3435); `blocks`,
-        what waits on it (issue keys, or `live`), kept as its metadata `blocks`."""
+        what waits on it (issue keys, or `live`), kept as its metadata `blocks`; `metadata`, the marks it waits on
+        (`after`, `after_kind`, a day: core.steps `waiting`), each kept as its metadata, which its events carry."""
         ...
 
     def set_metadata(self, ref: str, metadata: Mapping[str, str]) -> None:
@@ -702,10 +704,12 @@ class ProposeFiles(Protocol):
 class Land(Protocol):
     """`land`: a forge that lands an agent's commit for it, the Lander's write (STK-3029)."""
 
-    def land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str) -> dict:
+    def land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str, draft: bool = False) -> dict:
         """For an agent that may not push: push commit `sha`, unchanged, from the local git repository `source` to the
         branch `land/<issue>`, and open one pull request from it into the default branch, as the connection's own
-        login: {ref, url, branch, number, state}. `state` says what it did: "opened", "updated" (a pull request was
+        login: {ref, url, branch, number, state}. `draft`: the pull request it opens is a draft, which nothing merges
+        or brings up to date until a person marks it ready (core.integrator); one already open keeps its own. `state`
+        says what it did: "opened", "updated" (a pull request was
         open on the branch at another commit: its branch now points at `sha`), "open" (it was open at `sha` already:
         nothing written) or "reopened" (a pull request closed unmerged at `sha`, with none open on the branch, is open
         again, its branch at `sha`: the Lander's land again after such a close, core.lander `relands`). It pushes `sha`
@@ -832,7 +836,11 @@ class MainChecks(Protocol):
         nothing to run again) and `jobs` that run's jobs that did not pass. A run someone started by hand says nothing.
         core.mainline keeps each red on the ledger from it (lifecycle.yml `main`). "sha" None for a branch with no
         commit. With "required" True, `checks` are all the branch requires, so the open row of a check not among them
-        closes; without it, they may be only the checks that reported."""
+        closes; without it, they may be only the checks that reported. A required check that never reported at the head
+        may carry `from`: {change, sha, run}, the verdict it had at the head `sha` of the pull request `change` whose
+        merge made main's head, given only where that run checked main's exact tree (the same tree, and that head
+        holds main's commit before the merge), with `run` None; a later report of main's own takes its place
+        (STK-5601)."""
         ...
 
 

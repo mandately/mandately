@@ -69,7 +69,8 @@ item 2). So a pass of one that adds lines to the files lifecycle.yml `repeats.en
 git where the commit is) is refused until its builder's end note says which in one line, `Class fix: <rule row |
 new kind | adapter | reply binding | verifier>`, with what it covers beyond the times listed (`fix_of`, the `note`
 tool's `class_fix`); a line that says `rule row` is refused beside engine code, and a change of tests, docs and rules
-alone needs none (`class_fix`).
+alone needs none (`class_fix`). Any pass of such work is refused, too, until the request's plan has filled its two
+sections, its class and a done-when that names more than the issues it lists (core.repeats `unplanned`, STK-5744).
 Where the commit is in no repository the server reads, a line that names a fix other than `rule row` stands. STK-5622:
 of the 39 repeat requests not cancelled from 3 to 12 December 2026, 29 were fixed with engine code (2,068 lines), 5
 with rule rows alone, and nothing checked which a fix was. FIXES is the control plane's list of what stays code, beside

@@ -65,6 +65,18 @@ cloud:
 A pull request that touches only these paths gets no box check, even when its issue asks for one, and its merge check
 waits for none. A filing is asked for no other issue's check by these paths.
 
+The entries read in order, as a `.gitignore` reads them: the last entry that matches a path decides. An entry that
+starts with `!` puts back a path an earlier entry took out, so one pattern can cover every doc page and still keep the
+few a check reads:
+
+```yaml title=".mandately/connections.yml"
+cloud:
+  unboxed: ["*docs/*.md", "*AGENTS.md", "!api:docs/box-setup.md"]
+```
+
+Here a change to any doc page or `AGENTS.md` gets no box check, but one to `docs/box-setup.md` in `api` still does. A
+plain entry after the `!` entry takes the path out again. A `!` entry for another repository puts nothing back here.
+
 ### A check a pot pays for
 
 A check that costs money each run, such as one that records a model provider's answers, can draw on a pot: a row of
@@ -73,6 +85,13 @@ and before each run, the Minter counts the pot's month and the request's task wi
 starts, and the issue says so once a month, such as "No box check of acme/api@1a2b3c4d5e6f starts: the recordings pot
 has spent USD 4.80 of its USD 5.00 cap for December 2026, and a run costs USD 0.30." Each run that starts counts
 against the pot.
+
+A row that says `record: true` prices a record run, one that records what the next head replays. Its pass never merges
+the change: the merge check waits for the check at the next head, and says so on the pull request, such as "Waits for
+the box check at a new head: the pass at acme/api@1a2b3c4d5e6f was a record run (prices.yml
+`caps.recordings.box_checks`); commit its recordings and put `verify` back, and it merges once the check passes at that
+head." A row that does not say so, such as a check that calls a model provider each run, is the change's own check,
+and its pass merges as any other.
 
 ### Ask for a check
 

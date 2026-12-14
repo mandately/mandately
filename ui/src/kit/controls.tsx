@@ -14,9 +14,12 @@ import { useRights } from "@/lib/rights";
 type Demo = { "data-demo"?: string };
 
 // --- buttons ------------------------------------------------------------------------------------------------------
+// A button keeps its width in a row as one line of words (it never shrinks for its neighbours), but never grows past the
+// box it sits in: a label longer than that wraps inside the button, centred, and the button grows taller (STK-5638: a
+// step's "Run the commands in the details with your own access on the board" ran past its card on a phone).
 const BUTTON = {
-  base: "btn inline-flex justify-self-start min-h-control items-center justify-center gap-gap rounded-button border border-solid px-card "
-    + "font-text text-small font-medium leading-none whitespace-nowrap cursor-pointer no-underline transition-colors "
+  base: "btn inline-flex justify-self-start min-h-control max-w-full shrink-0 items-center justify-center gap-gap rounded-button border border-solid px-card py-inline "
+    + "font-text text-small font-medium text-center cursor-pointer no-underline transition-colors "
     + "disabled:cursor-not-allowed disabled:bg-disabled disabled:border-border disabled:text-disabled-text "
     + "busy:cursor-progress",
   quiet: "border-input-border bg-card text-text hovered:border-text",

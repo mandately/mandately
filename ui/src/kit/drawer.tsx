@@ -131,7 +131,7 @@ export function DetailDrawer({ drawer, name, kicker, title, about, children, wid
               <div className="drawer-h flex items-start gap-card border-0 border-b border-solid border-border p-card wide:p-card-wide">
                 <div className="grid min-w-0 grow gap-inline">
                   {kicker ? <p className="lbl m-0 text-label font-semibold uppercase text-muted">{said(kicker, item)}</p> : null}
-                  <BaseDialog.Title className="m-0 text-heading [overflow-wrap:anywhere]">{heading}</BaseDialog.Title>
+                  <BaseDialog.Title className="m-0 text-heading">{heading}</BaseDialog.Title>
                   {about ? <BaseDialog.Description className="hint m-0 text-small text-muted">{said(about, item)}</BaseDialog.Description> : null}
                 </div>
                 <BaseDialog.Close render={<Button ref={closer} tone="quiet" data-drawer-close="" aria-label={`Close ${heading}`} />}>Close</BaseDialog.Close>

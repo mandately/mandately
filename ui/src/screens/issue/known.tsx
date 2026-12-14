@@ -18,7 +18,7 @@ import { PATHS } from "@/shell/screens";
 import { classSays, state, useIssue, type Said as Line, type Typed } from "./data";
 import { IpRule } from "./rule";
 
-const LIST = "m-0 grid list-none gap-inline p-0 text-small [overflow-wrap:anywhere]";
+const LIST = "m-0 grid list-none gap-inline p-0 text-small";
 const STACK = "grid min-w-0 gap-inline";
 export const CARD = "ip-card content-start gap-gap";
 
@@ -68,7 +68,7 @@ export function HearsFold() {
   return (
     <Fold id={`hears ${d.key}`} title="What an agent hears" hooks={{ "data-hears": d.key }}
       sub={<Said text="Its brief, as `mand brief` and Mandately's brief tool give it, read from your ledger." />}>
-      <Says className="[overflow-wrap:anywhere]" data-brief-words=""><Said text={h.words} /></Says>
+      <Says  data-brief-words=""><Said text={h.words} /></Says>
       <IpRule r={h.words_rule} />
       <ul className={LIST}>
         {facts.map(([k, label, v]) => (
@@ -105,7 +105,7 @@ export function ConsentRead() {
           <Diff lines={String(x.text || "").split("\n")} wrap />
         </React.Fragment>
       ))}
-      <p className="m-0 text-small [overflow-wrap:anywhere]" data-consent-binds=""><Said text={`It binds ${binds}.`} /></p>
+      <p className="m-0 text-small" data-consent-binds=""><Said text={`It binds ${binds}.`} /></p>
       {c.parent ? <IpRule r={c.parent_rule} /> : null}
       <IpRule r={c.rule} />
       {c.filing.length ? <Lines lines={c.filing} hook="data-consent-filing" />
@@ -126,7 +126,7 @@ export function PlanCard() {
       <Label>The plan</Label>
       {p.of ? <Hint data-plan-of="">{`Item ${p.of.order ?? "?"} of ${p.of.items} in `}<Issue k={p.of.request} />{"'s plan."}</Hint> : null}
       {p.items.length ? (
-        <ol className="m-0 grid gap-inline pl-card text-small [overflow-wrap:anywhere]">
+        <ol className="m-0 grid gap-inline pl-card text-small">
           {p.items.map((i) => (
             <li key={i.key} data-plan-item={i.key}>
               <Issue k={i.key} />
@@ -269,7 +269,7 @@ export function LandingList() {
     <div className={STACK} data-landing="">
       <Label>The landing</Label>
       {l.lands.map((x) => (
-        <div key={x.change} className="grid gap-px text-small [overflow-wrap:anywhere]" data-land={x.change}>
+        <div key={x.change} className="grid gap-px text-small" data-land={x.change}>
           <span><Said text={`${x.said || `Landed ${x.change}.`} Pushed unchanged to \`${x.branch || "its land branch"}\`${x.from ? ` from \`${x.from}\`` : ""}${x.at ? ` at ${clockOrDay(x.at)}` : ""}.`} /></span>
           <IpRule r={x.rule} />
         </div>

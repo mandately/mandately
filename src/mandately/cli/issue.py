@@ -95,7 +95,7 @@ def data(policy: PolicySet, part: Ledger, key: str, now: datetime, live: Ledger 
     out["stands"] = stands.stands(out, ix, below, policy, held_by)
     out["steps"] = _steps(out, policy)
     for n in out["tree"]:
-        n.update(stands.node(n, ix, part, policy))
+        n.update(stands.node(n, ix, part, policy, checks.instant(now)))
     for c in out["form"]["classes"]:                # how each class the form offers starts and merges
         k = policy.classes.get(c["key"])
         if k is not None:

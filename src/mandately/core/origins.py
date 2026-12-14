@@ -72,7 +72,7 @@ OWN_DEFAULTS: dict[tuple[str, str], str | None] = {
     **{("playbooks.yml", f"marks.{k}"): f"{_PLAYBOOKS} MARKS" for k in (
         "kind", "playbook", "serves", "due", "type", "released_at", "held_at", "release_pos", "signature", "severity")},
     **{("playbooks.yml", f"marks.{k}"): f"{_PLAYBOOKS} WAIT_MARKS" for k in (
-        "after", "waits_on", "parked", "until", "more_lands", "land_after", "after_kind")},
+        "after", "waits_on", "parked", "until", "more_lands", "land_after", "after_kind", "public_pr")},
     ("playbooks.yml", "marks.zoom"): f"{_PLAYBOOKS} ZOOM_MARK", ("playbooks.yml", "checks"): f"{_PLAYBOOKS} PLAN_CHECKS",
     # a role's, an agent's and routing.yml's keys the loaders fill (core.roles `Role.slots`, core.routing), as Agents
     # names them (STK-4071): a role's file and an agent's by their schema's name (`kind_of`)

@@ -97,6 +97,8 @@ with this run, against the month's approved rows and the task's (the issue's lin
 nothing starts, and the issue hears why once a month, naming the pot, what it spent and its cap. Each run that starts
 is one `spend` row (`box_run`: `pot:<issue>:box:<key>#started:<n>`, approved and closed as it is made), which `burn`
 counts as a plan's approved step, so a pot's month holds both. Nobody is asked: the cap is the team's own word.
+A row that says `record: true` prices a record run, whose pass never merges its change (core.gate `recorded`,
+STK-5667).
 """
 from __future__ import annotations
 
@@ -839,13 +841,13 @@ def pot_check(policy: PolicySet, ledger: Ledger, kind: str, usd: float, root: st
     return True, pot, "", figures
 
 
-def box_pot(command: str | None, policy: PolicySet) -> tuple[str, float] | None:
+def box_pot(command: str | None, policy: PolicySet, record: bool = False) -> tuple[str, float] | None:
     """The pot a box check whose command is `command` draws on, and what one run costs: the first row of a pot's
-    `box_checks` whose `match` is found in it, pots in prices.yml's order (STK-4783); None for a check no row prices."""
-    if not command:
-        return None
-    return next(((name, each) for name, c in policy.caps.items() for pattern, each in c.get("box_checks") or ()
-                 if pattern.search(command)), None)
+    `box_checks` whose `match` is found in it, pots in prices.yml's order (STK-4783); None for a check no row prices.
+    With `record`, None too when that row does not say it records (`record: true`, core.gate `recorded`, STK-5667)."""
+    got = next(((name, each, rec) for name, c in policy.caps.items() for pattern, each, rec in c.get("box_checks") or ()
+                if pattern.search(command)), None) if command else None
+    return got[:2] if got and (got[2] or not record) else None
 
 
 def root_of(issue: str, ledger: Ledger) -> str:

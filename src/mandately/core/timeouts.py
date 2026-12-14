@@ -122,6 +122,7 @@ TRIES = 2                              # writes of a close's board status: on it
 UNDER = ("land", "step")               # the kinds that name the work they are part of in their refs
 OTHERS = ("request", "build")          # the kinds whose limits wait while they wait on something else, whatever
 #                                        their state says (the hold `waits_elsewhere`)
+WAITING = (*OTHERS, "step")             # and a person's step, until it is offered (core.steps `waiting`, STK-5655)
 HELD, LIFTED = "timeout.held", "timeout.lifted"     # the records of a hold beginning and lifting
 HELD_AT = "held_at"     # on merged work: when its `held` last changed (core.closing), a `held only` limit's clock
 #                         (core.reactions `_held_since`)
@@ -316,10 +317,10 @@ def spell(row: Row, entered: Transition, ledger: Ledger) -> tuple[str, datetime,
 
 
 def holds(row: Row, policy: PolicySet) -> tuple[str, ...]:
-    """The holds in front of the row's time limits in its state: its named wait first for a request or a build
-    (`waits_elsewhere`), then those the state's `unless` names."""
+    """The holds in front of the row's time limits in its state: its named wait first for a request, a build or a
+    step (`waits_elsewhere`), then those the state's `unless` names."""
     spec = states(policy, row.kind).get(row.state) or {}
-    return tuple(dict.fromkeys([*(("waits_elsewhere",) if row.kind in OTHERS else ()), *(spec.get("unless") or ())]))
+    return tuple(dict.fromkeys([*(("waits_elsewhere",) if row.kind in WAITING else ()), *(spec.get("unless") or ())]))
 
 
 def asking(row: Row, spec: dict) -> tuple:

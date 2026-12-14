@@ -443,7 +443,7 @@ export function RoleOverview({ r, d }: { r: RoleRow; d: AgentsRead | null }) {
   const unset = (k: string) => ROLE_SAYS[k]?.(null) || "";
   return (
     <section className="ag-role-page grid min-w-0 gap-card-wide" data-role-overview={r.path} aria-label={r.name}>
-      <dl className="ag-kv m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-stack gap-y-gap [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-small [&_dt]:text-muted">
+      <dl className="ag-kv m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-stack gap-y-gap [&_dd]:m-0 [&_dt]:text-small [&_dt]:text-muted">
         <dt>{ROLE_TITLES.does}</dt><dd>{r.does}</dd>
         <dt>{ROLE_TITLES.model}</dt><dd className={cn(r.model && "mono font-code text-code")}>{r.model || unset("model")}</dd>
         <dt>{ROLE_TITLES.zone}</dt><dd className={cn(r.zone && "mono font-code text-code")}>{r.zone || unset("zone")}</dd>

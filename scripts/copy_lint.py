@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The copy lint (copy/voice.md): no em-dash and no banned word (copy/banned.txt) in public copy.
 
-Reads copy/*.md, the front door (README.md, CONTRIBUTING.md, SECURITY.md), site/**, docs/**, src/mandately/admin/**
-(text files; not vendor/ or the built app/, a library's words) and ui/src/** (the app on the kit, .ts and .tsx),
-skipping copy/banned.txt itself and anything a line marks `copy-lint: allow`. Exit 1 with file:line for each hit.
+Reads copy/*.md, the front door (README.md, CONTRIBUTING.md, SECURITY.md), site/**, docs/**, plugin/** (the plugin and
+its directory listings), src/mandately/admin/** (text files; not vendor/ or the built app/, a library's words) and
+ui/src/** (the app on the kit, .ts and .tsx), skipping copy/banned.txt itself and anything a line marks `copy-lint: allow`. Exit 1 with file:line for each hit.
 
 In the app (src/mandately/admin/** and ui/src/**) it also refuses each word of the glossary's "Not" column that has no
 condition in brackets, in the JS and TS string literals, JSX text and the html and md text (not in code: a JS
@@ -123,6 +123,10 @@ def blank(rx, text):
 # string literals are read, since its apostrophes ("Mandately's") are no quotes and its slashes no regular expression
 # (the `/` key's `>/</kbd>`), and read as copy where it holds a letter. A comment's `>` ("Settings > Files") reaches no
 # `<` on its line. A JSX text over several lines with an apostrophe is said as a file whose strings do not read.
+# A run with an odd number of backticks opens or closes a template, so it is code, not JSX text: after a closing tag
+# in an expression (`</Badge>, lead: d ? \`${d.done} open\``) or a type argument (`useRead<T>(\`/api/${k}\`)`),
+# blanking it took the template's quote, and every quote after it read the other way round, as far as the next
+# backtick: the code between read as copy (STK-5471's `type X =` lines, read as a string, STK-5666).
 JSX_TEXT = re.compile(r"(?<=[^=\->]>)(\s*[^\s<>{}=][^<>{}=\n]*?)(?=\s*(?:<|\{))")
 
 
@@ -135,9 +139,10 @@ BETWEEN = re.compile(r"(?<=\})([ \t]*[/·:,;|+×\-]+[ \t]*)(?=[{<])")
 def jsx_texts(text):
     """(offset, words) of each JSX text with a letter in it, and the text with every JSX text blanked (its newlines
     kept). A `>` with a space on each side is a comparison (`(x || 0) > 1 ? "s" : ""`), never a tag's end: a tag's
-    own `>` is followed by its text or a new line, never written ` > text`."""
+    own `>` is followed by its text or a new line, never written ` > text`. A run with an odd number of backticks is
+    a template's start or end, never JSX text (JSX_TEXT)."""
     runs = [(m.start(), m.group(1)) for m in JSX_TEXT.finditer(text)
-            if "&&" not in m.group(1) and "||" not in m.group(1)
+            if "&&" not in m.group(1) and "||" not in m.group(1) and m.group(1).count("`") % 2 == 0
             and not (m.group(1).startswith(" ") and text[m.start() - 2:m.start()] == " >")]
     text = BETWEEN.sub(lambda m: " " * len(m.group(1)), text)
     out = list(text)
@@ -176,7 +181,7 @@ def files():
     for name in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):
         if (ROOT / name).exists():
             yield ROOT / name
-    for top in ("site", "docs", "src/mandately/admin", "ui/src"):
+    for top in ("site", "docs", "plugin", "src/mandately/admin", "ui/src"):
         base = ROOT / top
         if base.is_dir():
             yield from sorted(p for p in base.rglob("*") if p.is_file() and p.suffix in TEXT

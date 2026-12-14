@@ -26,7 +26,7 @@ bucket (:795).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from mandately.core import asks, checks, engine, intake, reads, selection, shipper, steps, timeouts
@@ -128,14 +128,18 @@ def signins(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
             if r.closed is None and r.data.get("signin")]
 
 
-def own_steps(policy: PolicySet, ledger: Ledger, person: str, hidden: dict[str, dict]) -> list[dict]:
+def own_steps(policy: PolicySet, ledger: Ledger, person: str, hidden: dict[str, dict],
+              today: str = "") -> list[dict]:
     """The open steps that name this person (core.steps `owner`), oldest first, but those they set to Not now until a
-    later time (`hidden`, core.steps `later`)."""
-    out = []
+    later time (`hidden`, core.steps `later`) and those that wait for an `after` or a day (core.steps `waiting`, read
+    at `today`, YYYY-MM-DD or an instant, the clock's when ""), which come on the first pass after it is met
+    (STK-5655)."""
+    out, today = [], today or checks.instant(datetime.now(timezone.utc))
     for row in _sorted(ledger.rows(kind="step", open_only=True)):
         key = _key(row.id)
         if row.closed is not None or steps.owner(policy, row) != person or \
-                key in hidden and policy.person(str(hidden[key]["by"])) == person:
+                key in hidden and policy.person(str(hidden[key]["by"])) == person or \
+                steps.waiting(row, policy, ledger, today) is not None:
             continue
         out.append(need("step", row, key))
     return out
@@ -361,7 +365,8 @@ def found(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control
     out.ready = listed([make(n) for n in releases(policy, ledger, person, now, mine)], policy, ledger, person,
                           now, children, control_issue, out.later)
     got = [*map(make, signins(policy, ledger, person)), *map(make, failed), *asks_, *out.ready,
-           *map(make, own_steps(policy, ledger, person, steps.later(ledger, now) if hidden is None else hidden)),
+           *map(make, own_steps(policy, ledger, person, steps.later(ledger, now) if hidden is None else hidden,
+                                checks.instant(now))),
            *map(make, ask_issues(policy, ledger, person)), *map(make, strays(policy, ledger, person)),
            *map(make, hosts(policy, ledger, person))]
     got += map(make, waits(policy, ledger, person, now.date().isoformat(), {i["issue"] for i in got}))

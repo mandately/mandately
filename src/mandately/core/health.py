@@ -68,7 +68,8 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   (STK-4507: two such requests were named, one waiting for its `land_after` day, one for a person's look).
 - idle_with_work: agents of the register with a free slot and no live run while there is work they could take that
   nothing a person set holds (core.idle `read`): an item that may be given now, or whose request waits for a place in
-  progress, while one is free or while another request holds one with work that waits on no agent. One unit per agent
+  progress, while one is free or while another request holds one with work that waits on no agent; never one dispatch
+  holds back from every agent, read from dispatch's own rules (core.dispatch `held_back`, STK-5745). One unit per agent
   (`agent:<id>`), each with its work and the places to free (`facts.slots`, which core.heals `give_work` frees) and why,
   in words (`facts.why`, the digest's). Work a `hold`, `pause` or `stop`, a seat's limit, the admission windows, a quiet
   time, a spend cap, a park or a full WIP of agents' work holds is named by `mand health` from core.idle's measure, never
@@ -201,6 +202,9 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     about work that landed (its `held in [...]`, the holds the close records; other work it finds, its state's own
     limits and rules wake about, so a wake of its own would come twice) (STK-4936: STK-4709 waited on a step, STK-4769
     on its quiet time, STK-4746 on its `## Watch` list, each found 25 minutes after its last run with no word of why).
+    Work that waits for its own release, with people who may give it, is held by that release (`_named_wait`),
+    whether their Inbox lists it yet or the delegation carries it, as `view_rows` (cp/projection.py:390) counted no
+    wait for a person's release (STK-5676: STK-5617 and STK-5619 were found the pass their `after` lifted).
     Each other kind of row is left out: a
     change waits on its merge check and the reactions that wake its builder, which `idle_wakes` and the change kinds
     name; an agent's run ends by its state's `timeout_h` and `close_to`, which `late` names; a step, a budget, an
@@ -701,15 +705,24 @@ def _named_wait(row, asked: list, policy: PolicySet, ledger: Ledger, today: str,
     them (core.selection `change_wait`: a box check asked or running, required checks still running as `pending`), a
     box check that failed being an agent's to fix (STK-4887); or a change of it whose merge check waits for a person's
     look or go (core.reactions `waits_why`) with that ask open (`asked`: the open ask rows), which `change_wait` leaves
-    to this reading (PERSON_CHANGES): a look's ask is on the issue or the work above it, a go's names the change.
+    to this reading (PERSON_CHANGES): a look's ask is on the issue or the work above it, a go's names the change; or it
+    waits for its own release, not given yet, with people who may give it: such work is on their Inbox, or Mandately's
+    delegation carries it to the Reviewer instead (core.intake `waiting_release`), so its wait is named where no Inbox
+    lists it, as a delegation candidate never is, and work its `after` held is not until the pass after that lifted.
+    Work released already (STK-3669, STK-4538) and work no one may release are not held so.
     `changes`: the changes by the issue they name (`_changes`), read once for many rows; else read for this one.
 
     Why: STK-4776, 4745, 4795 and 4609 were named as holding their slot idle while their changes, passed, waited for
     required CI: this reading kept its own list of a change's waits, with a box check and no running checks, beside the
-    rows `change_wait` reads (STK-5012, K44). Ported from the control plane, which held no slot for a land in review
-    (tools/release_guard.py:629 `running`)."""
+    rows `change_wait` reads (STK-5012, K44). STK-5617 (class D) was found machine-held the minute its `after` lifted,
+    waiting for its proposal, and STK-5619 (class A) the pass after, before the Inbox listed its release (STK-5676).
+    Ported from the control plane, which held no slot for a land in review (tools/release_guard.py:629 `running`) and
+    counted no row waiting for a person's release as overdue (cp/projection.py:390, :402)."""
     if row.kind == "step":
         return "a person's step"
+    if (route := row.data.get("route") or {}).get("start") in ("release", "review") and route.get("holders") and \
+            not intake.released(row, policy, ledger):
+        return "it waits for its release"   # on its holders' Inbox, or the delegation carries it (`waiting_release`)
     if why := waits.held(row, policy, ledger, today):
         return why
     if got := waits.merge(row, policy, ledger, today):

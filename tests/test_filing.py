@@ -352,6 +352,33 @@ def test_stk_5021_a_change_of_paths_no_box_check_reads_asks_none_and_is_asked_no
         assert (want is None) == bool(unboxed)
 
 
+def test_stk_5742_a_bang_entry_puts_a_path_back_and_the_last_entry_that_holds_it_decides(pol):
+    """connections.yml `cloud.unboxed` reads in order, as gitignore does: a `!` entry puts back a path an earlier entry
+    took out, so one pattern unboxes every AGENTS.md but the one a box check reads; a later plain entry takes it out
+    again; a `!` entry for another repository holds nothing here, and a repository not known keeps the path boxed."""
+    def boxless(unboxed, repo, *paths):
+        return dataclasses.replace(pol, unboxed=unboxed).boxless(repo, list(paths))
+    back = ("x:*/AGENTS.md", "!x:secret/AGENTS.md")
+    assert boxless(back, "x", "a/AGENTS.md") and not boxless(back, "x", "secret/AGENTS.md")
+    assert not boxless(back, "x", "a/AGENTS.md", "secret/AGENTS.md")       # one boxed path asks the check
+    assert boxless((*back, "x:secret/*"), "x", "secret/AGENTS.md")          # a later plain entry takes it out again
+    assert boxless(("!x:secret/AGENTS.md", "x:*/AGENTS.md"), "x", "secret/AGENTS.md")  # a `!` first puts back nothing
+    assert boxless(("x:*/AGENTS.md", "!y:secret/AGENTS.md"), "acme/x", "secret/AGENTS.md")   # another repository's
+    assert not boxless(back, None, "secret/AGENTS.md")                      # not known: every entry holds
+    assert boxless(("*.md", "!docs/box.md"), "x", "docs/a.md") and not boxless(("*.md", "!docs/box.md"), "x",
+                                                                                "docs/box.md")
+    assert not boxless(("!x:a.md",), "x", "a.md") and not boxless(back, "x")   # only a `!`, or no paths: boxed
+
+
+def test_stk_5742_the_schema_takes_a_bang_entry_and_still_refuses_a_malformed_one():
+    for entry in ("!acme:docs/x.md", "!docs/*", "acme:docs/*", "*.md"):
+        cloud = {"kind": "fakecloud", "unboxed": [entry]}
+        assert policy.checked("connections.yml", {"cloud": cloud})["cloud"]["unboxed"] == [entry]
+    for entry in ("!", "!!docs/x.md", "!acme:docs/a b.md", "acme:docs:x", "!a:b:c"):
+        with pytest.raises(policy.PolicyError, match="is a path pattern, or a repository, a colon and a path pattern"):
+            policy.checked("connections.yml", {"cloud": {"kind": "fakecloud", "unboxed": [entry]}})
+
+
 def test_an_issue_whose_box_check_passed_under_its_verify_is_not_asked_stk_4096(pol):
     """A pass at a head under the `verify` it asks now; not one under an older `verify`, nor a FAIL."""
     block = "scope: renderer:pictures/*\nkeys: none"

@@ -724,3 +724,157 @@ def test_stk_4125_a_main_re_run_the_app_may_not_make_names_the_run_and_the_comma
     assert state == "red" and ("the git connection may not run it again without `actions: write`: a person re-runs it "
                                "at https://git.example/wx/api/actions/runs/77 (`gh run rerun 77 --failed --repo "
                                "wx/api`)") in t.reason
+
+
+# --- a merged change's verdict on main's exact tree (STK-5601) -------------------------------------------------------
+# 2026-12-12: a team's main went red in `compiler`; the fix merged at 21:00 on a tree its pull request's run had
+# passed at 20:50, but its CI does not run on a push to main, so the red stood to its 2-hour limit and asked the owner.
+X = "e" * 40                                                    # the head of the fix's pull request, #22
+P0 = "9" * 40                                                   # main before the fix merged
+LENT_LIMIT = {"    red: {owner: owner, category: started}": "    red: {owner: owner, timeout_h: 2}"}
+
+
+class Lent(Main):
+    """Main's stand-in forge where a check that never reported at main's head (`expected`) carries the verdict the
+    merged change #22 had on main's exact tree (`lent`: name -> (state, run)), as the GitHub connection gives it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lent: dict[str, tuple[str, int]] = {}
+
+    def main_checks(self, repo):
+        got = super().main_checks(repo)
+        for n, (state, run_id) in self.lent.items():
+            if got["checks"].get(n, {}).get("state") == "expected":
+                got["checks"][n] = {"state": state, "run": None, "url": f"https://git.example/runs/{run_id}",
+                                    "jobs": list(self.failed_jobs) if state != "success" else [],
+                                    "from": {"change": 22, "sha": X, "run": run_id}}
+        return got
+
+
+def fixed_by_day(tmp_path, lent: tuple[str, int] | None):
+    """Main red in `check` at N from minute 10, real at once; the fix WX-22 merges at minute 50 as F and main's own CI
+    never reports there."""
+    pol = rules(tmp_path, **LENT_LIMIT)
+    board, forge, led = People(), Lent(), SQLiteLedger()
+    forge.no_rerun = "no"
+    red_main(forge)
+    run(pol, led, board, forge, 10)
+    forge.landed(22, 50, F, "WX-22")
+    forge.main = {"check": "expected"}
+    forge.lent = {"check": lent} if lent else {}
+    return pol, board, forge, led
+
+
+def test_stk_5601_main_s_red_closes_at_the_fix_s_merge_on_its_green_on_main_s_exact_tree_and_asks_nobody(tmp_path):
+    pol, board, forge, led = fixed_by_day(tmp_path, ("success", 91))
+    rid = f"main:wx/api/check@{N[:12]}"
+    assert led.get(rid).state == "red" and len(mainline.incidents(led)) == 1
+    run(pol, led, board, forge, 60)
+    row = led.get(rid)
+    assert (row.state, row.outcome, row.closed) == ("green", "green", at(60))
+    assert list(led.transitions(rid))[-1].reason == (
+        f"`check` is green on main at {F[:7]}, after {N[:7]}: pull request #22 (WX-22) passed it at its head "
+        f"{X[:7]} in run 91, on main's exact tree, and main has no run of its own there.")
+    assert row.data["from"] == {"change": 22, "sha": X, "run": 91}
+    assert timeouts.late(pol, led, at(10 + 121)) == []                  # no owner ask at the time limit
+    [inc] = mainline.incidents(led)
+    assert (inc.state, inc.closed) == ("closed", at(60))
+
+
+def test_stk_5601_red_on_main_s_exact_tree_is_red_and_runs_no_merged_change_again(tmp_path):
+    pol, board, forge, led = fixed_by_day(tmp_path, ("failure", 92))
+    run(pol, led, board, forge, 60)
+    rid = f"main:wx/api/check@{N[:12]}"
+    row = led.get(rid)
+    assert (row.state, row.closed, row.data["latest"]) == ("red", None, F) and forge.reruns == []
+    assert [w for w in timeouts.late(pol, led, at(10 + 121)) if w.row.id == rid]
+
+    board2, forge2, led2 = People(), Lent(), SQLiteLedger()     # no red before: the lent red opens one, real at once
+    forge2.landed(22, 50, F, "WX-22")
+    forge2.main, forge2.failed_jobs, forge2.lent = {"check": "expected"}, ["check"], {"check": ("failure", 92)}
+    forge2.logs["check"] = (["Run the tests"], "FAILED tests/test_x.py::test_y - AssertionError")
+    run(pol, led2, board2, forge2, 60)
+    (rid2, state), = rows(led2)
+    assert (rid2, state) == (f"main:wx/api/check@{F[:12]}", "red") and forge2.reruns == []
+    assert led2.get(rid2).data["failed"]["check"]["steps"] == ["Run the tests"] and forge2.read[0][0] == X
+    t, = [x for x in led2.transitions(rid2) if x.rule == "main.red"]
+    assert t.reason == (f"`check` is red on main at {F[:7]}: pull request #22 (WX-22) ended it `failure` at its head "
+                        f"{X[:7]} in run 92, on main's exact tree, and main has no run of its own there.")
+
+
+def test_stk_5601_a_merge_on_another_tree_lends_nothing_and_the_red_waits_for_main_s_own_run(tmp_path):
+    pol, board, forge, led = fixed_by_day(tmp_path, None)
+    run(pol, led, board, forge, 60)
+    rid = f"main:wx/api/check@{N[:12]}"
+    assert (led.get(rid).state, led.get(rid).closed) == ("red", None)
+    forge.main = {"check": "success"}                           # the next scheduled run on main
+    run(pol, led, board, forge, 300)
+    assert (led.get(rid).state, led.get(rid).closed) == ("green", at(300))
+
+
+def test_stk_5601_main_s_own_run_decides_over_a_lent_green(tmp_path):
+    pol, board, forge, led = fixed_by_day(tmp_path, ("success", 91))
+    run(pol, led, board, forge, 60)
+    assert led.get(f"main:wx/api/check@{N[:12]}").state == "green"
+    forge.main, forge.failed_jobs = {"check": "failure"}, ["check"]     # main's own run at F ends red
+    run(pol, led, board, forge, 300)
+    assert (f"main:wx/api/check@{F[:12]}", "red") in rows(led)
+
+
+def lender(runs_at_x: list[dict], tree: str = "t-1", holds: str = "ahead", runs_at_m: list[dict] | None = None):
+    """The GitHub connection where main's head M is the merge of pull request #22 (head X) onto P0, M's tree `t-1`,
+    X's `tree`, and X `holds` P0 as GitHub's compare says it (`ahead`: X holds it, `diverged`: it does not)."""
+    at_m = runs_at_m if runs_at_m is not None else []
+    repo, forge = github(at_m)
+    repo.fake.routes.update({
+        "/repos/wx/api/commits/main": {"sha": M, "parents": [{"sha": P0}], "commit": {"tree": {"sha": "t-1"}}},
+        f"/repos/wx/api/commits/{M}/pulls": [{"number": 22, "merged_at": "2026-12-12T21:00:00Z",
+                                              "merge_commit_sha": M, "base": {"ref": "main"}, "head": {"sha": X}}],
+        f"/repos/wx/api/git/commits/{X}": {"sha": X, "tree": {"sha": tree}},
+        f"/repos/wx/api/compare/{P0}...{X}": {"status": holds},
+        f"/repos/wx/api/commits/{X}/status": {"statuses": []},
+        f"/repos/wx/api/commits/{X}/check-runs": lambda q: {"check_runs": runs_at_x}})
+    return repo, forge, at_m
+
+
+def test_github_lends_a_check_with_no_verdict_at_main_s_head_the_merged_change_s_on_main_s_exact_tree():
+    repo, forge, at_m = lender([job(7, "check", "success", run=91)])
+    got = forge.main_checks("wx/api")["checks"]["check"]
+    assert got == {"state": "success", "run": None, "jobs": [], "url": "https://github.com/wx/api/actions/runs/91/job/7",
+                   "from": {"change": 22, "sha": X, "run": 91}}
+    n = len([p for p in repo.fake.paths() if p.endswith("/pulls")])
+    at_m.append(job(8, "check", "failure", run=95))             # main's own run reports at M: it decides
+    got = forge.main_checks("wx/api")["checks"]["check"]        # a lent green was not kept for the head
+    assert (got["state"], got["run"], "from" in got) == ("failure", 95, False)
+    assert len([p for p in repo.fake.paths() if p.endswith("/pulls")]) == n     # the lender is read once a head
+
+
+def test_github_reads_again_a_merge_github_has_not_linked_to_its_pull_request_yet():
+    repo, forge, _ = lender([job(7, "check", "success", run=91)])
+    pulls = f"/repos/wx/api/commits/{M}/pulls"
+    linked, answers = repo.fake.routes[pulls], [[]]
+    repo.fake.routes[pulls] = lambda q: answers[-1]
+    assert forge.main_checks("wx/api")["checks"]["check"]["state"] == "expected"     # no link yet: nothing lent
+    answers.append(linked)                                      # GitHub links the merge to #22 by the next pass
+    got = forge.main_checks("wx/api")["checks"]["check"]
+    assert (got["state"], got["from"]) == ("success", {"change": 22, "sha": X, "run": 91})
+    assert len([p for p in repo.fake.paths() if p.endswith("/pulls")]) == 2
+
+
+def test_github_lends_a_red_with_no_run_to_start_again_and_its_failed_jobs():
+    _, forge, _ = lender([job(7, "check", "failure", run=92), job(6, "lint", "failure", run=92)])
+    got = forge.main_checks("wx/api")["checks"]["check"]
+    assert (got["state"], got["run"], got["jobs"], got["from"]) == (
+        "failure", None, ["check", "lint"], {"change": 22, "sha": X, "run": 92})
+
+
+@pytest.mark.parametrize("tree, holds", [("t-2", "ahead"), ("t-1", "diverged")])
+def test_github_lends_nothing_from_a_change_whose_run_may_have_checked_another_tree(tree, holds):
+    """Another tree (a merge queue), or a head that lacks main's commit before the merge (a squash onto a moved main:
+    its run merged an older main in), proves nothing."""
+    repo, forge, _ = lender([job(7, "check", "success", run=91)], tree=tree, holds=holds)
+    for _ in range(2):
+        assert forge.main_checks("wx/api")["checks"]["check"] == {"state": "expected", "run": None, "url": None,
+                                                                  "jobs": []}
+    assert len([p for p in repo.fake.paths() if p.endswith("/pulls")]) == 1   # a proof that failed is read once a head

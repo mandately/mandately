@@ -9,7 +9,7 @@ import * as React from "react";
 import { Groups, OpenRow, type Group } from "@/kit/groups";
 import { AppLink, LinkButton, OutLink } from "@/kit/link";
 import { Page, Read } from "@/kit/page";
-import { Card, Hint, Label, NotRead, RuleRef } from "@/kit/parts";
+import { Card, Cut, Hint, Label, NotRead, RuleRef } from "@/kit/parts";
 import { RowsSkeleton } from "@/kit/shapes";
 import { stageTitle } from "@/lib/flows";
 import { useRead } from "@/lib/reads";
@@ -132,7 +132,7 @@ function ProjectRow({ p, s, d }: { p: Project; s: Shape; d: Data }) {
       lead={<>
         <Ring done={s.done} of={s.listed} />
         <span className="grid min-w-0">
-          <AppLink to={pageOf(p.name)} ahead={[["/api/project", { name: p.name }]]} data-go-project={p.name} className="pj-n truncate font-semibold text-text no-underline hovered:text-text hovered:underline">{p.name}</AppLink>
+          <AppLink to={pageOf(p.name)} ahead={[["/api/project", { name: p.name }]]} data-go-project={p.name} className="pj-n min-w-0 font-semibold text-text no-underline hovered:text-text hovered:underline"><Cut className="block">{p.name}</Cut></AppLink>
           <span className="pj-sub text-small text-muted" data-sub="">{sub}</span>
         </span>
       </>}

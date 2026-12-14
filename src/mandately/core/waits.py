@@ -37,7 +37,8 @@ some waits reads the rows whose verdict it names (selection `only`). The facts (
                         into the start state.
     released_since_wait the same, after the person's wait was written.
     named_closed        a person's wait whose words name issues and no reason of their own (`reason`: a person of
-                        people.yml, an agent, a day still to come, ISO or in prose), once every one of them closed. For
+                        people.yml, an agent, a day still to come, ISO or in prose), once every one of them closed;
+                        or one a step or an ask answered, whatever else its words name (`answered`). For
                         a reader that names the work it reads the wait for (`mine`), those count as closed: a request
                         whose `Waits on:` names its own item holds nothing for that item (core.timeouts `waits_above`).
                         So does the work itself and every issue above it, which stay open while it is (`on_itself`).
@@ -329,6 +330,32 @@ def _ended(words: str, policy: PolicySet, ledger: Ledger, mine: frozenset = froz
         all(k in mine or (r := ledger.get(f"board:{k}")) is not None and r.closed is not None for k in keys)
 
 
+def answered(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = frozenset()) -> tuple[str, ...]:
+    """`named_closed`, beside `_ended`: the steps and asks (core.intake `kind_of`) that answered a person's wait on
+    the work, whatever else its words name (a person, a day, a later part): each one its words name by key, and each
+    step whose `blocks` names the work, that closed (done or cancelled) since the wait was written (`wait_since`, else
+    the work's filing), once every issue its words name and every step that blocks it closed, or is one of `mine`. A
+    step or an ask that closed before the wait was written is its evidence, and answers nothing; () else. The wait is
+    over, and core.reactions `_after` wakes whoever holds the work to go on or write what it waits on now. New
+    (STK-5723): a wait that named a step and a person never ended (`reason`), and nothing woke its holder; STK-5263
+    stood about three hours after its step STK-5464 closed, STK-5301 13 minutes after STK-5687, and STK-5171 15
+    minutes after STK-5709 was cancelled. The control plane had no answer: a person's release alone ended a person's
+    wait there (cp/intake.py:731 `person_wait`), and its after-lift woke only on an `after` (cp/afterlift.py)."""
+    from mandately.core import intake            # it reads this module's readers through core.checks
+    words = person_words(row, policy)
+    if not words:
+        return ()
+    since = row.data.get(SINCE)
+    since = datetime.fromisoformat(since) if since else row.opened
+    key = row.id.removeprefix("board:").upper()
+    named = {k: ledger.get(f"board:{k}") for k in dict.fromkeys(checks.ISSUE.findall(words.upper())) if k not in mine}
+    named |= {s.id.removeprefix("board:").upper(): s for s in reads.peek(ledger, "step")
+              if key in checks.ISSUE.findall(str(s.data.get("blocks") or "").upper())}
+    if any(r is None or r.closed is None for r in named.values()):
+        return ()
+    return tuple(k for k, r in named.items() if intake.kind_of(r) in ("step", "ask") and r.closed >= since)
+
+
 def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
           mine: frozenset = frozenset()) -> dict:
     """The facts lifecycle.yml's `waits` rows read on `row` (module docstring), each a reader of its words or a yes:
@@ -360,7 +387,7 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
             "released_since_park": lambda: _answered(row, ledger),
             "released_since_wait": lambda: _answered(row, ledger),
             "named_closed": lambda: _ended(person_words(row, policy), policy, ledger, mine | lineage(row, ledger),
-                                           today),
+                                           today) or bool(answered(row, policy, ledger, mine | lineage(row, ledger))),
             "ended_undone": ended,
             "land_after_to_come": land_after}
 

@@ -15,7 +15,7 @@ import { WeekBars } from "@/kit/figures";
 import { Groups, OpenRow, Summary, weekGroups, type Figure } from "@/kit/groups";
 import { OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Banner, Card, Chip, Hint, IssueRef, Row, RuleRef, RuleRefs, Said, type Rule, type Tone } from "@/kit/parts";
+import { Badge, Banner, Card, Chip, Cut, Hint, IssueRef, Row, RuleRef, RuleRefs, Said, type Rule, type Tone } from "@/kit/parts";
 import { ColumnHeads } from "@/kit/waits";
 import { Word } from "@/kit/word";
 import { Part } from "@/kit/section";
@@ -458,12 +458,12 @@ function TrainRow({ t, d }: { t: Train; d: Data }) {
         <>
           <span className="strong shrink-0 font-semibold tabular-nums" data-train-n="">#{t.n}</span>
           <Badge tone={tone} data-train-state="">{state}</Badge>
-          {says ? <span className="min-w-0 truncate text-small text-muted" data-train-says="">{says}</span> : null}
         </>
       )}
+      sub={says ? <span data-train-says="">{says}</span> : null}
       meta={(
         <>
-          <span className="hidden w-number truncate text-text wide:inline" data-train-where="" title={t.places.map((p) => p.place).join(", ")}>{whereOf(t)}</span>
+          <Cut className="hidden w-number text-text wide:inline" data-train-where="" title={t.places.map((p) => p.place).join(", ")}>{whereOf(t)}</Cut>
           <Segments t={t} />
           <span className="w-number shrink-0 tabular-nums text-text wide:text-right" data-train-count="">
             {n}<span className="max-wide:hidden sr-only"> {n === 1 ? "request" : "requests"}</span><span className="wide:hidden"> {n === 1 ? "request" : "requests"}</span>
@@ -483,7 +483,7 @@ function TrainDetail({ t, d, on, own }: { t: Train; d: Data; on: string[]; own: 
       {t.places.map((p) => (
         <div key={p.place} className="sp-place grid min-w-0 gap-stack" data-place={p.place}>
           <p className="strong m-0 font-semibold">{p.place}{p.sha ? ` at ${p.sha}` : ""}{t.pin[p.repo || p.place] ? `, pinned at ${t.pin[p.repo || p.place]}` : ""}</p>
-          {p.why ? <p className="m-0 [overflow-wrap:anywhere]" data-why=""><Said text={p.why} /></p> : null}
+          {p.why ? <p className="m-0" data-why=""><Said text={p.why} /></p> : null}
           <div className="sp-steps grid min-w-0 gap-card wide:grid-cols-3" role="list" aria-label={`${p.place}: its steps`}>
             {p.steps.map((s) => <StepDetail key={s.step} s={s} place={p} />)}
           </div>
@@ -521,7 +521,7 @@ function StepDetail({ s, place }: { s: Step; place: Place }) {
             return (
               <li key={i} className="flex min-w-0 gap-gap" data-check={c.result}>
                 <span aria-hidden="true" className={cn("w-icon shrink-0", look)}>{mark}</span>
-                <span className="min-w-0 [overflow-wrap:anywhere]"><span className="sr-only">{c.result}: </span>{c.check}{c.detail ? <span className="text-muted"> {c.detail}</span> : null}</span>
+                <span className="min-w-0"><span className="sr-only">{c.result}: </span>{c.check}{c.detail ? <span className="text-muted"> {c.detail}</span> : null}</span>
               </li>
             );
           })}

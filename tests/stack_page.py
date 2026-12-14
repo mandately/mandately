@@ -574,6 +574,28 @@ INSIDE = r"""(given) => { const REPEATS = 5;
   }
   return out;
 }"""
+# A plain word broken inside, across two lines (STK-5638): a word of letters alone (a column's head, a label, a name)
+# that its box is too narrow for. The page breaks a word only where it cannot fit (ui/src/theme.css), so a box too
+# narrow for one shows it: an id, a path or a sha (with `_`, `/`, `.` or digits in it) may break anywhere, a plain word
+# of up to 16 letters never. Text a screen reader alone reads (`sr-only`, a box 1 px wide) is not read.
+WORD_BROKEN = r"""() => { const out = [];
+  for (const root of document.querySelectorAll('[data-main], [data-drawer], [data-menu-drawer]')) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const el = n.parentElement;
+      if (!el || !el.getClientRects().length || el.closest('.sr-only') || el.getBoundingClientRect().width <= 1) continue;
+      const re = /\S+/g;
+      for (let m = re.exec(n.data); m; m = re.exec(n.data)) {
+        const word = m[0].replace(/^[("']+|[)"',.;:!?]+$/g, '');
+        if (!/^[A-Za-z]{2,16}$/.test(word)) continue;
+        const at = m.index + m[0].indexOf(word), g = document.createRange();
+        g.setStart(n, at); g.setEnd(n, at + word.length);
+        const tops = new Set([...g.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        if (tops.size > 1) out.push(`"${word}" breaks inside the word in ${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''}`);
+      }
+    }
+  }
+  return [...new Set(out)]; }"""
 HISTORY_CONTROL = "WX-999"                            # the control issue: no request of the made week
 
 
@@ -877,9 +899,10 @@ NO_BASELINE = ("First run", "Signed out")          # the history pass not done y
 def scenario(request, tmp_path, monkeypatch, multica, made_weeks, scenario_files):  # noqa: F811
     """The page in one scenario of SCN_ROWS, over the default pack with test_reads' people (Ann the owner, Bo with
     release, go and ship, Cara with no right), the team's agents on a board the sign-in reads, a board whose control
-    issue is WX-999 and `scenario_files`: (server, the token that signs in, or None for Signed out). Laptop is Rules on's
-    stack with `mand admin` pointed at it in front (`_laptop`). It reads
-    at `MADE`, ticking (`pinned`)."""
+    issue is WX-999, `scenario_files` and, where the test asks for a `scenario_rows` fixture, the rows it writes into
+    the ledger (`scenario_rows(path, now)`) before the page serves it: (server, the token that signs in, or None for
+    Signed out). Laptop is Rules on's stack with `mand admin` pointed at it in front (`_laptop`). It reads at `MADE`,
+    ticking (`pinned`)."""
     from test_reads import RECORD_SIGNER, RUNNER_ZONES
     name = request.param
     files = {"connections.yml": (
@@ -905,6 +928,8 @@ def scenario(request, tmp_path, monkeypatch, multica, made_weeks, scenario_files
     elif name == "Busy":
         _launch_in_development(state / "ledger.db", folder, MADE)
         _busy_lines(state / "ledger.db", MADE)
+    if "scenario_rows" in request.fixturenames:          # rows a test adds to its scenario (tests/test_phone.py)
+        request.getfixturevalue("scenario_rows")(state / "ledger.db", MADE)
     if name not in NO_BASELINE:                         # the history pass done: the made week's baseline
         _baseline(state, folder)
     if name not in NO_RUNNER_JOB:
@@ -1352,14 +1377,15 @@ class _Frames:
 
     def check(self, view: str) -> list[str]:
         """What is wrong with the screen drawn now: a page error, a horizontal scroll, content wider than its box, a card
-        blank for more than a window or lines that repeat (`INSIDE`), a number read from the ledger with no "as of", or a
-        red alert `alerts` does not name for the scenario."""
+        blank for more than a window or lines that repeat (`INSIDE`), a plain word broken inside (`WORD_BROKEN`), a number
+        read from the ledger with no "as of", or a red alert `alerts` does not name for the scenario."""
         p, wrong = self.page, []
         if p.evaluate("document.documentElement.scrollWidth") > self.width:
             wrong.append(f"scrolls sideways: {p.evaluate('document.documentElement.scrollWidth')} px")
         phone = (p.viewport_size or {"width": self.width})["width"] < 800             # a test may resize it
         for root in ["[data-main]", *DRAWERS_OPEN(p)]:                                  # an open drawer: its own root
             wrong += p.evaluate(INSIDE, [phone, root])
+        wrong += p.evaluate(WORD_BROKEN)
         if self.srv.name != "Signed out":
             read = [a for a in self._own() if a.ok and "json" in (a.headers.get("content-type") or "")]
             as_of = any(isinstance(d, dict) and d.get("as_of") for d in self.bodies(read))

@@ -81,7 +81,11 @@ section of `.mandately/connections.yml`, in a pull request like any other change
   out, the base's tip is merged in with each copy at the tip's version, and the merge is pushed to the pull request's
   branch while it is still at the head the core judged. A conflict over any other file pushes nothing and is named.
 - What the main branch requires is read at its head on each pass (`main_checks`): each check's state, its GitHub
-  Actions run and that run's jobs that did not pass. A run someone dispatched by hand is left out. The watch keeps a
+  Actions run and that run's jobs that did not pass. A run someone dispatched by hand is left out. A required check
+  that never reported at the head (CI that does not run on a push to main) has the verdict it had on the pull request
+  whose merge made the head, where that head's tree is main's and it holds main's commit before the merge, so its run
+  checked main's exact tree (`from`, read with the commit's pull requests, its git commit and one compare, kept for
+  the head once GitHub links the merge to its pull request; until then the next pass reads it again). Main's own report, once it comes, takes its place. The watch keeps a
   red on the ledger (core.mainline) and runs the failed jobs again once (`rerun_failed`, read and write access to
   actions; a token without it is turned away, and the red is real at once, its note naming the run's page and the
   command a person runs). `red_jobs` names what a change is red

@@ -90,12 +90,13 @@ made and last used, until when it may run (`until`) and its cost tag (`cost`), b
 commit and token, and until when it may run) and the keys it checked. Each state change and each verdict is a
 transition on it, and the verdict is also a transition on the change's row (rule `minter.verdict`), for the gate to
 read (`verdict_of`): a change whose issue asks for a check merges only on a pass at its head, for the `verify`, `shots`
-and `recheck` it asks for now. A box is deleted through its cloud when its change merges or closes, after `idle_hours`
-unused, or once past its `until`, `max_hours` after it started; at most `max_boxes` run at once, and a change waits for
-a free one, on a planned row that says so. A box the cloud lists with this ledger's label and no open row is deleted too, with a row of its own for the record; one made for a planned row whose start was never recorded
-is that row's box. A delete that fails is tried again each pass, and a box up
-past its time is a line in core.health. With the cloud's or the board's writes off, nothing is created, run, posted or
-deleted.
+and `recheck` it asks for now, and never on the pass of a record run (a prices.yml `box_checks` row with `record: true`
+prices its command, core.gate `recorded`). A box is deleted through its cloud when its change merges or closes, after
+`idle_hours` unused, or once past its `until`, `max_hours` after it started; at most `max_boxes` run at once, and a
+change waits for a free one, on a planned row that says so. A box the cloud lists with this ledger's label and no open
+row is deleted too, with a row of its own for the record; one made for a planned row whose start was never recorded is
+that row's box. A delete that fails is tried again each pass, and a box up past its time is a line in core.health. With
+the cloud's or the board's writes off, nothing is created, run, posted or deleted.
 
 A team whose services are already on its own machine image (the cloud connection's `image`) names `cloud.setup` in
 place of a compose file (core.boxes `own`, STK-3042 B29). Then no compose file is read and nothing is built: the box

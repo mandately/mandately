@@ -13,7 +13,7 @@ import { OpenRow } from "@/kit/groups";
 import { AppLink } from "@/kit/link";
 import type { Kept } from "@/kit/page";
 import { besideAt, IssueBeside } from "@/kit/panel";
-import { Banner, Bone, Card, Hint, InlineConfirm, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
+import { Banner, Bone, Card, Cut, Hint, InlineConfirm, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
 import { Part } from "@/kit/section";
 import { TilesSkeleton } from "@/kit/shapes";
 import { Word } from "@/kit/word";
@@ -459,7 +459,7 @@ function StagesPart({ p }: { p: ProjectRead }) {
             <span aria-hidden="true" className={cn("box-border inline-block size-[calc(var(--spacing-gap)*1.25)] rounded-full", x.now ? "bg-accent" : "border border-solid border-muted")} />
             <span className="min-w-0">
               <span className="pstep-n">{x.name}</span>{x.now ? <> <span className="pstep-k font-normal text-muted">now</span></> : null}
-              <span className="pstep-s block truncate font-normal text-muted" title={x.sub}>{x.sub}</span>
+              <Cut className="pstep-s block font-normal text-muted">{x.sub}</Cut>
             </span>
           </button>
         ))}

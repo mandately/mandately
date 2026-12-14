@@ -10,7 +10,8 @@
 // A slow part built behind the page (cli/page.py `Kept.behind`, STK-5472) answers with no "as of" while nothing is kept:
 // it draws its skeleton as a read on its way does, and once kept, the last answer under "Updating" while the stack reads
 // it again (`reading`), until the push names it. `Part` is a section with no heading of its own: a part of a page under
-// another's heading or a section link (Overview's status card, its numbers, a tab's section).
+// another's heading or a section link (Overview's status card, its numbers, a tab's section). With no heading to hold
+// the mark, a part read again draws its `Edge` over its top edge, so nothing on the page moves while it reads.
 //
 // `SectionLinks` are the sections' links, each an address (a new tab, Back and Forward, a link sent on): in the menu's
 // look for an area's sections, in a tab's for an item's. Tab reaches the row, the arrow keys move along it, Enter opens
@@ -25,7 +26,7 @@ import { Fold } from "./advanced";
 import { arrowTo, MENU_LINE } from "./controls";
 import { useInApp } from "./link";
 import type { Kept } from "./page";
-import { AsOf, Bone, Empty, ErrorState, WIDE, type Hooks } from "./parts";
+import { AsOf, Bone, Cut, Empty, ErrorState, WIDE, type Hooks } from "./parts";
 
 const LATE = { skeleton: 300, slow: 4000 };
 
@@ -50,6 +51,21 @@ export function Mark({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A part's mark, over its top edge and out of the flow, so nothing moves: a line running along the edge while the last
+ *  data is read again ("Updating" for a screen reader), and past LATE.slow "Still working" just above it. Its part is
+ *  `relative`. */
+function Edge({ slow }: { slow?: boolean }) {
+  return (
+    <span role="status" data-mark="" data-edge="" className="pointer-events-none absolute inset-x-0 top-0 z-[1]">
+      <span aria-hidden="true" className="absolute inset-x-card -top-px block h-nudge overflow-hidden rounded-full bg-accent/20">
+        <span className="block h-full w-1/3 rounded-full bg-accent animate-edge motion-reduce:w-full" />
+      </span>
+      {slow ? <span className="absolute right-0 bottom-nudge whitespace-nowrap text-small leading-none text-muted">Still working</span>
+        : <span className="sr-only">Updating</span>}
+    </span>
+  );
+}
+
 type Body<T> = {
   read: UseQueryResult<T, Error>;
   /** its skeleton, the shape of what lands in its place */
@@ -67,18 +83,20 @@ function busyOf(read: UseQueryResult<Kept, Error>): [boolean, boolean] {
   return [read.isPending || none, read.isPlaceholderData || (!none && !!read.data?.reading)];
 }
 
-/** A read's states in its place, the mark its heading shows (null for none), and whether it reads. */
-function useBody<T extends Kept>({ read, shape, children, isEmpty, empty, late: fixed }: Body<T>): [React.ReactNode, React.ReactNode, boolean] {
+/** A read's states in its place, the mark its heading shows (null for none), whether it reads, and the mark a part with
+ *  no heading shows over its edge instead. */
+function useBody<T extends Kept>({ read, shape, children, isEmpty, empty, late: fixed }: Body<T>): [React.ReactNode, React.ReactNode, boolean, React.ReactNode] {
   const client = useQueryClient();
   const [pending, again] = busyOf(read);
   const timed = useLate(pending || again), late = fixed ?? timed;
   const shown = read.isSuccess && !pending && !read.isPlaceholderData;
   React.useEffect(() => { if (shown) drawn(client); }, [shown, client]);   // the screen's time to content (lib/speed.ts)
   const mark = late === 2 ? <Mark>Still working</Mark> : late && again ? <Mark>Updating</Mark> : null;
+  const edge = late === 2 ? <Edge slow /> : late && again ? <Edge /> : null;
   const body = read.isError ? <ErrorState error={read.error.message} onRetry={() => void read.refetch()} retry="Read again" />
     : pending || !read.isSuccess ? <div aria-hidden="true" data-skeleton="" className={cn("grid min-w-0 gap-stack", !late && "invisible")}>{shape}</div>
     : isEmpty?.(read.data) ? <Empty>{empty}</Empty> : children(read.data);
-  return [body, mark, pending || again];
+  return [body, mark, pending || again, edge];
 }
 
 /** A section of a page with its own read: its heading, its "As of" or its mark on the heading's right, then its read's
@@ -103,13 +121,13 @@ export function Section<T extends Kept>({ name, title, aside, hooks, ...body }: 
   );
 }
 
-/** A part of a page with its own read and no heading of its own: its read's states in its place, its mark over it on
- *  the right. Hooks: `[data-section=<name>]`, `aria-busy` while it reads. */
+/** A part of a page with its own read and no heading of its own: its read's states in its place, its `Edge` over its top
+ *  edge while it reads. Hooks: `[data-section=<name>]`, `aria-busy` while it reads. */
 export function Part<T extends Kept>({ name, hooks, className, ...body }: Body<T> & { name: string; hooks?: Hooks; className?: string }) {
-  const [drawnBody, mark, busy] = useBody(body);
+  const [drawnBody, , busy, edge] = useBody(body);
   return (
-    <div className={cn("grid min-w-0 gap-stack", className)} aria-busy={busy || undefined} data-section={name} {...hooks}>
-      {mark ? <span className="flex justify-end">{mark}</span> : null}{drawnBody}
+    <div className={cn("relative grid min-w-0 gap-stack", className)} aria-busy={busy || undefined} data-section={name} {...hooks}>
+      {drawnBody}{edge}
     </div>
   );
 }
@@ -134,8 +152,8 @@ function FoldRead<T extends Kept>({ route, query, reader = useRead, n, ...body }
   const held = React.useRef(read.data !== undefined);
   React.useEffect(() => { if (held.current) void read.refetch(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const shape = Array.from({ length: Math.min(Math.max(n, 1), 5) }, (_, i) => <Bone key={i} w={WIDE[i % 3]} />);
-  const [drawnBody, mark] = useBody({ ...body, read, shape });
-  return <div aria-busy={busyOf(read)[0] || undefined} className="grid min-w-0 gap-stack">{mark}{drawnBody}</div>;
+  const [drawnBody, , , edge] = useBody({ ...body, read, shape });
+  return <div aria-busy={busyOf(read)[0] || undefined} className="relative grid min-w-0 gap-stack">{drawnBody}{edge}</div>;
 }
 
 // --- the sections' links ----------------------------------------------------------------------------------------
@@ -192,7 +210,7 @@ function SectionA({ link, current, menu, refOf, onKeyDown }: {
   return (
     <a ref={refOf} {...go} {...link.hooks} data-section-link={link.to} aria-current={current ? "page" : undefined} tabIndex={current ? 0 : -1}
       onKeyDown={onKeyDown} className={menu ? cn(MENU_LINE, current && "bg-card font-semibold ring-1 ring-border ring-inset") : TAB}>
-      <span className={cn(menu && "min-w-0 grow truncate")}>{link.label}</span>
+      {menu ? <Cut className="grow">{link.label}</Cut> : <span>{link.label}</span>}
       {link.count !== undefined ? <span className="count font-normal text-muted tabular-nums">{link.count}</span> : null}
     </a>
   );

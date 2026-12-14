@@ -97,7 +97,11 @@ planned request's included, and closed it only by its items, :3050 `record_merge
   "closed 13 min ago" counting up), so a person reads on the row why merged work is still open, and keeps the names
   of what holds it (`data.held`, the `landing.holds` rows that read it; none once nothing does), which a time limit
   of the state reads (lifecycle.yml `held`, `ask_held`, core.timeouts `reads`), with when those names last changed
-  (`data.held_at`), from which a limit's `held only [...]` counts (core.reactions `_entered`, STK-4564).
+  (`data.held_at`), from which a limit's `held only [...]` counts (core.reactions `_entered`, STK-4564);
+- while it is open, carries the board mark `merged_sha` (`mark`, after the pass's closes): the commit its newest such
+  merge made, cleared once none counts (its change reverted, or a person reopened it since). A run reads the board and
+  never this ledger, and the issue keeps its review's status, so the mark is how the `plan` tool in a run sees that the
+  work's own change merged (core.tools `_landed`, STK-5747: STK-4677 was planned 5 days after its merge).
 
 A merge the ledger inherited, whose issue the adoption carried onto its change (core.adoption `carry`, STK-3231), is
 recorded so, and closes nothing, neither as an item's change nor as a request's landed work (`_Index.closes`). The
@@ -142,6 +146,7 @@ from mandately.evidence import chain
 ITEM, REQUEST = "close.landed", "close.items"   # the rules: an item whose change merged; a request whose items closed
 NOTHING = "close.nothing"                       # the rule: work no change names, passed with nothing to land
 MERGED, HELD = "close.merged", "close.held"     # a merge moved its work to the merged state; why it is not closed yet
+MERGED_MARK = "merged_sha"                       # board metadata: the commit its own change merged as (`mark`)
 CLOCK = re.compile(r"\b\d+(?= (?:min|minutes?|h|hours?|days?)\b)")   # a time in why it is held: no new reason
 WHOLE, VOIDED = "close.complete", "close.voided"    # every change for it is on main; that record no longer stands
 UNDONE = "close.undone"                         # an agent's or a script's done moved back: work under it is open
@@ -571,6 +576,43 @@ def _merges(row: Row, ix: _Index) -> list[Row]:
     return sorted((x for x in merged if back is None or _merged_at(x) > back), key=_merged_at)
 
 
+def _recorded(row: Row, ix: _Index) -> list[Row]:
+    """The merged changes `settle` records on the open row (`_merges`): none on an ask's own issue or on work
+    lifecycle.yml `landing.leaves` names, but for the work that closes by its items (`BY_ITEMS`)."""
+    if row.closed is not None or not ix.lands.get(_key(row)) or asks.is_issue(row, ix.policy) or \
+            set(left(row, ix)) - set(BY_ITEMS):
+        return []
+    return _merges(row, ix)
+
+
+def mark(board, ix: _Index, res: Result) -> None:
+    """Keep the board mark `MERGED_MARK` on each open issue true: the commit its newest merge `settle` records merged
+    as, or nothing once none counts (its change reverted, or a person reopened the issue since), written only where it
+    differs. A run reaches the board and never the watch's ledger, and the board's status of merged work is the one its
+    review had (`merged` names a state no status need mean), so this is what tells a replay of the board that the work's
+    own change merged: the `plan` tool refuses items under it (core.tools `_landed`, STK-5747). Ported from nothing:
+    the control plane's agents read its ledger's files, where the row was `merged` (its cp/request.py:89 `LEDGER`,
+    :408-422 `not_plannable`, :309 `PAST`), and it kept no such mark on the board. A write the board refused is tried
+    again on the next pass."""
+    for row in ix.issues.values():
+        if row.closed is not None:
+            continue
+        merged = _recorded(row, ix)
+        want = str(merged[-1].data.get("merged_sha") or _name(merged[-1])) if merged else ""
+        meta = row.data.get("metadata") or {}
+        if str(meta.get(MERGED_MARK) or "") == want:
+            continue
+        try:
+            board.set_metadata(_key(row), {MERGED_MARK: want})
+        except NotImplementedError:
+            raise
+        except Exception as err:  # noqa: BLE001 - written on the next pass
+            res.failed.append(f"{_key(row)}'s {MERGED_MARK} mark: {err}")
+            continue
+        row.data["metadata"] = {**meta, MERGED_MARK: want}
+        ix.ledger.put(row)
+
+
 def _name(land: Row) -> str:
     return land.id.split(":", 1)[1]
 
@@ -581,10 +623,7 @@ def settle(policy: PolicySet, ledger: Ledger, now: datetime, ix: _Index | None =
     Returns the issues it moved. Each record is once: a second pass or a restart adds nothing."""
     ix, moved = ix or _Index(policy, ledger, now), []
     for row in ix.issues.values():
-        if row.closed is not None or not ix.lands.get(_key(row)) or asks.is_issue(row, policy) or \
-                set(left(row, ix)) - set(BY_ITEMS):
-            continue
-        merged = _merges(row, ix)
+        merged = _recorded(row, ix)
         if not merged:
             continue
         last, seen = merged[-1], {t.event for t in ledger.transitions(row.id)}
@@ -711,8 +750,9 @@ def record(c: Close, policy: PolicySet, now: datetime, ledger: Ledger) -> Row:
 
 def run(board, policy: PolicySet, ledger: Ledger, now: datetime) -> Result:
     """Move each board row whose work landed to done, on the board and then on the ledger, items before the requests
-    above them, until nothing more is due, and cancel each step whose work closed; then post the close notes and resolve
-    the learnings (module docstring). A board without the `issues` capability moves nothing."""
+    above them, until nothing more is due, and mark the merged work still open (`mark`), and cancel each step whose work
+    closed; then post the close notes and resolve the learnings (module docstring). A board without the `issues`
+    capability moves nothing."""
     res = Result()
     if not offers(board, "issues"):
         return res
@@ -828,6 +868,7 @@ def _close(board, write, policy: PolicySet, ledger: Ledger, now: datetime, res: 
         found = [c for row in ix.issues.values() if row.id not in tried
                  for c in [due(row, policy, ledger, ix)] if c is not None]
         if not found:
+            mark(board, ix, res)                # on the work still open: closed work takes no plan anyway
             return
         for c in sorted(found, key=lambda c: (c.at, c.row.id)):
             tried.add(c.row.id)

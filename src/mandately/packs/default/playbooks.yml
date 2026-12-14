@@ -42,6 +42,7 @@ marks:                    # the board metadata keys Mandately reads from each it
   more_lands: more_lands  # another change of the item lands later: it holds its close (lifecycle.yml `landing`)
   land_after: land_after  # the day before which its change does not merge (lifecycle.yml `waits`)
   after_kind: after_kind  # `code`: it waits for the code of the issues `after` names, live where it runs (`waits`)
+  public_pr: public_pr    # the outside pull request it tries: its change lands as a draft and never merges (`waits`)
   ship: {playbook: rollout}   # what marks a ship: a key and the value, or values, it holds
   host: {}                # what marks a person's or the machine's item, which builds nothing
   zoom: zoom              # a request's zoom: a class to read it at, such as C, or phases, such as plan

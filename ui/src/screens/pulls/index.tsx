@@ -20,7 +20,7 @@ import { FirstRows } from "@/kit/first-rows";
 import { Groups, OpenRow, Summary, type Figure, type Group, type GroupTone } from "@/kit/groups";
 import { AppLink, OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Banner, Card, Chip, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
+import { Badge, Banner, Card, Chip, Cut, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
 import { Who } from "@/kit/people";
 import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
@@ -77,7 +77,7 @@ const DOT: Record<Mark, string> = { ok: "border-accent bg-accent", wait: "border
 const VERDICT: Record<string, string> = { success: "Passed", failure: "Failed", pending: "Pending" };
 // The columns of a row's line on a wide screen; on a phone the class, the marks and since when show, under the title.
 const COLS = { klass: "w-control", marks: "wide:w-tile", age: "wide:w-[calc(var(--spacing-control)*1.5)] wide:text-right",
-  clears: "w-tile-small truncate" };
+  clears: "w-tile-small" };
 const KEYS = ["person", "agent", "rule", "none"];
 // A link out of the app (the pull request on the forge), drawn as the app's own links are (AppLink).
 const OUT = "text-accent underline underline-offset-2 hovered:text-accent-hover";
@@ -230,15 +230,15 @@ function ChangeRow({ c, link }: { c: Change; link?: string | null }) {
   return (
     <OpenRow id={c.ref} label={`${short(c.ref)}'s merge check`} className="pl-row" defaultOpen={mine} data-change={c.ref} data-waits={c.waits_on || "none"}
       lead={<>
-        <span className="hidden shrink-0 text-small tabular-nums text-muted wide:inline" data-pr="">{short(c.ref)}</span>
         {c.issue ? <IssueRef issue={c.issue} className="shrink-0 font-medium" /> : <Hint as="span" className="shrink-0">#{c.number}</Hint>}
-        <span className="pl-t min-w-0 truncate">{titleOf(c)}</span>
+        <Cut className="pl-t">{titleOf(c)}</Cut>
       </>}
+      sub={<><span className="tabular-nums" data-pr="">{short(c.ref)}</span> · <Said text={c.says} /></>}
       meta={<>
         <ClassLetter letter={c.class} name={c.class_name} className={COLS.klass} />
         <Marks c={c} />
         <span className={cn("tabular-nums", COLS.age)} data-age="">{since(c.since)}</span>
-        <span className={cn("hidden text-text wide:block", COLS.clears)} data-clears-says="">{clearsSays(c)}</span>
+        <Cut className={cn("hidden text-text wide:block", COLS.clears)} data-clears-says="">{clearsSays(c)}</Cut>
       </>}>
       <Opened whyClass="pl-why" why={<>
         <p className="m-0 text-small" data-says=""><Said text={c.says} /></p>
@@ -348,11 +348,11 @@ function RecordRow({ x, link }: { x: Rec; link?: string | null }) {
     <OpenRow id={`${x.ref}@${x.at}`} label={`${name} on ${short(x.ref)}`} className="pl-rec" data-record={x.kind} data-ref={x.ref} data-by={x.by || undefined}
       lead={<>
         <span className="shrink-0 text-small tabular-nums text-muted wide:w-number">{clockOrDay(x.at, { month: "short" }, " ")}</span>
-        <span className={cn("shrink-0 truncate text-small font-semibold wide:w-number", tone ? TONE[tone] : "text-text")}>{name}</span>
-        <span className="hidden w-tile-small shrink-0 truncate text-small tabular-nums text-muted wide:inline">{short(x.ref)}</span>
-        <span className="min-w-0 truncate text-small"><Said text={x.says} /></span>
+        <Cut className={cn("shrink-0 text-small font-semibold wide:w-number", tone ? TONE[tone] : "text-text")}>{name}</Cut>
+        <Cut className="hidden w-tile-small shrink-0 text-small tabular-nums text-muted wide:inline">{short(x.ref)}</Cut>
+        <Cut lines={2} className="text-small" title={x.says.replace(/`/g, "")}><Said text={x.says} /></Cut>
       </>}>
-      <p className="m-0 min-w-0 text-small [overflow-wrap:anywhere]" data-says=""><Said text={x.says} /></p>
+      <p className="m-0 min-w-0 text-small" data-says=""><Said text={x.says} /></p>
       {x.by ? <Hint data-merged-by={x.by}>Merged {MERGED_BY[x.by]}.</Hint> : null}
       <RuleRef rule={x.rule} />
       <Row className="gap-x-card">

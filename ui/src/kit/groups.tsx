@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
 import { holdWhileSeeking, useSeeking } from "@/lib/reveal";
 import { byWeek } from "@/lib/weeks";
 import { Chevron } from "./controls";
-import type { Hooks } from "./parts";
+import { Cut, type Hooks } from "./parts";
 
 const STORE = "mand-groups";
 type Folded = Record<string, boolean>;
@@ -67,20 +67,22 @@ function useUntilFound(folded: boolean, open: () => void) {
   return body;
 }
 
+// A group's heading: its name in sentence case, its count in a pill, what it says on the right, and the chevron that
+// folds it; a band with a line above it (none over the first), so each group reads as a section of the list.
 function GroupPart({ scope, group, folded, onFold }: { scope: string; group: Group; folded: boolean; onFold: (f: boolean) => void }) {
   const uid = React.useId().replace(/[^A-Za-z0-9_-]+/g, "-");
   const body = useUntilFound(folded, () => onFold(false));
   return (
     <section className="grp grid min-w-0" data-group={group.key} data-scope={scope} aria-labelledby={`grp-h-${uid}`} {...group.hooks}>
       <h2 className="m-0 [font:inherit]">
-        <button type="button" id={`grp-h-${uid}`} className="grp-h box-border flex min-h-control w-full cursor-pointer items-center gap-gap border-0 border-b border-solid border-border bg-page px-card py-inline text-left font-text text-small text-text hovered:bg-border/40"
+        <button type="button" id={`grp-h-${uid}`} className="grp-h box-border flex min-h-control w-full cursor-pointer items-center gap-gap border-0 border-y border-solid border-border bg-page px-card py-gap text-left font-text text-body in-[section:first-of-type]:border-t-0 text-text hovered:bg-border/40"
           aria-expanded={!folded} aria-controls={`grp-b-${uid}`} onClick={() => onFold(!folded)}>
           <span className="-ml-inline inline-grid w-control shrink-0 place-items-center">
             <Chevron className={cn("text-muted transition-transform", folded && "-rotate-90")} />
           </span>
-          <span className={cn("text-label font-semibold uppercase", group.tone && TONE[group.tone])}>{group.name}</span>
-          <span className="grp-n text-muted tabular-nums" data-group-count={group.count}>{group.count}</span>
-          {group.says ? <span className="grp-s ml-auto min-w-0 truncate text-muted">{group.says}</span> : null}
+          <span className={cn("font-semibold", group.tone && TONE[group.tone])}>{group.name}</span>
+          <span className="grp-n inline-grid place-items-center rounded-full border border-solid border-border bg-card px-gap py-nudge text-small leading-none text-muted tabular-nums" data-group-count={group.count}>{group.count}</span>
+          {group.says ? <Cut className="grp-s ml-auto text-small text-muted">{group.says}</Cut> : null}
         </button>
       </h2>
       <div ref={body} id={`grp-b-${uid}`} className="grp-b grid min-w-0" data-group-body={group.key}>{group.children}</div>
@@ -122,22 +124,25 @@ export function Groups({ scope, groups, only, label, head, className, ...rest }:
     <div ref={list} className={cn("groups grid min-w-0 overflow-hidden rounded-card border border-solid border-border bg-card", className)}
       role="group" aria-label={label} {...rest}>
       {head ? (
-        <div className="grp-cols hidden min-w-0 items-center gap-x-gap border-0 border-b border-solid border-border px-card py-inline text-label font-semibold uppercase text-muted wide:flex" aria-hidden="true">{head}</div>
+        <div className="grp-cols hidden min-w-0 items-center gap-x-gap border-0 border-b border-solid border-border px-card py-gap text-label font-semibold uppercase text-muted wide:flex" aria-hidden="true">{head}</div>
       ) : null}
       {groups.filter((g) => g.count > 0 || g.key === only).map((g) => <GroupPart key={g.key} scope={scope} group={g} folded={isFolded(g)} onFold={(f) => fold(g, f)} />)}
     </div>
   );
 }
 
-/** One row of a group: one line (its lead, then what it says on the right), and the chevron that opens what it holds
- *  under it. A link to it (`#<id>`) opens it. On a phone a row takes two lines: the chevron and its lead, then what it
- *  says, under the lead. */
-export function OpenRow({ id, label, lead, meta, children, defaultOpen, className, ...rest }: Hooks & {
+/** One row of a group: its line (its lead, then what it says on the right), its sentence under the lead when it has
+ *  one (`sub`: muted, two lines at most, never in a column of its own, so the title keeps the width), and the chevron
+ *  that opens what it holds under it. A link to it (`#<id>`) opens it. On a phone what it says on the right goes under
+ *  the lead and its sentence. */
+export function OpenRow({ id, label, lead, sub, meta, children, defaultOpen, className, ...rest }: Hooks & {
   /** the row's own name in the address (`STK-12`, a pull request's `repo#12`) */
   id: string;
   /** what the chevron opens, for a screen reader: "STK-12's detail" */
   label: string;
   lead: React.ReactNode;
+  /** the row's sentence, under its lead: why it waits, what was said of it */
+  sub?: React.ReactNode;
   meta?: React.ReactNode;
   /** what opens under the line; none, and the row has no chevron */
   children?: React.ReactNode;
@@ -157,16 +162,19 @@ export function OpenRow({ id, label, lead, meta, children, defaultOpen, classNam
     <div ref={me} className={cn("orow relative grid min-w-0 border-0 border-b border-solid border-border last:border-b-0",
       open && "before:absolute before:inset-y-0 before:left-0 before:w-nudge before:bg-accent", className)}
       data-row={id} data-open={open || undefined} {...rest}>
-      <div className="orow-line flex min-h-control min-w-0 flex-wrap items-center gap-x-gap gap-y-px px-card py-inline wide:flex-nowrap">
+      <div className="orow-line flex min-h-control min-w-0 flex-wrap items-start gap-x-gap gap-y-px px-card py-gap wide:flex-nowrap">
         {has ? (
           <button type="button" className="orow-chev -ml-inline inline-grid size-control shrink-0 cursor-pointer place-items-center rounded-control border-0 bg-transparent text-muted hovered:bg-page hovered:text-text"
             aria-expanded={open} aria-controls={`orow-${uid}`} aria-label={label} onClick={() => setOpen(!open)}>
             <Chevron className={cn("transition-transform", !open && "-rotate-90")} />
           </button>
         ) : null}
-        <div className={cn("orow-lead flex min-w-0 grow basis-0 items-center gap-gap", open && "font-semibold")}>{lead}</div>
+        <div className="orow-lead grid min-w-0 grow basis-0 gap-y-nudge">
+          <div className={cn("flex min-h-control min-w-0 items-center gap-gap", open && "font-semibold")}>{lead}</div>
+          {sub ? <Cut lines={2} className="orow-sub -mt-inline text-small text-muted">{sub}</Cut> : null}
+        </div>
         {meta ? (
-          <div className={cn("orow-meta flex min-w-0 flex-wrap items-center gap-x-card gap-y-px text-small text-muted max-wide:basis-full wide:shrink-0",
+          <div className={cn("orow-meta flex min-h-control min-w-0 flex-wrap items-center gap-x-card gap-y-px text-small text-muted max-wide:basis-full wide:shrink-0",
             has && "max-wide:ps-[calc(var(--spacing-control)-var(--spacing-inline)+var(--spacing-gap))]")}>{meta}</div>
         ) : null}
       </div>

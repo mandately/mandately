@@ -181,9 +181,11 @@ MARKS = {"kind": "kind", "playbook": "playbook", "serves": "serves",  # the boar
 # core.checks reads the first four; `more_lands` is the mark that another change of the item lands later (core.closing),
 # and `land_after` the day before which its change does not merge (core.gate); `after_kind` what of the issues its
 # `after` names it waits for, `code` for their code live where it runs (a lifecycle.yml `waits` row reads it beside the
-# `after_live` fact, core.waits; STK-4168), else their close
+# `after_live` fact, core.waits; STK-4168), else their close; `public_pr` the outside pull request an item tries against
+# main, whose change lands as a draft (core.lander) and never merges here (a lifecycle.yml `waits.merge` row, core.gate)
 WAIT_MARKS = {"after": "after", "waits_on": "waiting_on", "parked": "parked", "until": "start_date",
-              "more_lands": "more_lands", "land_after": "land_after", "after_kind": "after_kind"}
+              "more_lands": "more_lands", "land_after": "land_after", "after_kind": "after_kind",
+              "public_pr": "public_pr"}
 MATCH_MARKS = ("ship", "host")                          # each maps a metadata key to the values that mark one
 ZOOM_MARK = "zoom"                                      # a request's zoom (core.zoom), unless the pack names another
 CHECKS = ("serves_outcome", "live_path", "build_waits_on_building")     # core.checks: the core's, never a pack's

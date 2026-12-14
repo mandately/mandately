@@ -27,6 +27,29 @@ the agent sets `action` and the step says `action: yes`. Work whose consent name
 until such a step is done. A rehearsal or a setup step before the act leaves `action` out, so doing it does not close
 the work. Read [`landing`](../reference/rules/lifecycle.md#landing).
 
+## A step that waits
+
+Some steps can only be done after something else: a change has merged, its code runs, or a day has come. The agent
+names that with the step, as it names it for work:
+
+- `after`: the issues the step waits for, such as `WX-12, WX-13`. Each one is done first. For the issue the step is
+  filed under, or one above it, its change has merged: that issue stays open while its step does.
+- `after_kind: code`: it waits for their code to be live where it runs, not only merged.
+- `day`: the day it can be done from.
+
+Until then, the step is in no Inbox, `mand runner steps` neither lists nor runs it, and its time limit waits. The
+request's page shows it as waiting, with what it waits for, such as "waits: after WX-12". On the first pass after that
+is met, it reaches its person as any step does, and its due time counts from then.
+
+The marks are the step issue's metadata on your board (`after`, `after_kind` and `start_date`), so a person can set or
+change them there too, and the next pass reads them. The tool refuses a step whose `do` opens with a condition, such
+as "Once WX-12 has merged", when it names no `after` and no day. The refusal says which mark to set. The patterns it
+reads are rows of [`step.conditions`](../reference/rules/lifecycle.md#step-conditions), so a new phrasing is a row.
+
+The runner reads whether an `after` is met on the stack's ledger. On a machine without it, the runner leaves each step
+with an `after` for later and says so. Point `MANDATELY_LEDGER_URL` at your stack's ledger to run them there. A step
+with only a day waits for that day, ledger or not.
+
 ## How a person works through them
 
 On their own machine, the person runs:

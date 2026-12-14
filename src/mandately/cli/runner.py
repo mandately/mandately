@@ -134,10 +134,15 @@ def _runner_steps(args, root: Path, policy, rules: Path) -> int:
             _err(f"Could not show on the stack's page what became of the Run on {o.ref} ({type(e).__name__}). Its "
                  "reply on the board stands.")
 
+    def holds():        # what keeps each step for later, read once a run or a look (runner/person.py `held`)
+        now = datetime.now(timezone.utc)
+        waiting = _waiting_steps(args, root, policy, now)
+        return lambda st: person.held(st, policy, waiting, now.date().isoformat())
+
     if not args.watch:          # each step in turn, each command in a checkout of its own (person.in_checkout)
         done = person.drain(board, policy, account, ask=_line if interactive else None, say=_out,
                             run=person.in_checkout(root), closed=_closed_steps(args, root), auto=args.auto,
-                            for_person=who)
+                            for_person=who, hold=holds())
         if args.auto and not any(o.result != "skipped" for o in done):
             _out("Nothing ran: no step that waits is one your standing consent runs.")
         return 1 if any(o.result == "failed" for o in done) else 0
@@ -174,18 +179,21 @@ def _runner_steps(args, root: Path, policy, rules: Path) -> int:
         finally:
             ledger.db.close()
         shown = {str(st["ref"]).upper(): st for st in board.open_steps(account, closed=_closed_steps(args, root))}
+        hold = holds()
+        waits = {k: why for k, st in shown.items() if (why := hold(st))}
         for ref, mark in runs.items():
             if ref.upper() in going:
                 continue
             st = shown.get(ref.upper())
-            if st is None:
+            if st is None or ref.upper() in waits:
                 take(ref)
-                told(person.Outcome(ref, "refused", why="the board does not show the step open for you"))
+                told(person.Outcome(ref, "refused", why=f"it waits: {waits[ref.upper()]}" if st is not None else
+                                    "the board does not show the step open for you"))
                 continue
             side.start(ref.upper(), lambda st=st, mark=mark: one(st, mark))
         asked = {ref.upper() for ref in runs}
         for key, st in shown.items():
-            if key not in going | asked | tried and deputies.run_line(lines, st.get("command")):
+            if key not in going | asked | tried | set(waits) and deputies.run_line(lines, st.get("command")):
                 side.start(key, lambda st=st: one(st, None))
     every, started_on = _seconds(args.every, least=5), _installed()
     _out(f"Watching {who}'s steps every {every} s: a Run on the stack's page runs one here"
@@ -284,6 +292,25 @@ def _closed_steps(args, root: Path) -> set[str]:
         return set()
     try:
         return {r.id.removeprefix("board:") for r in ledger.rows(kind="step") if r.closed is not None}
+    finally:
+        ledger.db.close()
+
+
+def _waiting_steps(args, root: Path, policy, now: datetime) -> dict[str, str] | None:
+    """The open steps on the ledger that wait for an `after` or a day, by upper-case key, with what each waits for
+    (core.steps `waiting`, STK-5655): `mand runner steps` neither lists nor runs them. None when this machine has no
+    ledger: the runner then reads a step's own marks (runner/person.py `held`)."""
+    from mandately.core import checks
+    from mandately.core import steps as core_steps
+    try:
+        if not local.has_ledger(_state(args, root)):
+            return None
+        ledger, _ = _ledger(args, root)
+    except CliError:
+        return None
+    try:
+        return {r.id.removeprefix("board:").upper(): why for r in ledger.rows(kind="step", open_only=True)
+                if (why := core_steps.waiting(r, policy, ledger, checks.instant(now)))}
     finally:
         ledger.db.close()
 

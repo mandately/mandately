@@ -28,6 +28,15 @@ Every decision is a row of lifecycle.yml `main` (core.policy `Main`; off in a pa
   not by test). A change green in its own checks never waits for main. Once main is green again, each change held on
   it is brought up to date once and its own checks decide (`:3574`).
 - `states.red` with an `owner` and a `timeout_h`: main still red past it asks that person (core.timeouts).
+- A check that never reported at main's head (a repository whose CI does not run on a push to main) has the verdict it
+  had at the head of the pull request whose merge made that head, where the forge proves that run checked main's exact
+  tree (`main_checks` `from`, STK-5601). Green there closes the row as `green`, naming the change, its issue and its
+  run, so a red fixed by day ends at the fix's merge and asks nobody at `states.red`'s time limit; red there is red, and
+  nothing runs a merged change's jobs again. A merge whose tree is not the change's lends nothing, and the row waits
+  for main's own run, which decides over a lent verdict once it reports at the head. The control plane had no such
+  source: `main_ci` (gate/gatekeeper.py:1771-1800) took each check's newest verdict from main's own commits alone, so
+  a red there stood until the next scheduled run; the tree as the proof is its approval rule's (gate/gatekeeper.py:844-852,
+  STK-566).
 - `flaky` and `flaky_days`: from a check's second flake in that many days, each is one comment on the issue the rows
   name for it, never an issue per test; without a row for the check it is counted on `mand health` alone.
 
@@ -272,14 +281,19 @@ def _step(repo: str, sha: str, name: str, c: dict, row: Row | None, forge, polic
         _again(row, c, forge, policy, ledger, now, res)
     elif state == "success":
         same = row.data.get("sha") == sha
+        lent = _lent(c, repo, sha, ledger)
+        if c.get("from"):
+            row.data["from"] = c["from"]
         if same and row.data.get("verdict") == "red":
             tests = sorted({t for f in (row.data.get("failed") or {}).values() for t in f.get("tests") or []})
-            _move(row, "flaky", FLAKY, f"`{name}` passed at {sha[:7]} when it ran again: a flake."
+            _move(row, "flaky", FLAKY, f"`{name}` passed at {sha[:7]} when it ran again: a flake"
+                  + (f" ({lent})." if lent else ".")
                   + (f" Failed the first time: {', '.join(tests)}." if tests else ""), ledger, now, close=True)
             res.flaky += 1
         else:
             _move(row, "green", GREEN, f"`{name}` is green on main at {sha[:7]}"
-                  + ("." if same else f", after {str(row.data.get('sha'))[:7]}."), ledger, now, close=True)
+                  + ("" if same else f", after {str(row.data.get('sha'))[:7]}") + (f": {lent}." if lent else "."),
+                  ledger, now, close=True)
             res.green += 1
     elif not ended:
         return                                  # running at the head: it keeps its last verdict
@@ -325,9 +339,24 @@ def _failed(forge, repo: str, sha: str, c: dict, name: str, policy: PolicySet) -
                               "tests": tests_in(text, policy), "failures": failures_in(text, policy),
                               **({"ended": str(ended)} if ended else {})}
 
+    sha = (c.get("from") or {}).get("sha") or sha  # a verdict lent by a merged change: its jobs ran at its head
     take([name])
     take([j for j in c.get("jobs") or [] if j != name and j not in out])
     return out
+
+
+def _lent(c: dict, repo: str, sha: str, ledger: Ledger) -> str:
+    """The words for a verdict main's head `sha` has from the pull request whose merge made it, which checked main's
+    exact tree (the forge's `main_checks` `from`, STK-5601), naming the change, its issue and its run; "" for main's
+    own verdict."""
+    lent = c.get("from")
+    if not lent:
+        return ""
+    issue = _made_by(repo, sha, ledger)
+    did = "passed it" if c["state"] == "success" else f"ended it `{c['state']}`"
+    return (f"pull request #{lent['change']}{f' ({issue})' if issue else ''} {did} at its head {str(lent['sha'])[:7]}"
+            + (f" in run {lent['run']}" if lent.get("run") else "") + ", on main's exact tree, and main has no run of "
+            "its own there")
 
 
 def tests_in(text: str | None, policy: PolicySet) -> list[str]:
@@ -361,6 +390,8 @@ def _again(row: Row, c: dict, forge, policy: PolicySet, ledger: Ledger, now: dat
     if row.data["reruns"] >= policy.main.rerun:
         why = f"it ended `{end}` after {row.data['reruns']} re-run(s)" if row.data["reruns"] else \
             f"it ended `{end}`, and your rules run it again 0 times"
+    elif c.get("from"):                         # a merged change's run is never run again for main
+        why = _lent(c, row.data["repo"], sha, ledger)
     elif not c.get("run") or not offers(forge, "rerun_failed"):
         why = f"it ended `{end}`, and no run of it can be started again from here"
     else:
@@ -415,10 +446,15 @@ def _drop(row: Row, reason: str, ledger: Ledger, now: datetime) -> None:
 def _refs(repo: str, sha: str, ledger: Ledger) -> list[str]:
     """The issue whose merge made main's commit `sha` (its land row), then the control issue: where a red that stays
     is said, and where its time limit asks."""
+    at = control.at_issue(ledger)
+    return [f"board:{x}" for x in dict.fromkeys(filter(None, [_made_by(repo, sha, ledger), at]))]
+
+
+def _made_by(repo: str, sha: str, ledger: Ledger) -> str | None:
+    """The issue whose merge made main's commit `sha`, by its land row."""
     land = next((r for r in ledger.rows(kind="land") if r.data.get("repo") == repo and sha in (
         r.data.get("merged_sha"), (r.data.get("merged_for") or {}).get("commit")) and r.data.get("issue")), None)
-    at = control.at_issue(ledger)
-    return [f"board:{x}" for x in dict.fromkeys(filter(None, [land.data["issue"] if land else None, at]))]
+    return str(land.data["issue"]) if land else None
 
 
 def held_on(row: Row, ledger: Ledger) -> list[tuple[str, dict]]:

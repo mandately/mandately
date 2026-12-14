@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from mandately.adapters import github, gitcred
-from mandately.adapters.base import Refused, WritesOff
+from mandately.adapters.base import Refused, Unpermitted, WritesOff
 from mandately.adapters.http import HttpError, TransportError
 from mandately.cli import watch_lines
 from mandately.core import closing, engine, lander, policy
@@ -125,7 +125,8 @@ class World:
             n = 31 + len(self.pulls)
             head = self.branch(data["head"])
             self.pulls.append({"number": n, "state": "open", "html_url": f"https://github.com/wexby/api/pull/{n}",
-                               "head": {"ref": data["head"], "sha": head}, "user": {"login": "wexby-lander"}})
+                               "head": {"ref": data["head"], "sha": head}, "user": {"login": "wexby-lander"},
+                               "draft": bool(data.get("draft"))})
             return failed(self.pr_fails[0]) if self.pr_fails else answer(201, self.pulls[-1])
         if method == "POST" and path == "/repos/wexby/api/git/refs":
             branch = data["ref"].removeprefix("refs/heads/")
@@ -167,10 +168,11 @@ class Agent:
         return 0
 
 
-def filed() -> Event:
+def filed(**metadata) -> Event:
     return Event("board", "issue.created", T0, "WX-12", ANN,
                  {"status": "todo", "title": "Mirror the login page", "impact": "D",
-                  "consent_block": "scope: wexby/api:src/login/\\*\nkeys: none"}, id="multica:WX-12")
+                  "consent_block": "scope: wexby/api:src/login/\\*\nkeys: none",
+                  **({"metadata": metadata} if metadata else {})}, id="multica:WX-12")
 
 
 def passed(sha: str, minutes: int, by: Actor = REVIEWER, word: str = "passed") -> Event:
@@ -708,6 +710,48 @@ def test_a_reviewed_commit_on_an_agents_branch_in_a_zones_clone_becomes_one_pull
     review(ledger, pol, passed(sha, 210))
     assert lander.run_clones(f, lands, pol, ledger, T1) == lander.Result()
     assert len(world.sent) == 1 and len(world.pulls) == 1
+
+
+def test_stk_5702_a_trial_of_an_outside_pull_request_lands_as_a_draft_and_one_without_the_mark_as_before(pol, tmp_path):
+    """STK-5702: an issue whose `public_pr` mark (playbooks.yml `marks`) names an outside pull request it tries against
+    main lands its passed commit as a draft pull request, which core.integrator never merges nor brings up to date
+    (test_integrator_shipper), its body saying why. Without the mark the land sends no `draft` at all (the done-when
+    test above, unchanged)."""
+    world, ledger = World(tmp_path), SQLiteLedger()
+    engine.apply(filed(public_pr="wexby/public#12"), pol, ledger)
+    zone = ZoneClones(world, tmp_path)
+    sha = zone.commit()
+    review(ledger, pol, passed(sha, 200))
+    got = lander.run_clones(world.forge(), zone_lands(zone, tmp_path), pol, ledger, T1)
+    assert (got.opened, got.refused, got.failed) == (1, 0, [])
+    [(method, path, body)] = world.sent
+    assert (method, path, body["head"], body["draft"]) == ("POST", "/repos/wexby/api/pulls", "land/WX-12", True)
+    assert "It is a draft: WX-12 tries wexby/public#12 against main." in body["body"]
+    assert world.pulls[0]["draft"] is True and world.branch("land/WX-12") == sha
+    assert ledger.get("git:wexby/api#31").data["landed_for"]["head"] == sha
+
+    plain = World(tmp_path / "plain")                     # the same land without the mark: no `draft` is sent
+    plain.commit("src/login/form.py", "form = 1\n")
+    source = plain.work
+    plain.forge().land("wexby/api", "WX-12", git(source, "rev-parse", "HEAD"), str(source), "t", "b")
+    assert "draft" not in plain.sent[0][2] and plain.pulls[0]["draft"] is False
+
+
+def test_stk_5702_github_lands_a_draft_and_its_by_hand_commands_open_one(tmp_path, monkeypatch):
+    """`draft` opens the pull request as GitHub's draft; one already open keeps its own, and when the push is refused
+    for a permission the commands a person runs open a draft too."""
+    world = World(tmp_path)
+    source, sha = outbox_with(world, tmp_path)
+    f = world.forge()
+    got = f.land("wexby/api", "WX-12", sha, str(source), "t", "b", draft=True)
+    assert got["state"] == "opened" and world.sent[0][2]["draft"] is True and world.pulls[0]["draft"] is True
+    assert f.land("wexby/api", "WX-12", sha, str(source), "t", "b", draft=True)["state"] == "open"
+    def refused(*args):
+        raise Unpermitted("github", "the push", "workflows", "the token lacks workflows")
+    monkeypatch.setattr(f, "_land", refused)
+    with pytest.raises(Unpermitted) as err:
+        f.land("wexby/api", "WX-13", sha, str(source), "t", "b", draft=True)
+    assert err.value.how[1].endswith(" --draft")
 
 
 def test_a_newer_reviewed_commit_on_the_branch_moves_the_pull_request(pol, tmp_path):

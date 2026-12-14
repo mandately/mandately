@@ -1,0 +1,230 @@
+# The plugin's directory listings
+
+The words each directory's submission form asks for, one section per directory. Each field goes by the form's own
+name, with its limit where the form gives one. A text to paste is in a block. Each claim is checked against Mandately's
+claims list before it changes here.
+
+## Anthropic's directory
+
+Page: `claude.ai/directory/manage`, from a paid claude.ai plan, with the GitHub account connected on claude.ai. Select
+**Submit new**, then **Plugin bundle**.
+
+### Source
+
+**Repository**
+
+```text
+mandately/mandately
+```
+
+**Plugin path**
+
+```text
+plugin
+```
+
+**Branch or tag**
+
+```text
+main
+```
+
+Select **Validate**. The plugin carries a README of more than 40 words and the `license` field in `plugin.json`.
+
+### Listing details
+
+Nothing to type: the form reads them from `plugin/.claude-plugin/plugin.json` and `plugin/README.md`. The name is
+`mandately`, the short description is the manifest's `description`, and the README is the listing's description. A
+change to either is a pull request here, then a new version.
+
+### Data handling
+
+**Does the plugin read or store personal data?**
+
+```text
+Yes. It reads the team's issues and comments through the connections they set up, such as their board and GitHub, and these hold the team's names. Mandately records each decision in its ledger, on the team's own machine or in their stack's own Postgres.
+```
+
+**Does it send data to services other than its declared connectors?**
+
+```text
+No. The plugin runs nothing of its own: its hook and its server start `mand` on the team's machine. `mand` reaches only the connections the team set up, such as their board and GitHub, with their own access. Nothing goes to Mandately the company: no telemetry, no copy of the team's code or ledger.
+```
+
+**How long does it keep data?**
+
+```text
+The plugin keeps nothing. The ledger stays on the team's machine for as long as their rules say: each kind of row can have its own retention period, and until the team sets one, nothing is removed.
+```
+
+**Is it intended for people under 18?**
+
+```text
+No.
+```
+
+### Compliance
+
+**Contact email**
+
+```text
+hello@mandately.ai
+```
+
+Read and select the 4 acknowledgements.
+
+### Review and submit
+
+**How new versions reach the directory**: GitHub push webhook, the default. **Set up push updates** needs admin
+access to the repository on GitHub.
+
+**Auto-publish passing versions**: on, so a version that passes every check goes live with no further step.
+
+## OpenAI's plugin directory, for Codex and ChatGPT
+
+Page: `platform.openai.com/plugins`. First, once: the organisation's individual or business verification, at
+Settings, Organization, General, and the role Apps Management write, at Settings, People, Roles. Select **Create
+plugin**, then **Skills only**, and upload the archive `plugin/scripts/codex_archive.sh` writes:
+`mandately-<version>-skills.zip`, with the skill and the manifest, without the hook and the server.
+
+Then read the `.codex-plugin/plugin.json` the portal makes from it, and fill in the listing.
+
+**Plugin name** (64 characters: lowercase letters, numbers and hyphens)
+
+```text
+mandately
+```
+
+**Display name** (30 characters)
+
+```text
+Mandately
+```
+
+**Short description** (30 characters)
+
+```text
+Work inside your team's rules
+```
+
+**Long description** (4,000 characters)
+
+```text
+Mandately lets a team write down who decides what, per kind of work, in rules files in `.mandately/`. This skill shows the model how to work inside those rules, the mandate: alone where the rules allow, and with a person at their edge.
+
+What it does
+- Reads the brief for the issue it works on: the issue's state, its consent (the paths and keys the work may use), and the paths that always need the owner's go.
+- Checks a path against the consent before it changes it.
+- Asks a person only at the edge, in one shape: the question, why it is theirs, each reply and what it does, the one it recommends, and what happens with no answer.
+- Files a step for what only a person can do, such as giving a secret, and never puts the secret in it.
+- Ends with a note: what changed, what was checked and what stays unchecked.
+
+Who it is for
+Small software teams who build with coding agents. They want their agents to go on alone inside written rules, and to ask a person at the edge.
+
+Limits
+- This listing holds the skill only. Mandately's hook and its server, `mand mcp`, stay out of it.
+- With `mand` on your machine (`pipx install mandately`), the skill reads the brief with `mand brief`. Without it, the model reads `.mandately/` and the issue itself, and asks on the issue.
+- Mandately reads Multica boards and GitHub. It runs on your machine or on a server of yours, and sends your code nowhere.
+- The core is source available under the Business Source License 1.1. Read the licence at github.com/mandately/mandately.
+```
+
+**Developer name**: filled in from the verified identity.
+
+**Category**: Developer tools where the list offers it, else Productivity.
+
+**Keywords** (25 at most)
+
+```text
+mandate, rules, ledger, asks, board, agents, pull requests, merge check, consent, owner
+```
+
+**Default prompts** (3 at most, 128 characters each)
+
+```text
+Read the brief for the issue this branch names, and tell me what the rules let you change.
+```
+
+```text
+Before you change .github/workflows/ci.yml, check whether it needs the owner's go.
+```
+
+```text
+Write the end note for this issue: what changed, what you checked and what stays unchecked.
+```
+
+**Website URL**
+
+```text
+https://mandately.ai
+```
+
+**Support URL**
+
+```text
+https://mandately.ai/contact
+```
+
+**Privacy policy URL** and **Terms of service URL**: left empty. A skills-only plugin may leave them out, and neither
+page is published yet.
+
+**Logo** (square, 48 px at least, 5 MiB at most): `design/icon/icon-512.png`. **Composer icon**: the same file.
+
+**Release notes**
+
+```text
+The first listing: the mandately skill, for working inside your team's rules.
+```
+
+Fix every scan result, accept the attestations and select **Submit for review**. After the approval, select
+**Publish**.
+
+## Grok Build's marketplace (Cursor's until 30 November 2026)
+
+Page: `cursor.com/marketplace/publish`, signed in. Read the Publisher Terms linked under the form, then select
+**Submit Application**. The form's fields, as others who submitted list them, are below. A field not listed here
+takes the manifest's value in `plugin/.cursor-plugin/plugin.json`.
+
+**Organization name**
+
+```text
+Mandately
+```
+
+**Organization handle**
+
+```text
+mandately
+```
+
+**Contact email**
+
+```text
+hello@mandately.ai
+```
+
+**Logotype URL**
+
+```text
+https://mandately.ai/icon-512.png
+```
+
+**Description**
+
+```text
+Work inside your team's mandate: Mandately's tools, and a skill that says when to ask a person.
+```
+
+**GitHub repository**
+
+```text
+https://github.com/mandately/mandately
+```
+
+**Owner**: set to the signed-in account. The form shows "Submitting as an individual" and offers no other.
+
+**Website URL**
+
+```text
+https://mandately.ai
+```

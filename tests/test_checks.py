@@ -860,7 +860,8 @@ def test_both_packs_name_the_three_checks_and_their_wait_marks():
         pb = policy.load(folder).playbooks
         assert pb.ship == ship and pb.waits == {"after": "after", "waits_on": "waiting_on", "parked": "parked",
                                                 "until": "start_date", "more_lands": "more_lands",
-                                                "land_after": "land_after", "after_kind": "after_kind"}
+                                                "land_after": "land_after", "after_kind": "after_kind",
+                                                "public_pr": "public_pr"}
         assert pb.checks == playbooks.PLAN_CHECKS        # the default pack's rows; a list of the names reads as them
 
 

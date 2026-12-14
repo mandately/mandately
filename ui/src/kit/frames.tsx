@@ -22,7 +22,7 @@ export function FramePair({ name, title, now, before, none, className, children,
 }) {
   return (
     <Card data-frame={name} className={cn("frame-pair", className)} {...hooks}>
-      <h3 className="m-0 break-all text-subheading">{title}</h3>
+      <h3 className="m-0 text-subheading">{title}</h3>
       <div className="grid min-w-0 gap-card wide:grid-cols-2">
         <Shown which="now" p={now} name={name} />
         {before ? <Shown which="before" p={before} name={name} /> : <Hint data-no-before="">{none}</Hint>}

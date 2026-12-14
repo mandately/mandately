@@ -787,6 +787,26 @@ def test_machine_held_released_work_left_where_a_person_s_word_moves_it_that_no_
     assert timeouts.on_a_person(led.get("board:WX-2"), pol, led)    # a person holds their own work in hand
 
 
+@pytest.mark.parametrize("start", ["release", "review"])
+def test_machine_held_work_that_waits_for_its_release_is_named_whether_or_not_an_inbox_lists_it(pol, start):
+    """STK-5617 (class D) was named machine-held the minute its `after` lifted, while Mandately's delegation kept it
+    off every Inbox for its proposal (core.intake `waiting_release`), and STK-5619 (class A) the pass after, before
+    the Inbox listed its release (STK-5676). Work that waits for its own release with people who may give it waits
+    on them or on the delegation; released work left there, or work no one may release, is still found."""
+    led = SQLiteLedger()
+    led.set_mark(needs_you.KEPT, ago(1).isoformat())
+    route = {"kind": "request", "start": start, "holders": [ANN]}
+    row = issue(led, "WX-1", state="backlog", route=route)
+    led.record(Transition("board:WX-1", ago(7), "backlog", ANN, "person", from_state="todo", event="e-filed"))
+    assert not timeouts.on_a_person(row, pol, led)              # no Inbox lists it
+    assert held(pol, led) == []                                 # its release names its wait
+    issue(led, "WX-1", state="backlog", route={**route, "holders": []})
+    assert held(pol, led) == [nameless("board:WX-1", "backlog", ago(7))]    # no one may release it
+    issue(led, "WX-1", state="backlog", route=route)
+    said(led, "board:WX-1", ago(8), ANN, rule="command.release", verdict="proceed")
+    assert held(pol, led) == [nameless("board:WX-1", "backlog", ago(7))]    # released, then left where it waits
+
+
 def test_machine_held_review_work_no_change_moves(pol):
     """invariants.py:923-928: in review with nothing to move it to done, past the cracks' grace (NA_GRACE_MIN)."""
     pol.roles = {**pol.roles, "reviewer": []}                   # the review agents own it

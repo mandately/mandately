@@ -65,6 +65,7 @@
     "spend.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
     "spend.states.[].terminal": "Mandately names each of its states, and only its last one ends the work, always",
     "spend.states.[].unless": "the holds a state's time limits wait behind, read with its limits",
+    "step.conditions": "the `do` the step tool refuses without an `after` or a day, each a pattern and why, which no screen holds yet",
     "step.refuse": "the commands the step tool refuses to file, each a pattern and why, which no screen holds yet",
     "step.states.[].limits": "a state's time limits, each a row of its own",
     "step.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
@@ -73,6 +74,31 @@
     "waits": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet"
   },
   "definitions": {
+    "repeat_section": {
+      "type": "object",
+      "title": "Section",
+      "description": "A section of a repeat request its plan fills.",
+      "properties": {
+        "heading": {
+          "type": "string",
+          "title": "Heading",
+          "description": "The section's heading, such as Done when.",
+          "minLength": 1
+        },
+        "asks": {
+          "type": "string",
+          "title": "What it asks",
+          "description": "The words the section holds as filed, for its plan to replace.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "heading",
+        "asks"
+      ],
+      "additionalProperties": false,
+      "x-says": "{path} takes `heading` and `asks`, each a line of text"
+    },
     "state": {
       "type": "object",
       "title": "State",
@@ -1429,6 +1455,42 @@
           "additionalProperties": false,
           "x-says": {
             "additionalProperties": "step.events.{key} is not a step event (step.opened, step.closed)"
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "title": "Conditions the step tool refuses without a mark",
+          "description": "Optional: the `do` the step tool refuses when a step has no `after` and no day, each a pattern and why. A step with a mark waits as work does: its person sees it once that is met. The default pack refuses a `do` that opens with After, Once, When or As soon as.",
+          "x-unset": "The default pack's rows apply.",
+          "items": {
+            "type": "object",
+            "title": "Refused condition",
+            "description": "One row: the pattern a step's `do` is searched for, and why it is refused, with the mark to set.",
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "title": "Pattern",
+                "description": "A regular expression, searched for anywhere in the step's `do`.",
+                "minLength": 1,
+                "x-says": "{path} is a regular expression, such as `^(?i:after|once)\\\\b`"
+              },
+              "why": {
+                "type": "string",
+                "title": "Why",
+                "description": "Why it is refused and which mark to set, which the agent reads in the refusal.",
+                "minLength": 1,
+                "x-says": "{path} says why the step is refused and which mark to set"
+              }
+            },
+            "required": [
+              "pattern",
+              "why"
+            ],
+            "additionalProperties": false,
+            "x-says": {
+              "required": "each row of step.conditions takes a `pattern` and a `why`",
+              "additionalProperties": "step.conditions.{key} is not a key of a refused condition (pattern, why)"
+            }
           }
         },
         "refuse": {
@@ -3088,6 +3150,7 @@
                   "parked",
                   "cancelled",
                   "land_after",
+                  "trial",
                   "none"
                 ],
                 "options": {
@@ -3095,12 +3158,13 @@
                     "Its issue is parked",
                     "Its issue ended undone",
                     "Its land_after day is to come",
+                    "Its issue tries an outside pull request",
                     "Nothing keeps it"
                   ]
                 },
                 "x-says": {
-                  "*": "`{parent}`.then is `parked`, `cancelled`, `land_after` or `none`",
-                  "required": "`{parent}`.then is `parked`, `cancelled`, `land_after` or `none`"
+                  "*": "`{parent}`.then is `parked`, `cancelled`, `land_after`, `trial` or `none`",
+                  "required": "`{parent}`.then is `parked`, `cancelled`, `land_after`, `trial` or `none`"
                 }
               },
               "why": {
@@ -3308,6 +3372,30 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "sections": {
+          "type": "object",
+          "title": "Sections its plan fills",
+          "description": "The two sections each request carries for its plan to fill before any build. One says what its times share beyond themselves, the other is a check that fails on a new time of the class. The review sends back a change while either still holds its filed words, or while each line of the check names only listed issues.",
+          "x-unset": "The default pack's The class and Done when, with its words.",
+          "properties": {
+            "class": {
+              "$ref": "#/definitions/repeat_section",
+              "title": "The class",
+              "description": "Its heading and the words it asks there: what the times share beyond themselves."
+            },
+            "done_when": {
+              "$ref": "#/definitions/repeat_section",
+              "title": "Done when",
+              "description": "Its heading and the words it asks there: a check that fails on a new time of the class. One that catches only the times listed is sent back."
+            }
+          },
+          "required": [
+            "class",
+            "done_when"
+          ],
+          "additionalProperties": false,
+          "x-says": "`sections` takes `class` and `done_when`, each with its `heading` and the words it `asks` there"
         },
         "normal": {
           "type": "object",
@@ -3819,7 +3907,7 @@
         "update_h"
       ],
       "additionalProperties": false,
-      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `quiet_days`, a whole number of days of 0 or more, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, and the values each request names: `playbook`, `class`, `serves` and `consent`"
+      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `quiet_days`, a whole number of days of 0 or more, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, `sections`, the two its plan fills, and the values each request names: `playbook`, `class`, `serves` and `consent`"
     },
     "reactions": {
       "type": "array",

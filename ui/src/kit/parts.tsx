@@ -55,13 +55,16 @@ export function TitledCard({ title, label, className, children, ...rest }: Hooks
 }
 
 /** A hint: the quieter line under a heading, a value or a row (today's `.hint`), in the small type. */
-export function Hint({ as: Tag = "p", small = true, className, children, ...rest }: React.HTMLAttributes<HTMLElement> & Hooks & {
+export function Hint({ as: Tag = "p", small = true, cut, className, children, ...rest }: React.HTMLAttributes<HTMLElement> & Hooks & {
   /** a hint inside a line (`span`), not a line of its own */
   as?: "p" | "span";
   /** false: in its sentence's own size, not the small one */
   small?: boolean;
+  /** a hint kept to one line, its words cut as `Cut` cuts them */
+  cut?: boolean;
 }) {
-  return <Tag className={cn("hint m-0 text-muted", small && "text-small", className)} {...rest}>{children}</Tag>;
+  return <Tag className={cn("hint m-0 text-muted", small && "text-small", cut && CUT, className)}
+    {...(cut ? { title: wordsOf(children) } : {})} {...rest}>{children}</Tag>;
 }
 
 /** A small card of one thing a rule names, on a quiet ground (`.rcard`): a role, a connection, the board's projects. Its
@@ -69,7 +72,7 @@ export function Hint({ as: Tag = "p", small = true, className, children, ...rest
  *  line before what it is with `codeFirst`. */
 export function RuleCard({ name, code, says, codeFirst, ...rest }: Hooks & { name: React.ReactNode; code: React.ReactNode;
   says?: React.ReactNode; codeFirst?: boolean }) {
-  const line = <span className="rcard-m mono font-code text-label text-muted [overflow-wrap:anywhere]">{code}</span>;
+  const line = <span className="rcard-m mono font-code text-label text-muted">{code}</span>;
   const what = says ? <span className="rcard-d text-small text-muted">{says}</span> : null;
   return (
     <div className="rcard grid min-w-0 gap-px rounded-control border border-solid border-border bg-page px-control-x py-control-y" {...rest}>
@@ -90,8 +93,8 @@ export function Says({ className, children, ...rest }: React.HTMLAttributes<HTML
  *  sentence reads and copies as one line ("Refused by your rules 2."), not broken around it. */
 export function Badge({ tone = "neutral", className, children, title, ...rest }: React.HTMLAttributes<HTMLSpanElement> & Hooks & { tone?: Tone }) {
   return (
-    <span title={title ?? wordsOf(children)} className={cn("badge inline-block min-w-0 max-w-full shrink-0 truncate align-middle rounded-button border border-solid bg-card px-gap py-px text-label font-medium normal-case tracking-normal text-left",
-      tone !== "neutral" && tone, TONE_TEXT[tone], TONE_EDGE[tone], className)} {...rest}>
+    <span title={title ?? wordsOf(children)} className={cn("badge inline-block max-w-full shrink-0 align-middle rounded-button border border-solid bg-card px-gap py-px text-label font-medium normal-case tracking-normal text-left",
+      tone !== "neutral" && tone, TONE_TEXT[tone], TONE_EDGE[tone], CUT, className)} {...rest}>
       {children}
     </span>
   );
@@ -105,13 +108,34 @@ export function ClassBadge({ name, letter, className, ...rest }: Hooks & { name?
   return <Badge className={cn("klass", className)} data-klass={letter || undefined} {...rest}>{words}</Badge>;
 }
 
+// --- words cut to one line --------------------------------------------------------------------------------------
+/** Where the page cuts words instead of wrapping them (STK-5638): the places kept to one line, which are chips and
+ *  badges, tabs and the menu's lines, the header, an issue's key, and the cells of a table or of a list drawn as one (a
+ *  row of columns), and the places kept to two, a list row's sentence under its title (kit/groups.tsx `OpenRow`'s
+ *  `sub`). Each cuts with an ellipsis and says its words whole in its title. Everything else wraps, by the page's one
+ *  rule (src/theme.css), so a screen cuts words only through `Cut` (tests/test_ui_kit.py). */
+const CUT = "min-w-0 truncate";
+const CUT_TWO = "min-w-0 line-clamp-2";
+
+/** Words a place cuts (`.cut`): kept to one line, or to two with `lines={2}`; an ellipsis where they do not fit, all of
+ *  them in its title. */
+export function Cut({ as: Tag = "span", lines, title, className, children, ...rest }: React.HTMLAttributes<HTMLElement> & Hooks & {
+  as?: "span" | "code";
+  lines?: 2;
+}) {
+  return <Tag title={title ?? wordsOf(children)} className={cn("cut", lines ? CUT_TWO : CUT, className)} {...rest}>{children}</Tag>;
+}
+
 /** The words a part holds, for its title when it cuts them. */
 function wordsOf(node: React.ReactNode): string | undefined {
   const out: string[] = [];
   const walk = (n: React.ReactNode) => {
     if (typeof n === "string" || typeof n === "number") out.push(String(n));
     else if (Array.isArray(n)) n.forEach(walk);
-    else if (React.isValidElement<{ children?: React.ReactNode }>(n)) walk(n.props.children);
+    else if (React.isValidElement<{ children?: React.ReactNode; text?: unknown }>(n)) {
+      if (typeof n.props.text === "string") out.push(n.props.text.replace(/`/g, ""));   // a part that takes its words as
+      else walk(n.props.children);                                                       // `text` (`Said`), unmarked
+    }
   };
   walk(node);
   return out.join("").trim() || undefined;
@@ -122,7 +146,7 @@ export function Chip({ children, onRemove, removeLabel, className, ...rest }: Re
 }) {
   return (
     <span title={wordsOf(children)} className={cn("chip inline-flex min-w-0 max-w-full items-center gap-inline whitespace-nowrap rounded-control border border-solid border-border bg-page px-gap py-px font-code text-code", className)} {...rest}>
-      <span className="min-w-0 truncate">{children}</span>
+      <span className={CUT}>{children}</span>
       {onRemove ? (
         <button type="button" className="x shrink-0 cursor-pointer border-0 bg-transparent p-0 leading-none text-muted hovered:text-danger"
           aria-label={removeLabel} onClick={onRemove}>×</button>
@@ -134,7 +158,7 @@ export function Chip({ children, onRemove, removeLabel, className, ...rest }: Re
 // --- status lines and banners ------------------------------------------------------------------------------------
 /** One line that says how something went: `p.status` with its tone (the headless check reads `p.status.bad`). */
 export function Status({ tone, children, className, ...rest }: React.HTMLAttributes<HTMLParagraphElement> & Hooks & { tone: "ok" | "warn" | "bad" }) {
-  return <p role={tone === "bad" ? "alert" : "status"} className={cn("status m-0 whitespace-pre-wrap break-words", tone, TONE_TEXT[tone], className)} {...rest}>{children}</p>;
+  return <p role={tone === "bad" ? "alert" : "status"} className={cn("status m-0 whitespace-pre-wrap", tone, TONE_TEXT[tone], className)} {...rest}>{children}</p>;
 }
 
 /** A line that says what a person's act did, kept or opened (a word said, a pull request opened), in the accent: a status. */
@@ -203,6 +227,12 @@ export function Tabs<T extends string>({ tabs, value, onValueChange, label, chil
 }
 
 // --- a table -------------------------------------------------------------------------------------------------------
+/** A table's cell whose words may break at any point (an id, a path, a hash), on the `td` or `th` itself. A table keeps
+ *  its words whole and scrolls in its own box (src/theme.css), so a column of such words takes this, and only inside a
+ *  table (tests/test_ui_kit.py); the cell keeps room for a plain word, which never breaks inside (STK-5638: "prompts"
+ *  over three lines in Company's prices at a phone's width). */
+export const CELL_BREAKS = "min-w-number [overflow-wrap:anywhere]";
+
 /** A table in its own box (`.table`), which scrolls sideways inside itself at a phone's width and is positioned, so a
  *  person's screen-reader line stays inside it (AGENTS.md: STK-3732). While it scrolls, the box takes the keyboard's
  *  focus, so arrow keys scroll it, and is a region named by its caption. */
@@ -344,7 +374,7 @@ export function RuleRef({ rule, name, said, sep = " · ", as: Tag = "span", clas
 }) {
   if (!rule) return null;
   return (
-    <Tag className={cn("from m-0 font-code text-label text-muted [overflow-wrap:anywhere]", className)} data-rule={`${rule.file} ${rule.key}`}>
+    <Tag className={cn("from m-0 font-code text-label text-muted", className)} data-rule={`${rule.file} ${rule.key}`}>
       {name ? <><Breaks text={name} />{" · "}</> : null}<Breaks text={rule.file} after={<DocsLink file={rule.file} className="ms-inline" />} />{" "}
       <Breaks text={rule.key} />{said ? <>{sep}{said}</> : null}
     </Tag>
@@ -365,7 +395,7 @@ export function RuleRefs({ rules, className, ...rest }: Hooks & { rules: readonl
   }
   if (!by.size) return null;
   return (
-    <p className={cn("rules m-0 font-code text-label text-muted [overflow-wrap:anywhere]", className)} data-rules="" {...rest}>
+    <p className={cn("rules m-0 font-code text-label text-muted", className)} data-rules="" {...rest}>
       {[...by].map(([file, keys], i) => (
         <React.Fragment key={file}>
           {i ? <span aria-hidden="true">{" · "}</span> : null}
@@ -417,7 +447,7 @@ export function Diff({ lines, wrap, className, ...rest }: React.HTMLAttributes<H
       {lines.map((l, i) => {
         const kind = /^(\+\+\+|---|@@)/.test(l) ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
         return (
-          <span key={i} className={cn("block px-control-x", wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre", kind,
+          <span key={i} className={cn("block px-control-x", wrap ? "whitespace-pre-wrap" : "whitespace-pre", kind,
             kind === "add" && "bg-accent/10 text-accent", kind === "del" && "bg-danger/10 text-danger", kind === "hunk" && "text-muted")}>{l || " "}</span>
         );
       })}

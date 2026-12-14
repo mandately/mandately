@@ -377,8 +377,10 @@ def _step(row: Row, key: str, policy: PolicySet, ledger: Ledger, person: str, no
     done = _w(reply, key, f"{key} closes on Mandately's next pass, as the same reply on the board closes it.",
               primary=True)
     off = {"label": "Run", "off": RUN_OFF}
+    # its due time counts from when it was offered, past what it waited for (core.steps `offered`, STK-5655)
+    since = steps.offered(row, policy, ledger, checks.instant(now)) or row.opened
     item = _item("step", "Step", "step", key, row.data.get("what") or row.data.get("title") or key,
-                 since=row.opened.isoformat(), sub=sub, code=RUNNER, command=command, reply=reply,
+                 since=since.isoformat(), sub=sub, code=RUNNER, command=command, reply=reply,
                  rule=rule("lifecycle.yml", "step"), on=[person],
                  none=f"If no answer: {request} waits." if request else "If no answer: it waits.",
                  words=[] if command else [done],

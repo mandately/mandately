@@ -81,7 +81,11 @@ by rule or told a person).
 
 The actions, each general, each on the finding's subject as the ledger holds it (an issue, an ask, a step or a
 change), each giving what it did in a sentence a person reads. One that has nothing to do, or that this board cannot
-make, says so and counts as the heal: the finding then waits to verify, never retried on every pass. A write the board
+make, says so and counts as the heal: the finding then waits to verify, never retried on every pass. Its record says
+it changed nothing (NOTHING), so a pass that finds the finding no more after it is no heal that held: when it is the
+spell's last heal, core.repeats counts the spell as though no heal came, a time the finding came back unless it cleared
+within its kind's normal time (STK-5745: in the week to 2026-12-14, 18 of 23 `idle_with_work`
+heals changed nothing, and 20 came back within 48 hours, each clear read as a heal working). A write the board
 refused raises Failed, and the next pass tries again with nothing recorded (core.reactions `_one`).
 - `wake <whom>`: core.reactions' own wake (a role of the register, `holder`, `assignee` or `filer`), told the row's `text`
   (`said`: the finding's names and its facts', such as `machine_held`'s `{holds}`), on the finding's issue, else on
@@ -197,6 +201,8 @@ ESCAPES = ("one-off", "repeated", "design")     # the escape triage's classes (a
 HAND_FIX = "hand"                               # a heal's data: what a role did by hand (`hand`), its act or its sort
 CLASS = "class"                                 # a sort's data: the class it names, `<path>[: <key>]` (core.repeats)
 REAL = "real"                                   # a fix by hand's data: what a `wait` waits on, when it is a real one
+NOTHING = "nothing"                             # a heal's data: its act changed nothing (`Nothing`), so a clear after
+#                                                 it is no heal's (core.repeats `Spell.out`)
 UNSORTED = timedelta(minutes=60)                # a role woken on a finding that recorded no sort by then is woken once
 #                                                 more, and the digest says its wakes went unsorted (`unsorted`)
 BOT = Actor(MANDATELY, "Mandately", "bot")
@@ -261,11 +267,12 @@ def said(r: Reaction, f) -> str:
 
 def healed(r: Reaction, f, event: str, did: str, data: dict, now: datetime, ledger: Ledger) -> None:
     """Record the heal `r` made on finding fact `f` (`did`, what it did) and move the finding row: to `healing` as the
-    act (its `event`, carrying `data`), then to `verifying` until `verify_at`."""
+    act (its `event`, carrying `data`, and NOTHING when `did` is a `Nothing`), then to `verifying` until `verify_at`."""
     row, was = f.row, f.row.state
     row.state, row.updated = "healing", now
     ledger.record(Transition(row.id, now, "healing", BOT.id, BOT.type, from_state=was, event=event, verdict="record",
-                             rule=HEALING, reason=str(did), data=data))
+                             rule=HEALING, reason=str(did), data={**data, NOTHING: True} if isinstance(did, Nothing)
+                             else data))
     at = now + timedelta(minutes=r.verify_min)
     row.state = "verifying"
     tries = {**(row.data.get("tries") or {}), r.name: int((row.data.get("tries") or {}).get(r.name) or 0) + 1}
@@ -275,6 +282,8 @@ def healed(r: Reaction, f, event: str, did: str, data: dict, now: datetime, ledg
     ledger.record(Transition(row.id, now, "verifying", BOT.id, BOT.type, from_state="healing", event=f"{event}#verifying",
                              verdict="record", rule=VERIFYING, data=data,
                              reason="It clears on the first pass of the watch that finds it no more" +
+                             (", as found no more, not healed: this heal changed nothing" if isinstance(did, Nothing)
+                              else "") +
                              (f"; from {at:%H:%M} UTC a heal may come again." if r.verify_min else ".")))
 
 

@@ -2516,6 +2516,62 @@ def test_stk_4783_a_paid_box_check_under_its_pot_runs_and_each_run_is_counted_ag
     assert spend.box_refused("WX-9", "replays", 0.3, pol, w.ledger, mins(6)) is None
 
 
+RECORDS = PRICES.replace("per_run: 0.3}", "per_run: 0.3, record: true}")
+
+
+@pytest.mark.parametrize("prices, verify, held", [
+    (RECORDS, "echo record --grep chat", True),
+    (PRICES, "echo record --grep chat", False),
+    (PRICES.replace("per_run: 0.3}", "per_run: 0.3, record: false}"), "echo record --grep chat", False),
+    (RECORDS, "echo replay --grep chat", False),
+], ids=["a record row's pass holds", "a priced row that does not say it records merges", "record false merges",
+        "a check no row prices merges"])
+def test_stk_5667_only_the_pass_of_a_row_that_says_it_records_holds_the_merge(tmp_path, prices, verify, held):
+    """STK-5663's first head held a README line, its `verify` recorded replays, and the record's pass merged it with no
+    recording. A pass of a check whose prices.yml `box_checks` row says `record: true` holds the merge, saying to commit
+    its recordings and put `verify` back. A priced check whose row does not say so, such as one that calls a model
+    provider each run, is the change's own check: its pass merges as before, as does a check no row prices."""
+    w = World(tmp_path, ruled(tmp_path, prices=prices), Board([issue(verify=verify)]),
+              SayingForge([change()], {SHA1: dict(TREE)}))
+    w.check(2)
+    w.run(5)
+    assert w.verdicts()[0].startswith("Verified on box: pass (exit 0) for wx/api@111111111111")
+    w.run(6)
+    held_at = (SHA1, "pending", "Waits for the box check at a new head: the pass at wx/api@111111111111 was a record run "
+                                "(prices.yml `caps.replays.box_checks`); commit its recordings and put `verify` back, "
+                                "and it merges once the check passes at that head.")
+    assert w.forge.checked[-1] == held_at if held else w.forge.checked[-1][:2] == (SHA1, "success")
+    j = w.ledger.get(f"git:{REF}").data["judged"]
+    assert (j["why"] == "box", j["box"]["verdict"], j["box"].get("record")) == (held, "pass", "replays" if held else None)
+
+
+def test_stk_5667_a_record_runs_pass_holds_the_merge_and_the_replays_pass_at_the_next_head_merges_it(tmp_path):
+    """The record's pass holds the merge; the next head, with its recordings committed and `verify` put back to the
+    replay, which no pot prices, merges on its own pass, and the replay pays nothing."""
+    pol = ruled(tmp_path, prices=RECORDS)
+    forge = SayingForge([change()], {SHA1: dict(TREE), SHA2: {**TREE, "recorded.json": "{}"}})
+    w = World(tmp_path, pol, Board([issue(verify="echo record --grep chat")]), forge)
+    w.check(2)
+    w.run(5)
+    assert forge.checked[-1][:2] == (SHA1, "pending")
+    assert w.ledger.get(f"git:{REF}").data["judged"]["box"]["record"] == "replays"
+
+    w.board.held.append(edited(6, verify="echo replay --grep chat"))   # the recordings committed, `verify` put back
+    forge.changes[0]["sha"] = SHA2
+    w.run(7)
+    assert forge.checked[-1] == (SHA2, "pending", "Waits for the box check at wx/api@222222222222: it merges once the "
+                                                  "check passes there.")
+    w.cloud.settle()
+    w.run(8)
+    w.cloud.settle()
+    w.run(9)
+    w.run(10)
+    assert w.verdicts()[1].startswith("Verified on box: pass (exit 0) for wx/api@222222222222")
+    assert forge.checked[-1][:2] == (SHA2, "success")
+    assert "record" not in w.ledger.get(f"git:{REF}").data["judged"]["box"]
+    assert spend.burn("replays", w.ledger, month="2026-12") == 0.3      # the replay paid nothing
+
+
 def test_stk_4783_box_checks_price_only_a_pot_and_their_match_is_a_regular_expression(tmp_path):
     with pytest.raises(policy.PolicyError, match="box_checks names the box checks that draw on a pot"):
         ruled(tmp_path / "a", prices="caps:\n  ci: {month: 5, box_checks: [{match: x, per_run: 1}]}\n")
@@ -2523,6 +2579,9 @@ def test_stk_4783_box_checks_price_only_a_pot_and_their_match_is_a_regular_expre
         ruled(tmp_path / "b", prices="caps:\n  p: {month: 5, counts: approved, box_checks: [{match: '(', per_run: 1}]}\n")
     with pytest.raises(policy.PolicyError, match="per_run"):
         ruled(tmp_path / "c", prices="caps:\n  p: {month: 5, counts: approved, box_checks: [{match: x}]}\n")
+    with pytest.raises(policy.PolicyError, match="record is true or false"):
+        ruled(tmp_path / "d", prices="caps:\n  p: {month: 5, counts: approved, box_checks: [{match: x, per_run: 1, "
+                                     "record: 'yes'}]}\n")
     with pytest.raises(policy.PolicyError, match=r"cloud.parts\[0\] names its `paths` and its `issues`"):
         policy.checked("connections.yml", {"cloud": {"kind": "fakecloud", "parts": [{"paths": ["*"]}]}})
 

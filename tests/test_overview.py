@@ -19,7 +19,7 @@ import pytest
 
 from mandately import cli
 from mandately.cli import admin, inbox, overview
-from mandately.core import asks, engine, health, metrics, passes, policy, reads, shipper, words
+from mandately.core import asks, engine, health, metrics, passes, policy, reads, shipper, watch, words
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core import lines as core_lines
@@ -32,7 +32,7 @@ from stack_page import _own_token, address, menu_item, open_view, word_said
 from test_library import library  # noqa: F401 - the stack with its git connection
 from test_retention_export import keypair, need_ssh_keygen
 from test_signin import ENV, _menu, _sign_out, _signed_in, _view, call, current, multica, repo, sign_in  # noqa: F401
-from test_words import CONTROL, OWNER, kept, team, watch_pass  # noqa: F401
+from test_words import CONTROL, OWNER, Quiet, kept, team, watch_pass  # noqa: F401
 
 TRAIN_WORD = "multica:c-ship"           # the `ship` that put WX-7 on the train that failed
 
@@ -43,6 +43,17 @@ def now() -> datetime:
 
 def ledger(srv) -> SQLiteLedger:
     return SQLiteLedger(srv.ledger)
+
+
+def pass_at(srv, at: datetime) -> watch.PassResult:
+    """The watch's next pass over the stack's ledger at `at`, a time the test sets (test_words `watch_pass` at the
+    real one)."""
+    led = SQLiteLedger(srv.ledger)
+    try:
+        return watch.run_once(policy.load(srv.rules), led, Quiet(), start=at - timedelta(minutes=5), now=at,
+                              control_issue=CONTROL)
+    finally:
+        led.db.close()
 
 
 def seed(srv) -> None:
@@ -165,12 +176,14 @@ def test_the_controls_read_each_lever_from_the_control_issue(team):
     assert control(data, "rules")["words"] == []                         # writes are off in connections.yml
     planner = control(data, "capacity:planner.md")
     assert (planner["n"], planner["file_n"], planner["value"]) == (1, 1, "As its role file says")
+    at = now()                  # the words are said at a time the test sets: the day it names is that time's, even
+    team.keeper.clock = lambda: at                      # when midnight UTC passes during the test (STK-5694)
     h, _ = sign_in(team, "tok-ann")
     for text in ("hold", "capacity Planner 3", "shift", "stop", "autogo D", "watch"):
         assert call(team, "POST", "/api/word", {"issue": CONTROL, "text": text}, headers=h)[0] == 200, text
-    watch_pass(team)
+    pass_at(team, at)
     data = read(team)
-    day = f"{now().day} {now():%B}"
+    day = f"{at.day} {at:%B}"
     work = control(data, "work")
     assert work["value"] == f"Stopped, by {OWNER} on {day}"
     assert [w["word"] for w in work["words"]] == ["release", "resume"]   # the hold and the stop each lifted alone
@@ -220,6 +233,7 @@ def test_the_numbers_this_week_last_week_and_the_baseline_and_ships_ask_how_you_
     stack = admin.serve_team(team.rules.parent, tmp_path / "with-state", "127.0.0.1:0",
                              {"MULTICA_SERVER_URL": multica.url}, announce=lambda _: None,
                              ledger=lambda: SQLiteLedger(team.ledger), state=team.ledger.parent)
+    stack.keeper.clock = lambda: n          # the ship's week is the page's, should Monday 00:00 UTC pass meanwhile
     import threading
     threading.Thread(target=stack.serve_forever, daemon=True).start()
     try:
@@ -249,9 +263,14 @@ def test_a_past_weeks_numbers_are_made_once_and_kept_and_this_weeks_on_each_read
         assert asked and all(k.startswith("once:") for k in asked) and asked[-1].startswith("once:baseline:")
     finally:
         led.db.close()
+    # The page reads and the passes run at a time the test sets, last week settled: at the real clock, nothing was kept
+    # in each week's first hour, Monday 00:00 to 01:00 UTC, while last week had not settled (STK-5694). Never before
+    # now, so the ledger's rows all come before it.
+    clock = [max(now(), monday + overview.SETTLED * 2)]
+    team.keeper.clock = lambda: clock[0]
     h, _ = sign_in(team, "tok-ann")
     assert current(team, "/api/overview-numbers", headers=h)[0] == 200
-    watch_pass(team)                            # the read tables' first build dropped the pass record: one after it
+    pass_at(team, clock[0])                     # the read tables' first build dropped the pass record: one after it
     assert current(team, "/api/overview-numbers", headers=h)[0] == 200
 
     def once() -> dict:
@@ -262,14 +281,17 @@ def test_a_past_weeks_numbers_are_made_once_and_kept_and_this_weeks_on_each_read
             led_.db.close()
     kept = once()
     assert kept                                                         # the made week's baseline, kept
-    watch_pass(team)                                                    # the ledger moved
+    clock[0] += timedelta(minutes=1)
+    pass_at(team, clock[0])                                             # the ledger moved
     assert current(team, "/api/overview-numbers", headers=h)[0] == 200 and once() == kept     # never read again
 
 
 def test_a_past_week_is_kept_only_once_a_pass_ran_settled_after_it_so_merges_recorded_late_count(team):
     """STK-5472's review: events are recorded at their own time (core.engine), so a watch down over a week's end
     records that week's last merges on its first pass back, past SETTLED. The clock alone settles nothing: a week is
-    kept once a pass ran SETTLED after its end (core.passes `last`), and what it keeps holds the merge recorded late."""
+    kept once a pass ran SETTLED after its end (core.passes `last`), and what it keeps holds the merge recorded late.
+    Every time it reads is set from this week's Monday and handed to `numbers`, so it holds at any real hour (STK-5694:
+    passed at Monday 00:30 and Sunday 23:59:57 UTC)."""
     pol, led = policy.load(team.rules), ledger(team)
     try:
         monday = now().astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)

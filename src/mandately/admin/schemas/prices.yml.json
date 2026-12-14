@@ -227,7 +227,7 @@
             "items": {
               "type": "object",
               "title": "Paid box check",
-              "description": "A pattern over a box check's command, and what one run costs.",
+              "description": "A pattern over a box check's command, what one run costs, and whether it records.",
               "properties": {
                 "match": {
                   "type": "string",
@@ -243,6 +243,12 @@
                   "minimum": 0,
                   "exclusiveMinimum": true,
                   "x-says": "{path} is an amount in the file's currency, above 0"
+                },
+                "record": {
+                  "type": "boolean",
+                  "title": "Records",
+                  "description": "True when the check records what the next head replays, such as a model provider's answers. Its pass never merges the change: the change waits for the check at the head that commits the recordings. False unless you say otherwise.",
+                  "x-says": "{path} is true or false: true when the check records what the next head replays"
                 }
               },
               "required": [
@@ -251,13 +257,13 @@
               ],
               "additionalProperties": false,
               "x-says": {
-                "type": "{path} is a row of `match` and `per_run`, such as {match: record --grep, per_run: 0.3}",
+                "type": "{path} is a row of `match`, `per_run` and `record`, such as {match: record --grep, per_run: 0.3, record: true}",
                 "required": "{path} names its `match` and its `per_run`",
-                "additionalProperties": "{at}: `{key}` is not a key here (match, per_run)"
+                "additionalProperties": "{at}: `{key}` is not a key here (match, per_run, record)"
               }
             },
             "format": "table",
-            "x-says": "{path} is a list of rows of `match` and `per_run`"
+            "x-says": "{path} is a list of rows of `match`, `per_run` and `record`"
           }
         },
         "required": [

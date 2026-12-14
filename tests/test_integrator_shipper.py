@@ -284,6 +284,29 @@ def test_a_draft_is_never_merged_or_brought_up_to_date_until_it_is_ready(pol):
     assert run_lander(pol, led, board, forge, 11).merged == 1 and forge.merged == [(22, A)]
 
 
+def test_stk_5702_a_trial_of_an_outside_pull_request_never_merges_as_a_draft_or_once_ready(pol):
+    """STK-5702: an issue whose `public_pr` mark names an outside pull request it tries against main lands its change
+    as a draft (test_lander), and its merge check holds pending "Trial" at every head (lifecycle.yml `waits.merge`),
+    so the Integrator leaves it, a draft or marked ready, and nothing reaches main before the public merge. WX-22 is
+    class D, which merges alone: without the mark it merges as before (the test above)."""
+    board, forge, led = Builders(), Forge(), SQLiteLedger()
+    e = board.said[1]
+    board.said[1] = Event(e.source, e.kind, e.at, e.ref, e.actor,
+                          {**e.data, "metadata": {"public_pr": "wx/public#12"}}, id=e.id)
+    forge.pr(22, 1, A)
+    forge.open[22]["draft"] = True
+    forge.behind.add(A)
+    r = run_lander(pol, led, board, forge, 10)
+    assert forge.statuses == [(A, "pending")] and forge.merged == [] and forge.updates == [] and r.merged == 0
+    assert led.get("git:wx/api#22").data["judged"]["why"] == "trial"
+    forge.open[22]["draft"] = False                         # a person marks it ready: the check still holds it
+    forge.push(22, 11, B)
+    forge.behind.add(B)
+    assert run_lander(pol, led, board, forge, 12).merged == 0
+    assert forge.statuses[-1] == (B, "pending") and forge.merged == [] and forge.updates == []
+    assert led.get("git:wx/api#22").data["judged"]["why"] == "trial"
+
+
 def test_a_push_after_the_check_or_a_red_required_check_keeps_it_open(pol):
     board, forge, led = Board(), Forge(), SQLiteLedger()
     forge.pr(21, 1, A, issue="WX-21")                       # WX-21, class C: merges on a go

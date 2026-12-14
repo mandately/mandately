@@ -3,7 +3,7 @@
 // closes on Esc (the focus back on you), on a click outside it and when the focus leaves it.
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Hint } from "@/kit/parts";
+import { Cut, Hint } from "@/kit/parts";
 import { initialsOf } from "@/kit/people";
 import { Button } from "@/kit/controls";
 import { stopCalls } from "@/lib/api";
@@ -45,8 +45,8 @@ export function Who({ me }: { me: Person }) {
         data-who-open="" onClick={() => setOpen(!open)}>
         <span aria-hidden="true" className="grid size-control shrink-0 place-content-center rounded-full bg-accent text-label font-semibold text-on-accent">{initialsOf(name)}</span>
         <span className="who-t sr-only min-w-0 roomy:not-sr-only roomy:grid" data-person="">
-          <span className="who-n truncate text-small font-medium">{name}</span>{" "}
-          <Hint as="span" className="truncate text-label">{line}</Hint>
+          <Cut className="who-n text-small font-medium">{name}</Cut>{" "}
+          <Hint as="span" cut className="text-label">{line}</Hint>
         </span>
         {line !== all ? <span id="who-all" className="sr-only">{all}</span> : null}
       </button>

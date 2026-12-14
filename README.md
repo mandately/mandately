@@ -39,6 +39,9 @@ version it came from. In the watch week, the ledger also records whether what yo
 pipx install mandately
 ```
 
+This installs the latest version from PyPI. Main, here on GitHub, is published each night from our own work, ahead of
+the next version: install a version to run Mandately, and build on main to contribute.
+
 Then run the 4 steps below in the repository that will hold your rules. Read the install guide
 ([docs/getting-started/](docs/getting-started/index.md)) for what the machine needs, the access to give it and how to
 keep the watch running.
@@ -60,5 +63,5 @@ connections in `src/mandately/adapters/` are open source under Apache-2.0, and t
 
 ## Contributing and security
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to propose a change, and [SECURITY.md](SECURITY.md) to report a vulnerability
-in private.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to propose a change: it says how a change lands, from the checks to the version
+that carries it. Read [SECURITY.md](SECURITY.md) to report a vulnerability in private.

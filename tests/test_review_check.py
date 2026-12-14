@@ -112,6 +112,28 @@ def test_a_d_change_merges_after_the_reviewers_pass_at_its_head_without_a_person
     assert not [x for x in led.transitions("board:WX-21") if x.actor_type == "person" and x.rule.startswith("command.")]
 
 
+def test_stk_5702_a_trial_of_an_outside_pull_request_stays_pending_after_the_reviewers_pass_at_every_head(pol):
+    """STK-5702: the issue's `public_pr` mark names the outside pull request it tries against main, so its merge check
+    reads pending "Trial" (lifecycle.yml `waits.merge`), the Reviewer's pass at its head included, at every head."""
+    board, led = Board(), SQLiteLedger()
+    e = board.said[0]
+    board.said[0] = Event(e.source, e.kind, e.at, e.ref, e.actor,
+                          {**e.data, "metadata": {"public_pr": "wx/public#12"}}, id=e.id)
+    repo, forge = connect()
+    trial = ("WX-21 tries wx/public#12 against main, so it stays a draft. The import brings it in once wx/public#12 "
+             "merges.")
+    run(pol, led, board, repo, forge, 10)
+    assert repo.statuses() == [(A, "pending", trial)]
+    board.say(12, review.text(review.PASS, A, ["Reads well."]), REVIEWER)
+    run(pol, led, board, repo, forge, 15)
+    assert repo.statuses()[-1] == (A, "pending", trial)
+    repo.push(B)
+    board.say(17, review.text(review.PASS, B, []), REVIEWER)
+    run(pol, led, board, repo, forge, 20)
+    assert repo.statuses()[-1] == (B, "pending", trial)
+    assert led.get(f"git:{REF}").data["judged"]["why"] == "trial"
+
+
 def test_a_push_after_the_pass_waits_again_with_a_new_request(pol):
     board, led = Board(), SQLiteLedger()
     repo, forge = connect()

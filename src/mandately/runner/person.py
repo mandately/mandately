@@ -351,22 +351,44 @@ def reply(step: dict, ok: bool, code: int | None, matched: bool | None, how: tup
            "it again."
 
 
+def held(st: dict, policy: PolicySet, waiting: Mapping[str, str] | None, today: str) -> str | None:
+    """Why `mand runner steps` leaves the open step `st` (a board's `open_steps` entry) for later, or None: what it
+    waits for, read on the stack's ledger (`waiting`: core.steps `waiting` by upper-case key) where this machine has
+    one. Without one, an `after` its metadata names holds it, as only the ledger reads whether that is met, and so does
+    its day still to come (`today`, YYYY-MM-DD). A step with no marks is run as before (STK-5655)."""
+    from mandately.core import checks, selection
+    if waiting is not None:
+        return waiting.get(str(st["ref"]).upper())
+    md, names = st.get("metadata") or {}, selection.marks_of(policy)
+    after = str(md.get(names["after"]) or "").strip()
+    if after:
+        return f"after {after}, which only your stack's ledger reads, and this machine has none"
+    day = str(md.get(names["until"]) or "").strip()[:10]
+    return f"from {day}" if checks.DAY.fullmatch(day) and checks.to_come(day, today) else None
+
+
 def drain(board, policy: PolicySet, person: str, ask: Callable[[str], str] | None, say: Callable[[str], None],
           run: Callable[[str], tuple[int, str]] = shell, closed: Collection[str] = (), auto: bool = False,
           runs: Mapping[str, dict] | None = None, for_person: str | None = None,
           take: Callable[[str], None] | None = None,
-          told: Callable[[Outcome], None] | None = None) -> list[Outcome]:
+          told: Callable[[Outcome], None] | None = None,
+          hold: Callable[[dict], str | None] | None = None) -> list[Outcome]:
     """Each open step that names `person` (the board's id for them), in turn, but those in `closed` (closed on the
-    ledger). `ask` None asks nothing: with `runs` (the Runs its person asked for from the page, by key, each with the
-    hash of the command they pressed Run on, `--watch`) or `auto` (`--auto`, people.yml `consent` of `for_person`, the
+    ledger) and those `hold` says wait (`held`), each said once. `ask` None asks nothing: with `runs` (the Runs its
+    person asked for from the page, by key, each with the hash of the command they pressed Run on, `--watch`) or
+    `auto` (`--auto`, people.yml `consent` of `for_person`, the
     person by people.yml's name), a step neither covers is left for later, and said once. `take` takes a Run off the
     ledger before anything is run for it, so a Run runs once even when its reply cannot be posted. `told` hears what
     became of each Run from the page, the reason with it, so the page shows it on the step (core.steps `ran`): never
     its output, which stays on this machine."""
     out: list[Outcome] = []
     steps = board.open_steps(person, closed=closed)
+    later = {st["ref"]: why for st in steps if hold is not None and (why := hold(st))}
+    steps = [st for st in steps if st["ref"] not in later]
+    for ref, why in later.items():
+        say(f"{ref} waits: {why}. It is not run yet.")
     if not steps and ask is not None:
-        say("No steps wait for you.")
+        say("No other steps wait for you." if later else "No steps wait for you.")
     whose = for_person or policy.person(person)
     lines = policy.standing_consent.get(whose, ())
     wanted = {str(k).upper(): v for k, v in (runs or {}).items()}

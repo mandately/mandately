@@ -50,13 +50,13 @@ const SETTING_NO_STACK = "Read-only here: a setting changes by a pull request yo
 const SET_WAIT = 250;                                         // ms after the last key before the stack is asked for the line
 const SET_NAME: Control = { kind: "text", pattern: "^[A-Za-z_][A-Za-z0-9_-]*$", min: 1, max: null };   // a state's name
 // a value no field fits, read only: it wraps inside its box, a long path or list at 400 px included (STK-4156)
-const VALUE = "mono m-0 min-w-0 max-w-full font-code text-code [overflow-wrap:anywhere]";
+const VALUE = "mono m-0 min-w-0 max-w-full font-code text-code";
 
 /** Each layer that holds the file, the farthest first, its value or "no value" where it holds the file but not the key,
  *  and the one whose value counts (UI30). The company layer is a line only where it holds a value. */
 function SettingLayers({ w }: { w: Where }) {
   return (
-    <ul className="hint setting-layers m-0 grid list-none gap-px p-0 text-small text-muted [overflow-wrap:anywhere]" data-setting-layers=""
+    <ul className="hint setting-layers m-0 grid list-none gap-px p-0 text-small text-muted" data-setting-layers=""
       aria-label="Where this value comes from">
       {w.own_default ? (
         <li data-layer-of="own" data-counts={w.counts ? undefined : ""} className={cn(!w.counts && "text-text")}>

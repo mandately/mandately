@@ -39,7 +39,7 @@ function CopyCommand({ id, command, label = "Copy" }: { id: string; command: str
   const [said, setSaid] = React.useState("");
   return (
     <Row className="set-copy">
-      <code className="ic set-cmd font-code text-code [overflow-wrap:anywhere]" data-copy-text={id} data-command="">{command}</code>
+      <code className="ic set-cmd font-code text-code" data-copy-text={id} data-command="">{command}</code>
       <Button tone="ghost" data-copy={id} onClick={async () => {
         try { await navigator.clipboard.writeText(command); setSaid("Copied."); } catch { setSaid("Copy it from the line beside it."); }
       }}>{label}</Button>
@@ -105,7 +105,7 @@ function StackCard({ s }: { s: Stack }) {
 
 /** Your ledger: where it is and how much it holds, as mand ledger says it, never a password. */
 function LedgerCard({ l }: { l: Ledger }) {
-  const code = (c: string) => <code className="font-code text-code [overflow-wrap:anywhere]">{c}</code>;
+  const code = (c: string) => <code className="font-code text-code">{c}</code>;
   const n = (k: number) => k.toLocaleString("en-GB");
   return (
     <TitledCard title="Your ledger" className="set-part self-start" data-ledger={l.store || "unnamed"}>

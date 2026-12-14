@@ -657,6 +657,7 @@ class GitHubForge(Forge):
         self._required: dict[tuple[str, str], set[str] | None] = {}    # (repo, branch) -> its required checks, a pass
         self._facts: dict[tuple[str, int, str], tuple[list[str], str, list[dict]]] = {}  # -> paths, maker, files
         self._main: dict[str, tuple[str, dict, bool]] = {}  # repo -> (its default branch's head, its checks, required)
+        self._lender: dict[str, tuple[str, tuple[int, str] | None]] = {}  # repo -> (main's head, the change that lends)
         self._same: dict[tuple[str, str, str], dict] = {}   # (repo, head, base tip) -> the base's files since they parted
         self._sizes: dict[tuple[str, str], dict[str, int | None]] = {}     # (repo, commit) -> {path: bytes or None}
         self._patches: dict[tuple[str, str], dict[str, str]] = {}     # (repo, head) -> {path: its diff from the base}
@@ -1134,6 +1135,18 @@ class GitHubForge(Forge):
         if wanted is not None and not wanted:   # only the merge check: nothing more to read (STK-3019: a fine-grained
             self._main[repo] = (sha, {}, True)  # token's 403 on check runs kept every merge check from posting)
             return {"sha": sha, "checks": {}, "required": True}
+        out = self._checks_at(repo, sha, wanted)
+        names = set(out) - {self.check_context} if wanted is None else wanted
+        checks = {n: out.get(n) or {"state": "expected", "run": None, "url": None, "jobs": []} for n in sorted(names)}
+        checks.update(self._lent(repo, branch, head, [n for n, c in checks.items() if c["state"] == "expected"]))
+        if all(c["state"] == "success" and not c.get("from") for c in checks.values()):
+            self._main[repo] = (sha, checks, wanted is not None)    # a lent verdict is never kept: main's own decides
+        return {"sha": sha, "checks": checks, "required": wanted is not None}
+
+    def _checks_at(self, repo: str, sha: str, wanted: set[str] | None, every_run: bool = False) -> dict[str, dict]:
+        """{name: {state, run, url, jobs}} of what reported at commit `sha`, as `main_checks` gives each: its statuses,
+        then, unless they hold every name `wanted`, its check runs, a run dispatched by hand left out where one did not
+        pass, and what an agent's identity posted left out. With `every_run`, `run` is a passed check's run too."""
         agents = {a.lower() for a in self.agents}
         out: dict[str, dict] = {c: {"state": "running" if state == "pending" else state, "run": None, "url": None,
                                     "jobs": []}
@@ -1148,16 +1161,65 @@ class GitHubForge(Forge):
                 done = r.get("status") == "completed"
                 state = "success" if _passed(r) else str(r.get("conclusion") or "failure") if done else "running"
                 run = _run_of(r)
-                out[name] = {"state": state, "run": run if state not in ("success", "running") else None,
+                out[name] = {"state": state, "run": run if every_run or state not in ("success", "running") else None,
                              "url": r.get("html_url") or r.get("details_url"),
                              "jobs": sorted(n for n, x in latest.items() if run and _run_of(x) == run
                                             and x.get("status") == "completed" and not _passed(x))
                              if state not in ("success", "running") else []}
-        names = set(out) - {self.check_context} if wanted is None else wanted
-        checks = {n: out.get(n) or {"state": "expected", "run": None, "url": None, "jobs": []} for n in sorted(names)}
-        if all(c["state"] == "success" for c in checks.values()):
-            self._main[repo] = (sha, checks, wanted is not None)
-        return {"sha": sha, "checks": checks, "required": wanted is not None}
+        return out
+
+    def _lent(self, repo: str, branch: str, head: dict, names: list[str]) -> dict[str, dict]:
+        """For the checks of `names`, which never reported at main's head: the verdict each has at the head of the pull
+        request whose merge made that head, where its run checked main's exact tree (STK-5601). A repository whose CI
+        runs only on pull requests and a schedule otherwise has no verdict at a fix's merge until its next
+        scheduled run. The proof: the head's tree is the pull request head's, and that head holds main's commit before
+        the merge (the head's first parent), so the run on it checked the same tree whether it ran on the head or on
+        GitHub's merge of it with its base. A merge queue's or a squash onto a moved main fails it and lends nothing.
+        Each lent check carries `from`: {change, sha, run}; one still running on the change lends nothing. The run is
+        None, so nothing runs a merged pull request's jobs again; a later run of main's own reports at the head and
+        takes its place."""
+        sha = str(head.get("sha") or "")
+        tree = str(((head.get("commit") or {}).get("tree") or {}).get("sha") or "")
+        parents = [str(p.get("sha") or "") for p in head.get("parents") or []]
+        if not names or not tree or not parents or not parents[0]:
+            return {}
+        kept = self._lender.get(repo)
+        if kept and kept[0] == sha:
+            made = kept[1]
+        else:
+            decided, made = self._lender_of(repo, branch, sha, tree, parents[0])
+            if decided:                         # a link GitHub has not made yet is read again on the next pass
+                self._lender[repo] = (sha, made)
+        if made is None:
+            return {}
+        number, at = made
+        got = self._checks_at(repo, at, set(names), every_run=True)
+        return {n: {**got[n], "run": None, "from": {"change": number, "sha": at, "run": got[n]["run"]}}
+                for n in names if n in got and got[n]["state"] != "running"}
+
+    def _lender_of(self, repo: str, branch: str, sha: str, tree: str,
+                   parent: str) -> tuple[bool, tuple[int, str] | None]:
+        """(decided, lender) for `_lent`: lender is (number, head) of the pull request merged into `branch` as commit
+        `sha` whose head has the tree `tree` and holds `parent`, else None. Decided once GitHub links `sha` to a merged
+        pull request with a head, whatever its facts prove, or refuses the read for good (no such commit, no access);
+        undecided while it links none yet (it links a merge to its pull request a while after it, so that answer is
+        never kept and the next pass reads it again). Any other failure raises, and the next pass reads it again."""
+        try:
+            prs = self.http.get(f"/repos/{repo}/commits/{sha}/pulls") or []
+            pr = next((p for p in prs if p.get("merged_at") and p.get("merge_commit_sha") == sha
+                       and (p.get("base") or {}).get("ref") == branch), None)
+            at = str(((pr or {}).get("head") or {}).get("sha") or "")
+            if not at:
+                return False, None
+            same = str(((self._keep(repo, at, f"/repos/{repo}/git/commits/{at}") or {}).get("tree") or {}).get("sha")
+                       or "") == tree           # another tree proves nothing
+            holds = same and (self._keep(repo, at, f"/repos/{repo}/compare/{parent}...{at}") or {}).get("status") in (
+                "ahead", "identical")           # else its run may have checked it with an older main merged in
+        except HttpError as e:
+            if not _final(e):
+                raise
+            return True, None
+        return True, (int(pr["number"]), at) if holds else None
 
     def _trials(self, repo: str, sha: str) -> set[int]:
         """The workflow runs at commit `sha` that someone dispatched by hand: a trial, never main's verdict. Empty when
@@ -1827,27 +1889,28 @@ class GitHubForge(Forge):
         return {"ref": f"{repo}#{n}", "url": pr.get("html_url"), "branch": branch, "number": n}
 
     # --- the Lander's land (STK-3029) ---------------------------------------------------------------------------------
-    def land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str) -> dict:
+    def land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str, draft: bool = False) -> dict:
         """Push commit `sha`, unchanged, from the local repository `source` to `land/<issue>` and open one pull request
         from it into `repo`'s default branch: ref, url, branch, number and state ("opened", "updated", "open" or
-        "reopened"). Raises ValueError before any write, Refused when `sha` was the head of a merged pull request on the
-        branch, or of a closed one while another is open there; a closed one at `sha` with none open is reopened, its
-        branch put back at `sha` first (STK-2237's recheck, core.lander `relands`). A pull request GitHub refused (a 4xx)
+        "reopened"). `draft`: the pull request it opens is a draft (GitHub's `draft`); one it finds open or reopens
+        keeps its own. Raises ValueError before any write, Refused when `sha` was the head of a merged pull request on
+        the branch, or of a closed one while another is open there; a closed one at `sha` with none open is reopened,
+        its branch put back at `sha` first (STK-2237's recheck, core.lander `relands`). A pull request GitHub refused (a 4xx)
         deletes the branch again. Not retried after a server error or
         no answer, and the branch then stays: the next land finds the pull request open at `sha` ("open"), or the
         branch at `sha` with none, so the push writes nothing and the pull request is asked for again ("opened").
         Unpermitted when GitHub refused the push for a permission the token lacks (a change to `.github/workflows/*`
         without `workflows`), with the commands a person runs to push the commit and open the pull request."""
         try:
-            return self._land(repo, issue, sha, source, title, body)
+            return self._land(repo, issue, sha, source, title, body, draft)
         except Unpermitted as err:
             if not err.how:
                 err.how = [f"git push {self._ssh(repo)} {sha}:refs/heads/land/{issue}",
                            f"gh pr create --repo {repo} --head land/{issue} --title {shlex.quote(title)} "
-                           f"--body {shlex.quote(f'Lands {issue} at {sha}.')}"]
+                           f"--body {shlex.quote(f'Lands {issue} at {sha}.')}{' --draft' if draft else ''}"]
             raise
 
-    def _land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str) -> dict:
+    def _land(self, repo: str, issue: str, sha: str, source: str, title: str, body: str, draft: bool = False) -> dict:
         refuse(self, "git")
         if repo not in self.repos:
             raise ValueError(f"{repo} is not one of the git connection's repos")
@@ -1887,7 +1950,7 @@ class GitHubForge(Forge):
         self._push(repo, str(source), sha, branch, left)
         try:
             pr = self.http.send("POST", f"/repos/{repo}/pulls", {"title": title, "head": branch, "base": base,
-                                                                  "body": body})
+                                                                  "body": body, **({"draft": True} if draft else {})})
         except HttpError as e:
             if _refused(e):
                 self._drop(repo, branch)
@@ -3216,8 +3279,8 @@ NEEDS = (
         "graphql repository.pullRequests")),
     needs.Permission("contents", "read", (
         "GET /repos/{repo}/commits", "GET /repos/{repo}/commits/{sha}", "GET /repos/{repo}/compare/{base}...{head}",
-        "GET /repos/{repo}/git/ref/heads/{branch}", "GET /repos/{repo}/contents/{path}", "graphql repository.ref",
-        "graphql repository.object", "graphql repository.defaultBranchRef")),
+        "GET /repos/{repo}/git/ref/heads/{branch}", "GET /repos/{repo}/git/commits/{sha}", "GET /repos/{repo}/contents/{path}",
+        "graphql repository.ref", "graphql repository.object", "graphql repository.defaultBranchRef")),
     needs.Permission("issues", "read", (        # closed_by, a dismissal's events, the conversation's comments
         "GET /repos/{repo}/issues/{n}", "GET /repos/{repo}/issues/{n}/events", "GET /repos/{repo}/issues/comments"),
         probe="/repos/{repo}/issues"),          # the comments read with Pull requests alone: the list needs Issues

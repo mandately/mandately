@@ -19,7 +19,7 @@ import { NameFirst } from "@/kit/name-first";
 import { useRecordExport } from "@/kit/links-out";
 import { Again, Page, type Kept } from "@/kit/page";
 import { PagedList, usePage } from "@/kit/paged";
-import { AsOf, Badge, Card, Hint, IssueRef, Label, NotRead, Row, type Rule, RuleRef, Said, Status, Table } from "@/kit/parts";
+import { AsOf, Badge, CELL_BREAKS, Card, Cut, Hint, IssueRef, Label, NotRead, Row, type Rule, RuleRef, Said, Status, Table } from "@/kit/parts";
 import { Part, SectionLinks } from "@/kit/section";
 import { FactsSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { ReadOnlySays, Who } from "@/kit/people";
@@ -118,7 +118,7 @@ function Ledger({ d }: { d: Rec }) {
         <h2 className="h3 m-0 text-subheading">The chain</h2>
         {d.chain.length ? (
           <ol className="rc-chain m-0 grid gap-inline pl-card">{d.chain.map((l) => (
-            <li key={l.seq} data-link={String(l.seq)} className="min-w-0"><code className="rc-hash font-code text-code [overflow-wrap:anywhere]">{l.hash}</code>
+            <li key={l.seq} data-link={String(l.seq)} className="min-w-0"><code className="rc-hash font-code text-code">{l.hash}</code>
               <Hint as="span">{` ${l.kind} ${l.key} ${l.to}`}</Hint></li>
           ))}</ol>
         ) : <Hint data-chain-empty="">No row yet. The ledger fills from the watch's first pass.</Hint>}
@@ -140,15 +140,15 @@ function Ledger({ d }: { d: Rec }) {
           head={<div className={cn(MOVE, "max-wide:hidden border-0 border-b border-solid border-border")}>{["When", "Row", "Move", "Rule", "Verdict", "By", "Hash"].map((h) => <Label key={h} as="span">{h}</Label>)}</div>}
           row={(t) => (
             <div className={MOVE} data-seq={String(t.seq)}>
-              <span className="rc-when truncate"><When iso={t.at} /></span>
+              <Cut className="rc-when" title={whenShort(t.at)}><When iso={t.at} /></Cut>
               {/* a row's id, such as an ask's, has no space in it: it is cut at the cell's end (STK-3997) */}
-              <span className="truncate"><Hint as="span" small={false}>{t.kind}</Hint>{" "}{t.kind === "row" ? t.row : <IssueRef issue={t.key} />}</span>
-              <span className="rc-move truncate" data-move="">{t.from && t.from !== t.to ? `${t.from} → ${t.to}` : t.to}</span>
-              <code className="rc-rule truncate font-code text-code">{t.rule || "-"}</code>
-              <span className="truncate">{t.verdict}</span>
+              <Cut title={`${t.kind} ${t.kind === "row" ? t.row : t.key}`}><Hint as="span" small={false}>{t.kind}</Hint>{" "}{t.kind === "row" ? t.row : <IssueRef issue={t.key} />}</Cut>
+              <Cut className="rc-move" data-move="">{t.from && t.from !== t.to ? `${t.from} → ${t.to}` : t.to}</Cut>
+              <Cut as="code" className="rc-rule font-code text-code">{t.rule || "-"}</Cut>
+              <Cut>{t.verdict}</Cut>
               {/* the name alone, never a mark: a mark is taller than the line, and every line of the list is as tall */}
-              <span className="truncate" data-by={t.by_id || ""}>{t.by}</span>
-              <code className="rc-hash truncate font-code text-code">{t.hash}</code>
+              <Cut data-by={t.by_id || ""}>{t.by}</Cut>
+              <Cut as="code" className="rc-hash font-code text-code">{t.hash}</Cut>
             </div>
           )} />
       </section>
@@ -344,7 +344,7 @@ function Keys({ d, reread }: { d: Rec; reread: () => void }) {
         {k.keys.length ? (
           <ul className="rc-keys m-0 grid list-none gap-stack p-0" aria-label="Each key, by name">{k.keys.map((x) => (
             <li key={x.name} data-key={x.name} className="grid min-w-0 gap-inline">
-              <div className="rc-key-h flex flex-wrap items-center justify-between gap-gap"><code className="rc-key-n font-code text-code [overflow-wrap:anywhere]">{x.name}</code>
+              <div className="rc-key-h flex flex-wrap items-center justify-between gap-gap"><code className="rc-key-n font-code text-code">{x.name}</code>
                 <span className="rc-key-s inline-flex flex-wrap items-center gap-gap">{state(x)}
                   {x.state === "retired" ? null : <Change d={d} file="keys.yml" at={["keys", x.name]} name={x.name} open={open} setOpen={setOpen} />}</span></div>
               {holders(x) ? <Hint data-key-holders="">{holders(x)}</Hint> : null}
@@ -432,7 +432,7 @@ function Checked({ d }: { d: Rec }) {
         <Table head={["Erased", "Row", "Entries", "Rule"]} caption="The erasure records, newest first" data-erasures={String(gone.total)}>
           {gone.rows.map((e) => (
             <tr key={`${e.row} ${e.at}`} data-erasure={e.row}><td className="rc-when"><When iso={e.at} /></td>
-              <td><span className="[overflow-wrap:anywhere]">{e.row}</span></td><td data-th="Entries">{String(e.entries)}</td>
+              <td className={CELL_BREAKS}>{e.row}</td><td data-th="Entries">{String(e.entries)}</td>
               <td><RuleRef rule={e.rule} /></td></tr>
           ))}
         </Table>
@@ -445,7 +445,7 @@ function Checked({ d }: { d: Rec }) {
           <Table head={["Kind", "Field", "Times"]} caption="What the watch removed before recording it, by kind and field">
             {red.by.map(([kind, field, n]) => (
               <tr key={`${kind} ${field}`} data-redaction={`${kind} ${field}`}><td><code className="font-code text-code">{kind}</code></td>
-                <td><code className="font-code text-code [overflow-wrap:anywhere]">{field || "-"}</code></td><td data-th="Times">{String(n)}</td></tr>
+                <td className={CELL_BREAKS}><code className="font-code text-code">{field || "-"}</code></td><td data-th="Times">{String(n)}</td></tr>
             ))}
           </Table>
         ) : <Hint data-redacted-none="">The watch has found no credential in what it read.</Hint>}
@@ -489,8 +489,8 @@ function LastScan({ d, reread }: { d: Rec; reread: () => void }) {
             <Table head={["Kind", "File", "Line", "Field"]} caption="What the last check found, by kind and place">
               {s.found.map(([kind, file, line, field]) => (
                 <tr key={`${file} ${line} ${field} ${kind}`} data-finding={kind}><td><code className="font-code text-code">{kind}</code></td>
-                  <td><code className="font-code text-code [overflow-wrap:anywhere]">{file}</code></td><td data-th="Line">{String(line)}</td>
-                  <td><code className="font-code text-code [overflow-wrap:anywhere]">{field || "-"}</code></td></tr>
+                  <td className={CELL_BREAKS}><code className="font-code text-code">{file}</code></td><td data-th="Line">{String(line)}</td>
+                  <td className={CELL_BREAKS}><code className="font-code text-code">{field || "-"}</code></td></tr>
               ))}
             </Table>
           ) : null}

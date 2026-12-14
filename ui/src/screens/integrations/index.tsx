@@ -457,7 +457,7 @@ function Notices({ i }: { i: Item }) {
                 {shown.map((n) => (
                   <li key={n.key} className="grid min-w-0 gap-px" data-notice={n.key} data-notice-state={n.state}>
                     <Row><Badge tone={NOTICE_STATE[n.state]?.[0] || "neutral"}>{NOTICE_STATE[n.state]?.[1] || n.state}</Badge>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{(n.text || n.kind).split("\n")[0]}</span></Row>
+                      <span className="min-w-0">{(n.text || n.kind).split("\n")[0]}</span></Row>
                     <Hint data-notice-said="">{noticeSaid(n, i.name)}</Hint>
                     <RuleRef rule={refOf(n.rule)} />
                   </li>

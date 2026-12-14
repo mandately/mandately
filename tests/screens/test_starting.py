@@ -306,7 +306,8 @@ def test_starting_groups_by_whom_each_request_waits_on(starting, browser):
 @pytest.mark.parametrize("starting", ["Busy"], indirect=True)
 def test_a_link_to_a_group_or_a_row_opens_it_and_a_row_opens_its_reason_rule_and_links(starting, browser):
     """A link from before the groups (`/work/starting?waits=rule`) opens its group and folds the others, each folded
-    heading still saying its count; a row is one line, its key, title, class, holder and how long, and its chevron opens
+    heading still saying its count; a row is its key and title, what comes next under them, its class, holder and how
+    long, and its chevron opens
     why, the rule that decides it with its file, and its links (STK-5188); a link to a row (`#<key>`) opens it."""
     from test_reads import STARTING_SEEN
     frames = _Frames(starting, browser, 1280, "light", [])

@@ -597,7 +597,7 @@ def test_files_form_its_keys_lines_a_change_as_a_pull_request_and_guides(files_s
         assert main.locator("[data-file='ship.yml'] [data-held]").all_inner_texts() == ["Flows > Ships"]
         assert main.locator("[data-file='ship.yml'] [data-files-only]").inner_text() == "Files only: 6"
         assert main.locator("[data-file='playbooks.yml'] .set-held").inner_text() == \
-            "Its keys on Flows > Issues, Flows > Projects; 7 keys here only."            # STK-4066
+            "Its keys on Flows > Issues, Flows > Projects; 8 keys here only."            # STK-4066
         _files_tab(main, "Connections and costs")
         assert main.locator("[data-file='guides.yml'] .set-held").inner_text() == \
             "No screen holds its keys yet: its form here changes each of them."

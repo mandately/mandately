@@ -73,8 +73,8 @@ comment on the issue, mentioning nobody:
   files, else its brief's own `scope:` lines, else, for a request or host work, its consent's, else its parents', a
   wildcard line of them reaching only a path its brief names in backticks, STK-5306; core.minter's named parts, each
   counted once by command, and `shots`: each part of that check one of its own by name, which `verify_with` naming the
-  issue gives; an item with no open change and no brief `scope:` line lacks those
-  lines instead, where the block its request's plan copied into it reaches another issue's check, STK-5228),
+  issue gives, and each page of its `shots` framed by its own, in any order, STK-5737; an item with no open change
+  and no brief `scope:` line lacks those lines instead, where the block its request's plan copied into it reaches another issue's check, STK-5228),
   unless its change merged, its own box check passed under what it asks now, or its parts and the other's would run
   past the longest a check's parts may run, which its comment then says, or a pot prices a part of the other's
   (`_covered`; its own parts are counted from the start, those connections.yml `cloud.parts` runs on its own paths
@@ -156,6 +156,7 @@ from datetime import date, datetime, timezone
 from mandately.adapters.base import Board, offers
 from mandately.core import asks, commands, consent, delegation, engine, plans, reads, roles, selection
 from mandately.core import steps as core_steps
+from mandately.core.boxes import pages
 from mandately.core.events import NAMES_ISSUE, Actor, Event
 from mandately.core.ledger import BASE, VIA, Ledger, Row, Transition
 from mandately.core.lines import and_list, or_list
@@ -1013,8 +1014,9 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     issue, `data.issue`), and the change's row keeps its paths. A check is a list of named parts (core.minter
     `parts_of`: an issue's own `fixture` and `verify`, then those its `verify_with` names), and an issue asks another's
     check itself when each of that check's parts is one of its own by name (or by an equal command: one part each), and
-    its own `shots` hold the other's (`_uncarried`); what it lacks is `verify_with` naming that issue, never its
-    command pasted. The paths are the work's own (STK-5021, K8): once a change of the issue is open, the files it
+    its own `shots` frame each of the other's pages, in any order (`_uncarried`); what it lacks is
+    `verify_with` naming that issue, never its command pasted, and the pages its `shots` do not frame, never the
+    other's value whole. The paths are the work's own (STK-5021, K8): once a change of the issue is open, the files it
     touches (`_changed`, core.minter `own_paths`, as the merge check reads them), so a check whose change touched none
     of them is not asked; before that, its brief's own `scope:` lines (`BRIEF`: those of its description outside its
     `## Consent` block, core.consent `brief`), else, for a request or host work, its consent's, and its parents' only
@@ -1231,12 +1233,22 @@ def _open_changes(ledger: Ledger) -> dict[str, list[Row]]:
 def _uncarried(issue: str, own: tuple | None, mine: list, asked: tuple, theirs: list) -> list[str]:
     """What an issue that asks the box check `own` with the parts `mine` (core.minter `asks_of`, `parts_of`) lacks of
     the check of `issue` (`asked`, its parts `theirs`), as the metadata to set: `verify_with` naming that issue when a
-    part of it is not one of `mine` by name, nor by an equal command, and its `shots` when its own do not hold them.
-    Pages are read as text, as before: a page is no command."""
+    part of it is not one of `mine` by name, nor by an equal command, and the pages of its `shots` that its own do not
+    frame. A page is no command. Each `shots` is read as its pages (core.boxes `pages`: route, selector and width), so
+    a list that holds every asked page in another order, without repeats or at more widths lacks nothing, and the lack
+    names only the pages to add. Before, the other's value had to be text inside its own, so STK-5540 (12 pages in one
+    list, 2026-12-12) and STK-5734 (2026-12-14) were asked again for pages they held, and their workers pasted the
+    other checks' values whole, each page framed twice (STK-5737). With no `shots` of its own, or a value that does
+    not parse, it is read as text, as before."""
     names, commands = {p.name for p in mine}, {p.command for p in mine}
     out = [f"`verify_with: {issue}`"] if any(p.name not in names and p.command not in commands for p in theirs) else []
-    if asked[1] is not None and (own is None or own[1] is None or asked[1] not in own[1]):
-        out.append(f"`shots: {asked[1]}`")
+    held = own[1] if own is not None else None
+    wanted, framed = pages(asked[1] or ""), pages(held or "")
+    if wanted is None or framed is None:            # none of its own, or a value that does not parse: as text
+        if asked[1] is not None and (held is None or asked[1] not in held):
+            out.append(f"`shots: {asked[1]}`")
+    elif missing := [f"{r}{'#' + s if s else ''} @ {w}" for r, s, w in wanted if (r, s, w) not in framed]:
+        out.append(f"`shots` with `{'; '.join(missing)}` added to its pages")
     return out
 
 

@@ -41,6 +41,10 @@
   /* the setting Go to found (lib/reveal.ts): ringed in the accent, then gone within 2 s; none under reduced motion */
   --animate-found: found 2s;
   @keyframes found { from, 50% { box-shadow: 0 0 0 var(--role-line-ring) var(--role-accent); } }
+  /* a part read again (kit/section.tsx `Edge`): a third of a line runs along its top edge; a whole line, still, under
+     reduced motion */
+  --animate-edge: edge 1.3s linear infinite;
+  @keyframes edge { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 }
 
 @theme inline {
@@ -141,6 +145,12 @@
   a { color: var(--role-accent); text-underline-offset: 3px; }
   a:hover { color: var(--role-accent-hover); }
   code, pre, kbd { font-family: var(--type-code-family); }
+  /* Long unbroken text (an id, a path, a sha, a test's name) breaks at any point where a word does not fit, and so never
+     widens its box: nothing on the page pushes it past the window (STK-5638). One rule here, not a class on each
+     element. A table keeps its words whole and scrolls sideways in its own box instead (kit/parts.tsx `Table`); a place
+     kept to one line cuts its words with an ellipsis and says them whole in its title (kit/parts.tsx `Cut`). */
+  body { overflow-wrap: anywhere; }
+  table { overflow-wrap: normal; }
   :focus-visible, [data-demo~="focus"] { outline: var(--role-line-ring) solid var(--role-focus-ring); outline-offset: var(--role-line-ring-offset); }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

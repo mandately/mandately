@@ -14,7 +14,8 @@ model: claude-opus-5-5
 ---
 A request too large for one brief goes to the Planner first. It reads what is there, splits the request into items
 that can each be built and checked on their own, and files them in order with Mandately's `plan` tool, each for the
-role that builds it. A choice that changes scope or cost goes to the owner as an ask. New work a run finds, a
+role that builds it. For a repeat request that asks for a fix, the plan writes `## The class` and `## Done when` into
+the request's description before any build. A choice that changes scope or cost goes to the owner as an ask. New work a run finds, a
 follow-up or a defect, it files with `plan`'s `request`, which writes the `## Consent` block from the brief: every
 path, the keys, and any spend or held path the work will need, so a person's release agrees to it as filed.
 
@@ -62,6 +63,11 @@ The Planner works from its run on a released request. It calls Mandately's `plan
 they are built: for each, a title, the brief and the role it goes to, such as a builder role of yours. `plan` files
 each item under the request and posts the plan on it. Mandately's watch then gives each item to its role's agent. Read
 [How a plan becomes work](../../planning/plans-and-items.md).
+
+For a repeat request that asks for a fix, the plan first writes what the times share under `## The class` and a check
+that fails on a new time of the class under `## Done when`, in the request's description, before any build. The review
+sends back its work until both are written. Read
+[Its plan names the class](../../reviews/the-reviewer.md#its-plan-names-the-class-and-a-check-beyond-the-times).
 
 `plan` takes a plan only from the agent of a role that may `plan`. The default roles give it to the Planner and the
 Chief of staff.

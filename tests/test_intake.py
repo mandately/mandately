@@ -919,6 +919,34 @@ def test_stk_5406_the_issues_own_cloud_parts_count_from_the_start_so_a_second_pa
     assert len([t for r, t, _ in board.posted if r == "WX-1" and t.startswith("WX-1 is filed without")]) == 1
 
 
+TWELVE = "; ".join(f"/p{n} @ 390,1280" for n in range(12))     # STK-5540's shape: 12 distinct pages in one list
+
+
+@pytest.mark.parametrize("own, asked, lack", [
+    ("/b @ 390; /a @ 390", "/a @ 390; /b @ 390", None),
+    ("/a @ 390; /b @ 768", "/a@390; /a @ 390; /b @ 768; /b@768", None),
+    ("/a @ 390,1280", "/a @ 390", None),
+    ("/a", "/a @ 1280,390,768", None),
+    (TWELVE, "/p11 @ 1280; /p3 @ 390", None),
+    ("; ".join(reversed(TWELVE.split("; "))), TWELVE, None),
+    ("/a @ 390; /b @ 390", "/a @ 390; /c#nav @ 768; /b @ 390,1280",
+     "`shots` with `/c#nav @ 768; /b @ 1280` added to its pages"),
+    ("/a#x @ 390", "/a @ 390", "`shots` with `/a @ 390` added to its pages"),
+    (None, "/a @ 390", "`shots: /a @ 390`"),
+    ("login @ 390", "/a @ 390", "`shots: /a @ 390`"),
+    ("x login @ 390 y", "login @ 390", None),
+    ("/a @ 390", "/a @ 99999", "`shots: /a @ 99999`"),
+], ids=["order", "repeats", "wider-own", "own-default-widths", "stk-5540", "twelve-reversed", "one-missing",
+        "selector", "no-own", "own-unparsed", "asked-unparsed-held-as-text", "asked-bad-width"])
+def test_stk_5737_shots_are_read_as_pages_and_the_lack_names_only_those_missing(own, asked, lack):
+    """STK-5540 (12 pages in one list) and STK-5734 were asked again for another check's `shots`, which their own
+    already framed in another order: `_uncarried` looked for the other's value as text inside theirs. Read as pages
+    (route, selector, width; a page without `@` at each default width), a list that frames every asked page lacks
+    nothing, and one that does not is told only the pages to add. A value that does not parse is read as text."""
+    got = intake._uncarried("WX-91", (None, own, None, None, None), [], (None, asked, None, None, None), [])
+    assert got == ([lack] if lack else [])
+
+
 def test_stk_5228_an_item_whose_brief_has_no_scope_lines_is_told_so_and_asked_no_check(pol):
     """STK-5227, an item of STK-4524 whose brief named its four files only in prose, was asked five web box checks
     through the `## Consent` block the `plan` tool copied from its request. Before its change is open, an item with no

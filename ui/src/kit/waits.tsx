@@ -48,7 +48,7 @@ export function ColumnHeads({ lead, columns }: { lead: string; columns: readonly
       <span className="-ml-inline w-control shrink-0" />
       <span className="min-w-0 grow basis-0">{lead}</span>
       <span className="flex shrink-0 items-center gap-x-card">
-        {columns.map((c) => <span key={c.head} className={c.className}>{c.head}</span>)}
+        {columns.map((c) => <span key={c.head} className={cn("whitespace-nowrap", c.className)}>{c.head}</span>)}
       </span>
     </>
   );

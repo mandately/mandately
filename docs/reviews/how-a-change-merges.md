@@ -179,7 +179,8 @@ The check reads more than the words given. In this order, the first two only for
 6. **A parked issue, or a day to come** keeps it waiting: the issue is parked, or its `land_after` mark names a day
    still to come. The mark is a day written `YYYY-MM-DD`, alone or as the date of a date-time. Any other mark, such as
    `Dec 20` or `12/20/2026`, holds the merge until it is written as a day, and the check says so. Read
-   [`waits`](../reference/rules/lifecycle.md#waits), whose `merge` row lists them.
+   [`waits`](../reference/rules/lifecycle.md#waits), whose `merge` row lists them. An issue that tries an outside
+   pull request keeps it waiting for good: read [A trial of an outside change](#a-trial-of-an-outside-change).
 7. **The owner's files** wait for the owner's go, as the owner's paths do: generated output, a file over `max_blob_mb`,
    and, on an issue with a `keys:` line, a file whose added lines GitHub does not show. Read
    [The owner's paths](the-owners-paths.md). A held workflow whose diff changes no secret, trigger or permission is
@@ -222,6 +223,20 @@ a path [`never_deputy`](the-owners-paths.md#never-deputy) names, or a held workf
 did not clear, nor on a change the deputy opened itself. A change a deputy opened is held to its person's standing
 consent as well as its issue's: a path its `scope` lines leave out, or a credential name its `keys` lines leave out,
 fails the check.
+
+## A trial of an outside change
+
+An issue can try a pull request that someone outside your team opened on another repository, such as your public
+one, against your main. Its `public_pr` mark names that pull request, such as `owner/repo#12`: read
+[`marks`](../reference/rules/playbooks.md#marks). Its change stays off your main:
+
+- The Lander opens its pull request as a draft. Mandately merges no draft and brings none up to date.
+- Its merge check stays pending, "Trial", at every head, after the Reviewer's pass too. A person who marks the draft
+  ready changes nothing: the check still holds it.
+- The outside pull request merges where it was opened. Then your import brings that change in, as a change of its own.
+
+The hold is a [`waits`](../reference/rules/lifecycle.md#waits) `merge` row, `{when: [mark.public_pr], then: trial}`.
+Take it out of your `lifecycle.yml` and the check holds nothing for a trial. Its pull request still opens as a draft.
 
 ## Where it asks
 

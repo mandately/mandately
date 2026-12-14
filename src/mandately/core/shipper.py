@@ -269,6 +269,7 @@ from typing import Callable, Sequence
 from mandately.adapters.base import NotStarted, PartlyFiled, Refused, WritesOff, offers
 from mandately.core import asks, commands, control, engine, gate, minter, reads, ship_summary
 from mandately.core import trains as records    # each train's facts, decisions and outcome (STK-4960)
+from mandately.core.boxes import pages
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.lines import and_list
@@ -3378,8 +3379,9 @@ def candidate(repo: str, unit: str, flow: str | None, judged: str, carried: list
     the commit judged, checked on a test box before the deploy starts. None when no row fits, or the row leaves
     nothing to run. It runs the parts of the requests whose changes this deploy carries (core.minter `parts_of`: each
     request's `fixture` and `verify` as one command, then the own part of each issue its `verify_with` names), each
-    part once by its name or its command, and the requests' `shots`, then the row's own `verify`, the last part
-    (`minter.ROW_PART`), so a failure there says the rest passed. Its `recheck` is the requests' own, so a new value on
+    part once by its name or its command, and the requests' `shots`, an entry left out whose pages an earlier one
+    frames already (core.boxes `pages`: `/a @ 390` and `/a@390` frame once, STK-5737), then the row's own `verify`,
+    the last part (`minter.ROW_PART`), so a failure there says the rest passed. Its `recheck` is the requests' own, so a new value on
     one runs it again; its seconds are the sum of its parts', since they run one after another: each part's
     `verify_timeout` (up to `minter.MAX_VERIFY_TIMEOUT`) and the row's `timeout` for its own `verify`, the whole up to
     `minter.MAX_CANDIDATE_TIMEOUT`. Before, it joined the requests' commands and dropped only an equal whole command,
@@ -3397,7 +3399,7 @@ def candidate(repo: str, unit: str, flow: str | None, judged: str, carried: list
     lasts = _lasts(repo, ledger, forge)
     mine = [c for c in carried if _code(c, policy)
             and any(w is None or w == flow for w in owed(c, forge, lasts))]
-    parts, shots, rechecks = [], [], []
+    parts, shots, rechecks, framed = [], [], [], set()
     for key, rid in sorted({request(c) for c in mine}):
         held = ledger.get(rid)
         meta = (held.data.get("metadata") if held else None) or {}
@@ -3408,7 +3410,11 @@ def candidate(repo: str, unit: str, flow: str | None, judged: str, carried: list
             continue
         parts += [p for p in minter.parts_of(key, meta, ledger) if all(p.name != q.name and p.command != q.command
                                                                         for q in parts)]
-        shots += [s.strip() for s in (got[1] or "").split(";") if s.strip() and s.strip() not in shots]
+        for entry in (e.strip() for e in (got[1] or "").split(";")):
+            read = pages(entry) if entry else None
+            if entry and (entry not in shots if read is None else not framed.issuperset(read)):
+                shots.append(entry)
+                framed.update(read or ())
     if row["verify"] and all(row["verify"] != q.command for q in parts):
         parts.append(minter.Part(minter.ROW_PART, row["verify"],
                                  min(row["timeout"] or minter.VERIFY_TIMEOUT, minter.MAX_VERIFY_TIMEOUT)))

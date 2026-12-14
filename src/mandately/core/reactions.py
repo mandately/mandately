@@ -1176,12 +1176,18 @@ def _own_wait(f: Fact, x: _Pass) -> tuple[str, str] | None:
     person's wait), as lifecycle.yml's `waits.holds` rows read it (core.waits `read`, the one reading dispatch, the
     admission and the slots read): (the wait, its words), or None. Before STK-3280 the marks were read here as written
     (core.checks `wait_of`), so a wait the rows answer held on: STK-3237's `Waits on: STK-3236` held its time limits
-    from 2026-11-17 though STK-3236 had closed on 11-13 (`named_closed`)."""
+    from 2026-11-17 though STK-3236 had closed on 11-13 (`named_closed`). A person's step waits on its `after` and
+    its day alone (core.steps `waiting`), so its due time counts from when it is offered (STK-5655)."""
+    if f.work.kind == "step":
+        words = steps.waiting(f.work, x.policy, x.ledger, checks.instant(x.now))
+        return ("after" if words.startswith("after") else "date", words) if words else None
     return waits.read(x.policy.waits_holds, f.work, x.policy, x.ledger, checks.instant(x.now), OWN_WAITS)
 
 
 def _waits(f: Fact, x: _Pass) -> str:
     then, words = _own_wait(f, x) or ("", "")
+    if f.work.kind == "step":
+        return f"its person sees it {words}" if then == "after" else f"it waits: {words}"
     return {"after": f"it waits on {words.removeprefix('after ')}", "parked": f"it is {words}"}.get(then, f"it {words}")
 
 
@@ -1717,11 +1723,13 @@ def _steps(r: Reaction, x: _Pass) -> Iterator[Fact]:
     host work that blocks released work. It mirrors the control plane's ask for host work that blocks
     (policy/lifecycle.yml:585 `host_blocks`, cp/steps/needs_you.py:526 `blocks`); there a step was an ask child
     already, so asking at once had no rule of its own, and here it is new (STK-3494: a step the watch needed sat where
-    the owner never saw it). The ask offers the step's own reply word and `failed`."""
+    the owner never saw it). The ask offers the step's own reply word and `failed`. A step that waits for an `after`
+    or a day (core.steps `waiting`) is asked on once it is offered (STK-5655)."""
     off = steps.later(x.ledger, x.now)
     for row in x.ledger.rows(kind="step"):
         blocks, key = str(row.data.get("blocks") or "").strip(), _key(row)
-        if row.closed is not None or not blocks or key in off:
+        if row.closed is not None or not blocks or key in off or \
+                steps.waiting(row, x.policy, x.ledger, checks.instant(x.now)) is not None:
             continue
         keys = ISSUE.findall(blocks)
         waits = "the running system needs it" if blocks.lower() == "live" else \
@@ -1821,9 +1829,15 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
     the same fact, so its close later wakes nobody again. Work whose `after_kind` mark says `code` (core.waits
     `for_code`) is lifted only by each issue's code live, or the close of one that merged no change (core.waits
     `code_met`), at the latest of those times: before STK-4305 a close lifted it, and an issue closes at its merge
-    (STK-4279 was lifted at STK-4278's close, seq 151290, before its code ran)."""
+    (STK-4279 was lifted at STK-4278's close, seq 151290, before its code ran).
+    A person's wait a step or an ask answered (core.waits `answered`: one its words name, or a step whose `blocks`
+    names the work, closed since the wait was written) is lifted the same way, whatever else its words name, once its
+    `after` holds nothing, under a fact of its own that names those steps (STK-5723: a wait on a step and a person
+    held STK-5263, STK-5301 and STK-5171 after the step closed, and nothing woke them)."""
     for row in x.ledger.rows(kind="request", open_only=True):
         keys = list(dict.fromkeys(k.upper() for k in ISSUE.findall(checks.after_of(row, x.policy))))
+        if row.closed is None and (wait := _wait_answered(row, x)) is not None:
+            yield wait
         if row.closed is not None or not keys:
             continue
         lineage = engine.lineage(row.id, row.data.get("parent"), x.ledger)
@@ -1844,9 +1858,27 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
                        data={"deps": deps, "own": own, "lineage": lineage, "live": live})
 
 
+def _wait_answered(row: Row, x: _Pass) -> Fact | None:
+    """`_after`'s fact for open work whose person's wait a step or an ask answered (core.waits `answered`), once its
+    `after` holds nothing: work routed a request, an item or host-session work, as core.waits `replied_on` reads."""
+    words = waits.person_words(row, x.policy)
+    if not words or intake.kind_of(row) not in ("request", "item", "host"):
+        return None
+    said = waits.answered(row, x.policy, x.ledger, frozenset(waits.lineage(row, x.ledger)))
+    if not said or waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
+        return None
+    return Fact(row, row, f"after:{_key(row)}:wait:{','.join(said)}",
+                max(x.ledger.get(f"board:{k}").closed for k in said),
+                data={"deps": said, "own": (), "lineage": engine.lineage(row.id, row.data.get("parent"), x.ledger),
+                      "live": (), "wait": words})
+
+
 def _after_ended(f: Fact) -> str:
     """How the issues an item came after ended: closed, or, for those still open, their fix live where it runs."""
     deps, live = f.data["deps"], f.data.get("live") or ()
+    if f.data.get("wait"):
+        return (f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} closed, so its wait (\"{f.data['wait']}"
+                "\") is over")
     if not live:
         return f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} closed"
     done = [k for k in deps if k not in live]
@@ -1856,15 +1888,17 @@ def _after_ended(f: Fact) -> str:
 
 def _after_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
     item = "This item" if t is None or t.on == f.issue else f"{f.issue}, under this issue,"
-    return f"{item} came after {_after_ended(f)}. It waits on nothing now" + (
-        ". It is host-session work, so no agent is woken: the session that takes it reads this here."
-        if t is not None and t.kind == "note" else ": pick it up.")
+    return f"{item} {'waited on' if f.data.get('wait') else 'came after'} {_after_ended(f)}. It waits on nothing " \
+        "now" + (". It is host-session work, so no agent is woken: the session that takes it reads this here."
+                 if t is not None and t.kind == "note" else
+                 ": pick it up, or write what it waits on now." if f.data.get("wait") else ": pick it up.")
 
 
 def _after_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x: _Pass,
                before: datetime | None = None) -> str:
     live = f.data.get("live") or ()
-    out = f"{', '.join(f.data['deps'])} closed, so {f.issue} waits on nothing." if not live else \
+    out = f"{', '.join(f.data['deps'])} closed, so {f.issue}'s wait on it is over." if f.data.get("wait") else \
+        f"{', '.join(f.data['deps'])} closed, so {f.issue} waits on nothing." if not live else \
         f"{', '.join(live)} {'is' if len(live) == 1 else 'are'} merged and live, so {f.issue} waits on nothing."
     if f.data["own"]:
         out += f" Its `after` also named {', '.join(f.data['own'])}, its own lineage, which stays open while it is."

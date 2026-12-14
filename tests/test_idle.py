@@ -7,11 +7,15 @@ out the items; the minutes idle with work are kept by day and agent, the minutes
 1. 2026-12-02, about 17:00Z: six of six places in progress held while every agent was idle, the holders' work waiting
    on box checks that could never run (STK-4628).
 2. Since 19:36Z that day STK-3669 held a place overnight with nothing running (STK-4671).
+3. In the week to 2026-12-14, 20 of 23 heals came back within 48 hours: the finding named work `give` that dispatch
+   held back for its filing's box check (STK-5305, STK-5538, STK-5540), its first phase (STK-5155) or its request's
+   `skip` (STK-5227), so the heal changed nothing and its clear read as a heal that held (STK-5745).
 
 On a made team: the default pack with test_plan_dispatch.py's register (a Planner, a Builder and a Tester, each its own
 agent on the board), a board in memory, and the watch's passes. Every name and time here is made up for the test."""
 from __future__ import annotations
 
+import dataclasses
 import json
 from datetime import timedelta
 
@@ -20,7 +24,7 @@ import yaml
 
 from fake_http import T0
 from mandately.cli import dashboards
-from mandately.core import control, dispatch, engine, health, idle, notify, reactions, selection
+from mandately.core import control, dispatch, engine, health, heals, idle, intake, notify, reactions, repeats, selection
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_escalate import DOCTOR, Doctoring, WITH_DOCTOR
 from test_escalate import team as escalate_team
@@ -84,6 +88,19 @@ def test_an_idle_agent_with_an_item_to_give_is_a_finding_the_heal_gives_it_and_t
         "No place in progress was held by work that waits on no agent, and no request was admitted. This pass's "
         "dispatch gives out the items it can."]
     assert found(pol, reg, led, b) == []
+    # the heal changed nothing (the pass's dispatch gave the item): its record says so, and its spell's clear is no
+    # heal that held, so core.repeats counts it as though no heal came (STK-5745)
+    (healing,) = [t for t in led.transitions(row.id) if t.rule == heals.HEALING]
+    assert healing.data[heals.NOTHING] is True
+    assert [t.reason for t in led.transitions(row.id) if t.rule == heals.VERIFYING][0].startswith(
+        "It clears on the first pass of the watch that finds it no more, as found no more, not healed: this heal "
+        "changed nothing")
+    ((_, (spell,)),) = repeats.spells(led, None).items()
+    assert spell.out(pol.repeats) == "it cleared on its own after 1 min, under the 30 that count"     # as if no heal
+    real = dataclasses.replace(healing, data={k: v for k, v in healing.data.items() if k != heals.NOTHING})
+    assert dataclasses.replace(spell, heals=(healing, real)).out(pol.repeats) == "a heal cleared it"
+    assert dataclasses.replace(spell, heals=(real, healing)).out(pol.repeats) == \
+        "it cleared on its own after 1 min, under the 30 that count"    # the finding outlived the real heal
 
 
 def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_and_the_next_request_admitted(rules,
@@ -114,6 +131,65 @@ def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_and_the
     assert healed == [f"Freed the place in progress of WX-7, whose work waits on no agent; admitted {second}. This "
                       "pass's dispatch gives out the items it can."]
     assert finding(led).state == "resolved" and found(pol, reg, led, b) == []
+
+
+# --- idle reads dispatch's own rules (STK-5745) ----------------------------------------------------------------------
+def _lacks_its_box_check(monkeypatch, key: str) -> None:
+    """The item's filing lacks its own box check, as STK-5305's, STK-5538's and STK-5540's did (core.intake
+    `filing`, which dispatch and idle both read): another issue's check covers its scope."""
+    real = intake.filing
+
+    def filing(row, policy, ledger):
+        return intake.Filing("item", "an item released with its request", missing=("check",),
+                             checks=(("WX-5", "shots", "api/src/x.py"),)) if row.id == f"board:{key}" else \
+            real(row, policy, ledger)
+    monkeypatch.setattr(intake, "filing", filing)
+
+
+def _routed_to_no_agent(rules, monkeypatch, key: str):
+    (rules / "routing.yml").write_text("routes:\n  - {role: Builder, agent: none}\n")
+    return selecting(rules, None, 1)
+
+
+def _skipped(rules, monkeypatch, key: str):
+    return team(rules, {"wip": 3}, rows={**NO_A6, "admission": [{"when": [], "then": "skip",
+                                                                  "why": "A8: nothing to admit"}]}, capacity=1)
+
+
+HELD_BACK = {"filing": (lambda rules, monkeypatch, key: _lacks_its_box_check(monkeypatch, key),
+                        "it waits until it names its own box check, as the check of WX-5 covers its scope "
+                        "(selection.yml `filing`)"),
+             "routing": (_routed_to_no_agent, "routing.yml routes[0] (role Builder) gives it to no agent"),
+             "admission": (_skipped, "its request WX-7 is not admitted now: A8: nothing to admit (selection.yml "
+                                     "`admission`)")}
+
+
+@pytest.mark.parametrize("why", sorted(HELD_BACK))
+def test_an_item_dispatch_holds_back_is_never_named_give_and_once_it_may_go_the_next_pass_gives_it(
+        rules, released, monkeypatch, why):
+    """STK-5745: in the week to 2026-12-14 the finding named work `give` that dispatch held back, so its heal changed
+    nothing: STK-5305, STK-5538 and STK-5540 for the box check their filing lacked, STK-5227 for its request's `skip`.
+    Dispatch's reason is on the item's row, and idle names nothing; once nothing holds it, what idle names `give` the
+    next pass's dispatch gives."""
+    pol, reg = team(rules, capacity=1)
+    b, led = released, heal_ledger()
+    planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
+    hold, said = HELD_BACK[why]
+    pol, reg = hold(rules, monkeypatch, "WX-31") or (pol, reg)
+    pass_(pol, reg, b, led, first=True)
+    pass_(pol, reg, b, led)
+    assert assigned(b) == [] and led.get("board:WX-31").data[dispatch.PASSED_OVER]["why"] == said
+    assert idle.read(pol, led, now(b), reg) == [] and found(pol, reg, led, b) == [] and finding(led) is None
+    monkeypatch.undo()                                      # what held it back is gone: the next pass may give it
+    (rules / "routing.yml").unlink(missing_ok=True)
+    pol, reg = team(rules, capacity=1) if why != "admission" else team(rules, {"wip": 3}, capacity=1)
+    if why == "admission":
+        pass_(pol, reg, b, led)                             # this pass admits WX-7 and gives WX-31 at once
+    else:
+        assert [(i.agent, i.work) for i in idle.read(pol, led, now(b), reg)] == [
+            (BUILDER, [{"key": "WX-31", "request": "WX-7", "waits": "give"}])]
+        pass_(pol, reg, b, led)
+    assert [k for k, _, _ in assigned(b)] == ["WX-31"] and idle.read(pol, led, now(b), reg) == []
 
 
 # --- what a person set, or a limit: named, never a finding -------------------------------------------------------

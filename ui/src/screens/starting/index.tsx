@@ -11,7 +11,7 @@
 // it. Everything comes from /api/starting (cli/starting.py), read from the ledger as of the time it says; mand admin
 // with no stack says it is not read.
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Banner, Card, Chip, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
+import { Banner, Card, Chip, Cut, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule } from "@/kit/parts";
 import { Groups, OpenRow, Summary, type Figure, type Group } from "@/kit/groups";
 import { AppLink, FileLink } from "@/kit/link";
 import { Who } from "@/kit/people";
@@ -52,7 +52,7 @@ const KEYS = GROUPS.map(([k]) => k);
 const DAYS = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"],
   ["sat", "Saturday"], ["sun", "Sunday"]] as const;
 // The columns of a row's line on a wide screen; on a phone the class and how long show, under the key and title.
-const COLS = { klass: "w-control", holder: "w-number truncate", age: "wide:w-[calc(var(--spacing-control)*1.5)] wide:text-right", next: "w-menu truncate" };
+const COLS = { klass: "w-control", holder: "w-number", age: "wide:w-[calc(var(--spacing-control)*1.5)] wide:text-right" };
 
 // The rule a row reads, with its file, and why where the read says it: `selection.yml admit row 11: ...`.
 const StRule = ({ r }: { r?: WhyRule | null }) => <RuleRef rule={r} said={r?.why || undefined} sep=": " />;
@@ -169,7 +169,7 @@ function SlotMeter({ s }: { s: Slot }) {
   return (
     <div className="st-slot grid min-w-0 content-start gap-inline" data-slot={s.role} data-rule={s.rule ? `${s.rule.file} ${s.rule.key}` : undefined}>
       <div className="flex min-w-0 items-baseline justify-between gap-gap text-small">
-        <span className={cn("st-role min-w-0 truncate font-semibold", !s.n && "text-muted")}>{s.role}</span>
+        <Cut className={cn("st-role font-semibold", !s.n && "text-muted")}>{s.role}</Cut>
         <span className={cn("shrink-0 tabular-nums", over ? "text-warning" : "text-muted")} data-slot-n="">{s.n} of {s.of}{over ? `, ${over} over` : ""}</span>
       </div>
       <span className="st-cells flex h-gap gap-inline" role="img" aria-label={says}>
@@ -204,7 +204,7 @@ function List({ d, filter }: { d: Data; filter: string | null }) {
       {d.nothing_waits ? <p className="st-none m-0" data-nothing-waits="">Nothing waits to start: every released request is in progress.</p> : null}
       <Groups label="Released work" scope="starting" groups={groups} only={filter} className="st-list"
         head={<ColumnHeads lead="Item" columns={[{ head: "Class", className: COLS.klass }, { head: "Holder", className: COLS.holder },
-          { head: "Waiting", className: COLS.age }, { head: "Next", className: COLS.next }]} />} />
+          { head: "Waiting", className: COLS.age }]} />} />
       {d.more ? <Hint>{pluralOf(d.more, "more request", "more requests")} after these.</Hint> : null}
     </>
   );
@@ -215,15 +215,15 @@ const WHO_DT = "flex min-h-control items-center self-start text-muted";
 
 function StartingRow({ r }: { r: StartRow }) {
   const age = since(r.at);
-  const holder = r.holds && r.who ? r.who.name : "No slot";
+  const holder = r.holds && r.who ? r.who.name : "";
   return (
     <OpenRow id={r.key} label={`${r.key}'s reason`} className="st-row" data-place={r.place} data-waits-on={r.waits_on}
-      lead={<><IssueRef issue={r.key} className="shrink-0 font-medium" />{r.title ? <span className="st-title min-w-0 truncate">{r.title}</span> : null}</>}
+      lead={<><IssueRef issue={r.key} className="shrink-0 font-medium" />{r.title ? <Cut className="st-title">{r.title}</Cut> : null}</>}
+      sub={<span data-next="" title={r.why}>{nextOf(r.why)}</span>}
       meta={<>
         <ClassLetter letter={r.impact} name={r.class_name} className={COLS.klass} />
-        <span className={cn("hidden wide:block", COLS.holder, r.holds ? "text-text" : "text-muted")} data-holder-says="">{holder}</span>
+        <Cut className={cn("hidden wide:block", COLS.holder, r.holds ? "text-text" : "text-muted")} data-holder-says="">{holder}</Cut>
         <span className={cn("tabular-nums", COLS.age)} data-age="">{age}</span>
-        <span className={cn("hidden text-text wide:block", COLS.next)} data-next="" title={r.why}>{nextOf(r.why)}</span>
       </>}>
       <Opened why={<>
         <p className="m-0 text-small" data-why="">{r.why}</p>

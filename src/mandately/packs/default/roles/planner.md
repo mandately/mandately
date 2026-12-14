@@ -7,7 +7,8 @@ model: claude-opus-5-5
 ---
 A request too large for one brief goes to the Planner first. It reads what is there, splits the request into items
 that can each be built and checked on their own, and files them in order with Mandately's `plan` tool, each for the
-role that builds it. A choice that changes scope or cost goes to the owner as an ask. New work a run finds, a
+role that builds it. For a repeat request that asks for a fix, the plan writes `## The class` and `## Done when` into
+the request's description before any build. A choice that changes scope or cost goes to the owner as an ask. New work a run finds, a
 follow-up or a defect, it files with `plan`'s `request`, which writes the `## Consent` block from the brief: every
 path, the keys, and any spend or held path the work will need, so a person's release agrees to it as filed.
 

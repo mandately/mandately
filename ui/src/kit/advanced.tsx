@@ -18,7 +18,8 @@ type LayerKind = keyof typeof LAYERS | "ev";
 /** A layer's chip: its square and its name (`ev` takes its own words: "How this stage goes · last 90 days"). */
 export function Layer({ kind, children, className }: { kind: LayerKind; children?: React.ReactNode; className?: string }) {
   return (
-    <span className={cn(`layer l-${kind} inline-flex items-center gap-inline text-label font-semibold uppercase text-muted`, className)}
+    <span className={cn(`layer l-${kind} inline-flex items-center gap-inline text-label font-semibold uppercase text-muted`,
+      kind !== "ev" && "shrink-0 whitespace-nowrap", className)}
       data-layer={kind === "ev" ? undefined : kind}>
       <i aria-hidden="true" className={cn("inline-block size-gap",
         kind === "decide" && "bg-accent", kind === "connect" && "border-2 border-solid border-accent",
@@ -35,7 +36,7 @@ export type From = { layer: string; file: string; key: string; set: boolean };
 export function ValueFrom({ from, what, as = "p", className }: { from: From; what?: string; as?: "p" | "span"; className?: string }) {
   const Tag = as;
   return (
-    <Tag className={cn("from m-0 font-code text-label text-muted [overflow-wrap:break-word]", as === "span" && "block", className)} data-from={from.key}>
+    <Tag className={cn("from m-0 font-code text-label text-muted", as === "span" && "block", className)} data-from={from.key}>
       {`${what ? `${what}: ` : ""}${from.layer} · `}<Breaks text={from.file} after={<DocsLink file={from.file} className="ms-inline" />} />{" · "}
       <Breaks text={from.key} />{from.set ? "" : ", not set"}
     </Tag>

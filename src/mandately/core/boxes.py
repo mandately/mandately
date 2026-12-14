@@ -845,3 +845,13 @@ def parse_shots(spec: str) -> list[Shot]:
     if not out:
         raise ValueError("`shots` names no page")
     return out
+
+
+def pages(spec: str) -> list[tuple[str, str, int]] | None:
+    """What `shots` `spec` frames (`parse_shots`), as (route, selector, width), each once, in the order it first
+    comes: a page without `@` at each of WIDTHS. None where it does not parse. Two values frame the same pages when
+    these are the same, whatever their order, spacing or repeats (STK-5737)."""
+    try:
+        return list(dict.fromkeys((s.route, s.selector, w) for s in parse_shots(spec) for w in s.widths))
+    except ValueError:
+        return None

@@ -21,7 +21,7 @@ export function LinksOut({ detail = {} }: { detail?: Record<string, string | nul
   const session = useShownSession();
   const team = session?.mode === "team";
   const links = session?.links || {};
-  const holds = (k: string) => (detail[k] ? <Hint as="span" className="break-words" data-holds={k}>{detail[k]}</Hint> : null);
+  const holds = (k: string) => (detail[k] ? <Hint as="span" data-holds={k}>{detail[k]}</Hint> : null);
   const name = (what: string, tool: string) => <span className="out-n text-small"><span className="font-semibold">{what}</span> · {tool}</span>;
   const arrow = <span aria-hidden="true" className="out-a shrink-0 text-muted">→</span>;
   return (

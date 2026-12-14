@@ -138,6 +138,20 @@ def test_the_box_runs_each_carried_requests_fixture_and_checks_then_the_rows_own
     assert row["verify"] == "bash suite.sh"
 
 
+def test_stk_5737_an_entry_written_two_ways_is_framed_once(shipping):
+    """The requests' `shots` merge by their pages (core.boxes `pages`), not by an entry's text: `/a @ 390` and
+    `/a@390` frame one page, and an entry whose pages an earlier one frames already is left out, in either request.
+    An entry that adds a width is kept, in the order the entries first come."""
+    w = shipping(ROW, verify="check 21", shots="/ @ 390; /a@390; /a @ 390")
+    w.forge.pr(23, 2, "c" * 40, issue="WX-22")
+    w.forge.landed(23, 5.5, N, "WX-22")
+    w.asks(1.5, ref="WX-22", verify="check 22", shots="/a @ 390; /login; / @ 390,768")
+    w.run(10)
+    carried = shipper.unshipped("wx/api", w.led, w.forge)
+    want, _ = shipper.candidate("wx/api", "wx/api", None, N, carried, "WX-21", w.forge, w.pol, w.led)
+    assert want.shots == "/ @ 390; /a@390; /login; / @ 390,768"
+
+
 def _carries(w, *asked: tuple[str, str]) -> None:
     """More requests the deploy carries, each (its `verify`, its `verify_timeout`), merged after WX-21 as WX-22 on."""
     for k, (verify, seconds) in enumerate(asked):

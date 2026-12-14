@@ -74,7 +74,7 @@ export function Asked() {
   return (
     <Card className="ip-asked gap-gap" aria-label="What was asked" data-asked="">
       <Label>{`Asked by ${i.filed_by || "someone"}${i.filed_at ? `, ${clockOrDay(i.filed_at)}` : ""}`}</Label>
-      {wish ? <p className="say ip-wish m-0 whitespace-pre-wrap [overflow-wrap:anywhere]" data-wish=""><Said text={wish} /></p>
+      {wish ? <p className="say ip-wish m-0 whitespace-pre-wrap" data-wish=""><Said text={wish} /></p>
         : <p className="say m-0"><Said text={i.title || d.key} /></p>}
       <Hint data-wish-from="">{wish
         ? "Typed as a wish on the board. No syntax: the Planner reads it and drafts the rest."
@@ -206,7 +206,7 @@ export function RunsCard() {
           {r.items.map((x) => {
             const skills = Object.entries(x.skill_versions || {}).map(([k, v]) => `${k} ${v}`).join(", ");
             return (
-              <li key={x.job} data-run={x.job} className="[overflow-wrap:anywhere]">
+              <li key={x.job} data-run={x.job}>
                 <span className="mono font-code text-code">{x.job}</span>
                 {` ${x.agent || "an agent"}, ${state(x.outcome || x.state)}`}
                 {x.minutes != null ? `, ${mins(Number(x.minutes))}` : ""}
@@ -362,7 +362,7 @@ function Change({ c }: { c: Pr }) {
   return (
     <Card className={cn("prl gap-inline", lit === `change ${c.ref}` && LIT)} data-change={c.ref} data-names={on}>
       <Row className="spread justify-between">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{d.pr_link && c.ref.includes("#")
+        <span className="min-w-0">{d.pr_link && c.ref.includes("#")
           ? <OutLink href={d.pr_link.replace("{repo}", repo).replace("{number}", number)} className="mono font-code text-code text-accent">{c.ref}</OutLink>
           : <span className="mono font-code text-code">{c.ref}</span>}{c.title ? ` ${c.title}` : ""}</span>
         <Badge tone={c.verdict?.verdict === "ask" && !c.closed ? "warn" : c.outcome === "merged" ? "ok" : "neutral"}>{state(c.outcome || c.state)}</Badge>

@@ -95,7 +95,7 @@ function Head({ issue }: { issue: string }) {
           </span>
         )}
       </Row>
-      <p role="status" data-trail-status="" className={cn("status m-0 whitespace-pre-wrap break-words text-small not-empty:mt-gap",
+      <p role="status" data-trail-status="" className={cn("status m-0 whitespace-pre-wrap text-small not-empty:mt-gap",
         trail.isError && "bad text-danger")}>{says ? <Said text={says} /> : null}</p>
     </div>
   );

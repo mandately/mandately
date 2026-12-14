@@ -408,6 +408,7 @@
                   "parked",
                   "cancelled",
                   "land_after",
+                  "trial",
                   "look",
                   "unjudged",
                   "pending",
@@ -450,7 +451,7 @@
                     "items": {
                       "type": "string",
                       "title": "Metadata term",
-                      "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                      "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                     }
                   },
                   "then": {
@@ -783,7 +784,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of admission: released, running, ops_held, holder_counted, lineage_waits, awaits_admission, holder_self, after_holds, start_to_come, candidate, or a metadata term such as `metadata.kind is defect`"
@@ -905,7 +906,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of candidate: no_row, request_row, row_released, row_filed, past_admission, row_waits, or a metadata term such as `metadata.kind is defect`"
@@ -1145,7 +1146,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of class: lineage_class, rule_class, due_date, fixes_red_main, or a metadata term such as `metadata.kind is defect`"
@@ -1367,7 +1368,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of auto_rule: delegation_on, impact_alone, or a metadata term such as `metadata.kind is defect`"
@@ -1527,7 +1528,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of auto_candidate: backlog, sub_issue, auto_project, released, held, release_asked, impact_on_word, person_assigned, after_holds, start_to_come, defects_only_project, standing, rule_impact, has_rule, squad_room, or a metadata term such as `metadata.kind is defect`"
@@ -1645,7 +1646,7 @@
                 },
                 {
                   "title": "A metadata term",
-                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
+                  "pattern": "^(?:not )?(?:(?:holder\\.)?(?:metadata\\.[A-Za-z_][A-Za-z0-9_\\-]*|mark\\.(?:kind|playbook|serves|due|type|released_at|held_at|release_pos|signature|severity|after|waits_on|parked|until|more_lands|land_after|after_kind|public_pr|zoom)|title)(?: (?:is|in|starts) \\S.*)?|[a-z][a-z0-9_]* (?:is|in|starts) \\S.*)$"
                 }
               ],
               "x-says": "{parent}: facts of expedite_ask: backlog, sub_issue, release_asked, released, held, person_assigned, or a metadata term such as `metadata.kind is defect`"

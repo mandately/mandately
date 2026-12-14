@@ -13,7 +13,7 @@
 import { Groups, OpenRow, Summary, weekGroups, type Figure } from "@/kit/groups";
 import { AppLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Card, Hint, IssueRef, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
+import { Badge, Card, Cut, Hint, IssueRef, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
 import { PathView } from "@/kit/path";
 import { Who } from "@/kit/people";
 import { ColumnHeads, Fact } from "@/kit/waits";
@@ -263,22 +263,22 @@ function ClosedRow({ i }: { i: Closed }) {
     <OpenRow id={i.issue || i.id} label={`${i.issue || i.name}: its path`} className="in-line" data-closed-incident={i.id}
       lead={(
         <>
-          {sev ? <span className={cn("w-[calc(var(--spacing-number)*2/3)] shrink-0 truncate text-small font-semibold wide:w-number", SEVERE[sev.split(",")[0].trim().toLowerCase()] || "text-text")}
-            data-severity={sev} title={capital(sev)}>{capital(sev)}</span> : null}
-          <span className="min-w-0 truncate text-text" title={i.name}>{i.name}</span>
+          {sev ? <Cut className={cn("w-[calc(var(--spacing-number)*2/3)] shrink-0 text-small font-semibold wide:w-number", SEVERE[sev.split(",")[0].trim().toLowerCase()] || "text-text")}
+            data-severity={sev}>{capital(sev)}</Cut> : null}
+          <Cut className="text-text">{i.name}</Cut>
         </>
       )}
       meta={(
         <>
-          <span className="hidden w-number truncate wide:inline" data-source={i.source.kind}>{i.source.name}</span>
+          <Cut className="hidden w-number wide:inline" data-source={i.source.kind}>{i.source.name}</Cut>
           <Dots i={i} />
           <span className="w-[calc(var(--spacing-number)/2)] shrink-0 tabular-nums text-text wide:w-number wide:text-right" data-open-for={String(i.open_min)}>{minutesShort(i.open_min)}</span>
-          <span className={cn("truncate wide:w-tile-small", i.fix ? "text-accent" : "text-muted")} data-outcome={i.outcome}
-            {...(i.fix ? { "data-fix": i.fix.key } : {})}>{endedOf(i)}</span>
+          <Cut className={cn("wide:w-tile-small", i.fix ? "text-accent" : "text-muted")} data-outcome={i.outcome}
+            {...(i.fix ? { "data-fix": i.fix.key } : {})}>{endedOf(i)}</Cut>
         </>
       )}>
       <div className="in-more grid min-w-0 gap-stack text-small" data-closed-detail="">
-        {i.summary ? <p className="m-0 text-body [overflow-wrap:anywhere]">{i.summary}</p> : null}
+        {i.summary ? <p className="m-0 text-body">{i.summary}</p> : null}
         {again ? <Hint data-again={i.again || 0}>{again}.</Hint> : null}
         <ol className="m-0 flex list-none flex-wrap gap-x-section gap-y-gap p-0" aria-label="Its path">
           {i.path.map((p) => (

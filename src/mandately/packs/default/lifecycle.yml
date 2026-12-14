@@ -147,6 +147,9 @@ change:
        say: "{issue} was cancelled, so its change does not merge.", why: its issue was cancelled}
     - {when: [land_after], then: rule, rule: lifecycle.yml waits.merge, say: "{issue} holds the merge until {day}.",
        why: its land_after day is still to come}
+    - {when: [trial], then: rule, rule: lifecycle.yml waits.merge,
+       say: "{issue} tries an outside pull request, so it stays a draft. The import brings it in once that merges.",
+       why: its issue tries an outside pull request}
     - {when: [box], then: rule, rule: core/minter.py verdict_of,
        say: "Its test box check failed at this head, or has not answered yet.", why: its test box check}
     - {when: [unjudged], then: rule, rule: core/watch.py UNJUDGED,
@@ -192,6 +195,13 @@ step:
   events:
     step.opened: opened
     step.closed: {ok: done, failed: failed, cancelled: cancelled}   # by the step's result
+  conditions:             # a `do` the step tool refuses when the step names no `after` and no day: each row a pattern
+  #                         (a regular expression the `do` is searched for) and why, with the mark to set (core.steps
+  #                         `conditioned`). A step with a mark waits as work does: its person sees it once that is met.
+  #                         39 of 228 steps filed from 2026-11-11 opened with "After" or "Once", each offered when filed
+  #                         (STK-5655)
+    - pattern: '^\W*(?i:after|once|when|as soon as)\b'
+      why: "`do` opens with what the step waits for, so its person would see it before that is met. Set `after` to the issues it waits for (WX-12), or `day` to the day it is due. Add `after_kind: code` when it waits for their code to be live where it runs. Keep `do` to what to do: the step reaches its person once that is met."
   refuse:                 # a command the step tool refuses to file: each row a pattern (a regular expression the
   #                         command is searched for) and why, with what to write instead (core.steps `refused`). The
   #                         first two keep a step's output on its person's machine (the owner's decision of 2026-12-06):
@@ -396,8 +406,9 @@ landing:
   # refused: {role: Reviewer}   # optional: a commit the Lander refused to land wakes this role's agent on its issue,
   #                               with the reason. Without it the reason is a comment there, which wakes nobody
 
-# The work the `plan` tool files no plan on: a closed issue, a parked one (itself or the work above it), and one another
-# agent's run is live on. Take a name out and a plan is filed there.
+# The work the `plan` tool files no plan on: a closed issue (`closed` also names an item whose own change merged, as
+# nothing under merged work is given out: the refusal names the request above it), a parked one (itself or the work
+# above it), and one another agent's run is live on. Take a name out and a plan is filed there.
 plans:
   refuses: [closed, parked, run]
 
@@ -405,9 +416,11 @@ plans:
 # given to plan, admitted or given to an agent, and a wait that ends lets it go in the same pass. The waits are read
 # from the marks your playbooks.yml names and the first line (read Waits in the docs for each fact). `not
 # released_since_...`: a release said on the work after the wait was written ends a park or a person's wait; `not
-# named_closed`: so does a wait that names only issues, once all closed. `box`: a change gets no test box while its
-# issue waits so. `merge`: a change does not merge while its issue waits so (`cancelled` fails it). Take a row out and
-# it holds nothing; a table left out takes the one below.
+# named_closed`: so does a wait that names only issues, once all closed, and one a step or an ask it names (or a step
+# whose `blocks` names the work) answered by closing after it was written, whatever else its words name. `box`: a
+# change gets no test box while its issue waits so. `merge`: a change does not merge while its issue waits so
+# (`cancelled` fails it; `trial`, an issue that tries an outside pull request, keeps it pending at every head). Take a
+# row out and it holds nothing; a table left out takes the one below.
 waits:
   holds:
     - {when: [after_open], then: after, why: an issue its after mark names is still open}
@@ -423,6 +436,7 @@ waits:
     - {when: [ended_undone], then: cancelled, why: 'its issue ended undone: it does not merge'}
     - {when: [parked_mark, not released_since_park], then: parked, why: 'its issue is parked: it merges once that ends'}
     - {when: [land_after_to_come], then: land_after, why: its land_after mark's day is still to come}
+    - {when: [mark.public_pr], then: trial, why: 'a trial of an outside pull request: the import brings it in after the public merge'}
     - {when: [], then: none, why: nothing keeps it from merging}
 
 # What Mandately decides on each event (core.engine `decide`), as tables of rows read by core.selection `decide`: the
@@ -600,6 +614,10 @@ cracks:
 # its key too. `engine` lists the engine code: a change for one of these requests that adds lines to it says which
 # class fix it is, in a line `Class fix: <rule row | new kind | adapter | reply binding | verifier>` with what it
 # covers beyond the times listed, and the review refuses a pass without one, or with `rule row`.
+# `sections` are the two sections each request carries for its plan to fill before any build, each its `heading` and
+# the words it `asks` there: `class`, what its times share beyond themselves, and `done_when`, a check that fails on a
+# new time of the class. The review refuses a pass of its work while either holds only those words, or while each line
+# of `done_when` names only issues the request lists. A drain (`files: drain`) asks for no fix and carries neither.
 repeats:
   times: 2
   days: 14
@@ -609,6 +627,12 @@ repeats:
   quiet_days: 7
   keyed: ["*.py", "*.yml", ".mandately/*.md", "*packs/*.md"]
   engine: ["src/mandately/*.py"]
+  sections:
+    class: {heading: The class, asks: "What its times share beyond themselves, read from each time's own comment and
+        not only its line. Its plan writes it here before any build."}
+    done_when: {heading: Done when, asks: "A check that fails on a new time of this class, not only on the times listed
+        above. Its plan writes it here before any build. The review sends back a change whose check names only the
+        listed issues."}
   sources:
     findings: {}
     hand_fixes: {}
@@ -642,11 +666,12 @@ adoption:
 # What Mandately does once a fact holds on a row, once each, as rows (read Reactions in the docs): `when` names the
 # fact (`after_closed`, `change_waits`, ...), the fields it reads by (`state is built`, `waits in [red, conflict]`) and
 # the holds it waits behind (`not on_hold`); `then` is the act: `move <state>`, `wake <whom>`, `ask owner`, `assign
-# planner`; `why` says why. `after` wakes whoever holds an item once every issue its `after` names has closed (a planned
-# item nobody holds is given by dispatch in the same pass; host-session work gets a note and nobody is woken); `plan`
-# gives a released request nobody planned to the role that plans; `adopt` takes over a plan another system was
-# running: a released request with no plan whose open sub-issues were filed before Mandately first acted on this ledger
-# gets them as its plan, as `adoption` below says, before `plan` reads it. Take a row out and it does nothing.
+# planner`; `why` says why. `after` wakes whoever holds an item once every issue its `after` names has closed, or a
+# step or an ask its wait names closed (a planned item nobody holds is given by dispatch in the same pass; host-session
+# work gets a note and nobody is woken); `plan` gives a released request nobody planned to the role that plans;
+# `adopt` takes over a plan another system was running: a released request with no plan whose open sub-issues were
+# filed before Mandately first acted on this ledger gets them as its plan, as `adoption` below says, before `plan`
+# reads it. Take a row out and it does nothing.
 # `run.wakes` and each state's `limits` are rows of the same kind; `request.changes` and `hosts.ask` make theirs.
 # `title` is a row's name as a person reads it, and `does` one line on what it does: Flows > Loops shows both, and
 # without them the row's own name and its action.
@@ -654,7 +679,7 @@ reactions:
   after: {when: [after_closed, not unreleased, not on_hold], then: wake holder,
          why: "the issue its after named closed: its holder goes on",
          title: After lifted,
-         does: "Wakes whoever holds an item once every issue its after names has closed."}
+         does: "Wakes whoever holds an item once every issue its after names has closed, or a step or an ask its wait names."}
   adopt: {when: [request_adoptable], then: adopt plan,
          why: "a released request's open sub-issues are its plan",
          title: Adopt a plan,

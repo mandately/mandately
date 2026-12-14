@@ -2,10 +2,12 @@
 // menu and the screen. The frame is the same on every screen (STK-5188's Shell board): the header and the menu stay put
 // and the page scrolls the window, not a box inside it, so find in page, back and forward and the keys keep working; on
 // a wide screen the menu sits under the header and scrolls on its own only when it is taller than the window, and on a
-// phone it is a drawer behind Menu. The screen's frame keeps what the tests wait on: `[data-main][data-shown='<view>']`, the view as
-// today's page names it. One place for a session that ended (the sign-in, the address kept), one for a screen that
+// phone it is a drawer behind Menu: it slides in over the page above a scrim, holds the focus while open, and closes on
+// a tap on the scrim, on Esc and on a pick, the focus back on Menu, the page under it left where it was (STK-5638). The
+// screen's frame keeps what the tests wait on: `[data-main][data-shown='<view>']`, the view as today's page names it. One place for a session that ended (the sign-in, the address kept), one for a screen that
 // broke (the error boundary), and the push (/api/events) started once signed in on the stack.
 import * as React from "react";
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { Button } from "@/kit/controls";
@@ -85,7 +87,11 @@ export function Shell() {
   const location = useLocation();
   const phone = usePhone();
   const head = useShellTop();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  // the phone's drawer, open at the address it opened on: any move (a pick, Back, a link) or a window grown wide closes it
+  const [menuAt, setMenuAt] = React.useState<string | null>(null);
+  const menuOpen = phone && menuAt === location.pathname;
+  const setMenuOpen = (open: boolean) => setMenuAt(open ? location.pathname : null);
+  const menuButton = React.useRef<HTMLButtonElement>(null);
   const on = signedIn(s) && !(session.mode === "local" && !s.own);
   const team = session.mode === "team";
   const keep = tokenHash(s.own);
@@ -132,6 +138,8 @@ export function Shell() {
   const fills = decl ? decl[1].fills || (decl[1].drawer ? VIEWS[decl[1].drawer]?.fills : undefined) : undefined;
   const firstRun = on && team && watch.data?.first && fills && decl ? { view: decl[1].drawer || decl[0], fills } : null;
   const setup = Object.entries(VIEWS).find(([, d]) => d.setupHome && d.menu);
+  const menu = counts.isPending ? <div className="p-card"><Skeleton lines={8} /></div>
+    : <Menu view={view} counts={counts.data?.counts ?? null} phone={phone} go={(p) => { setMenuOpen(false); go(p); }} />;
 
   return (
     <div className="app min-h-screen bg-page text-text">
@@ -148,18 +156,16 @@ export function Shell() {
           {on ? <GoTo files={files} issueLink={session.issue_link} home={home} keep={keep} phone={phone} /> : <span className="grow" />}
           {on && team && session.person ? <Who me={session.person} /> : null}
           {on && phone ? (
-            <Button className="menu-btn" data-menu="" aria-controls="side" aria-expanded={menuOpen}
+            <Button ref={menuButton} className="menu-btn" data-menu="" aria-controls="side" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(!menuOpen)}>Menu</Button>
           ) : null}
         </div>
         {on ? <Problems problems={said.filter((b) => !isState(b))} /> : null}
       </header>
       <div className={cn("layout grid min-w-0", on && "wide:grid-cols-[var(--spacing-menu)_minmax(0,1fr)]", menuOpen && "menu-open")}>
-        {on ? (
-          <div className={cn("menu-col border-0 border-solid border-border wide:sticky wide:top-[var(--shell-top,0)] wide:h-[calc(100dvh-var(--shell-top,0))] wide:self-start wide:overflow-y-auto wide:overscroll-contain wide:border-r",
-            phone && !menuOpen && "hidden", phone && "border-b")}>
-            {counts.isPending ? <div className="p-card"><Skeleton lines={8} /></div>
-              : <Menu view={view} counts={counts.data?.counts ?? null} phone={phone} go={(p) => { setMenuOpen(false); go(p); }} />}
+        {on && !phone ? (
+          <div className="menu-col sticky top-[var(--shell-top,0)] h-[calc(100dvh-var(--shell-top,0))] self-start overflow-y-auto overscroll-contain border-0 border-r border-solid border-border">
+            {menu}
           </div>
         ) : null}
         <main id="main" className="main grid min-w-0 content-start gap-card px-card pt-card-wide pb-section outline-none wide:px-card-wide"
@@ -180,6 +186,19 @@ export function Shell() {
           )}
         </main>
       </div>
+      {on && phone ? (
+        <BaseDialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+          <BaseDialog.Portal keepMounted>{/* the menu kept while closed: a swap holds on this screen, its counts stay */}
+            <BaseDialog.Backdrop data-menu-scrim="" className="scrim fixed inset-0 z-40 bg-scrim transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0" />
+            <BaseDialog.Popup finalFocus={menuButton} aria-label="Menu" data-menu-drawer=""
+              className={cn("drawer menu-drawer fixed top-0 bottom-0 left-0 z-50 w-menu max-w-full overflow-y-auto overscroll-contain",
+                "border-0 border-r border-solid border-border bg-card text-text shadow-overlay",
+                "transition-transform data-starting-style:-translate-x-full data-ending-style:-translate-x-full")}>
+              {menu}
+            </BaseDialog.Popup>
+          </BaseDialog.Portal>
+        </BaseDialog.Root>
+      ) : null}
     </div>
   );
 }

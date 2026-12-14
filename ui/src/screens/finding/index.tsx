@@ -112,7 +112,7 @@ function Moves({ moves, first }: { moves: Move[]; first: number }) {
                   <Hint as="span">{whenShort(m.at)}</Hint>
                   <Badge tone={tone} className="justify-self-start">{words}</Badge>
                   <span className="grid min-w-0 gap-px">
-                    {m.said ? <span className="min-w-0 break-words"><Said text={m.said} /></span> : null}
+                    {m.said ? <span className="min-w-0"><Said text={m.said} /></span> : null}
                     <code className="font-code text-small text-muted">{m.rule}</code>
                   </span>
                 </li>

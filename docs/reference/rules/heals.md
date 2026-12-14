@@ -229,9 +229,10 @@ heals:
 ```
 
 The first frees the places held by work that waits on no agent and admits the next requests. The same pass gives out
-their items, so the next pass finds the agent with work or a run. Still idle 30 minutes on, the second wakes your
-Conductor on your control issue. An hour after that, the finding goes to the doctor, then the owner's digest, with what
-holds the work.
+their items, so the next pass finds the agent with work or a run. When it frees and admits nothing, its record says it
+changed nothing. That time then counts as though no heal came: it counts unless it cleared within its kind's normal
+time. Still idle 30 minutes on, the second wakes your Conductor on your control issue. An hour after that, the finding
+goes to the doctor, then the owner's digest, with what holds the work.
 
 By hand, the doctor may only do what the rows' [`by_hand`](#by-hand) names: wake your Conductor, which goes to your
 control issue as the finding is about an agent, not an issue. A wait needs an issue, so the `heal` tool refuses one

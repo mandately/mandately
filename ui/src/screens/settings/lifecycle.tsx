@@ -87,7 +87,7 @@ function KindFlow({ kind, v, pick, onPick }: { kind: string; v: Kind; pick: Pick
         className={cn("state grid w-[calc(var(--role-size-number)*1.5)] max-w-full min-w-0 cursor-pointer content-start gap-inline rounded-card border border-solid bg-card p-gap text-left font-text text-text",
           end ? "end border-dashed border-border" : start ? "start border-accent" : "border-border", picked && "picked outline-2 outline-solid outline-accent",
           "hovered:border-text")}>
-        <span className="n font-semibold [overflow-wrap:anywhere]">{name}</span>
+        <span className="n font-semibold">{name}</span>
         <span className="owner text-small font-medium text-accent">{st.owner ? OWNER_WORDS[String(st.owner)] || String(st.owner) : "nobody holds it"}</span>
         <span className="o text-small text-muted">{st.timeout_h !== undefined ? `due within ${String(st.timeout_h)} h` : "no due time"}</span>
         <span className="o part text-small font-medium text-accent">{part || " "}</span>
@@ -176,7 +176,7 @@ function StateEditor({ model, kind, name, change, may }: ToolProps & { kind: str
     <aside className="card editor grid min-w-0 content-start overflow-hidden rounded-card border border-solid border-border bg-card" aria-label={`The state ${name}`}>
       <div className="editor-h grid gap-inline border-0 border-b border-solid border-border px-card pt-card pb-gap">
         <Label as="span" className="k">{`The ${kind}`}</Label>
-        <h3 className="state-name m-0 font-text text-subheading font-semibold [overflow-wrap:anywhere]">{name}</h3>
+        <h3 className="state-name m-0 font-text text-subheading font-semibold">{name}</h3>
       </div>
       <Sec title="The state">
         <label className="field grid min-w-0 gap-inline text-small">

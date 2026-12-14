@@ -136,6 +136,12 @@ The `ask` tool ends each ask it posts with the line "Asked through Mandately's `
 that line, whoever's Multica login posted it, so an ask from a session started by hand is recorded too. Mandately's own
 asks never carry it.
 
+While an equal ask of an agent's is open on its issue, the tool posts nothing. Once a person answered it, the agent may
+ask the same question again, as an answer that was no verdict needs, such as a step to do first. The new ask then
+opens with "Asked again:", who answered, their reply and when, and the tool tells the agent that answer. Its question
+is not the one answered, so the [`asked_again`](../reference/rules/lifecycle.md#work-that-does-not-flow) finding
+leaves it alone and still finds an ask posted again word for word.
+
 The watch records the ask on the ledger when it reads the comment. A `release`, `go` or `ship` ask closes on its word, or
 on `hold`. Its word is one of its replies, the word alone, or a word your rules read as it, such as `expedite` for
 `release`. A `decide` or `test` ask closes on any reply: one of its replies, or the person's own words, such as a `## Consent` block. A question

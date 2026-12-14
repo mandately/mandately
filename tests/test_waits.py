@@ -603,7 +603,10 @@ def test_no_box_for_a_change_whose_issues_after_is_open_and_one_once_it_closed(t
     ({"cancelled": True}, "failure", "Cancelled"),
     ({"metadata": {"land_after": "2099-01-05"}}, "pending", "Holds the merge until 2099-01-05"),
     ({"metadata": {"land_after": "2026-01-05"}}, "success", None),
-], ids=["nothing", "parked mark", "Parked line", "cancelled", "land_after to come", "land_after gone by"])
+    ({"metadata": {"public_pr": "wx/public#12"}}, "pending", "Trial"),
+    ({"metadata": {"public_pr": ""}}, "success", None),
+], ids=["nothing", "parked mark", "Parked line", "cancelled", "land_after to come", "land_after gone by", "trial",
+        "empty public_pr"])
 def test_a_parked_cancelled_or_land_after_issues_change_does_not_merge(tmp_path, data, conclusion, title):
     """gate/gatekeeper.py:1052 `hold_parts`: "status: <id> is `<status>`; it does not merge", and :1045 `land_after`:
     "holds the merge until <day>" (2 of the control plane's holds, 7 and 6 verdicts in its last weeks). The default
@@ -645,12 +648,41 @@ def test_a_land_after_mark_that_is_no_iso_day_holds_the_merge_until_it_is_one(tm
     assert says == f"WX-21 {title[0].lower()}{title[1:]}."
 
 
+def test_stk_5702_a_trial_names_its_outside_pull_request_and_its_open_change_says_why_it_stands(tmp_path):
+    """The `public_pr` mark keeps a change pending "Trial" (the default pack's `waits.merge` row), naming the outside
+    pull request; the open change's words read the default pack's `change.stands` row. A pack that names the mark
+    another key reads that key."""
+    pol = intake_rules(tmp_path, "default")
+    led = ledger_of(pol, [filed("WX-21", 0, "f", impact="D", metadata={"public_pr": "wx/public#12"})], 1)
+    check = gate.merge_check("wx/api#21", ["src/search.py"], pol, led, "WX-21", Actor("dev", "Dev"), "title",
+                             "a" * 40)
+    assert (check.conclusion, check.title, check.why) == ("pending", "Trial", "trial")
+    assert check.summary == ("WX-21 tries wx/public#12 against main, so it stays a draft. The import brings it in "
+                             "once wx/public#12 merges.")
+    pr = Row(id="git:wx/api#21", kind="land", state="open", opened=T0, updated=T0,
+             data={"number": 21, "issue": "WX-21", "head_sha": "a" * 40, "judged": {"sha": "a" * 40, "why": "trial"}})
+    says = open_changes.change(pr, pol, led, open_changes.marks_of(led), {}, {})["says"]
+    assert says == "WX-21 tries an outside pull request, so it stays a draft. The import brings it in once that merges."
+
+    d = tmp_path / "renamed"
+    shutil.copytree(PACKS / "default", d)
+    (d / "playbooks.yml").write_text((d / "playbooks.yml").read_text().replace("public_pr: public_pr",
+                                                                               "public_pr: outside_pr"))
+    (d / "people.yml").write_text(f"owner: [ann]\nroles:\n  release: [{BO}]\nagents: [agent-claude]\n")
+    pol = policy.load(d)
+    led = ledger_of(pol, [filed("WX-21", 0, "f", impact="D", metadata={"public_pr": "wx/public#12"}),
+                          filed("WX-22", 0.1, "g", impact="D", metadata={"outside_pr": "wx/public#13"})], 1)
+    assert [gate.merge_check(f"wx/api#{n}", ["src/search.py"], pol, led, f"WX-{n}", Actor("dev", "Dev"), "title",
+                             "a" * 40).why for n in (21, 22)] == ["passed", "trial"]
+
+
 # --- the rows -------------------------------------------------------------------------------------------------------
 def test_the_default_pack_holds_every_wait_and_a_team_file_without_the_block_takes_it(tmp_path):
     pol = intake_rules(tmp_path, "default")
     assert (pol.waits_holds, pol.waits_box, pol.waits_merge) == (
         tuple(old_rules.rows_3("waits", ["after", "date", "parked", "person", "above"], ["release", "closed"])),
-        tuple(old_rules.rows_3("box", ["after"])), tuple(old_rules.rows_3("merge", ["parked", "cancelled", "land_after"])))
+        tuple(old_rules.rows_3("box", ["after"])),
+        tuple(old_rules.rows_3("merge", ["parked", "cancelled", "land_after", "trial"])))
     assert [r["then"] for r in pol.waits_holds] == ["after", "date", "parked", "person", "above", "none"]
 
 
@@ -664,7 +696,7 @@ NONE_ROW = "{when: [], then: none, why: nothing}"
      ".when: `weather` is no fact"),
     ("waits: {answers: [release]}\n", "`waits` takes `holds`, `box` and `merge`"),
     (f"waits: {{merge: [{{when: [after_open], then: after, why: x}}, {NONE_ROW}]}}\n",
-     "then is `parked`, `cancelled`, `land_after` or `none`"),
+     "then is `parked`, `cancelled`, `land_after`, `trial` or `none`"),
     ("waits: {box: [{when: [after_open], then: after, why: x}]}\n", "`waits.box`: the last row catches all"),
 ])
 def test_a_mistake_in_the_waits_row_names_its_key(tmp_path, block, says):

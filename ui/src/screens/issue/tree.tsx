@@ -109,7 +109,7 @@ function TreeNode({ n, d, says, tone, times, holds, onPath, rules, onPick }: {
   const kids = (
     <>
       <span className="node-k col-start-1 text-label font-semibold uppercase text-muted [.node-open_&]:text-warning">{NODE_KINDS[n.kind] || n.kind}</span>
-      <span className="node-t col-start-1 text-small [overflow-wrap:anywhere]">
+      <span className="node-t col-start-1 text-small">
         {["ask", "review", "project"].includes(n.kind) ? "" : <span className="mono font-code text-code">{`${n.key} `}</span>}
         <Said text={count ? said.replace(/\.$/, "") : said} />{count}
       </span>
