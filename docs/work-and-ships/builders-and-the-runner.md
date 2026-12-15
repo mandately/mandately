@@ -41,7 +41,7 @@ on your machine.
    ```
 
    It looks for jobs every 30 seconds. Add `--once` to take the jobs that wait now, then stop, and `--timeout 2h` to
-   stop an agent that runs longer.
+   stop an agent that runs longer, with everything it started.
    Add `--outbox <folder>` to land the work of agents in a zone that may not push. Read [Work from agents that may
    not push](landing.md#work-from-agents-that-may-not-push).
 
@@ -98,8 +98,11 @@ mand runner start --model-key ANTHROPIC_API_KEY \
 ```
 
 Docker reads each value from the runner's environment, so no value is on a command line. `mand runner check` then
-checks that container against its zone. An agent the runner starts outside a container runs as the runner's own user,
-and that user can read the key files.
+checks that container against its zone. When an agent runs past `--timeout`, the runner sends SIGTERM to the `docker
+run` client, which passes it on to the container. Add `--init`: without it, the agent runs as the container's first
+program, which ends on SIGTERM only if it handles it. The runner kills the client if it still runs 10 seconds later,
+and that does not stop the container: `docker stop` does. An agent the runner starts outside a container runs as the
+runner's own user, and that user can read the key files.
 
 The ledger names keys and never holds their values. The runner cuts the value of every key it holds out of what it
 records, then the redaction runs over it. It cuts them out of the agent's output too, as it passes it on.

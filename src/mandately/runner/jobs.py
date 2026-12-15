@@ -59,6 +59,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -69,7 +70,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping, Protocol
 
-from mandately.core import brief, consent, engine, lander
+from mandately.core import brief, consent, engine, lander, queue
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, Transition
 from mandately.core.policy import PolicySet
@@ -273,29 +274,59 @@ Launch = Callable[[list[str], Mapping[str, str], "float | None"], int]    # (com
 
 
 def launch(command: list[str], env: Mapping[str, str], timeout: float | None, out=None) -> int:
-    """Start the agent and wait for it: its exit code; 124 when it ran past `timeout` seconds and was stopped. What
-    it prints is passed on line by line to `out` (default the runner's own output), with the value of every key it was
-    handed cut out, so the runner's log never holds one."""
+    """Start the agent and wait for it: its exit code; 124 when it ran past `timeout` seconds and was stopped, with
+    every process it started (it runs in a session of its own: SIGTERM, then SIGKILL to what is left after core.queue
+    STOP_GRACE seconds). A `docker run` client passes the SIGTERM on to its container. That session hears none of the
+    terminal's signals, so the caller takes SIGHUP and SIGTERM itself (core.queue `ending`), and an interrupted wait
+    ends the agent the same way. What it prints is passed on line by line to `out` (default the runner's own output),
+    with the value of every key it was handed cut out, so the runner's log never holds one."""
     hide = [v for k, v in env.items() if k not in PLAIN and k not in JOB_SETTINGS]
     out = out or sys.stdout
-    p = subprocess.Popen(command, env=dict(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         errors="replace")
 
     def passed_on() -> None:
         for line in p.stdout:
             out.write(scrub(line, hide))
             out.flush()
 
-    reader = threading.Thread(target=passed_on, daemon=True)
-    reader.start()
+    p = subprocess.Popen(command, env=dict(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         errors="replace", start_new_session=True)
     try:
+        reader = threading.Thread(target=passed_on, daemon=True)
+        reader.start()
         code = p.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+        _end(p)
         code = 124
+    except BaseException:
+        _end(p)                 # the runner stopped (Ctrl-C, `Ended`): in its own session, the agent never heard it
+        raise
     reader.join(timeout=5)
     return code
+
+
+def _end(p: subprocess.Popen) -> None:
+    """Stop `p` and every process it started: SIGTERM to its group, then SIGKILL to what of it outlived the grace, or
+    at once when the wait is interrupted."""
+    try:
+        _signal(p, signal.SIGTERM)
+        until = time.monotonic() + queue.STOP_GRACE
+        while time.monotonic() < until:
+            p.poll()                    # the group outlives its leader while a process it started runs on
+            if not _signal(p, 0):
+                break
+            time.sleep(0.1)
+    finally:
+        _signal(p, signal.SIGKILL)
+        p.wait()
+
+
+def _signal(p: subprocess.Popen, sig: int) -> bool:
+    """Send `sig` to `p`'s group: False once none of it is left."""
+    try:
+        os.killpg(p.pid, sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
 
 
 def _now() -> datetime:
