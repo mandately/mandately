@@ -122,6 +122,9 @@ def test_a_deploy_has_shipped_only_once_its_run_ended_and_shows_each_step_the_ru
         {"check": "run: grafana / Grafana unreachable (owed)", "result": "passed", "detail": "not in the run"},
         {"check": "run: grafana", "result": "passed", "detail": "success"}]
     assert spot(led)["run"] == RUN and board.comments == [] and led.marks("live:") == {}
+    assert ("Checks passed: deploy: conclusion; run: deploy / Rollback on smoke fail (did not run); run: deploy / Roll "
+            "deploy on prod host; run: deploy / Smoke check; run: grafana / Grafana unreachable (owed) (did not run); "
+            "run: grafana.") in shipper._proof(train, "wx/api", spot(led)["why"], led)    # STK-5871: a skip passed
 
 
 def test_a_job_red_for_a_defect_fails_the_train_with_the_commit_live_and_recommends_what_the_rules_say(with_ship):

@@ -2828,13 +2828,15 @@ def _noted(row: Row, place: str, state: str, rule: str, why: str, ledger: Ledger
 
 def _proof(row: Row, place: str, why: str, ledger: Ledger) -> str:
     """The train issue's last note once its deploy shipped: the commit and how it ended (`why`), its run, what it
-    carried, and the checks that passed, as the train's row keeps them."""
+    carried, and the checks that passed, as the train's row keeps them; a step check that passed because its step did
+    not run (`_verdict`'s `skipped` or `not in the run`) says so, never reading as if the step happened (STK-5871)."""
     spot = row.data["repos"].get(place) or {}
     deploy = ledger.get(spot.get("deploy") or "")
     shipped = ((deploy.data.get("shipped") if deploy is not None else None) or {})
     run = spot.get("run") or (deploy.data.get("url") if deploy is not None else None)
     changes, reqs = shipped.get("changes") or [], [r["key"] for r in shipped.get("requests") or []]
-    passed = [c["check"] for c in spot.get("checks") or [] if c.get("result") == "passed"]
+    passed = [c["check"] + (" (did not run)" if c.get("detail") in ("skipped", "not in the run") else "")
+              for c in spot.get("checks") or [] if c.get("result") == "passed"]
     return (f"Shipped. {why}" + (f" Its run: {run}." if run else "")
             + (f" It carried {_count(len(changes), 'change')} of {_count(len(reqs), 'request')}: {and_list(reqs)}."
                if reqs else "")
