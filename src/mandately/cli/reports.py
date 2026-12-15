@@ -39,7 +39,15 @@ baseline, read from the ledger the watch writes and counted by core.metrics alon
   baseline's numbers are not shown beside the slice's;
 - idle: the minutes idle with work waiting, and held by each reason a person set, per day of the week and per agent
   (core.idle, `idle_week`, STK-4545), never sliced;
-- issue_age: drawn switched off (cli/admin.py NOT_BUILT): issue age and burn-up are the parity table's gap;
+- work: issue age at the period's end (core.metrics `age`: the open requests by how long each has been open, over the
+  slice) and the burn-up across projects there (core.report_reads `burnup`: each project's outcome items over time, as
+  Projects draws one, summed week by week; over a project slice that project's, else whole, said "whole team, not
+  sliced");
+- rows: the rows a number counts (`?key=`, core.report_reads `rows`: each key of MEASURES, `wip`, `state.<state>`,
+  `verdict.<verdict>`, `age`, `age.<bucket>`, Delivery's `delivery.<key>`, each report section's `<section>.<key>`,
+  core.metrics REPORT_ROWS, and the burn-up), counted by the function that counts the number, never
+  another way, over the period and the slice shown: its columns with their words, its rows, and the same rows as CSV
+  with the file's name (`csv_of`), which the page saves as it is;
 - seen: each screen's time to content in the week shown, as the browsers said it (`seen_week`, STK-5468): how often it
   opened, the share that showed content within 200 ms and the time 95 in 100 opens kept under.
 
@@ -47,8 +55,10 @@ Every number names its definition, core/metrics.py and its key, as its rule (UI3
 the docstring the names come from).
 
 Its calls (cli/page.py): `/api/reports` is Reports (STK-3730): one ISO week (`?week=2026-W46`, this week so far without
-it) over one slice (`?by=class:C`, a core.metrics `Slice`; the whole team without it) beside the week before and the
-baseline, every number core.metrics counts with its definition, what the rules said, delivery and the report sections.
+it), or a date range in its place (`?since=2026-12-01&until=2026-12-10`, both days whole, at most MOST_DAYS: `span_of`,
+STK-5767), over one slice (`?by=class:C`, a core.metrics `Slice`; the whole team without it) beside the period before
+(as long, just before it) and the baseline, every number core.metrics counts with its definition, what the rules said,
+delivery and the report sections; `/api/reports-rows?key=` a number's rows over the same period and slice.
 
 Every line of `mand report --json` and `mand headline` on the recorded week has its row here with the same value:
 tests/screens/test_reports.py holds them section by section, so a change to what either command prints changes this
@@ -67,7 +77,9 @@ sliced".
 """
 from __future__ import annotations
 
+import csv
 import functools
+import io
 import re
 import threading
 from datetime import date, datetime, timedelta, timezone
@@ -78,6 +90,7 @@ from mandately.cli import dashboards, overview, page
 from mandately.cli.common import (DELIVERY, _fmt, _span, _unit, _week, _window, delivery_notes, flow_cell,
                                   times_on, training_state)
 from mandately.core import control, metrics, overview_reads, passes, reads, report_reads
+from mandately.core import projects as core_projects
 from mandately.core.ledger import Ledger
 from mandately.core.policy import PolicySet
 from mandately.core import lines as core_lines
@@ -88,6 +101,8 @@ METRICS = "core/metrics.py"
 WEEKS = 8                       # the weeks the picker offers, this one first
 CHART = 4                       # the weeks merged changes are drawn for, the one shown last
 ISO = re.compile(r"^(\d{4})-W(\d{2})$")
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MOST_DAYS = 366                 # the longest date range the page reads, Mandately's own default
 # Each measure's definition, by the name core.metrics' docstring gives it ("- <name>: ...").
 DEFINES = {"merged_changes": "merged change", "merged_per_week": "merged change", "agent_made_share": "agent-made",
            "issues_done": "issue done", "issues_done_per_week": "issue done", "release_to_done_median_h":
@@ -165,6 +180,33 @@ def week_of(spec: str | None, now: datetime) -> str | None:
     if monday is None or monday > now.date():
         raise ValueError(f"{spec} is not a week this page can show. Choose one of the weeks offered.")
     return spec
+
+
+def span_of(since: str | None, until: str | None, now: datetime) -> tuple[datetime, datetime, str, datetime] | None:
+    """The date range a request asks for (`?since=2026-12-01&until=2026-12-10`, both days whole, in UTC) as (its start,
+    its end so far, how a person reads it, its whole end), or None for none; ValueError for one the page cannot read: a
+    day that is not one, one half, an end before its start, a start after today, or more than MOST_DAYS days."""
+    if not since and not until:
+        return None
+    try:
+        a, b = (date.fromisoformat(d) if d and DAY.match(d) else None for d in (since, until))
+    except ValueError:
+        a = b = None
+    if a is None or b is None:
+        raise ValueError("Choose both days of the range, as 2026-12-01.")
+    if b < a or a > now.date() or (b - a).days + 1 > MOST_DAYS:
+        raise ValueError(f"Choose a range that starts by today, ends after it starts and holds at most {MOST_DAYS} "
+                         "days.")
+    start = datetime(a.year, a.month, a.day, tzinfo=timezone.utc)
+    end = datetime(b.year, b.month, b.day, tzinfo=timezone.utc) + timedelta(days=1)
+    label = f"{a.day} {a:%B %Y} to {b.day} {b:%B %Y}" if a.year != b.year else \
+        f"{a.day} {a:%B} to {b.day} {b:%B %Y}" if a != b else f"{a.day} {a:%B %Y}"
+    return (start, min(end, now), label + (" (so far)" if end > now else ""), end)
+
+
+def range_key(span: tuple | None) -> str | None:
+    """A range as a request names it (`2026-12-01..2026-12-10`), the inverse of `span_of`'s days."""
+    return None if span is None else f"{span[0].date()}..{(span[3] - timedelta(days=1)).date()}"
 
 
 def parse_by(spec: str | None) -> metrics.Slice | None:
@@ -249,41 +291,56 @@ def again_now(out: dict, ledger) -> dict:
 # after them on a snapshot read the week's measures they kept (`_measure`).
 PARTS = {"head": "/api/reports", "numbers": "/api/reports-numbers", "merged": "/api/reports-merged",
          "flow": "/api/reports-flow", "verdicts": "/api/reports-verdicts", "delivery": "/api/reports-delivery",
-         "sections": "/api/reports-sections", "outcomes": "/api/reports-outcomes"}
-BEHIND = ("numbers", "outcomes")
+         "sections": "/api/reports-sections", "outcomes": "/api/reports-outcomes", "work": "/api/reports-work",
+         "rows": "/api/reports-rows"}
+BEHIND = ("numbers", "outcomes", "work")
 
 
-def _measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: metrics.Slice | None) -> dict:
-    """core.metrics `measure`, once per snapshot for every section that reads the same week (core.reads `memo`): by
-    its start, as this week so far ends at each read's own time, over the same rows."""
-    return reads.memo(ledger, ("reports.measure", since, by_key(by)),
+def _measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: metrics.Slice | None,
+             end: datetime | None = None) -> dict:
+    """core.metrics `measure`, once per snapshot for every section that reads the same period (core.reads `memo`): by
+    its start and its own end `end` (None: `until`), as this period so far ends at each read's own time, over the same
+    rows. A week and a range that start on the same day are two periods."""
+    return reads.memo(ledger, ("reports.measure", since, end or until, by_key(by)),
                       lambda: metrics.measure(policy, ledger, since, until, by))
 
 
 def part(name: str, policy: PolicySet, ledger: Ledger, state: Path | None, now: datetime, week: str | None = None,
-         control_issue: str | None = None, by: metrics.Slice | None = None, job: str | None = None) -> dict:
-    """One section of Reports (`PARTS`, above) for the ISO week `week` (None: this week so far), from the snapshot
-    `ledger`; `state` the watch's state folder, where the baseline is, `control_issue` where `watch` is said, `by` the
-    slice every core.metrics read counts (None: the whole team, as before the filters) and `job` the schedule's
-    baseline job (core.report_reads `baseline_job`), which Measure again asks to run now."""
-    (since, until, label), raw = _week(week, False, now), report_reads.baseline(state)
-    ps, pu, bw = since - timedelta(days=7), since, _window(raw)
+         control_issue: str | None = None, by: metrics.Slice | None = None, job: str | None = None,
+         span: tuple | None = None, key: str | None = None, register: list | None = None) -> dict:
+    """One section of Reports (`PARTS`, above) for the ISO week `week` (None: this week so far), or the date range
+    `span` (`span_of`) in its place, from the snapshot `ledger`; `state` the watch's state folder, where the baseline is,
+    `control_issue` where `watch` is said, `by` the slice every core.metrics read counts (None: the whole team, as
+    before the filters), `job` the schedule's baseline job (core.report_reads `baseline_job`), which Measure again asks
+    to run now, `key` the number whose rows `rows` gives, and `register` the roles, which the projects' burn-up reads."""
+    since, until, label = span[:3] if span else _week(week, False, now)
+    raw = report_reads.baseline(state)
+    length = span[3] - since if span else timedelta(days=7)
+    ps, pu, bw = since - length, since, _window(raw)        # the period before: as long, just before it
     seen_last = metrics.recorded(ledger, ps, pu)
-    previous = (ps, pu) if seen_last else None      # the week before, where the ledger recorded anything then
+    previous = (ps, pu) if seen_last else None      # the period before, where the ledger recorded anything then
+    if name == "rows":                              # no number named: the call refuses it (`api_reports`)
+        return {"rows": number_rows(policy, ledger, since, until, key, by, register, label, span) if key else None}
+    if name == "work":
+        return {"work": work(policy, ledger, until, by, register)}
     if name == "head":
         return {"read": True, "currency": policy.currency, "weeks": weeks(now), "baseline": based(state, raw, bw, job),
-                "week": {"iso": iso(since), "label": label, "since": since.isoformat(), "until": until.isoformat(),
-                         "so_far": until < since + timedelta(days=7), "recorded": metrics.recorded(ledger, since, until),
-                         "last_recorded": seen_last},
+                "week": {"iso": None if span else iso(since), "label": label, "since": since.isoformat(),
+                         "until": until.isoformat(), "so_far": until < since + length,
+                         "recorded": metrics.recorded(ledger, since, until), "last_recorded": seen_last,
+                         "range": {"since": since.date().isoformat(), "until": (span[3] - timedelta(days=1)).date()
+                                   .isoformat(), "days": length.days} if span else None,
+                         "most_days": MOST_DAYS, "today": now.date().isoformat()},
                 "watch": watching(policy, ledger, control.levers(control_issue, ledger) if control_issue else None,
                                   now, by),
                 "grafana": {k: {"uid": uid, "title": title} for k, (uid, title) in GRAFANA.items()},
                 "dashboards": {"rows": [{"name": n, "uid": uid, "title": title, "screen": screen, "tab": tab,
                                          "part": part_} for n, uid, title, screen, tab, part_ in DASHBOARDS],
                                "rule": GRAFANA_RULE},
-                "slicing": slicing(policy, ledger, since, until, by, raw is not None), "issue_age": {"key": "issue-age"},
+                "slicing": slicing(policy, ledger, since, until, by, raw is not None),
                 "rules": {"baseline": rule(METRICS, "rebase"), "recorded": rule(METRICS, "recorded"),
-                          "week": rule("cli/common.py", "_week")}}
+                          "week": rule("cli/common.py", "_week"), "range": rule("cli/reports.py", "span_of"),
+                          "most_days": rule("cli/reports.py", "MOST_DAYS")}}
     if name in ("flow", "verdicts", "sections", "outcomes"):
         return {name: {"flow": lambda: flow(policy, ledger, since, until, by, previous, bw if by is None else None),
                        "verdicts": lambda: verdicts(policy, ledger, since, until, by),
@@ -296,8 +353,9 @@ def part(name: str, policy: PolicySet, ledger: Ledger, state: Path | None, now: 
     if name == "delivery":
         return {"delivery": delivery(policy, ledger, since, until, ps, pu, seen_last, base_delivery, by) if deploys
                 else None}
-    this, last = _measure(policy, ledger, since, until, by), _measure(policy, ledger, ps, pu, by) if seen_last else None
-    return {"merged": merged(policy, ledger, since, this, last, base, by)} if name == "merged" else \
+    this = _measure(policy, ledger, since, until, by, since + length)
+    last = _measure(policy, ledger, ps, pu, by) if seen_last else None
+    return {"merged": merged(policy, ledger, since, this, last, base, by, span)} if name == "merged" else \
         {"measures": measures(this, last, base, policy.currency), "window": {"since": since.isoformat(),
                                                                               "until": until.isoformat()}}
 
@@ -311,6 +369,118 @@ def idle_week(ledger: Ledger, since: datetime, until: datetime) -> dict:
             if since.date().isoformat() <= d and datetime.fromisoformat(f"{d}T00:00:00+00:00") < until]
     return {"days": [{"day": d, "agents": overview_reads.idle_day(ledger, d)} for d in days],
             "rule": rule("core/idle.py", "record")}
+
+
+# The words of each column of a number's rows (core.metrics COLUMNS, core.report_reads BURNUP_COLUMNS), in the table
+# beside the number; its CSV names each column by its key.
+COLUMN_WORDS = {"row": "Row", "issue": "Issue", "title": "Title", "at": "When", "agent_made": "Made by an agent",
+                "open_to_merge_h": "Opened to merged, hours", "filed_to_done_h": "Filed to done, hours",
+                "release_to_done_h": "Release to done, hours", "reviewer": "Reviewer",
+                "review_wait_h": "Wait for a first review, hours", "who": "Who", "rule": "Rule", "owner": "The owner",
+                "decision": "A decision", "paid_for": "What it pays for", "cost": "Cost", "kind": "Act",
+                "minutes": "Minutes", "repo": "Repository", "environment": "Environment", "sha": "Commit",
+                "entered": "Entered", "hours": "Hours", "state": "State", "reason": "Why", "days_open": "Days open",
+                "bucket": "Age", "project": "Project", "week": "Week", "since": "From", "done": "Done",
+                "scope": "On the list", "deploy": "Deploy", "failed": "Failed", "recovery_h": "Time to recover, hours",
+                "klass": "Class", "gate": "The rules said", "came_back": "Came back", "reverted": "Reverted",
+                "reopened": "Issue reopened", "severity": "Severity", "version": "Version", "name": "Name",
+                "after_a_run": "After a run", "by": "Made by", "agent": "Agent", "tokens": "Tokens", "part": "Part",
+                "units": "Units moved", "equivalent": "In place of", "run_tokens_median": "Tokens per run, median",
+                "tokens_avoided": "Tokens avoided", "topic": "Topics", "valid_until": "Valid until"}
+WORK_TITLE = {"age": "Issue age", report_reads.BURNUP: "Outcome items over time, across projects"}
+
+
+def known(key: str | None) -> bool:
+    """Whether `key` names a number of Reports whose rows open: the burn-up across projects, or one core.metrics
+    `group_of` knows and `label_of` names (a `verdict.` key a verdict the rules give)."""
+    if key == report_reads.BURNUP:
+        return True
+    try:
+        metrics.group_of(key or "")
+    except KeyError:
+        return False
+    head, _, rest = (key or "").partition(".")
+    return head != "verdict" and (head != "state" or bool(rest)) or f"rules.{rest}" in dashboards.RULE_LABELS
+
+
+def label_of(key: str) -> str:
+    """How a person reads the number `key` whose rows they opened: its MEASURES label, a state's or a verdict's words,
+    an age bucket's, or the burn-up's."""
+    measures_ = dict(metrics.MEASURES)
+    if key in measures_:
+        return measures_[key]
+    head, _, rest = key.partition(".")
+    if key == "wip":
+        return "Work in progress at the end"
+    if head == "state":
+        return f"Time in {rest.replace('_', ' ')}, hours"
+    if head == "verdict":
+        return f"What the rules said: {dashboards.RULE_LABELS[f'rules.{rest}']}"
+    if key in metrics.REPORT_ROWS:
+        return dashboards.label_of(key) if head != "literacy" else \
+            {"current": "Training records: current", "due": "Training records: due",
+             "no_record": "Training records: no record"}[rest]
+    if head == "age":
+        return f"Issue age: {next(label for k, _, label in metrics.AGE if k == rest).lower()}" if rest else \
+            WORK_TITLE["age"]
+    return WORK_TITLE[key]
+
+
+# A text cell a spreadsheet would run as a formula starts with one of these: it is written after a `'`, which the
+# spreadsheet shows as text (OWASP's CSV injection advice). Titles, reasons and names come from the board and agents.
+FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def cell(v) -> str | int | float:
+    """A value as its CSV cell: nothing for none, a yes or no as true or false, a number as it is, and text that a
+    spreadsheet would read as a formula (FORMULA) after a `'`."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, (int, float)):
+        return v
+    return f"'{v}" if str(v).startswith(FORMULA) else str(v)
+
+
+def csv_of(columns: tuple[str, ...], rows: list[dict]) -> str:
+    """A number's rows as CSV: a header of the columns' keys, then a line per row, each value as its `cell`."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(columns)
+    for r in rows:
+        w.writerow([cell(r.get(c)) for c in columns])
+    return out.getvalue()
+
+
+def number_rows(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, key: str | None,
+                by: metrics.Slice | None, register: list | None, label: str, span: tuple | None) -> dict:
+    """The rows the number `key` counts in the period shown over the slice `by` (core.report_reads `rows`): its label,
+    its columns with their words, its rows, how many, the same rows as CSV with the file's name, and its rule; a key no
+    number has is refused in words."""
+    if not known(key):
+        raise page.Refused(f"{key or 'That'} is no number of Reports. Open a number on the page.")
+    columns, found = report_reads.rows(policy, ledger, since, until, key, by, register)
+    period = range_key(span) or iso(since)
+    head = key.split(".", 1)[0]
+    rule_ = core_projects.BURNUP_RULE if key == report_reads.BURNUP else \
+        rule(METRICS, {"wip": "flow", "state": "flow", "verdict": "verdicts", "delivery": "dora"}.get(head, head))
+    return {"key": key, "label": label_of(key), "period": label, "since": since.isoformat(), "until": until.isoformat(),
+            "n": len(found),
+            "columns": [{"key": c, "label": COLUMN_WORDS[c]} for c in columns], "rows": found,
+            "csv": csv_of(columns, found), "file": f"{key}-{period}{'-' + by_key(by).replace(':', '-') if by else ''}.csv",
+            "rule": rule_}
+
+
+def work(policy: PolicySet, ledger: Ledger, until: datetime, by: metrics.Slice | None, register: list | None) -> dict:
+    """Issue age at the end of the period (core.metrics `age`, over the slice) and the burn-up across projects there
+    (core.report_reads `burnup`: over a project slice its project, else whole, said `not_sliced`), each with its rule."""
+    a = metrics.age(policy, ledger, until, by)
+    b = report_reads.burnup(policy, ledger, until, by, register)
+    return {"age": {**a, "title": WORK_TITLE["age"], "rule": rule(METRICS, "age")},
+            "burnup": {"weeks": b["weeks"], "projects": [e["name"] for e in b["projects"]], "rule": b["rule"],
+                       "title": WORK_TITLE[report_reads.BURNUP], "key": report_reads.BURNUP,
+                       "not_sliced": None if b["sliced"] else {"says": NOT_SLICED, "rule": b["rule"]}}}
 
 
 def slicing(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: metrics.Slice | None,
@@ -383,10 +553,16 @@ def measures(this: dict, last: dict | None, base: dict | None, cur: str) -> list
 
 
 def merged(policy: PolicySet, ledger: Ledger, since: datetime, this: dict, last: dict | None,
-           base: dict | None, by: metrics.Slice | None = None) -> dict:
+           base: dict | None, by: metrics.Slice | None = None, span: tuple | None = None) -> dict:
     """Merged changes in each of the CHART weeks up to the one shown (core.metrics `measure`), the earliest first, and
-    the baseline's merged changes per week beside them."""
-    got = {0: this.get("merged_changes"), 1: (last or {}).get("merged_changes")}
+    the baseline's merged changes per week beside them. For a date range (`span`), the CHART weeks up to the one its
+    last day is in."""
+    if span:
+        last_day = (span[3] - timedelta(days=1)).date()
+        monday = last_day - timedelta(days=last_day.weekday())
+        since, got = datetime(monday.year, monday.month, monday.day, tzinfo=timezone.utc), {}
+    else:
+        got = {0: this.get("merged_changes"), 1: (last or {}).get("merged_changes")}
     out = []
     for k in range(CHART - 1, -1, -1):
         s = since - timedelta(days=7 * k)
@@ -593,13 +769,16 @@ def api_warm(call) -> dict:
 
 
 # --- the page's calls (cli/page.py) ------------------------------------------------------------------------------------
-def kept(pg, policy: PolicySet, week: str | None = None, by: metrics.Slice | None = None, name: str = "head"):
+def kept(pg, policy: PolicySet, week: str | None = None, by: metrics.Slice | None = None, name: str = "head",
+         span: tuple | None = None, key: str | None = None):
     """A section of Reports as the page keeps it (core.reads), with the control issue: this week unsliced is read
-    again after each pass; another week or a slice is kept once asked for, by its route and query, so a part built
-    behind names its route on the push once kept (cli/admin.py `route_of`)."""
+    again after each pass; another week, a date range, a slice or a number's rows is kept once asked for, by its route
+    and query, so a part built behind names its route on the push once kept (cli/admin.py `route_of`)."""
     def compute(snap, now):
-        return part(name, policy, snap, pg.state, now, week, pg.control(snap), by, report_reads.baseline_job(pg.folder))
-    return PARTS[name] + (f"|{week or ''}|{by_key(by) or ''}" if week or by else ""), compute
+        return part(name, policy, snap, pg.state, now, week, pg.control(snap), by, report_reads.baseline_job(pg.folder),
+                    span, key, pg.roles() if name in ("work", "rows") else None)
+    asked = (week, by_key(by), range_key(span), key)
+    return PARTS[name] + ("|" + "|".join(a or "" for a in asked) if any(asked) else ""), compute
 
 
 def kept_with(pg, policy: PolicySet, led) -> str:
@@ -629,14 +808,17 @@ def api_reports(call, name: str = "head") -> dict:
     pg = call.stack("Reports reads your ledger, on your stack's page, where you sign in with Multica. Here, mand "
                     "admin shows your rules only.")
     try:
-        week = week_of(call.query.get("week"), pg.keeper.clock())
+        span = span_of(call.query.get("since"), call.query.get("until"), pg.keeper.clock())
+        week = None if span else week_of(call.query.get("week"), pg.keeper.clock())
         sliced = parse_by(call.query.get("by"))
     except ValueError as e:
         raise page.Refused(str(e)) from e
-    policy, behind, (since, until, _) = pg.team.rules(), name in BEHIND, _week(week, False, pg.keeper.clock())
+    key = call.query.get("key") if name == "rows" else None         # none: no number open, so no rows
+    policy, behind = pg.team.rules(), name in BEHIND
+    since, until, _ = span[:3] if span else _week(week, False, pg.keeper.clock())
     with pg.opened() as led:
-        past = week is not None and overview.settled(led, until)
-        out = call.served(led, kept(pg, policy, week, sliced, name), kept_with(pg, policy, led), said={
+        past = (week is not None or span is not None and span[3] <= pg.keeper.clock()) and overview.settled(led, until)
+        out = call.served(led, kept(pg, policy, week, sliced, name, span, key), kept_with(pg, policy, led), said={
             "head": lambda v, led_, _: again_now(v, led_), "numbers": lambda v, led_, _: {
                 **v, "idle": idle_week(led_, since, until), "seen": seen_week(led_, since, until)}}.get(name),
                           moved=not (past or behind), again=not past, wait=not behind)
@@ -648,9 +830,7 @@ SCREEN = page.Screen("reports", paths={"area:reports": "/reports"},
                          r: functools.partial(api_reports, name=n) for n, r in PARTS.items()}},
                      post={"/api/seen": api_seen},
                      kept=tuple(page.Kept(functools.partial(kept, name=n), r, version=kept_with, behind=n in BEHIND, reads=(
-                         "*", "mark:checks:", "mark:initiative:", "mark:project:stage:", "mark:ran-now:", "mark:run-now:",
-                         "mark:schedule:", "mark:ui:word:")) for n, r in PARTS.items()),
-                     # Reports' issue age and burn-up: the parity table's gap, with no issue yet
-                     not_built={"issue-age": {"what": "how long open work has waited, and a project's outcome items "
-                                                      "over time", "issue": "STK-3667"}},
+                         "*", "mark:checks:", "mark:initiative:", "mark:matrix:", "mark:project:", "mark:projects:",
+                         "mark:ran-now:", "mark:run-now:", "mark:schedule:", "mark:ui:word:", "mark:zoom:"))
+                         for n, r in PARTS.items()),
                      verbs={v: "area:reports" for v in ("report", "headline")})

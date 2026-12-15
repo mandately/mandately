@@ -7,8 +7,6 @@
     "kinds": "Mandately's own four kinds of work: a pack names all four or none, and never adds or removes one",
     "marks.public_pr": "the key a trial of an outside pull request is marked by, which the job that files the trial writes: Flows draws it once a screen shows trials (STK-5702)",
     "playbooks.[].name": "a row's name, which other rules and the ledger know it by: a new name is a new row",
-    "playbooks.[].phases.[].again": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
-    "playbooks.[].phases.[].exit_check": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
     "playbooks.[].phases.[].name": "a phase's name, which the ledger's items name: a new name is a new phase",
     "projects.stages.[].name": "a stage's name, which each project's `## Outcomes` block names"
   },
@@ -613,7 +611,8 @@
                   "x-says": {
                     "type": "{path}: a list of rows",
                     "minItems": "{path}: a list of rows"
-                  }
+                  },
+                  "x-unset": "No rows: its exit word or its result ends the phase."
                 },
                 "again": {
                   "type": "array",
@@ -680,7 +679,8 @@
                   "x-says": {
                     "type": "{path}: a list of rows",
                     "minItems": "{path}: a list of rows"
-                  }
+                  },
+                  "x-unset": "No rows: a later change sends no work back to this phase."
                 }
               },
               "required": [

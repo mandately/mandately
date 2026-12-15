@@ -61,9 +61,10 @@ def kind_of(key: str, now: datetime, policy: PolicySet, ledger: Ledger, depth: i
         if own == selection.no_agent(row, policy, state=not mine):
             return "person" if row.kind != "request" else "live"
         return "agent" if own == waits.held(row, policy, ledger, today, ("after",), mine) else "person"
-    if not mine and (why := selection.change_wait(key, policy, ledger, today)) is not None:
+    if not mine and (why := selection.change_wait(key, policy, ledger, today, at=now)) is not None:
         said = {r for r in CHANGES if f"on `{r}`" in why}       # the reasons change_wait names, each in backticks
-        return next((CHANGES[r] for r in ("look", "go", "land_after") if r in said), "live")
+        return next((CHANGES[r] for r in ("look", "go", "land_after") if r in said),
+                    "person" if "kept for a person" in why else "live")
     lineage = engine.lineage(rid, row.data.get("parent"), ledger)[1:]
     if any(engine.held([up], ledger, policy) for up in lineage):
         return "person"

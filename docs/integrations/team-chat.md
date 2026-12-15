@@ -31,6 +31,8 @@ Each notice is one of these:
 - `job.said`: what a script of your own says with [`mand notice`](#what-your-own-scripts-say).
 - `pass.slow`: the watch's passes have taken longer than its cadence for 15 minutes, or for your `limits.slow`. It
   names the slowest steps of the last pass.
+- `chain.broken`: the watch's last pass found that the ledger's hash chain breaks. It names the seq where it breaks
+  and why. Until the chain holds, `mand export` refuses the ledger. Once for each break.
 - `budget.over_cap`: a budget in [`caps`](../reference/rules/prices.md#caps) passed its cap this month.
 - `spend.silent`: a [spend connection](spend-sources.md) has read no bills, or no estimates, for the hours in
   [`no_reading_h`](../reference/rules/prices.md#no-reading-h). Only when you set that key.

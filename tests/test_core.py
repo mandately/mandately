@@ -395,6 +395,12 @@ def test_dora_keys_from_deploys_reverts_rollbacks_and_hotfixes(pol):
     assert (d["change_lead_time_median_h"], d["change_lead_time_n"], d["unjoined_commits"]) == (1.3, 5, 1)
     assert d["unjoined_before_window"] == 1
     assert metrics.measure(pol, led, T0, T0 + timedelta(days=7))["deploys"] == 7
+    rows = lambda key: metrics.rows(pol, led, T0, T0 + timedelta(days=7), key)     # noqa: E731 - STK-5767
+    assert len(rows("delivery.deploys")) == len(rows("deploys")) == 7 and len(rows("delivery.change_lead_time_median_h")) == 5
+    shipped = rows("delivery.change_fail_rate")
+    assert (len(shipped), sum(r["failed"] for r in shipped)) == (5, 2)
+    assert sorted(r["recovery_h"] for r in rows("delivery.recovery_median_h")) == [0.5, 1.5]
+    assert [r["row"] for r in rows("escapes.reverted")] == ["git:o/api#2"] == [r["row"] for r in rows("escapes.escaped")]
     assert metrics.measure(pol, SQLiteLedger(), T0, T0 + timedelta(days=7))["deploys"] is None
 
 

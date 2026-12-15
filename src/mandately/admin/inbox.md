@@ -101,8 +101,13 @@ through the watch's own board connection, and says what happened: posted, or why
 case it stays here. It posts nothing twice: a second press, or the watch's next pass, finds the ask posted already.
 
 Below the sections, how asks reach you: how your rules mark an ask issue (`asks` in `lifecycle.yml`), how long a closed
-ask is kept, and the asks your board did not take, which Mandately posts again on each pass. Edit on a release opens
-the Planner's draft on the issue page, ready to edit.
+ask is kept, and the asks your board did not take, which Mandately posts again on each pass. Under it, two folds
+hold the Inbox's rules, each value a setting. Change how asks reach you: which asks reach a person, the words that say
+no, how long after a close on the board an ask counts as answered, the roles an agent may ask, the role told of a
+reply and when, and for each right the other words that answer its ask (`asks` in `lifecycle.yml`; its old `quiet`
+stays in Files). Change what the step tool refuses: the commands an agent's step may not hold, and the waits a step
+needs a mark for (`step.refuse`, `step.conditions`). Edit on a release opens the Planner's draft on the issue page,
+ready to edit.
 
 Only the step's own person answers it. Done and Not now are kept on the ledger as you, and nothing is posted on your
 board. A step answered here stays open on your board, and `mand runner steps` offers it no more on a machine that

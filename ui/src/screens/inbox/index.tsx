@@ -32,15 +32,16 @@ import { toasts } from "@/kit/overlays";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { useKeyRows } from "@/kit/paged";
 import { besideAt, IssueBeside, usePanel } from "@/kit/panel";
-import { Banner, Card, ClassBadge, Hint, IssueRef, NotBuilt, NotRead, Posted, Row, Said, Status, type Hooks, type Rule } from "@/kit/parts";
-import { Who } from "@/kit/people";
+import { Banner, Card, ClassBadge, Hint, IssueRef, NotRead, Posted, Row, Said, Status, type Hooks, type Rule } from "@/kit/parts";
+import { ReadOnlySays, Who } from "@/kit/people";
 import { Part, sectionsAt } from "@/kit/section";
+import { Setting, useWheres } from "@/kit/setting";
 import { FeedSkeleton } from "@/kit/shapes";
 import { Allow, Word, Words } from "@/kit/word";
 import { api } from "@/lib/api";
 import { useInPlace } from "@/lib/query";
 import { useRead } from "@/lib/reads";
-import { useRights } from "@/lib/rights";
+import { useRights, useShownSession } from "@/lib/rights";
 import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
 import { clockOf, orList } from "@/lib/words";
@@ -48,7 +49,7 @@ import type { ScreenProps } from "@/shell/screens";
 
 type Reply = { word: string; text: string; label: string; does?: string; issue: string; primary?: boolean; said_at?: string | null };
 // an item's controls: each but its label and Not now's choices a line or a key, there when it offers the control
-type Act = { [k in "open" | "not_built" | "rerun" | "does" | "form" | "retry" | "off" | "show" | "run" | "asked_at" | "said"
+type Act = { [k in "open" | "rerun" | "does" | "form" | "retry" | "off" | "show" | "run" | "asked_at" | "said"
   | "withdraw" | "look" | "answer"]?: string } & { label: string; later?: { hours: number; label: string; until_text: string }[] };
 // an item's lines, each there when it has something to say
 type Lines = { [k in "title" | "klass" | "klass_name" | "age" | "text" | "sub" | "none" | "code" | "command" | "fix" | "summary_at"
@@ -386,10 +387,9 @@ function RunnerLine({ n }: { n: Need }) {
 }
 
 // The other things an item offers: open it on the board, show its fix, rerun it, edit the Planner's draft on the issue
-// page, Not now on a step, a control the page leaves to another place, or a control not built yet with its issue.
+// page, Not now on a step, or a control the page leaves to another place.
 function Action(p: ActProps) {
   const { a } = p, { session } = useSession();
-  if (a.not_built) return <NotBuilt label={a.label} keyName={a.not_built} tone="quiet" />;
   if (a.rerun) return <Rerun a={a} />;
   // the issue page opens its Planner's form ready to edit (`?edit=form`, today's `editIssue`), then drops the word
   if (a.form) return <LinkButton to={`/issues/${encodeURIComponent(a.form)}?edit=form`} data-edit-form={a.form}>{a.label}</LinkButton>;
@@ -620,7 +620,7 @@ function TeamList({ t }: { t: NonNullable<Data["team"]> }) {
   );
 }
 
-// How asks reach you: read from your rules; changed in the file's own page.
+// How asks reach you: read from your rules, then the Inbox's rules as settings (STK-5766), each folded at rest.
 function AsksSetup({ a }: { a: Data["asks"] }) {
   return (
     <section className="grid gap-stack" aria-label="How asks reach you" data-asks-setup="">
@@ -631,6 +631,43 @@ function AsksSetup({ a }: { a: Data["asks"] }) {
       <Card className="stack-s">
         {[a.shape, a.marked, a.kept, a.unposted].filter(Boolean).map((t, i) => <Hint key={i}><Said text={t!} /></Hint>)}
       </Card>
+      <InboxRules file={a.file} />
     </section>
+  );
+}
+
+// The Inbox's rules, each key of lifecycle.yml `asks` a setting (`asks.quiet`, the old form `reach` replaced, stays in
+// Files): which asks reach a person and what a reply does to one, and the steps an agent's step tool refuses to file.
+// A right's other words that answer its ask are a setting each, for every right your team names.
+const ASKS = [["asks", "reach"], ["asks", "no_words"], ["asks", "closed_days"], ["asks", "roles"], ["asks", "tell", "role"],
+  ["asks", "tell", "late_days"], ["asks", "tell", "quiet"]];
+const STEPS = [["step", "refuse"], ["step", "conditions"]];
+function InboxRules({ file }: { file: string }) {
+  const named = Object.keys(useShownSession()?.rights || {}).filter((r) => r !== "owner" && r !== "anyone");   // rights alone
+  const also = [...new Set(["release", "go", "ship", ...named])].map((r) => ["asks", "also", r]);
+  const fold = (id: string, title: string, sub: string, keys: string[][]) => (
+    <Fold id={`inbox ${id}`} title={title} sub={sub} hooks={{ "data-inbox-rules": id }}>
+      {() => <Rules file={file} keys={keys} />}
+    </Fold>
+  );
+  return (
+    <>
+      {fold("asks", "Change how asks reach you", "Which asks reach a person, and what a reply does to one.", [...ASKS, ...also])}
+      {fold("steps", "Change what the step tool refuses", "The commands and the waits an agent's step for a person may not hold.", STEPS)}
+    </>
+  );
+}
+function Rules({ file, keys }: { file: string; keys: string[][] }) {
+  const w = useWheres(file, keys);
+  return (
+    <Card className="gap-0 p-0 wide:p-0">
+      <ReadOnlySays className="p-card wide:p-card-wide" />
+      {keys.map((k) => (
+        <div key={k.join(".")} className="min-w-0 border-0 border-t border-solid border-border p-card first:border-t-0 wide:p-card-wide">
+          <Setting file={file} at={k} where={w.of(k)} error={w.error} keep={`inbox ${k.join(".")}`} whySaid
+            title={k[1] === "also" ? `Other words that answer a ${k[2]} ask` : undefined} />
+        </div>
+      ))}
+    </Card>
   );
 }

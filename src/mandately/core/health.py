@@ -65,7 +65,12 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   `waits.holds` or `waits.merge` row (core.waits), a person's step, changes waiting for what selection.yml
   `params.waits_on_no_agent.changes` names (core.selection `change_wait`: a box check, running checks), or a change
   waiting for a look or a go whose ask is open; an issue's own wait counts only when nothing is open under it, so it never hides an idle issue below
-  (STK-4507: two such requests were named, one waiting for its `land_after` day, one for a person's look).
+  (STK-4507: two such requests were named, one waiting for its `land_after` day, one for a person's look). So is a
+  family whose next move Mandately still owes: a `change.waits` row's wake still to come or kept by a hold
+  (core.reactions `owed`), or a run of an agent it woke or gave the work to (`expected`); so is a change whose next
+  move is Mandately's own or a person's own change's (NO_AGENT_MOVES), work on hold, and a change that waits for a
+  person's consent or a round past the cap with its ask open; the wake of the one left idle names Mandately's last
+  move on it (`moved`, STK-5802).
 - idle_with_work: agents of the register with a free slot and no live run while there is work they could take that
   nothing a person set holds (core.idle `read`): an item that may be given now, or whose request waits for a place in
   progress, while one is free or while another request holds one with work that waits on no agent; never one dispatch
@@ -97,9 +102,11 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   on STK-4488), other than an open ask its `after` holds (STK-5206); stale_waits, one whose reason ended while its
   words stand: every issue it names closed while its words name no reason of their own, a person, an agent or a day
   to come, ISO or in prose (core.waits `_ended`, `reason`:
-  STK-5060, a wait for an agent's seat to reset on 10 Dec that cited a closed issue), a person it names acted on the
-  work after it was written (`wait_since`), or it names an issue filed after it (STK-3670, STK-4472, STK-4418), read
-  only on a request, an item or host-session work, as core.waits `replied_on` reads a wait (an ask's issue waits on the
+  STK-5060, a wait for an agent's seat to reset on 10 Dec that cited a closed issue), or a person it names acted on
+  the work after it was written (STK-3670, STK-4472): a word of theirs that took effect, or, where no `wait.replied`
+  reaction wakes the owner to read a reply, any comment, after `wait_since` and every issue its words name
+  (`_written`, STK-5803: a wait that named an issue filed after it, STK-4418, was one dated too early), read only on a
+  request, an item or host-session work, as core.waits `replied_on` reads a wait (an ask's issue waits on the
   person it names until they answer: STK-4648); dated_waits, one whose words hold a day to come, ISO or in prose, read
   as a wait on a person (STK-4235), while no open work holds it: an open issue it names, its `after`, an open ask on it
   (core.waits `dated`, STK-5145, where an ask's expiry was found); freed_waits, a request that gave its slot up
@@ -158,7 +165,18 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     quiet time (STK-5143 stood merged a day after it shipped, its plan itself and a cancelled duplicate), with what
     core.closing `due` found (a missing pass only when no merged change carries one, `_own_change`); and
     machine_held's work that nothing it names holds, which that finding named "No rule names what holds it." and no
-    heal read for 18.7 hours (`other_kinds`). Never a request held open for its
+    heal read for 18.7 hours (`other_kinds`). What holds work back from dispatch is read from dispatch's own gate
+    (core.dispatch `why_held`: `shut_why` of its request, `held_back` of its plan's item), never a list of its own here:
+    a reason whose end comes from a person (not released by people who may release it, a `pause`, the ask about the
+    outcome item it serves, a paid step not approved), another issue (its plan line's `after`), Mandately's own pass
+    (not admitted) or the agent given it to plan (being planned) is a wait something named holds (`_named_wait`); a
+    reason only an agent's fix ends (its plan names no role for it, a paid step declined, work no one may release)
+    stays `stuck`, with dispatch's reason in `blocks` (`_held_back`), so the Conductor's wake says what to fix.
+    STK-5838: STK-5243 waited for a person's `release` and STK-5767 for the `after` on its plan comment, which
+    core.waits reads only from metadata; each was found and its heal woke the Conductor, who found it held. The
+    control plane's dispatch (cp/steps/dispatch.py:722, :894), its timers (cp/steps/timeouts.py:850) and its over-6-h
+    view (cp/projection.py:173 `wait_of`, :400-403 `view_rows`) read one `lineage.held` (cp/lineage.py:222) for what
+    holds a row. Never a request held open for its
     class's quiet days (core.repeats `held_quiet`), which core.repeats closes (STK-5303 was found from 12-09 while it
     waited out its 7 days). New: the control plane had no check of whether open work could close.
   - unreleased_work, a request or an item nobody released (core.intake `released`) that an agent or the squad holds,
@@ -202,9 +220,10 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     about work that landed (its `held in [...]`, the holds the close records; other work it finds, its state's own
     limits and rules wake about, so a wake of its own would come twice) (STK-4936: STK-4709 waited on a step, STK-4769
     on its quiet time, STK-4746 on its `## Watch` list, each found 25 minutes after its last run with no word of why).
-    Work that waits for its own release, with people who may give it, is held by that release (`_named_wait`),
-    whether their Inbox lists it yet or the delegation carries it, as `view_rows` (cp/projection.py:390) counted no
-    wait for a person's release (STK-5676: STK-5617 and STK-5619 were found the pass their `after` lifted).
+    Work dispatch holds back for a reason that is no agent's fix is held by it, as `stuck` reads it (`_named_wait`):
+    so work that waits for its own release, with people who may give it, whether their Inbox lists it yet or the
+    delegation carries it, as `view_rows` (cp/projection.py:390) counted no wait for a person's release (STK-5676:
+    STK-5617 and STK-5619 were found the pass their `after` lifted).
     Each other kind of row is left out: a
     change waits on its merge check and the reactions that wake its builder, which `idle_wakes` and the change kinds
     name; an agent's run ends by its state's `timeout_h` and `close_to`, which `late` names; a step, a budget, an
@@ -285,13 +304,22 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   with where connections.yml names it and why, oldest first.
 - slow_pass: the watch's passes have taken longer than its cadence for schedule.yml's `limits.slow` (core.passes): how
   long the last one took and its slowest steps; `at` is the first such pass.
+- broken_chain: the last pass's check of the ledger's hash chain does not hold (core.passes `pass:last`'s `chain`): the
+  seq where it breaks and why (evidence.chain `first_break`); `at` is that pass. It stands on every pass until the chain
+  holds, as each checks again from the last link that held, and core.notify tells it once a break (`chain.broken`).
+  While it stands, the signed export refuses the ledger (evidence.export `write`). Before it (STK-5810) the watch kept
+  `holds: false` on every pass from 2026-12-11 18:54 UTC and no finding read it, so nobody was told for three days and
+  the daily export failed. Ported from the control plane's hygiene check (tools/hygiene.py:1858-1883
+  `check_delegation`): a decision log's broken chain was an urgent finding, pushed to the chat once, when new
+  (:2085-2093).
 - push_missed: the board's changes within core.push WINDOW that a pass read while the board's stream was open, and no
   signal of the stream named (core.push `keep`): how many, the latest few, `at` the first. How reliable the push is.
 - stack: the stack's own services gone quiet: the scheduler (core.notify's beat, an open gap) and `mand dashboards`
   with no write for DASHBOARDS_AFTER, each once it ran here (`_stack`).
 - isolation: the runner's last isolation check (the mark ISOLATION, `mand runner check` keeps it), when it found
   something, or when it is older than `isolation_after`. With no check on the ledger there is nothing to say: a team
-  without zones runs none.
+  without zones runs none. What it found is named by zone and kind, from the mark's `seen` (core.lines
+  `isolation_seen`), in its line and in its facts' `found`, which the doctor's wake says (core.heals `raised`).
 - runner: jobs on the runner's queue that no runner took within RUNNER_AFTER, oldest first (`_runner`).
 - boxes: test boxes still up past the time they were started for (core.minter, `until` on a `box` row), longest over
   first: each costs money until the Minter's next pass deletes it, or a person does.
@@ -357,7 +385,7 @@ from mandately.core import (asks, checks, control, cracks, ends, engine, inciden
                             stack_reads, starts, steward, timeouts, waits)
 from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row, Transition, forwarded
-from mandately.core.lines import and_list
+from mandately.core.lines import and_list, isolation_seen
 from mandately.core.policy import RULES, PolicySet
 from mandately.core.reads import peek
 from mandately.core.review import unpassed as left_unpassed
@@ -372,7 +400,8 @@ KINDS = ("late", "failed_runs", "failed_jobs", "said", "unstarted", "loops", "wo
          "agents_differ", "unclear",
          "stuck_projects", "ended_rules", "untriaged", "alerts", "alone_unshipped", "after_failed", "unverdicted",
          "over_cap", "unpushed_notices",
-         "proposals", "watch", "failing_passes", "unconnected", "slow_pass", "push_missed", "stack", "isolation",
+         "proposals", "watch", "failing_passes", "unconnected", "slow_pass", "broken_chain", "push_missed", "stack",
+         "isolation",
          "runner", "boxes",
          "box_setup", "orphan_boxes", "main", "ci_unstarted", "held_merges", "orphan_pulls", "dirty_checkout",
          "steward_canary", "seats", "control_hold",
@@ -381,7 +410,8 @@ KINDS = ("late", "failed_runs", "failed_jobs", "said", "unstarted", "loops", "wo
 OPS = ("alerts",)                       # the product's alerts, Ops' through the incidents connection: a finding row of
 #                                         one says so (`owner: ops`), and no heal acts on it (core.policy `_heal`)
 TOLD = {"said": "job.said", "failed_jobs": "job.failed", "watch": "watch.silent", "failing_passes": "watch.failing",
-        "unconnected": "source.silent", "slow_pass": "pass.slow", "over_cap": "budget.over_cap", "loops": "run.loop",
+        "unconnected": "source.silent", "slow_pass": "pass.slow", "broken_chain": "chain.broken",
+        "over_cap": "budget.over_cap", "loops": "run.loop",
         "main": "incident.opened"}     # the kinds a notice of their own tells a person (core.notify), by that notice:
 #                                         heals.yml's `finding is other` passes them by (core.policy `_heals`)
 LEVERS = ("control_hold", "control_capacity", "control_watch", "control_autogo", "control_autoship", "control_values",
@@ -411,6 +441,10 @@ FACTS = "facts"                         # a Finding's data and a finding row's: 
 CAUSE = "cause"                         # a Finding's data, by subject, and a spell's `seen` transition's: what caused
 #                                         it, where its kind names one (`refused`, `late`, `machine_held`, `main`,
 #                                         `failed_jobs`): core.repeats counts by it, a part's path its class (`class_of`)
+WHAT = "what"                           # a Finding's data, by subject, and a spell's `seen` transition's: what it found on
+#                                         its subject where its kind can say (`stale_waits`: the wait's words;
+#                                         `agents_differ`: the files' `name@version`), so a heal whose finding is
+#                                         found again on another thing held (core.metrics `heal_holds`)
 SPELL_KEYS = ("heal", "verify_at", "escalate", "tries", "healed_at",    # a spell's heals (core.heals), and how they
               "streak", "failing_since", "escalated", "run_on")         # failed and went on: set anew in each spell
 RUN_ON = "run_on"                       # a finding row's data: since when a run on its work keeps its spell (RUN_KEEPS)
@@ -454,12 +488,13 @@ def check(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime,
                         _cracks(policy, ledger, now, register), _dated_after(policy, ledger)) if f]
     named = {u for f in head if f.kind in ("late", "held_admissions", "slots", "finished_open", "cracks")
              for u in f.units}              # the work a finding above names already: `machine_held` leaves it out
-    out = head + [f for f in (*_flow(policy, ledger, now, since, named), _stuck(policy, ledger),
+    out = head + [f for f in (*_flow(policy, ledger, now, since, named, register), _stuck(policy, ledger),
                               _ended_rules(policy, ledger, now), _untriaged(ledger), _alerts(ledger),
                               _alone_unshipped(policy, ledger, now), _after_failed(ledger), _unverdicted(ledger, now),
                               _over_cap(policy, ledger, now), _unpushed(ledger), _proposals(ledger),
                               _watch(ledger, now, watch_after), _failing_passes(ledger, now, limits),
-                              _unconnected(ledger), _slow_pass(ledger, now, limits.slow), _push_missed(ledger, now),
+                              _unconnected(ledger), _slow_pass(ledger, now, limits.slow), broken_chain(ledger),
+                              _push_missed(ledger, now),
                               _stack(ledger, now),
                               _isolation(ledger, now, isolation_after), _runner(ledger, now), _boxes(ledger, now),
                               *_boxes_unready(policy, ledger, now), _main(ledger, since, now),
@@ -482,15 +517,16 @@ def keep(policy: PolicySet, ledger: Ledger, now: datetime, jobs: Sequence[schedu
     from mandately.core import idle            # it reads core.dispatch, which reaches this module: read at the call
     idle_now = idle.read(policy, ledger, now, register) if register is not None else []
     idle.record(ledger, now, idle_now, ledger.cursor(SEEN_AT))     # the minutes idle with work, and held, a day
-    found: dict[str, tuple[str, str, dict, str]] = {}
+    found: dict[str, tuple[str, str, dict, dict]] = {}
     for f in check(policy, ledger, now, now - WINDOW, jobs=jobs, register=register, idle_now=idle_now):
         for subject in f.units or [""]:
             found.setdefault(finding_id(f.kind, subject), (f.kind, subject, (f.data.get(FACTS) or {}).get(subject) or {},
-                                                           str((f.data.get(CAUSE) or {}).get(subject) or "")))
+                                                           {k: v for k in (CAUSE, WHAT)
+                                                            if (v := str((f.data.get(k) or {}).get(subject) or ""))}))
     rows = {r.id: r for r in ledger.rows(kind="finding")}
     last = ledger.cursor(SEEN_AT)
     opened = resolved = 0
-    for rid, (kind, subject, facts, cause) in found.items():
+    for rid, (kind, subject, facts, said) in found.items():
         row = rows.get(rid)
         if row is not None and row.closed is None:
             if (row.data.get(FACTS) or {}) != facts:    # what a heal reads of it changed: kept, with no transition
@@ -511,7 +547,7 @@ def keep(policy: PolicySet, ledger: Ledger, now: datetime, jobs: Sequence[schedu
                                  rule=SEEN, reason=f"The watch's pass finds {kind}" +
                                  (f" on {subject}." if subject else ".") +
                                  (" A product alert: Ops has it, through the incidents connection." if kind in OPS
-                                  else ""), data={CAUSE: cause} if cause else {}))
+                                  else ""), data=said))
         opened += 1
     kept = _run_keeps(policy, ledger, now, rows, found)
     for rid, row in rows.items():
@@ -649,14 +685,11 @@ def _loops(policy: PolicySet, ledger: Ledger) -> Finding | None:
                                "window_min": d["window_min"], "since": d["at"].isoformat()} for d in got]})
 
 
-def _output_tokens(row) -> int:
-    return sum(int(u.get("output_tokens") or 0) for u in row.data.get("usage") or [] if isinstance(u, dict))
-
-
 def _word_runs(ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
     woken = [r for r in peek(ledger, "run") if metrics.woken_by_word(r) and r.closed is not None
              and since <= r.closed < now]
-    spent = sorted((r for r in woken if _output_tokens(r) > WORD_RUN_OUTPUT), key=lambda r: (r.closed, r.id))
+    spent = sorted((r for r in woken if sum(int(u.get("output_tokens") or 0) for u in r.data.get("usage") or []
+                                            if isinstance(u, dict)) > WORD_RUN_OUTPUT), key=lambda r: (r.closed, r.id))
     return Finding("word_runs", len(spent), [r.id for r in spent],
                    data={"woken": len(woken), "issues": [timeouts.issue_of(r) for r in spent],
                          "output_over": WORD_RUN_OUTPUT}) if spent else None
@@ -694,22 +727,48 @@ def _held_admissions(ledger: Ledger) -> Finding | None:
                                   for _, rid, a in held]}) if held else None
 
 
-PERSON_CHANGES = ("look", "go")         # a change's waits `_named_wait` names only with their ask open
+# A change's waits `_named_wait` names only with their ask open: an ask that names the change, or one on its work or the
+# work above it that needs this (a look's `test`; a consent's or a round past the cap's `release`, core.review
+# `rounds_ask`); a go's only by the change
+PERSON_CHANGES = {"look": "test", "go": "", "consent": "release", "rounds": "release"}
+# The reasons a change waits (core.policy CHANGE_WAITS) whose next move is no agent's and that need no row to wake
+# anyone, as lifecycle.yml's `reactions` say of them: Mandately's own pass makes it (core.integrator, core.watch), or the
+# person whose own change it is. `_named_wait` names them, so `slots` leaves the work out (STK-5802)
+NO_AGENT_MOVES = {"passed": "Mandately merges it", "behind": "Mandately brings it up to date",
+                  "main_red": "Mandately brings it up to date once main is green",
+                  "land_set": "it merges once each change of its set passed",
+                  "unjudged": "the watch judges it again on its next pass",
+                  "own": "it is a person's own change, theirs to move",
+                  "own_red": "it is a person's own change, theirs to fix"}
 
 
 def _named_wait(row, asked: list, policy: PolicySet, ledger: Ledger, today: str,
-                changes: dict[str, list[Row]] | None = None) -> str | None:
+                changes: dict[str, list[Row]] | None = None, now: datetime | None = None,
+                gates: dict | None = None) -> str | None:
     """What named holds one open issue of a slot's family, in a few words, or None when it can go on: a person's step,
     a `waits.holds` or `waits.merge` row of lifecycle.yml that is not the catch-all (core.waits `held`, `merge`), or its
     changes wait at their heads for what selection.yml `params.waits_on_no_agent.changes` names, as the slot count reads
     them (core.selection `change_wait`: a box check asked or running, required checks still running as `pending`), a
     box check that failed being an agent's to fix (STK-4887); or a change of it whose merge check waits for a person's
     look or go (core.reactions `waits_why`) with that ask open (`asked`: the open ask rows), which `change_wait` leaves
-    to this reading (PERSON_CHANGES): a look's ask is on the issue or the work above it, a go's names the change; or it
-    waits for its own release, not given yet, with people who may give it: such work is on their Inbox, or Mandately's
-    delegation carries it to the Reviewer instead (core.intake `waiting_release`), so its wait is named where no Inbox
-    lists it, as a delegation candidate never is, and work its `after` held is not until the pass after that lifted.
-    Work released already (STK-3669, STK-4538) and work no one may release are not held so.
+    to this reading (PERSON_CHANGES): an ask that names the change, or a look's ask on the issue or the work above
+    it.
+    With `now`, dispatch's own gate holds it too (core.dispatch `why_held`, read once a pass into `gates`), for each
+    reason whose end is not an agent's fix (`Held.ends`, the module doc's `stuck`): such as work that waits for its own
+    release with people who may give it, on their Inbox, or carried by Mandately's delegation to the Reviewer instead
+    (core.intake `waiting_release`), where no Inbox lists it yet, as a delegation candidate never is (STK-5676), and
+    an item whose plan line's `after` is open (STK-5838). Work released already (STK-3669, STK-4538) and work no one
+    may release are not held so.
+    With `now`, three waits whose end Mandately's own pass brings hold it too (STK-5802): a wake a `change.waits` row
+    of lifecycle.yml still owes a change of it, its `after_min` still to pass or a hold keeping it (core.reactions
+    `owed`); a run an agent was woken or given it for, that core.starts still expects (`expected`); and a request
+    lifecycle.yml `repeats` holds open for its class's quiet days, which it closes itself (core.repeats `held_quiet`).
+    And whatever `now`: a `hold` on it, work above it or a change of it that stands (core.engine `held`, as the merge
+    check and the slot count read it), whoever said it; a change waiting for a person's consent or a round past the cap
+    with its ask open (PERSON_CHANGES); and a change whose reason needs no row because its next move is Mandately's own
+    or a person's own change's (NO_AGENT_MOVES). Each reason a change waits for is answered so, by a row's wake or by
+    another path's (tests/test_slot_wakes.py walks core.policy CHANGE_WAITS): the Conductor's review of STK-5802 found
+    18 of the 28 read idle with no one woken.
     `changes`: the changes by the issue they name (`_changes`), read once for many rows; else read for this one.
 
     Why: STK-4776, 4745, 4795 and 4609 were named as holding their slot idle while their changes, passed, waited for
@@ -720,26 +779,72 @@ def _named_wait(row, asked: list, policy: PolicySet, ledger: Ledger, today: str,
     counted no row waiting for a person's release as overdue (cp/projection.py:390, :402)."""
     if row.kind == "step":
         return "a person's step"
-    if (route := row.data.get("route") or {}).get("start") in ("release", "review") and route.get("holders") and \
-            not intake.released(row, policy, ledger):
-        return "it waits for its release"   # on its holders' Inbox, or the delegation carries it (`waiting_release`)
     if why := waits.held(row, policy, ledger, today):
         return why
     if got := waits.merge(row, policy, ledger, today):
         return got[1] if got[1].startswith(got[0]) else f"{got[0]}: {got[1]}"
     up = set(engine.lineage(row.id, row.data.get("parent"), ledger))
     key = row.id.removeprefix("board:").upper()
-    if got := selection.change_wait(key, policy, ledger, today, but=PERSON_CHANGES):
+    if got := selection.change_wait(key, policy, ledger, today, but=PERSON_CHANGES, at=now):
         return got
-    for change in changes.get(key, []) if changes is not None else waits.changes(key, ledger):
+    if now is not None and (owes := reactions.owed(key, policy, ledger, now)) is not None:
+        return owes.says
+    if now is not None and (run := expected(row, policy, now)):
+        return run
+    if now is not None and key in repeats_held(ledger):
+        return "lifecycle.yml `repeats` closes it once its class reads zero for its quiet days"
+    mine = changes.get(key, []) if changes is not None else waits.changes(key, ledger)
+    if who := engine.held([*up, *(c.id for c in mine if c.closed is None)], ledger, policy):
+        return f"on hold: {who} said `hold`"
+    for change in mine:
         ref = change.id.removeprefix("git:")
-        j = change.data.get("judged") or {}
-        why = reactions.waits_why(j)[0]
-        if change.closed is None and why in ("look", "go") and any(
-                a.data.get("needs") == "test" and up & set(a.refs) if why == "look" else
-                (a.data.get("merges") or a.data.get("change")) == ref for a in asked):
+        why = reactions.waits_why(change.data.get("judged") or {})[0]
+        if change.closed is not None:
+            continue
+        if why in PERSON_CHANGES and any((a.data.get("merges") or a.data.get("change")) == ref or PERSON_CHANGES[why]
+                                         and a.data.get("needs") == PERSON_CHANGES[why] and up & set(a.refs)
+                                         for a in asked):
             return f"{ref} waits for a person's {why}, asked"
+        if why in NO_AGENT_MOVES:
+            return f"{ref} waits on `{why}`: {NO_AGENT_MOVES[why]}"
+    return _held_back(row, policy, ledger, now, gates if gates is not None else {}, agents=False) \
+        if now is not None else None
+
+
+def _held_back(row: Row, policy: PolicySet, ledger: Ledger, now: datetime, gates: dict, agents: bool = True,
+               register: list[Role] | None = None) -> str | None:
+    """Why dispatch holds the work on `row` back (core.dispatch `why_held`), as `dispatch holds it back: ...`, its
+    levers and planned items read once into `gates` for the rows of one pass: with `agents`, only a reason an agent's
+    fix ends, as `stuck`'s `blocks` says it (a reason that says no such act, a plain string, only with the register,
+    which it may lack otherwise); else only one that is not, a wait something named holds (`_named_wait`)."""
+    from mandately.core import dispatch     # dispatch reaches core.notify, which reads this module: read at the call
+    if not gates:
+        gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger))
+    why = dispatch.why_held(row, policy, ledger, register, now, gates["levers"], gates["items"])
+    ends = getattr(why, "ends", "agent" if register is not None else None)   # a `Held` says whose act ends it
+    return f"dispatch holds it back: {why}" if why and (ends == "agent" if agents else ends not in ("agent", None)) \
+        else None
+
+
+def expected(row: Row, policy: PolicySet, now: datetime) -> str | None:
+    """The run of an agent core.starts expects on `row` (an assignment, or a mention such as a wake, that should start
+    one), in a few words, while it is still within lifecycle.yml `run.starts` `within_min` of it, or of its last retry
+    `every_min`: its start, or its miss (`unstarted`, and its retry), comes on a later pass. None past that."""
+    rows = policy.run_starts
+    for e in (row.data.get("starts") or {}).values():
+        if not isinstance(e, dict) or e.get("missed") and not e.get("retried") or rows is None:
+            continue
+        at, by = (e["retried"], rows.every_min) if e.get("retried") else (e["since"], rows.within_min)
+        if now - datetime.fromisoformat(at) <= timedelta(minutes=by):
+            return f"a run of {e.get('name') or 'its agent'} is expected since {datetime.fromisoformat(at):%H:%M} UTC"
     return None
+
+
+def repeats_held(ledger: Ledger) -> set[str]:
+    """The keys of the requests lifecycle.yml `repeats` holds open for their class's quiet days (core.repeats
+    `held_quiet`)."""
+    from mandately.core import repeats     # it reads this module
+    return set(repeats.held_quiet(ledger))
 
 
 def _slots(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
@@ -756,16 +861,36 @@ def _slots(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
     return Finding("slots", len(held), [rid for _, rid, _ in held], at=held[0][0],
                    data={"limit_h": hours, "slots": [{"row": rid, "since": since.isoformat(),
                                                       "hours": int((now - since).total_seconds() // 3600),
-                                                      "family": family} for since, rid, family in held]})
+                                                      "family": family} for since, rid, family in held],
+                         FACTS: {rid: {"moved": moved({rid.removeprefix("board:"), *(k["key"] for k in family)},
+                                                      ledger)} for _, rid, family in held}})
 
 
-def _slots_running(policy: PolicySet, ledger: Ledger, now: datetime) -> set[str]:
-    """The requests `slots` leaves out only because a run goes on their family (RUN_KEEPS)."""
-    return {rid for _, rid, _, run in _slot_holds(policy, ledger, now) if run}
+def moved(keys: set[str], ledger: Ledger) -> str:
+    """What Mandately itself last did on the work of issues `keys`, since the last agent's run on it ended: a record of
+    its own on one of them, on a change of theirs or on the repeat that stands for one (core.repeats), as one sentence
+    that opens with a space, or "" (the `moved` a `slots` heal's text names, heals.yml). The event that left the family
+    idle, so the one woken acts on it instead of reading the thread for it (STK-5802: the Conductor's wakes on STK-5136
+    and STK-5171 named none, and each run read the whole thread to find a repeat's reopen and a box FAIL)."""
+    keys = {k.upper() for k in keys}
+    ended = max((r.closed for r in peek(ledger, "run") if r.closed is not None and metrics.run_issue(r) in keys),
+                default=None)
+    ids = [f"board:{k}" for k in keys] + \
+        [r.id for r in peek(ledger, "land") if any(x.removeprefix("board:").upper() in keys for x in r.refs)] + \
+        [r.id for r in peek(ledger, "repeat") if str(r.data.get("issue") or "").upper() in keys]
+    last = max((t for rid in ids for t in ledger.transitions(rid, since=ended)
+                if t.actor == BOT.id and t.reason and (ended is None or t.at > ended)),
+               key=lambda t: t.at, default=None)
+    if last is None:
+        return ""
+    said = last.reason.split("\n")[0].strip().rstrip(".")
+    said = said if len(said) <= 200 else said[:200].rsplit(" ", 1)[0].rstrip(",;:")
+    return f" Mandately's last move on it ({last.at:%H:%M} UTC on {last.at.day} {last.at:%B}, `{last.rule}`): {said}."
 
 
-RUN_KEEPS = {"slots": _slots_running}  # the kinds whose check leaves a subject out while a run goes on its work: the
-#                                       subjects it leaves out so (`_run_keeps`)
+# the kinds whose check leaves a subject out while a run goes on its work: the subjects it leaves out so (`_run_keeps`);
+# `slots`, the requests it leaves out only because a run goes on their family
+RUN_KEEPS = {"slots": lambda policy, ledger, now: {rid for _, rid, _, run in _slot_holds(policy, ledger, now) if run}}
 
 
 def _slot_holds(policy: PolicySet, ledger: Ledger, now: datetime) -> list[tuple[datetime, str, list, bool]]:
@@ -783,11 +908,11 @@ def _slot_holds(policy: PolicySet, ledger: Ledger, now: datetime) -> list[tuple[
             under.setdefault(on.upper(), []).append(r)
     running = {metrics.run_issue(r) for r in ledger.rows(kind="run", open_only=True) if r.closed is None}
     asked = [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and r.state == "open"]
-    today, holds = now.date().isoformat(), {}
+    today, holds, gates = now.date().isoformat(), {}, {}
 
     def named(r) -> str | None:
         if r.id not in holds:
-            holds[r.id] = _named_wait(r, asked, policy, ledger, today)
+            holds[r.id] = _named_wait(r, asked, policy, ledger, today, now=now, gates=gates)
         return holds[r.id]
 
     def stuck(r, seen: frozenset) -> bool:     # an open issue under it can go on; with none, nothing named holds it
@@ -834,6 +959,7 @@ PASSING = ("quiet", "run", "ask")       # what holds a close for a while only, i
 #                                         asks its person already: an open ask (STK-4766, module doc)
 # the facts a kind gives each subject that a heal's text may name (core.policy `_heal`)
 TEXT_FACTS = {"machine_held": ("work", "state", "holds"),
+              "slots": ("moved",),
               "stuck": ("blocks",),
               "unclear": ("lacks",),
               "finished_open": ("holds",),
@@ -932,9 +1058,11 @@ def _unclear(policy: PolicySet, ledger: Ledger, now: datetime, named: set[str]) 
 
 
 # --- whether the work flows (STK-4541) --------------------------------------------------------------------------------
-def _flow(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime, named: set[str]) -> list[Finding | None]:
+def _flow(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime, named: set[str],
+          register: list[Role] | None = None) -> list[Finding | None]:
     """The checks from `own_item_waits` to `agents_differ` (module doc), in KINDS order, over the open work now.
-    `named`: the work a finding before them names (`machine_held` leaves it out)."""
+    `named`: the work a finding before them names (`machine_held` leaves it out); `register`: the team's roles, None
+    when not read."""
     issues = peek(ledger, "request")
     kids: dict[str, list[Row]] = {}         # by an issue's key: the issues right under it, open or not
     for r in issues:
@@ -943,23 +1071,29 @@ def _flow(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime, nam
     work = [r for r in issues if r.closed is None]
     today = checks.instant(now)             # a wait on a time holds until it, as dispatch reads it (STK-5555)
     stuck = _stuck_work(policy, ledger, now, work)
-    held = _machine_held(policy, ledger, now, named | {i["row"] for i in stuck}, kids, stuck)
-    return [_own_item_waits(policy, work, kids), _stale_waits(policy, ledger, work, kids, today),
+    held = _machine_held(policy, ledger, now, named | {i["row"] for i in stuck}, kids, stuck, register)
+    return [_found("own_item_waits", [{"row": r.id, "items": own} for r in work
+                                      if (own := _own_items(r, policy, kids))]),
+            _stale_waits(policy, ledger, work, kids, today),
             _dated_waits(policy, ledger, work, today), _freed_waits(work, now),
             _found("stuck", stuck, facts={i["row"]: {"blocks": f"It cannot close: {'; '.join(i['blocks'])}."}
                                           for i in stuck}), _unreleased(policy, ledger, work, now),
-            _twins(policy, ledger, work), _standing_closed(policy, ledger),
+            _twins(policy, ledger, work),
+            _found("standing_closed", [{"row": r.id, "state": r.state} for k in sorted(_standing(policy))   # closed
+                                       if (r := ledger.get(f"board:{k}")) is not None and r.closed]),
             _blocked_unasked(policy, ledger, work, kids, now), held, _asked_again(ledger), _ask_issues(ledger, now),
             _stale_asks(ledger, now), _stale_steps(ledger, now), _failed_steps(ledger), _idle_wakes(ledger, since, now),
             _unfound(ledger, work), _untaken_words(ledger, now), _unpushed_lands(work), _agents_differ(ledger)]
 
 
-def _found(kind: str, items: list[dict], at: datetime | None = None, facts: dict | None = None) -> Finding | None:
+def _found(kind: str, items: list[dict], at: datetime | None = None, facts: dict | None = None,
+           what: dict | None = None) -> Finding | None:
     """A finding of `kind` with one unit per item (its `row`), or None when there is none; `facts`, what a heal reads
-    of each subject (FACTS), by its row."""
+    of each subject (FACTS), by its row; `what`, what it found on each subject (WHAT), by its row."""
     if not items:
         return None
-    return Finding(kind, len(items), [i["row"] for i in items], at, {"items": items, **({FACTS: facts} if facts else {})})
+    return Finding(kind, len(items), [i["row"] for i in items], at,
+                   {"items": items, **({FACTS: facts} if facts else {}), **({WHAT: what} if what else {})})
 
 
 def _key(row: Row) -> str:
@@ -995,34 +1129,49 @@ def _own_items(row: Row, policy: PolicySet, kids: dict[str, list[Row]]) -> list[
             and not (k in after and intake.kind_of(below[k]) == "ask")]
 
 
-def _own_item_waits(policy: PolicySet, work: list[Row], kids: dict[str, list[Row]]) -> Finding | None:
-    return _found("own_item_waits", [{"row": r.id, "items": own} for r in work if (own := _own_items(r, policy, kids))])
-
-
 def _stale_waits(policy: PolicySet, ledger: Ledger, work: list[Row], kids: dict[str, list[Row]],
                  today: str = "") -> Finding | None:
     """A person's wait whose reason ended while its words stand: every issue it names closed and its words name no
-    reason of their own, a person or an agent of people.yml, or a day to come (core.waits `_ended`, as dispatch reads it), a
-    person it names acted on the work since it was written (`wait_since`), or it names an issue filed after it. Only
-    work routed a request, an item or host-session work (core.waits `replied_on`): an ask's own issue, whose wait names
-    the person asked, and a step wait on that person until they answer."""
-    items = []
+    reason of their own, a person or an agent of people.yml, or a day to come (core.waits `_ended`, as dispatch reads
+    it), or a person it names acted on the work since it was written (`_written`). An act is a word of theirs that took
+    effect (`proceed`). Where a `wait.replied` reaction wakes the work's owner to read a reply, a comment of theirs is no
+    act: it is the owner's to read, woken by that reaction or by the comment's own mention of it (core.intake
+    `_mentions_woken`), and an edit of it is the same comment, and the owner moves the work on or leaves it waiting
+    (STK-5803: on 2026-12-10 a person's replies on STK-5263, STK-5298 and STK-5169 woke the Conductor, and in the same
+    pass this took the wait off before it read them, so each wait was written again). With no such reaction nobody
+    reads a reply, and any comment of theirs is the act. Ported from a team's previous system, where a reply woke its
+    Conductor, unless it mentioned it already, and never cleared the wait (the control plane's cp/intake.py:739
+    `person_wait`, :1433-1437 `person_wait_reply`).
+    Only work routed a request, an item or host-session work (core.waits `replied_on`): an ask's own issue, whose wait
+    names the person asked, and a step wait on that person until they answer. Each item's wait words are its `what`
+    (WHAT): a later spell on other words is a new wait, not this heal come back (core.metrics `heal_holds`)."""
+    woken, items = any(x.on == "wait.replied" for x in policy.reactions), []
     for r in work:
         words = waits.person_words(r, policy) if intake.kind_of(r) in ("request", "item", "host") else ""
         if not words or _own_items(r, policy, kids):
             continue                            # `own_item_waits` names it
-        since = datetime.fromisoformat(r.data[waits.SINCE]) if r.data.get(waits.SINCE) else r.opened
-        named = {policy.person(p) for p in checks._people(words, policy)}
+        named, since = {policy.person(p) for p in checks._people(words, policy)}, _written(r, words, ledger)
         acted = next((t for t in ledger.transitions(r.id) if t.at > since and t.actor_type == "person"
-                      and policy.person(t.actor) in named), None) if named else None
-        later = [k for k in _named(words) if (x := ledger.get(f"board:{k}")) is not None and x.opened > since]
+                      and policy.person(t.actor) in named and (t.verdict == "proceed" or not woken)), None)
         if waits._ended(words, policy, ledger, today=today):
             items.append({"row": r.id, "closed": _named(words)})
         elif acted is not None:
             items.append({"row": r.id, "acted": policy.person(acted.actor), "at": acted.at.isoformat()})
-        elif later:
-            items.append({"row": r.id, "later": later})
-    return _found("stale_waits", items)
+    return _found("stale_waits", items,
+                  what={i["row"]: waits.person_words(ledger.get(i["row"]), policy) for i in items})
+
+
+def _written(row: Row, words: str, ledger: Ledger) -> datetime:
+    """When the person's wait `words` on `row` was written: its `wait_since` (core.intake `_waited`), else the work's
+    filing, and never before an issue its words name was filed, as they could not name it before. The board sends an
+    issue's metadata as it is when read with every event of the window it reads (Multica keeps a metadata set only in
+    `updated_at`, adapters/multica.py `_issue_events`), so `_waited` dates a wait at the window's first event, which can
+    come before the ask the wait names, filed in the same run, and before the reply that run answered. Until STK-5803
+    that read as a wait naming an issue filed after it, or one its person acted on since: on 2026-12-13 STK-5638's
+    wait on its open ask STK-5673 was taken off 2 minutes after it was written, and on 2026-12-14 STK-5301's on
+    STK-5693."""
+    return max([datetime.fromisoformat(row.data[waits.SINCE]) if row.data.get(waits.SINCE) else row.opened,
+                *(x.opened for k in _named(words) if (x := ledger.get(f"board:{k}")) is not None)])
 
 
 def _dated_waits(policy: PolicySet, ledger: Ledger, work: list[Row], today: str) -> Finding | None:
@@ -1133,12 +1282,6 @@ def _twins(policy: PolicySet, ledger: Ledger, work: list[Row]) -> Finding | None
     return _found("twins", items)
 
 
-def _standing_closed(policy: PolicySet, ledger: Ledger) -> Finding | None:
-    """The standing issues (`_standing`) that closed."""
-    return _found("standing_closed", [{"row": r.id, "state": r.state} for k in sorted(_standing(policy))
-                                      if (r := ledger.get(f"board:{k}")) is not None and r.closed])
-
-
 def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: dict[str, list[Row]],
                      now: datetime) -> Finding | None:
     """Work an agent or the squad holds in the state the board's `blocked` means, for longer than BLOCKED_AFTER, with
@@ -1176,7 +1319,7 @@ def _no_person(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
 
 
 def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[str],
-                  kids: dict[str, list[Row]], stuck: list[dict]) -> Finding | None:
+                  kids: dict[str, list[Row]], stuck: list[dict], register: list[Role] | None = None) -> Finding | None:
     """Open work in a state no person moves (`_no_person`), MACHINE_AFTER past its `timeout_h` there, or past the time
     it last moved without one, that no finding before names (`named`); and a deploy still `riding` so long (the
     shipper's state, core.shipper RIDING). Work an agent or the squad holds in the state the board's `in_review` means
@@ -1205,7 +1348,8 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
     issue, a step and host-session work, which wait on a person, a request held open for its class's quiet days, which
     core.repeats closes (`held_quiet`), and the control issue, standing issues and standing work, which never end."""
     from mandately.core import closing, repeats, timeouts   # each reaches core.dispatch or this module
-    blocked, review = policy.state_for("blocked") or "blocked", policy.state_for("in_review") or "in_review"
+    blocked, review, gates = policy.state_for("blocked") or "blocked", policy.state_for("in_review") or "in_review", \
+        {}                                  # `gates`: dispatch's levers and planned items, read once (`_held_back`)
     held_work = [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None and r.id not in named and
                  r.state != blocked and _no_person(r, policy, ledger)]
     items: list[dict] = []
@@ -1246,7 +1390,8 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
             limit, holder = timedelta(hours=float((policy.states.get(r.state) or {}).get("timeout_h") or 0)), \
                 r.data.get("assignee_type") in ("agent", "squad")
             if not (r.state == review and key not in changing and holder and now - since >= policy.crack_after or
-                    now - since - limit >= MACHINE_AFTER) or _named_wait(r, asked, policy, ledger, today, changes):
+                    now - since - limit >= MACHINE_AFTER) or \
+                    _named_wait(r, asked, policy, ledger, today, changes, now, gates):
                 continue
             why: list[tuple[str, str]] = []
             ix = ix or closing._Index(policy, ledger, now)
@@ -1274,7 +1419,9 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
     limited = {i["row"] for i in items if i["row"].startswith("board:") and   # its state's limits wake on it
                timeouts.first_wake(ledger.get(i["row"]), policy)}
     stuck += [{"row": i["row"], "since": i["since"], "blocks": [f"nothing it names holds it, and it stood still in "
-                                                                 f"`{i['state']}` with no run on it"]}
+                                                                 f"`{i['state']}` with no run on it",
+                                                                 *filter(None, [_held_back(ledger.get(i["row"]), policy,
+                                                                        ledger, now, gates, register=register)])]}
               for i in items if i["row"].startswith("board:") and not {"holds", "change"} & set(i) and
               not review_of.get(i["row"]) and i["row"] not in limited]
     items = [i for i in items if not i["row"].startswith("board:") or {"holds", "change"} & set(i) or
@@ -1577,12 +1724,15 @@ def _unpushed_lands(work: list[Row]) -> Finding | None:
 def _agents_differ(ledger: Ledger) -> Finding | None:
     """The agents on the board that differ from their files on main, as lifecycle.yml's `agents_differ` row last read
     them (core.reactions `_differs`, kept as its mark DIFFER), and since when. Without such a row nothing reads the
-    board for them, and nothing is said."""
+    board for them, and nothing is said. Its `what` (WHAT) is the reading's `key`, the `name@version` of each file not
+    at the version last pushed: a later spell on another key is a newer merge, not this push come back (core.metrics
+    `heal_holds`; STK-5798: 11 merges from 6 to 14 December 2026 each read as the push before undone)."""
     got = json.loads(ledger.marks(reactions.DIFFER).get(reactions.DIFFER) or "{}")
     if not got.get("differ") or not got.get("since"):
         return None
     return Finding("agents_differ", len(got["differ"]), at=datetime.fromisoformat(got["since"]),
-                   data={"names": [str(n) for n in got["differ"]], FACTS: {"": {"marks": [reactions.DIFFER]}}})
+                   data={"names": [str(n) for n in got["differ"]], FACTS: {"": {"marks": [reactions.DIFFER]}},
+                         **({WHAT: {"": str(got["key"])}} if got.get("key") else {})})
 
 
 def _untaken_words(ledger: Ledger, now: datetime) -> Finding | None:
@@ -1766,6 +1916,16 @@ def _unconnected(ledger: Ledger) -> Finding | None:
                    {"sources": [{"where": d["where"], "why": d.get("why") or "", "since": d["since"]} for d in left]})
 
 
+def broken_chain(ledger: Ledger) -> Finding | None:
+    """The chain's check the last pass kept, when it does not hold (module doc): also core.notify's `chain.broken`."""
+    took = passes.last(ledger) or {}
+    got = took.get("chain")
+    if not isinstance(got, dict) or got.get("holds") is not False:
+        return None
+    return Finding("broken_chain", 1, at=datetime.fromisoformat(took["at"]),
+                   data={"broke": got.get("broke"), "why": got.get("why") or ""})
+
+
 def silent_watch(ledger: Ledger, now: datetime, after: timedelta = WATCH_AFTER) -> Finding | None:
     """The watch finding alone, for core.notify, which pushes it from a pass outside the watch."""
     return _watch(ledger, now, after)
@@ -1783,8 +1943,10 @@ def _isolation(ledger: Ledger, now: datetime, after: timedelta) -> Finding | Non
     found = int(mark.get("findings") or 0)
     if not found and now - at <= after:
         return None
+    seen = isolation_seen(mark.get("seen")) if found else ""        # what the doctor's wake says raised it
     return Finding("isolation", found or 1, at=at,
-                   data={**mark, "findings": found, "after_minutes": round(after.total_seconds() / 60)})
+                   data={**mark, "findings": found, "after_minutes": round(after.total_seconds() / 60),
+                         **({FACTS: {"": {"found": seen}}} if seen else {})})
 
 
 def _boxes(ledger: Ledger, now: datetime) -> Finding | None:

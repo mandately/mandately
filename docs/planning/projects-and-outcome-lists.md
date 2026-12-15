@@ -35,7 +35,8 @@ The block was headed `## Initiative` before 10 November 2026. That heading still
 
 Mandately reads your board's projects once on each pass of the watch, and keeps a project's list when it next reads an
 issue in it. A request keeps the list it was released with. Your board does not record who edits a project, so a later change to the list asks
-you before plans are checked against it. Read [Three checks](three-checks.md).
+you once, on the project, before plans are checked against it. One `release` agrees it for every request that carries
+the list. Read [Three checks](three-checks.md).
 
 A person who holds `release` can also change the list or the zoom on your stack's [Projects page](#the-projects-screen).
 That change is recorded as their word, so it asks nothing: the watch's next pass writes the block on your board, and

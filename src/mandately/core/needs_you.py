@@ -32,16 +32,12 @@ from typing import Any, Callable
 from mandately.core import asks, checks, engine, intake, reads, selection, shipper, steps, timeouts
 from mandately.core.checks import ISSUE
 from mandately.core.lines import _ago
-from mandately.core.ledger import Ledger, Row
+from mandately.core.ledger import Ledger, Row, key_of as _key
 from mandately.core.policy import PolicySet
 
 FIELD = "needs_you"         # on an open row: {person: [the kinds of their Inbox items on it]}
 KEPT = "needs_you:kept"     # a mark, set once: a pass wrote them; none before the first pass that did
 KINDS = ("ask", "step", "request", "build")     # the kinds of row an item is kept on
-
-
-def _key(row_id: str) -> str:
-    return row_id.removeprefix("board:").split("/", 1)[0]
 
 
 def _sorted(rows) -> list[Row]:

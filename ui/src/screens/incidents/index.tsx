@@ -8,12 +8,18 @@
 // path as five dots, how long it was open and how it ended; its chevron opens its summary, its path with the time it
 // entered each state, when it opened and closed, who held it, the rules it reads, its issue and its fix. A fix is marked
 // so the change fail rate counts it. An incident that fired again says how often, at the severity it last fired at, and
-// one that reopened after its close says when (STK-4502). Everything comes from /api/incidents (cli/incidents.py), read
-// from the ledger as of the time it says; mand admin with no stack says it is not read.
+// one that reopened after its close says when (STK-4502). A person who holds `prod` acts on an incident here (STK-5767):
+// marks it triaged or resolved, closes it, adds a note or links its fix, and opens one; each is their word on the
+// incident's issue, or on the control issue to open one, kept as a comment on the board would be, and echoed there.
+// Everything comes from /api/incidents (cli/incidents.py), read from the ledger as of the time it says; mand admin with
+// no stack says it is not read.
+import * as React from "react";
 import { Groups, OpenRow, Summary, weekGroups, type Figure } from "@/kit/groups";
+import { Fold } from "@/kit/advanced";
 import { AppLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Card, Cut, Hint, IssueRef, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
+import { Input, NativeSelect } from "@/kit/controls";
+import { Badge, Card, Cut, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, type Rule, type Tone } from "@/kit/parts";
 import { PathView } from "@/kit/path";
 import { Who } from "@/kit/people";
 import { ColumnHeads, Fact } from "@/kit/waits";
@@ -31,7 +37,11 @@ type Incident = {
   latest_severity?: string | null; again?: number; reopened?: string | null; opened?: string;
   holder?: Holder; source: { kind: string; name: string };
   path: PathStep[]; state_rule?: Rule; source_rule?: Rule;
+  /** the words a person may say on it now (core.incidents `offered`) */
+  acts?: string[]; triaged?: { by: string; at: string } | null;
 };
+// what a person may do here: the right each act needs, the severities offered to open one, and the rules
+type Acts = { right: string; severities: string[]; rule: Rule; right_rule: Rule };
 type Closed = Incident & { closed: string; outcome: string; open_min: number; fix?: { key: string; where: string } | null };
 type Shift = {
   raised: { trigger?: string; by: string; severity?: string | null; at: string; exit?: string | null; rule?: Rule; starts_rule?: Rule }[];
@@ -42,6 +52,7 @@ type Data = Kept & {
   shift?: Shift | null; incidents: Incident[]; sources: { kind: string; name: string }[]; closed?: Closed[]; closed_days?: number;
   fail_rate: { rate: number | null; open_because?: string | null; failed: number; deploys: number; rule?: Rule };
   rules: { sources?: Rule; closed?: Rule; states?: Rule; fixes?: Rule };
+  control?: string | null; acts?: Acts;
 };
 
 const STATES: Record<string, string> = { open: "Open", triaging: "Triaging", waiting: "Waiting", resolved: "Resolved", closed: "Closed" };
@@ -118,7 +129,7 @@ function OpenNow({ d }: { d: Data }) {
     <section className={cn("in-open grid min-w-0 content-start gap-stack", !d.incidents.length && "rounded-card border border-solid border-border bg-card p-card wide:p-card-wide")}
       aria-label="Open now" data-open-now={String(d.incidents.length)}>
       <h2 className={LABEL}>Open now</h2>
-      {d.incidents.length ? d.incidents.map((i) => <IncidentCard key={i.id} i={i} />) : (
+      {d.incidents.length ? d.incidents.map((i) => <IncidentCard key={i.id} i={i} a={d.acts} />) : (
         <div className="grid min-w-0 gap-inline" data-none="">
           <p className="m-0 flex items-center gap-gap text-subheading">
             <svg viewBox="0 0 16 16" aria-hidden="true" className="size-icon shrink-0 text-accent"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -134,7 +145,95 @@ function OpenNow({ d }: { d: Data }) {
           )}
         </div>
       )}
+      {d.acts ? <OpenOne d={d} a={d.acts} /> : null}
     </section>
+  );
+}
+
+// Open an incident: its severity and what is wrong, said as `incident <severity>: <name>` on the control issue; the watch
+// files its issue for Ops with its triage note on its next pass, as an alert's.
+function OpenOne({ d, a }: { d: Data; a: Acts }) {
+  const [sev, setSev] = React.useState(a.severities[1] ?? a.severities[0] ?? "");
+  const [name, setName] = React.useState("");
+  const t = name.trim();
+  return (
+    <div className="in-open-one grid min-w-0 gap-gap" data-open-one="">
+      <h2 className={LABEL}>Open an incident</h2>
+      {d.control ? (
+        <>
+          <div className="flex min-w-0 flex-wrap items-end gap-gap">
+            <label className="grid gap-inline">
+              <Label as="span">Severity</Label>
+              <NativeSelect aria-label="Severity" data-open-severity="" value={sev} onChange={(e) => setSev(e.target.value)}
+                options={a.severities.map((x) => [x, x] as const)} />
+            </label>
+            <label className="grid min-w-0 flex-1 gap-inline">
+              <Label as="span">What is wrong</Label>
+              <Input aria-label="What is wrong" data-open-name="" placeholder="Checkout fails for every card payment" value={name}
+                maxLength={200} onChange={(e) => setName(e.target.value)} />
+            </label>
+          </div>
+          {t ? <Word key={`${sev} ${t}`} word={`incident ${sev}`} label="Open the incident" target={d.control} issue={d.control}
+            text={`incident ${sev}: ${t}`} right={a.right} keep="incidents open"
+            does="Mandately files its issue for Ops with its triage note on its next pass, as for an alert." onSaid={() => setName("")} />
+            : <Hint data-open-missing="">Say what is wrong, then open it.</Hint>}
+        </>
+      ) : <Hint data-open-no-control="">Opening one here needs your control issue: your board's <code>control</code> in connections.yml.</Hint>}
+      <RuleRefs rules={[a.rule, a.right_rule]} />
+    </div>
+  );
+}
+
+// What a person may do on an incident open now, each their word on its issue (core.incidents `offered`): mark it triaged
+// or resolved, close it, and, folded at rest, add a note or link its fix.
+function IncidentActs({ i, a }: { i: Incident; a: Acts }) {
+  if (!i.issue || !i.acts?.length) return null;
+  const on = (w: string) => i.acts!.includes(w);
+  const word = { target: i.issue, issue: i.issue, right: a.right, keep: `incidents ${i.id}` };
+  return (
+    <div className="in-acts grid min-w-0 gap-gap" data-acts={i.id}>
+      {on("triaged") || on("resolved") || on("closed") ? (
+        <Row>
+          {on("triaged") ? <Word word="triaged" label="Mark triaged" text="triaged" {...word}
+            does="It moves to triaging, marked triaged by you." /> : null}
+          {on("resolved") ? <Word word="resolved" label="Mark resolved" text="resolved" {...word}
+            does="It moves to resolved. Whoever holds its issue is asked to write the outcome and close it." /> : null}
+          {on("closed") ? <Word word="closed" label="Close" text="closed" {...word}
+            does="Its issue closes on your board as done, and the incident closes with it." /> : null}
+        </Row>
+      ) : null}
+      {i.triaged ? <Hint data-triaged-by="">{`Triaged by ${i.triaged.by} at ${clockOf(i.triaged.at)}.`}</Hint> : null}
+      {on("note") || on("fix") ? (
+        <Fold id={`incident-more ${i.id}`} title={on("fix") ? "Add a note or link its fix" : "Add a note"} as="h4" hooks={{ "data-more": i.id }}>
+          <div className="grid min-w-0 gap-gap">
+      {on("note") ? <Typed i={i} a={a} word="note" label="Add the note" aria={`A note on ${i.issue}`} placeholder="What you found"
+        valid={(t) => t.length > 0 && t.length <= 900} text={(t) => `note: ${t}`} missing="Write the note, then add it."
+        does="It goes on the incident's issue as your note, where Ops reads it." /> : null}
+      {on("fix") ? <Typed i={i} a={a} word="fix" label="Link the fix" aria={`The fix of ${i.issue}`} placeholder="WX-59 or acme/api#12"
+        valid={(t) => FIX.test(t)} text={(t) => `fix ${t}`} missing="Name the fix's issue or change, such as WX-59."
+        does="That issue or change is its fix: the change fail rate and the time to recover count it." /> : null}
+          </div>
+        </Fold>
+      ) : null}
+    </div>
+  );
+}
+
+// an issue's key or a change, as core.incidents `act` reads a fix
+const FIX = /^([A-Za-z][A-Za-z0-9_]*-\d+|[A-Za-z0-9][\w.-]*(\/[\w.-]+)?(#\d+|@[0-9a-f]{7,40}))$/;
+
+// A word with its words typed first (a note, a fix): the field, then the word once what is typed reads.
+function Typed({ i, a, word, label, aria, placeholder, valid, text, missing, does }: { i: Incident; a: Acts; word: string; label: string;
+  aria: string; placeholder: string; valid: (t: string) => boolean; text: (t: string) => string; missing: string; does: string }) {
+  const [v, setV] = React.useState("");
+  const t = v.trim();
+  return (
+    <div className="flex min-w-0 flex-wrap items-start gap-gap" data-typed={word}>
+      <Input aria-label={aria} placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} className="min-w-0 flex-1" />
+      {valid(t) ? <Word key={t} word={word} label={label} target={i.issue!} issue={i.issue} text={text(t)} right={a.right}
+        keep={`incidents ${i.id} ${word}`} does={does} onSaid={() => setV("")} />
+        : <Hint as="span" className="self-center" data-missing="">{missing}</Hint>}
+    </div>
   );
 }
 
@@ -192,7 +291,7 @@ function againOf(i: Incident): string {
 }
 
 // One incident open now: severity, issue and name, what to say of it now; who holds it and its source; its path.
-function IncidentCard({ i }: { i: Incident }) {
+function IncidentCard({ i, a }: { i: Incident; a?: Acts }) {
   const [tone, said] = nowOf(i.now);
   const steps = i.path.map((p) => ({ kind: p.on ? "Now" : p.at ? "Was" : "", name: STATES[p.state] || p.state,
     sub: p.at ? clockOf(p.at) : p.on && i.holder ? i.holder.role || i.holder.name || "" : "", on: !!p.on }));
@@ -217,6 +316,7 @@ function IncidentCard({ i }: { i: Incident }) {
         <Hint as="span" data-source={i.source.kind}>{i.source.name}</Hint>
       </Row>
       <PathView steps={steps} label={`${i.issue || i.name}: its states`} mini className="in-path" />
+      {a ? <IncidentActs i={i} a={a} /> : null}
       <RuleRefs rules={[i.state_rule, i.source_rule, i.now.rule]} />
     </Card>
   );

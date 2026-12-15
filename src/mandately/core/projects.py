@@ -5,7 +5,8 @@ own: each project with the stage it is at (core.checks `stage`) and its outcome 
 said (core.checks marks), where each outcome item stands (core.outcomes `outcome_items`, check 2's `path_state`) and
 where the issues serving it are in their playbook's phases (core.phases `where`: done, now, next, or off at the
 project's stage), an item with no live path flagged by check 1's and check 2's own tests, the findings the watch keeps
-open on the project's issues (core.checks `OPEN`), the asks about its list a person answers with a word, its zoom
+open on the project's issues and its own row (core.checks `OPEN`: a changed list is one finding there, whatever the
+requests that carry it), the asks about its list a person answers with a word, its zoom
 (core.zoom), the changes to its list, and its moves between stages.
 
 A project is a board project the watch has read: every project an issue event named carries its block, or none. One
@@ -159,7 +160,8 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
         listed = checks.outcome_list(name, ledger) or []
         stage = checks.stage(name, ledger)
         mine = [r for r in requests if r.data.get("project") == name]
-        found, asks = _findings([r for r in mine if r.closed is None])
+        row = ledger.get(f"{checks.PROJECT}{name}")     # a changed list's finding is on it (core.checks `_list_changed`)
+        found, asks = _findings([r for r in mine if r.closed is None] + ([row] if row is not None else []))
         raw = ledger.marks(f"{zoom.PROJECT_ZOOM}{name}").get(f"{zoom.PROJECT_ZOOM}{name}")
         project = {"name": name, "stage": stage, "stage_name": stage_name(stage), "listed": listed,
                    "zoom": [z for z in (raw or "").split(",") if z], "findings": found, "asks": asks,
@@ -850,6 +852,18 @@ def burnup(project: dict, policy: PolicySet, ledger: Ledger, now: datetime) -> d
         weeks.append({"week": f"W{since.isocalendar().week}", "since": since.isoformat(),
                       "done": sum(1 for d in done_at if d < until), "scope": scope if started else 0})
     return {"weeks": weeks, "rule": BURNUP_RULE}
+
+
+def burnup_across(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None = None,
+                  project: str | None = None) -> dict:
+    """Outcome items over time across projects (Reports, STK-5767): each project with an outcome list as `burnup` counts
+    it (only `project` when given), and their weeks summed: the items done of every list and their scope, week by
+    week. Each project's weeks are the rows behind each sum."""
+    each = [{"name": p["name"], "weeks": burnup(p, policy, ledger, now)["weeks"]}
+            for p in read(policy, ledger, now, register) if p["items"] and project in (None, p["name"])]
+    weeks = [{"week": w["week"], "since": w["since"], "done": sum(e["weeks"][i]["done"] for e in each),
+              "scope": sum(e["weeks"][i]["scope"] for e in each)} for i, w in enumerate(each[0]["weeks"])] if each else []
+    return {"weeks": weeks, "projects": each, "rule": BURNUP_RULE}
 
 
 def matrices(project: str, policy: PolicySet, ledger: Ledger, s: phases.Seen) -> list[dict]:

@@ -22,7 +22,8 @@
 #
 # What a row may do (`then`):
 #   wake <whom>   wake a role of your register, `holder`, `assignee` or `filer` (the agent that filed it) on the
-#                 finding's issue, with the row's `text`
+#                 finding's issue, with the row's `text`, which may name what the finding's kind gives, such as the
+#                 `{moved}` of `slots`: Mandately's last move on the idle work, or nothing when it made none
 #   clear wait    take the issue's `waits_on` mark off, so those words hold it no more
 #   after own     make the issue's own items its `waits_on` mark names its `after`, and take the mark off
 #   set date      move the dates its `after` names to its `until` mark, the day it may start, and open a person's
@@ -87,11 +88,13 @@ heals:
     clears_by: [set date]
     title: Date in an after
     does: Moves the dates an item's after names to its start date, so it waits for that day.
+  # `slots` leaves out work whose next move Mandately still owes (a rule's wake to come, or a run it woke an agent
+  # for), so it names work idle after a move of Mandately's that woke no one, and its wake says which move that was
   slots:
     when: [finding_open, finding is slots, not paused, not on_hold]
     then: wake Conductor
     why: a request has held its slot with no agent's run on it or under it
-    text: "{issue} has held its slot with no agent's run on it or under it, as the watch has found since {since}. Move it on, park it with why, or give its slot back."
+    text: "{issue} has held its slot with no agent's run on it or under it, as the watch has found since {since}.{moved} Move it on, park it with why, or give its slot back."
     verify_min: 60
     escalate: [doctor, owner]
     by_hand: [wake Conductor]
@@ -230,23 +233,23 @@ heals:
   own_item_waits:
     when: [finding_open, finding is own_item_waits, not paused, not on_hold]
     then: after own
-    why: a person's wait names an item under the work, which its after names better, and an open ask in its after is the wait itself
+    why: a person's wait names an item under the work, which its after names better, and an open ask in its after is the wait itself; the ask tool, note and the doctor's wait write the ask there themselves, so this is the net for other writers
     verify_min: 30
     escalate: [doctor, owner]
     by_hand: [after own, clear wait]
     clears_by: [after own, clear wait]
     title: Wait on its own item
-    does: Makes the items a wait names under the work its after, and takes the wait off when it names nothing else. A wait on the person an open ask in the after asked stays, and is found no more.
+    does: Makes the items a wait names under the work its after, and takes the wait off when it names nothing else. A wait on the person an open ask in the after asked stays, and is found no more. The ask tool puts the ask it files in the after itself.
   stale_waits:
     when: [finding_open, finding is stale_waits, not paused, not on_hold]
     then: clear wait
-    why: the reason a person's wait was written ended, and its words still hold the work
+    why: "the reason a person's wait was written ended, as every issue it names closed or its person acted on the work since, and its words still hold the work"
     verify_min: 30
     escalate: [doctor, owner]
     by_hand: [clear wait]
     clears_by: [clear wait, wait]
     title: Wait whose reason ended
-    does: Takes off a wait whose reason ended, so its words hold the work no more.
+    does: "Takes off a wait whose reason ended, so its words hold the work no more. Where a reply wakes the work's owner, a comment of that person's leaves the wait on, for the owner to read first, and only a word of theirs that took effect, such as a release, ends it. A wait counts from when it was written, and never from before an issue it names was filed."
   dated_waits:
     when: [finding_open, finding is dated_waits, not paused, not on_hold]
     then: set date

@@ -2020,6 +2020,58 @@ def test_a_key_the_schema_does_not_name_is_refused_naming_the_file_and_the_path(
         a.where("../secret.yml", "a")
 
 
+# Each key STK-5766 put on a screen, with a value a person may give there: a screen draws it as a field, and its change
+# is the setting's one change on the file, as Settings > Files would write it, which the check passes.
+PLACED = [
+    ("lifecycle.yml", ["asks", "closed_days"], 3),
+    ("lifecycle.yml", ["asks", "no_words"], ["no", "not", "hold"]),
+    ("lifecycle.yml", ["asks", "roles"], ["Conductor"]),
+    ("lifecycle.yml", ["asks", "tell", "role"], "Conductor"),
+    ("lifecycle.yml", ["asks", "tell", "late_days"], 5),
+    ("lifecycle.yml", ["asks", "tell", "quiet"], ["bounds"]),
+    ("lifecycle.yml", ["asks", "also", "release"], ["appetite"]),
+    ("lifecycle.yml", ["asks", "reach"], [{"when": [], "then": "inbox", "why": "each ask reaches its person"}]),
+    ("lifecycle.yml", ["step", "refuse"], [{"pattern": "rm -rf", "why": "it removes files"}]),
+    ("lifecycle.yml", ["step", "conditions"], [{"pattern": "^after", "why": "it waits for something"}]),
+    ("lifecycle.yml", ["change", "reruns"], 1),
+    ("lifecycle.yml", ["test_command"], "python -m pytest tests -q"),
+    ("lifecycle.yml", ["main", "flaky_days"], 5),
+    ("lifecycle.yml", ["main", "wake", "role"], "Reviewer"),
+    ("lifecycle.yml", ["landing", "quiet_min"], 30),
+    ("lifecycle.yml", ["landing", "refused", "role"], "Reviewer"),
+    ("lifecycle.yml", ["plans", "refuses"], ["closed"]),
+    ("lifecycle.yml", ["hold", "lifted_by"], ["release"]),
+    ("lifecycle.yml", ["learnings", "metadata"], "learnings"),
+    ("lifecycle.yml", ["hosts", "first_line"], "(?i)^host session"),
+    ("lifecycle.yml", ["holders"], [{"when": [], "then": "give", "why": "nobody holds work"}]),
+    ("playbooks.yml", ["playbooks", "change", "phases", "1", "again"],
+     [{"when": [], "then": "stay", "why": "it is done once"}]),
+    ("lifecycle.yml", ["cracks", "after_min"], 30),
+    ("lifecycle.yml", ["repeats", "times"], 3),
+    ("lifecycle.yml", ["signature"], "Posted by Mandately for Wexby."),
+]
+
+
+@pytest.mark.parametrize("file,key,value", PLACED, ids=[".".join(k) for _, k, _ in PLACED])
+def test_a_key_placed_on_its_screen_is_a_field_there_and_its_change_writes_the_file_as_files_would(repo, file, key, value):
+    """STK-5766: a screen's `fields` name the key (`[]` and `*` for a row; which screen, its own test file says),
+    `/api/where` draws a field for it, and its change is the ops a Files edit of that key makes, each under the key,
+    with the lines it changes, which the check passes."""
+    from mandately.core import schema as core_schema
+    placed = {admin.canonical(f.file, f.key) for _, f in admin.FIELDS if f.file == file}
+    at = admin.canonical(file, key)
+    assert any(at[:len(p)] == p for p in placed) and (file, ".".join(key)) not in admin.FILES_ONLY, at
+    a = admin.Admin(repo)
+    w = a.where(file, key)
+    assert w["control"] is not None, w["title"]
+    if value is not None and w["value"] == value:
+        pytest.fail(f"{'.'.join(key)}: the value given is the one it has")
+    got = a.setting({"file": file, "key": key, "value": value, "hash": w["hash"]})
+    assert got["changed"] and got["ok"], got["problem"]
+    assert all(o["key"][:len(key)] == key or key[:len(o["key"])] == o["key"] for o in got["entry"]["ops"]), got["entry"]
+    assert core_schema.at_path(file, key) is not None and got["lines"]
+
+
 def test_a_settings_diff_is_the_one_line_it_sets_or_puts_and_a_missing_file_starts_from_the_pack(repo):
     a = admin.Admin(repo)
     folder = repo / ".mandately"
@@ -2568,16 +2620,18 @@ def test_guard_5_6_every_finding_kind_has_its_line_and_its_one_action_on_overvie
 
 
 def _board_words() -> list[str]:
-    """Guard 5.8's words: core/commands.py `COMMANDS`, and each lever word of core/control.py, read from the rule its
-    word records (`control.rules_on`: `rules on`), so a new lever's rule is a new word here. A queued run's cancel and
-    its run again are Mandately's own bookkeeping, which nobody says."""
-    from mandately.core import commands, control
+    """Guard 5.8's words: core/commands.py `COMMANDS`, each lever word of core/control.py, read from the rule its
+    word records (`control.rules_on`: `rules on`), so a new lever's rule is a new word here, and a person's words on an
+    incident (core/incidents.py `ACTS`, `OPENS`, STK-5767). A queued run's cancel and its run again are Mandately's own
+    bookkeeping, which nobody says."""
+    from mandately.core import commands, control, incidents
     rule = re.compile(r"control\.[a-z_]+")
     rules = {v for k, v in vars(control).items() if k.isupper() and isinstance(v, str) and rule.fullmatch(v)}
     rules |= {r for k, v in vars(control).items() if k.isupper() and isinstance(v, tuple) for r in v
               if isinstance(r, str) and rule.fullmatch(r)}
     rules -= {control.CANCEL, control.RERUN}
-    return sorted({*commands.COMMANDS, *(r.removeprefix("control.").replace("_", " ") for r in rules)})
+    return sorted({*commands.COMMANDS, *(r.removeprefix("control.").replace("_", " ") for r in rules),
+                   *incidents.ACTS, incidents.OPENS})
 
 
 def _screen_saying(monkeypatch, name: str, declared: str, said) -> None:
@@ -2940,10 +2994,10 @@ def _unplaced() -> list[str]:
 def test_guard_5_4_every_schema_key_has_a_place_on_a_screen_or_is_files_only_with_why(monkeypatch):
     assert _unplaced() == []
     assert all(why.strip() for why in admin.FILES_ONLY.values())
-    monkeypatch.setattr(admin, "FILES_ONLY", {k: v for k, v in admin.FILES_ONLY.items() if k != ("lifecycle.yml", "cracks")})
-    assert _unplaced() == ["lifecycle.yml: cracks"]
+    monkeypatch.setattr(admin, "FILES_ONLY", {k: v for k, v in admin.FILES_ONLY.items() if k != ("lifecycle.yml", "verdicts")})
+    assert _unplaced() == ["lifecycle.yml: verdicts"]
     _schema_changed(monkeypatch, "zones.yml", lambda s: s["properties"].update(weather={"type": "string"}))
-    assert _unplaced() == ["lifecycle.yml: cracks", "zones.yml: weather"]
+    assert _unplaced() == ["lifecycle.yml: verdicts", "zones.yml: weather"]
 
 
 def _params_drawn() -> set[tuple[str, ...]]:
@@ -3193,7 +3247,8 @@ def test_guard_5_3_every_schema_key_is_read_by_a_loader_or_says_the_page_alone_r
     _schema_changed(monkeypatch, "zones.yml", lambda s: s["properties"]["weather"].update(
         {"x-page": "the page draws it, and no loader reads it"}))
     assert _unread() == []
-    assert _unread({**admin.loader_keys(), "zones.yml": frozenset()}) == ["zones.yml: zones"]     # a read lost
+    assert _unread({**admin.loader_keys(), "zones.yml": frozenset()}) == \
+        ["zones.yml: zones", "zones.yml: hooks"]                                                    # a read lost
 
 
 # What no other test sets, set here: each key a loader reads as its file loads, so the suite's reads hold it.

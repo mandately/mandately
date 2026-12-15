@@ -462,7 +462,7 @@ def test_overview_fires_every_control_and_names_the_issue_of_each_switched_off_o
             (CONTROL, "stop", OWNER), (CONTROL, "autogo D", OWNER), (CONTROL, "autoship D+C", OWNER)]
         ov_tab(ov, "said")                                            # under the toasts the words left at 390 px
         trail = ov.locator("[data-words-list] [data-said]")
-        trail.nth(8).wait_for()
+        trail.and_(ov.locator("[data-from=ui]")).nth(8).wait_for()    # the nine said here (the seed's draw first)
         came = trail.evaluate_all("els => els.map((e) => [e.dataset.from, e.dataset.state])")
         assert came[:9] == [["ui", "waiting"]] * 9 and {f for f, _ in came[9:]} == {"board"}   # then the seed's
         assert trail.first.locator("[data-came-from]").inner_text() == "From this page"

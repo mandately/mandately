@@ -124,10 +124,8 @@ jobs:
                             # sensitive.yml; its result is a row on the ledger, and anything but a pass is on health
   digest:
     title: Daily digest
-    does: "Sends one summary of the day."
-    every: day
-    at: "07:00"
-    later: STK-2621
+    does: "Sends the findings no heal fixed and what deputies did, once a day."
+    with: notices           # the notices job's push sends it once a day, at heals.yml `digest_at` (core.notify `digest`)
   retention:
     title: Retention
     does: "Removes closed rows past their retention period and records each removal."

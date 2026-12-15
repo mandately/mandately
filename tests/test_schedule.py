@@ -285,7 +285,7 @@ def test_the_default_schedule_names_every_recurring_job():
     assert list(jobs) == ["watch", "baseline", "dashboards", "runs", "timeouts", "incidents", "spend", "rotation", "proposals",
                           "leaks", "merge-check", "dispatch", "isolation", "skills", "notices", "rerun", "signin", "boxes",
                           "steward-canary",
-                          "digest",
+                          "digest",                   # a step of the notices job's pass (STK-5766)
                           "retention", "report", "departure", "defaults"]
     minute = [n for n, j in jobs.items() if j.every == "minute"]
     assert minute == ["watch", "runs", "timeouts", "incidents", "spend", "rotation", "merge-check", "dispatch",
@@ -299,7 +299,8 @@ def test_the_default_schedule_names_every_recurring_job():
     assert (jobs["notices"].every, jobs["notices"].run) == ("5 minutes", "mand health --push")
     assert jobs["rerun"].run == "mand ready --rerun"                        # on the daemon's machine (STK-3111)
     assert (jobs["signin"].every, jobs["signin"].run) == ("hour", "mand ready --signin")   # the same (STK-3115)
-    assert [n for n, j in jobs.items() if j.every == "day"] == ["digest", "retention", "departure"]
+    assert [n for n, j in jobs.items() if j.every == "day"] == ["retention", "departure"]
+    assert (jobs["digest"].with_, jobs["digest"].later) == ("notices", "")        # sent at heals.yml `digest_at`
     assert jobs["retention"].run == "mand retention --apply"
     assert (jobs["report"].every, jobs["report"].day) == ("week", "friday")
     assert (jobs["departure"].at, jobs["departure"].run) == ("18:30", "mand departure")    # the ship ask (STK-3227)
@@ -363,7 +364,7 @@ def test_a_job_without_a_title_or_a_does_line_loads_as_before():
 # The default jobs not runnable yet, each with the open issue that builds it (STK-2983). Every other default job has a
 # `run` or a `with`, so a new `later` in the pack changes this list, and review decides it. Read when that issue
 # closes: the board is not read here.
-WAITING = {"digest": "STK-2621"}
+WAITING: dict[str, str] = {}
 
 
 def test_every_default_job_runs_but_the_ones_listed_as_waiting():
@@ -489,8 +490,8 @@ def test_a_command_of_the_teams_own_parses_and_runs_as_written_in_systemd():
 # The jobs of every pack that are not runnable yet, each with the open issue that builds or switches it on. A new
 # `later` changes this list, and review decides it. Read when one of these issues closes: the board is not read here.
 OPEN_LATER = {
-    "default": {"digest": "STK-2621"},
-    OWN: {"digest": "STK-2621"},            # the operating team's own jobs run since STK-3062
+    "default": {},
+    OWN: {},                                # the operating team's own jobs run since STK-3062, the digest since STK-5766
 }
 
 

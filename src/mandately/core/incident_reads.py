@@ -22,7 +22,7 @@ from mandately.core.stands import rule
 SEVERITIES = ("fatal", "critical", "sev1", "sev 1", "high", "error", "sev2", "sev 2", "warning", "medium", "sev3",
               "sev 3", "low", "info", "debug")
 SOURCES = {"grafana": "Grafana alert", "sentry": "Sentry", "probe": "uptime probe", mainline.OF: "main's checks",
-           "board": "the board"}
+           "board": "the board", incidents.PERSON: "a person"}
 
 
 def opened(policy: PolicySet, ledger: Ledger, now: datetime, fixes: dict[str, list[dict]] | None = None,
@@ -75,14 +75,22 @@ def _fixes(ledger: Ledger) -> dict[str, list[dict]]:
             inc = incidents.find(rows, name)
             if inc is None:
                 continue
-            if unit.kind == "land":
-                where = "merged" if unit.data.get("merged_sha") else "in review" if unit.closed is None else "closed"
-            elif unit.closed is not None:
-                where = "closed"
-            else:
-                where = "in review" if any(unit.id in (r.refs or []) and r.closed is None for r in lands) else "open"
-            out.setdefault(inc.id, []).append({"key": unit.id.split(":", 1)[-1], "where": where})
+            out.setdefault(inc.id, []).append({"key": unit.id.split(":", 1)[-1], "where": _where(unit, lands)})
+    for inc in rows:                            # a fix a person named on the incident (core.incidents `fix`)
+        for unit in incidents.fixed_on(inc, ledger):
+            key = unit.id.split(":", 1)[-1]
+            if all(f["key"] != key for f in out.get(inc.id, [])):
+                out.setdefault(inc.id, []).append({"key": key, "where": _where(unit, lands)})
     return out
+
+
+def _where(unit: Row, lands: list[Row]) -> str:
+    """Where a fix is: `in review` (an open change, or an open issue with one), `merged`, `open` or `closed`."""
+    if unit.kind == "land":
+        return "merged" if unit.data.get("merged_sha") else "in review" if unit.closed is None else "closed"
+    if unit.closed is not None:
+        return "closed"
+    return "in review" if any(unit.id in (r.refs or []) and r.closed is None for r in lands) else "open"
 
 
 def _wheres(conns: dict) -> dict[str, str]:
@@ -104,7 +112,7 @@ def incident(row: Row, fixes: list[dict], ledger: Ledger, now: datetime, wheres:
         fix = next((f for f in fixes if f["where"] == "in review"), None) or fixes[0]
         now_ = {"kind": "fix", "key": fix["key"], "where": fix["where"],
                 "rule": rule("core/incidents.py", incidents.MARK)}
-    elif not d.get("note") and row.closed is None:
+    elif not d.get("note") and not d.get("triaged") and row.closed is None:
         now_ = {"kind": "untriaged", "min": max(0, round((now - row.opened).total_seconds() / 60)),
                 "rule": rule("core/health.py", "health.untriaged")}
     elif row.state == "resolved":
@@ -121,6 +129,7 @@ def incident(row: Row, fixes: list[dict], ledger: Ledger, now: datetime, wheres:
             "path": _path(row, ledger),
             "holder": {"role": "Ops", "id": d["ops"], "name": "Ops", "kind": "agent"} if d.get("ops") else None,
             "source": {"kind": source, "name": SOURCES.get(source, source)}, "now": now_,
+            "acts": incidents.offered("alert", row), "triaged": d.get("triaged"), "by": d.get("by"),
             "rule": rule("core/incidents.py", "incident.fired"), "state_rule": rule("lifecycle.yml", "incident.states"),
             "source_rule": rule("connections.yml", (wheres or {}).get(source, "alerts"))}
 
@@ -134,6 +143,7 @@ def red_main(row: Row, ledger: Ledger) -> dict:
             "opened": row.opened.isoformat(), "path": _path(row, ledger), "holder": None,
             "source": {"kind": mainline.OF, "name": SOURCES[mainline.OF]},
             "now": {"kind": "red", "checks": checks, "rule": rule("lifecycle.yml", "main.incident")},
+            "acts": incidents.offered("main", row),
             "rule": rule("core/mainline.py", mainline.INCIDENT), "state_rule": rule("lifecycle.yml", "incident.states"),
             "source_rule": rule("lifecycle.yml", "main.incident")}
 
@@ -159,7 +169,7 @@ def filed(policy: PolicySet, ledger: Ledger, now: datetime, names: dict[str, str
                 "path": [{"state": s, "at": at[s].isoformat() if at.get(s) else None, "on": s == state}
                          for s in INCIDENT_STATES],
                 "holder": _holder(policy, str(r.data["assignee"]), names) if r.data.get("assignee") else None,
-                "source": {"kind": "board", "name": SOURCES["board"]},
+                "source": {"kind": "board", "name": SOURCES["board"]}, "acts": incidents.offered("filed", r),
                 "now": {"kind": "filed", "min": max(0, round((now - r.opened).total_seconds() / 60)),
                         "rule": rule("playbooks.yml", "incident")} if r.closed is None else
                        {"kind": "closed", "rule": rule("lifecycle.yml", "incident.states.closed")},

@@ -3,6 +3,8 @@ format: 5                 # the layout this file is written in: `mand upgrade` m
 request:
   start: in_progress         # moving into this state starts work: the class's `start` right applies
   done: done                  # this state means finished (cancelled is the other end)
+  changes: in_progress        # a `changes` review sends the work back here and wakes its agent, once per review
+  #                             (core.reactions `review.changes`): without it no one is told of the changes
   # passed: approved          # optional: the state a pass of the last review step moves the work to, so the review
   #                             steps' time limits stop asking. Add the state below, such as approved: {owner: team},
   #                             and name it in classes.yml `merge:` (read Review steps in the docs)
@@ -44,6 +46,7 @@ request:
 # The states a build moves through: a sub-issue, one piece of a request's work. Its board statuses mean what they mean
 # for a request. Give a state an owner and a timeout_h to be asked when a build waits too long there.
 build:
+  changes: in_progress        # as the request's
   states:
     backlog: {owner: owner, category: backlog}
     todo: {owner: team, category: unstarted}
@@ -585,7 +588,9 @@ cracks:
 # that holds the work, for `machine_held`. Any other kind is one class. A cause that names a file is the same class as
 # an escape line naming it. Things one pass finds together count once, and so do the times one thing is found again. A
 # time a heals.yml row cleared, or that cleared on its own within its normal time, does not count: a heal, a timer or
-# a retry did its work. A time fixed by hand counts, unless the doctor's `wait` names a day, a person or open work. A
+# a retry did its work. A heal's time that is found again within `hold_h` hours counts for the row instead, as the class
+# `heals.yml: <row>`, while the row's heals held under its `heals_held` target over the last 7 days; without that target
+# a heal counts as working. A time fixed by hand counts, unless the doctor's `wait` names a day, a person or open work. A
 # time still open counts once it outlasts its normal time. A kind's normal time comes from its own history over the
 # last `days` days: of its times that cleared on their own, the `normal.percentile`th, once there are `normal.spells`
 # of them. It is at least `min_open_min` minutes, and a kind with too little history has just that. heals.yml's
@@ -618,6 +623,12 @@ cracks:
 # the words it `asks` there: `class`, what its times share beyond themselves, and `done_when`, a check that fails on a
 # new time of the class. The review refuses a pass of its work while either holds only those words, or while each line
 # of `done_when` names only issues the request lists. A drain (`files: drain`) asks for no fix and carries neither.
+# `hold_h`: a time a heals.yml row cleared holds when its finding is not found again on the same subject within that
+# many hours. `targets` are what each upkeep number is read against in `mand health --json` and `mand report`, each
+# `at_most` or `at_least`: `escapes`, escape lines a day; `reopened`, repeat requests opened again over those filed;
+# `heals_held`, the share of each heals.yml row's heals that hold, and a row under it files its class's request;
+# `person_fixes`, times a person fixed upkeep by hand.
+# The owner's answers a day carry no target. Take a row out and its number shows with none.
 repeats:
   times: 2
   days: 14
@@ -625,6 +636,12 @@ repeats:
   min_open_min: 30
   normal: {spells: 5, percentile: 90}
   quiet_days: 7
+  hold_h: 24
+  targets:
+    escapes: {at_most: 10}
+    reopened: {at_most: 0.2}
+    heals_held: {at_least: 0.9}
+    person_fixes: {at_most: 0}
   keyed: ["*.py", "*.yml", ".mandately/*.md", "*packs/*.md"]
   engine: ["src/mandately/*.py"]
   sections:
@@ -714,18 +731,36 @@ reactions:
   # A change that passed its merge check and has not merged, by the forge's reason (`waits`, once per commit and
   # reason):
   # a red required check or a conflict goes back to the role that builds, a branch rule or another refusal to the
-  # Integrator, each once it waited an hour, and a check still running gets one note after 90 minutes
-  # that wakes nobody. `behind` needs no row: Mandately brings it up to date in the same pass. A held issue, a change
-  # red only where main is red, a land set and a person's own change wait with no row; a person's own change that is
-  # red gets one note on its issue after an hour, which wakes nobody.
+  # Integrator, each once it waited an hour, a check with no verdict after its re-runs to the role that builds after
+  # 90 minutes, and a check still running gets one note after 90 minutes that wakes nobody. `behind` needs no row:
+  # Mandately brings it up to date in the same pass. A held issue, a change red only where main is red, a land set and
+  # a person's own change wait with no row; a person's own change that is red gets one note on its issue after an hour,
+  # which wakes nobody. `mand health`'s `slots` reads each of these as a named wait (core.health NO_AGENT_MOVES), and
+  # a reason a row reads as one until the row's wake goes out (STK-5802).
   red: {when: [change_waits, "waits in [red, conflict]", not run_going, not passed_newer], then: wake Builder,
        why: "a red or conflicted change goes back to its builder", after_min: 60,
        title: Red or conflicting change,
        does: "Wakes the Builder on a change with a red check or a conflict, after an hour."}
+  # A change whose test box failed or stopped at its time limit (core.gate `_box_failed`, why `box`) goes back to its
+  # builder half an hour on; a box check whose verdict is still to come wakes nobody (`box_due`), nor one while the
+  # work or work above it waits on a person's step or ask (`person_waits`), which may explain the FAIL: its wake comes
+  # once that closes, and until then the slot count and `slots` read the change as that person's (core.reactions
+  # `owed`). Without this row no one was woken on a FAIL, and `slots` stood in for the wake (STK-5802). Ported from the
+  # control plane's box FAIL, which mentioned its Conductor (tools/boxminter.py:3151-3166)
+  box: {when: [change_waits, waits is box, not run_going, not box_due, not passed_newer, not person_waits],
+       then: wake Builder, why: "a failed or timed-out test box goes back to its builder", after_min: 30,
+       title: Failed box check,
+       does: "Wakes the Builder on a change whose test box failed or stopped at its time limit, after 30 minutes."}
   refused: {when: [change_waits, "waits in [rule, refused]", not run_going], then: wake Integrator,
            why: "a branch rule or a refused merge is the Integrator's", after_min: 60,
            title: Refused change,
            does: "Wakes the Integrator on a change a branch rule refused, after an hour."}
+  # A required check that ended with no verdict after the Integrator ran its jobs again (lifecycle.yml
+  # `change.reruns`) goes back to its builder, who may run them again (the rerun tool) or find what cancels them
+  no_verdict: {when: [change_waits, waits is no_verdict, not run_going], then: wake Builder,
+               why: "a required check with no verdict after its re-runs goes back to its builder", after_min: 90,
+               title: Check with no verdict,
+               does: "Wakes the Builder on a change whose required check ended with no verdict after its re-runs."}
   pending: {when: [change_waits, waits is pending], then: wake note,
            why: "a required check still running after 90 minutes is noted", after_min: 90,
            title: Check still running,

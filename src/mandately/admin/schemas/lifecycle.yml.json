@@ -4,28 +4,14 @@
   "title": "Lifecycle",
   "description": "The states work moves through, which board status means which state, and how your team marks a fix.",
   "x-files-only": {
-    "adoption": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
-    "asks.also": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.closed_days": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.no_words": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
     "asks.quiet": "the old form of which asks reach a person, which `asks.reach` replaces",
-    "asks.reach": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.roles": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.tell.late_days": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.tell.quiet": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
-    "asks.tell.role": "what a person's reply does to an ask, and which asks reach them: the Inbox's rules, which no screen holds yet",
     "build.merged": "a state, or the states a merge moves work from and to",
     "build.states.[].limits": "a state's time limits, each a row of its own",
     "build.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
-    "change.reruns": "how many times a red commit's failed jobs run again, which no screen draws yet",
-    "change.stands": "why an open change stands where it does, rows that each say one sentence with its values, which no screen draws as a setting yet",
+    "change.stands": "rows whose sentences take the merge check's values in braces, read whole from the default pack where your file has none: Work > Pull requests shows the sentence each change's row says, and the rows are written in Files",
     "change.states.[].close_after_h": "a state's close: the hours and the state work closes to change together, so they are changed in Files",
     "change.states.[].close_to": "a state's close: the hours and the state work closes to change together, so they are changed in Files",
     "change.states.[].limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
-    "cracks": "how long quiet work waits before it is a crack, which no screen holds yet",
-    "hold": "the commands that lift a hold, which no screen holds yet",
-    "holders": "a table of when / then / why rows, which the page edits as one draft once the rule tables do (STK-4067)",
-    "hosts": "how host-session work is marked and taken, which no screen holds yet",
     "incident.states.closed.escalate_to": "a wait at the end, which a closed incident never has: the engine ends it there, and its card says nothing waits",
     "incident.states.closed.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
     "incident.states.closed.repeat_h": "a wait at the end, which a closed incident never has: the engine ends it there, and its card says nothing waits",
@@ -34,15 +20,10 @@
     "incident.states.resolved.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
     "incident.states.triaging.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
     "incident.states.waiting.limits": "a state's time limits, a table of whom it wakes and when, each a row of its own",
-    "landing": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet",
-    "learnings": "the metadata key of the comments a close resolves, which no screen holds yet",
-    "main": "how the default branch's checks are read, which no screen holds yet",
-    "plans": "the work the plan tool files no plan on, which no screen holds yet",
     "reactions.[].details": "the text an `agents_differ` ask shows under Details, for agents",
     "reactions.[].moves": "the states a hold's stop moves open sub-issues from, on the row that stops a tree only",
     "reactions.[].name": "a row's name, which other rules and the ledger know it by: a new name is a new row",
     "reactions.[].rows": "a reaction written as two rows of its own (`run_since` first, then the act), in place of its when, then and why",
-    "repeats": "how often a finding comes back before a request is filed, which no screen holds yet",
     "request.merged": "a state, or the states a merge moves work from and to",
     "request.states.[].limits": "a state's time limits, each a row of its own",
     "request.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
@@ -58,20 +39,17 @@
     "run.states.[].limits": "a state's time limits, each a row of its own",
     "run.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
     "run.wakes": "who a run's end wakes: a table of rows, each with its own, read on Flows > Loops",
-    "ship": "a ship's states, which Mandately moves itself and no screen holds yet",
-    "signature": "the last line of what Mandately posts, which no screen holds yet",
+    "ship": "a ship's states, which Mandately moves itself and names: a state's owner and time limit are written in Files, beside the names they keep",
     "spend.states.[].category": "the kind of state reports count it as, which Mandately names for its own",
     "spend.states.[].limits": "a state's time limits, each a row of its own, shown here as a loop",
     "spend.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
     "spend.states.[].terminal": "Mandately names each of its states, and only its last one ends the work, always",
     "spend.states.[].unless": "the holds a state's time limits wait behind, read with its limits",
-    "step.conditions": "the `do` the step tool refuses without an `after` or a day, each a pattern and why, which no screen holds yet",
-    "step.refuse": "the commands the step tool refuses to file, each a pattern and why, which no screen holds yet",
     "step.states.[].limits": "a state's time limits, each a row of its own",
     "step.states.[].state": "a row's name, which other rules and the ledger know it by: a new name is a new row",
-    "test_command": "the command your CI runs the tests with, which no screen holds yet",
-    "verdicts": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet",
-    "waits": "Mandately's own rows, read whole from the default pack where the file has none, which no screen holds yet"
+    "verdicts": "Mandately's own decisions on each event, read whole from the default pack where your file has none: a row changes what the engine decides, so it is written in Files beside its docs page",
+    "main.states": "a red main's states, which Mandately moves itself and names: a state's owner and time limit are written in Files, beside the names they keep",
+    "hosts.metadata": "a mark's value may be one value or a list of them, which a field of pairs would write as one text: it is written in Files"
   },
   "definitions": {
     "repeat_section": {
@@ -558,7 +536,8 @@
           "type": "string",
           "title": "Role",
           "description": "A role in your register, such as Reviewer.",
-          "minLength": 1
+          "minLength": 1,
+          "x-unset": "No agent is woken."
         }
       },
       "required": [
@@ -874,6 +853,29 @@
       "x-says": {
         "type": "{path} is a list of rows, such as [{after_min: 60, wake: Conductor}]"
       }
+    },
+    "upkeep_target": {
+      "type": "object",
+      "title": "Target",
+      "description": "The bound its number is held to. Use `at_most` for a number that should stay low, `at_least` for one that should stay high.",
+      "properties": {
+        "at_most": {
+          "type": "number",
+          "title": "At most",
+          "description": "The highest the number may be and still meet its target, such as 10.",
+          "minimum": 0
+        },
+        "at_least": {
+          "type": "number",
+          "title": "At least",
+          "description": "The lowest the number may be and still meet its target, such as 0.9.",
+          "minimum": 0
+        }
+      },
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "x-says": "{path} takes one of `at_most` and `at_least`, a number of 0 or more"
     }
   },
   "properties": {
@@ -1943,14 +1945,16 @@
             "minLength": 1
           },
           "format": "table",
-          "x-says": "main.red is a list of the ends that make a check red on main, such as [failure, timed_out]"
+          "x-says": "main.red is a list of the ends that make a check red on main, such as [failure, timed_out]",
+          "x-unset": "The default pack's: failure, error, timed_out and startup_failure."
         },
         "rerun": {
           "type": "integer",
           "title": "Runs again",
           "description": "How many times its failed jobs are run again at a commit before anyone is told. 0: never.",
           "minimum": 0,
-          "x-says": "main.rerun is how many times main's failed jobs are run again at a commit: 0 or more"
+          "x-says": "main.rerun is how many times main's failed jobs are run again at a commit: 0 or more",
+          "x-unset": "The default pack's: its failed jobs run again once."
         },
         "holds": {
           "type": "array",
@@ -2020,7 +2024,8 @@
           "x-says": {
             "type": "`main.holds` is a list of rows, the last with `when: []`",
             "minItems": "`main.holds` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "wake": {
           "$ref": "#/definitions/role",
@@ -2107,7 +2112,8 @@
           "x-says": {
             "type": "`main.incident` is a list of rows, the last with `when: []`, such as [{when: [red], then: sev 2, why: main stayed red}, {when: [], then: none, why: green}]",
             "minItems": "`main.incident` is a list of rows, the last with `when: []`, such as [{when: [], then: none, why: no incident}]"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "flaky": {
           "type": "array",
@@ -2144,19 +2150,22 @@
             ],
             "additionalProperties": false
           },
-          "x-says": "main.flaky is a list of entries, each with `repo`, `check` (a check's or a job's name, or a pattern of it) and `issue` (the issue that fixes it)"
+          "x-says": "main.flaky is a list of entries, each with `repo`, `check` (a check's or a job's name, or a pattern of it) and `issue` (the issue that fixes it)",
+          "x-unset": "Nowhere: a flake is kept on the ledger alone."
         },
         "flaky_days": {
           "type": "integer",
           "title": "Days a flake counts as again",
           "description": "The days in which a second flake of the same check is said.",
           "minimum": 1,
-          "x-says": "main.flaky_days is a whole number of days, 1 or more"
+          "x-says": "main.flaky_days is a whole number of days, 1 or more",
+          "x-unset": "The default pack's: 14 days."
         },
         "test_line": {
           "type": "string",
           "title": "How a log names a failed test",
-          "description": "A pattern that finds a failed test in a log. Optional: one group, the test's name, such as ^FAILED (\\S+). A flake's record names its tests."
+          "description": "A pattern that finds a failed test in a log. Optional: one group, the test's name, such as ^FAILED (\\S+). A flake's record names its tests.",
+          "x-unset": "The default pack's pattern, which reads lines that open with FAILED, FAIL or --- FAIL."
         },
         "states": {
           "type": "object",
@@ -2396,7 +2405,8 @@
           "x-says": {
             "type": "`asks.reach` is a list of rows, the last with `when: []`, such as [{when: [], then: inbox, why: every ask reaches its person}]",
             "minItems": "`asks.reach` is a list of rows, the last with `when: []`, such as [{when: [], then: inbox, why: every ask reaches its person}]"
-          }
+          },
+          "x-unset": "The default pack's one row: every ask reaches its person."
         },
         "quiet": {
           "type": "array",
@@ -2459,7 +2469,8 @@
           "title": "Closed on the board within",
           "description": "Days in which closing an ask issue answers it. Closed or cancelled on the board within this many days, it is answered as closed. Nothing moves and nobody is woken. 0 for never.",
           "minimum": 0,
-          "x-says": "`asks.closed_days` is a whole number of days, such as 7, or 0 for none"
+          "x-says": "`asks.closed_days` is a whole number of days, such as 7, or 0 for none",
+          "x-unset": "The default pack's: 7 days."
         },
         "no_words": {
           "type": "array",
@@ -2472,7 +2483,8 @@
             "pattern": "^[a-z][a-z']*$"
           },
           "format": "table",
-          "x-says": "`asks.no_words` lists the words that say no to a go ask, each one word in lower case and `no` in quotes, such as [\"no\", not, wait]"
+          "x-says": "`asks.no_words` lists the words that say no to a go ask, each one word in lower case and `no` in quotes, such as [\"no\", not, wait]",
+          "x-unset": "The default pack's words, such as no, hold and stop."
         },
         "also": {
           "type": "array",
@@ -2532,14 +2544,16 @@
               "title": "Role told",
               "description": "Optional: the role whose agent is told of a reply to one of Mandately's own asks, such as Conductor. Without it, nobody.",
               "minLength": 1,
-              "x-says": "`asks.tell.role` names the role whose agent is told of a reply to one of Mandately's asks, such as Conductor"
+              "x-says": "`asks.tell.role` names the role whose agent is told of a reply to one of Mandately's asks, such as Conductor",
+              "x-unset": "Nobody is told."
             },
             "late_days": {
               "type": "integer",
               "title": "Days after the answer",
               "description": "A reply this many days after the answer, on the ask's own issue, is still told. 0 for none.",
               "minimum": 0,
-              "x-says": "`asks.tell.late_days` is a whole number of days, such as 3, or 0 for none"
+              "x-says": "`asks.tell.late_days` is a whole number of days, such as 3, or 0 for none",
+              "x-unset": "The default pack's: 3 days."
             },
             "quiet": {
               "type": "array",
@@ -2564,7 +2578,8 @@
                 }
               },
               "format": "table",
-              "x-says": "`asks.tell.quiet` lists replies told to nobody, of near_miss, bounds, late_word, mentioned"
+              "x-says": "`asks.tell.quiet` lists replies told to nobody, of near_miss, bounds, late_word, mentioned",
+              "x-unset": "The default pack's: near_miss, bounds, late_word and mentioned."
             }
           },
           "additionalProperties": false,
@@ -2581,7 +2596,8 @@
             "minLength": 1
           },
           "format": "table",
-          "x-says": "`asks.roles` lists the roles an agent's ask may go to, such as [Conductor]"
+          "x-says": "`asks.roles` lists the roles an agent's ask may go to, such as [Conductor]",
+          "x-unset": "No role: an agent asks people only."
         }
       },
       "additionalProperties": false,
@@ -2686,7 +2702,8 @@
             ]
           },
           "format": "table",
-          "minItems": 1
+          "minItems": 1,
+          "x-unset": "The default pack's: release and appetite."
         }
       },
       "required": [
@@ -2701,7 +2718,8 @@
       "description": "The last line of what Mandately posts. On the board, so a person can tell it from a colleague's comment made from the same account. Leave it empty to sign nothing. What an agent posts through the ask tool is never signed.",
       "pattern": "^\\s*[^\\n]*\\s*$",
       "x-says": "`signature` is the one line of text that ends what Mandately posts on the board, or '' for none",
-      "x-empty": ""
+      "x-empty": "",
+      "x-unset": "The default pack's: Posted by Mandately."
     },
     "rotation": {
       "type": "object",
@@ -2810,7 +2828,8 @@
           "x-says": {
             "type": "`landing.holds` is a list of rows, the last with `when: []`",
             "minItems": "`landing.holds` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "leaves": {
           "type": "array",
@@ -2888,7 +2907,8 @@
           "x-says": {
             "type": "`landing.leaves` is a list of rows, the last with `when: []`",
             "minItems": "`landing.leaves` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "keeps_open": {
           "type": "array",
@@ -2913,7 +2933,8 @@
           "x-says": {
             "type": "landing.keeps_open is a list, such as [change, pass, more_lands, sub_issue, step, ask, run, quiet]",
             "*": "landing.keeps_open: `{value}` is not one of change, pass, more_lands, sub_issue, step, ask, run, quiet"
-          }
+          },
+          "x-unset": "The default pack's: a sub-issue, a run, a change and a pass."
         },
         "refused": {
           "$ref": "#/definitions/role",
@@ -2926,7 +2947,8 @@
           "title": "Minutes it stays open",
           "description": "How long work that closes by its items stays open after its last sub-issue closed, 0 or more.",
           "minimum": 0,
-          "x-says": "landing.quiet_min is a whole number of minutes, 0 or more, such as 120: how long work that closes by its items stays open after its last sub-issue closed"
+          "x-says": "landing.quiet_min is a whole number of minutes, 0 or more, such as 120: how long work that closes by its items stays open after its last sub-issue closed",
+          "x-unset": "The default pack's: 120 minutes."
         }
       },
       "additionalProperties": false,
@@ -2951,7 +2973,8 @@
               "run"
             ]
           },
-          "format": "table"
+          "format": "table",
+          "x-unset": "The default pack's: closed, parked and run."
         }
       },
       "required": [
@@ -3041,7 +3064,8 @@
           "x-says": {
             "type": "`waits.holds` is a list of rows, the last with `when: []`",
             "minItems": "`waits.holds` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "box": {
           "type": "array",
@@ -3119,7 +3143,8 @@
           "x-says": {
             "type": "`waits.box` is a list of rows, the last with `when: []`",
             "minItems": "`waits.box` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         },
         "merge": {
           "type": "array",
@@ -3195,7 +3220,8 @@
           "x-says": {
             "type": "`waits.merge` is a list of rows, the last with `when: []`",
             "minItems": "`waits.merge` is a list of rows, the last with `when: []`"
-          }
+          },
+          "x-unset": "The default pack's rows."
         }
       },
       "additionalProperties": false,
@@ -3300,14 +3326,16 @@
           "title": "Minutes quiet",
           "description": "Minutes above 0, such as 25.",
           "minimum": 0,
-          "exclusiveMinimum": true
+          "exclusiveMinimum": true,
+          "x-unset": "The default pack's: 25 minutes."
         },
         "session_min": {
           "type": "integer",
           "title": "Minutes a host session holds its work",
           "description": "Optional: minutes above 0, such as 480. Host-session work a session took is that session's for this long after its last event; quiet past it, the session left it.",
           "minimum": 0,
-          "exclusiveMinimum": true
+          "exclusiveMinimum": true,
+          "x-unset": "The default pack's: 480 minutes."
         }
       },
       "required": [
@@ -3325,19 +3353,22 @@
           "type": "integer",
           "title": "Times",
           "description": "The passes that find it within the days below, such as 2. 0 files nothing.",
-          "minimum": 0
+          "minimum": 0,
+          "x-unset": "The default pack's: 2."
         },
         "days": {
           "type": "integer",
           "title": "Days",
           "description": "The days the times are counted over, such as 14.",
-          "minimum": 1
+          "minimum": 1,
+          "x-unset": "The default pack's: 14 days."
         },
         "update_h": {
           "type": "integer",
           "title": "Hours between updates",
           "description": "The fewest hours between two comments that add the later times to its request, such as 24.",
-          "minimum": 0
+          "minimum": 0,
+          "x-unset": "The default pack's: 24 hours."
         },
         "min_open_min": {
           "type": "integer",
@@ -3352,6 +3383,43 @@
           "description": "The days nothing of a class must be found before its request closes, such as 7. They count from the day its work closed. A request closed sooner opens again, and a class that comes back opens its request again.",
           "x-unset": "The default pack's 7 days.",
           "minimum": 0
+        },
+        "hold_h": {
+          "type": "integer",
+          "title": "Hours a heal holds",
+          "description": "The hours a heal must last for it to hold, such as 24. A heal holds when the finding its heals.yml row cleared is not back on the same subject within them.",
+          "x-unset": "The default pack's 24 hours.",
+          "minimum": 1
+        },
+        "targets": {
+          "type": "object",
+          "title": "Upkeep targets",
+          "description": "The target each upkeep number is read against in mand health and mand report. `escapes`: escape lines a day. `reopened`: the share of repeat requests opened again, of those filed. `heals_held`: the share of each heals.yml row's heals that hold. `person_fixes`: the times a person fixed upkeep by hand. A number with no row shows with no target.",
+          "x-unset": "The default pack's: at most 10 escape lines a day, at most 1 in 5 requests opened again, at least 9 in 10 of each row's heals holding, no fix by a person.",
+          "properties": {
+            "escapes": {
+              "$ref": "#/definitions/upkeep_target",
+              "title": "Escape lines a day",
+              "description": "Escape lines a day, by the day they were written, such as at most 10."
+            },
+            "reopened": {
+              "$ref": "#/definitions/upkeep_target",
+              "title": "Repeat requests opened again",
+              "description": "Repeat requests opened again over those filed, such as at most 0.2."
+            },
+            "heals_held": {
+              "$ref": "#/definitions/upkeep_target",
+              "title": "Heals that hold",
+              "description": "The share of each heals.yml row's heals that hold, such as at least 0.9. A row under it over 7 days files one request for the row."
+            },
+            "person_fixes": {
+              "$ref": "#/definitions/upkeep_target",
+              "title": "Fixes by a person",
+              "description": "The times a person fixed upkeep by hand, such as at most 0."
+            }
+          },
+          "additionalProperties": false,
+          "x-says": "`targets` takes `escapes`, `reopened`, `heals_held` and `person_fixes`, each with `at_most` or `at_least`"
         },
         "keyed": {
           "type": "array",
@@ -3382,12 +3450,14 @@
             "class": {
               "$ref": "#/definitions/repeat_section",
               "title": "The class",
-              "description": "Its heading and the words it asks there: what the times share beyond themselves."
+              "description": "Its heading and the words it asks there: what the times share beyond themselves.",
+              "x-unset": "The default pack's heading and words."
             },
             "done_when": {
               "$ref": "#/definitions/repeat_section",
               "title": "Done when",
-              "description": "Its heading and the words it asks there: a check that fails on a new time of the class. One that catches only the times listed is sent back."
+              "description": "Its heading and the words it asks there: a check that fails on a new time of the class. One that catches only the times listed is sent back.",
+              "x-unset": "The default pack's heading and words."
             }
           },
           "required": [
@@ -3528,7 +3598,8 @@
                 }
               ],
               "additionalProperties": false,
-              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
+              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`",
+              "x-unset": "The default pack's row."
             },
             "hand_fixes": {
               "type": "object",
@@ -3611,7 +3682,8 @@
                 }
               ],
               "additionalProperties": false,
-              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
+              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`",
+              "x-unset": "The default pack's row."
             },
             "answers": {
               "type": "object",
@@ -3697,7 +3769,8 @@
                 }
               ],
               "additionalProperties": false,
-              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
+              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`",
+              "x-unset": "The default pack's row."
             },
             "escapes": {
               "type": "object",
@@ -3780,7 +3853,8 @@
                 }
               ],
               "additionalProperties": false,
-              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
+              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`",
+              "x-unset": "Escape lines file no request."
             },
             "learnings": {
               "type": "object",
@@ -3863,7 +3937,8 @@
                 }
               ],
               "additionalProperties": false,
-              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`"
+              "x-says": "a source takes `times` and `days`, or `open`, each a whole number, `files` (request, drain or rule) and `issue`",
+              "x-unset": "Learnings comments file no request."
             }
           },
           "additionalProperties": false,
@@ -3907,7 +3982,7 @@
         "update_h"
       ],
       "additionalProperties": false,
-      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `quiet_days`, a whole number of days of 0 or more, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, `sections`, the two its plan fills, and the values each request names: `playbook`, `class`, `serves` and `consent`"
+      "x-says": "`repeats` takes `times`, a whole number of 0 or more, `days`, a whole number above 0, `update_h`, a whole number of hours of 0 or more, and optionally `min_open_min`, a whole number of minutes of 0 or more, `quiet_days`, a whole number of days of 0 or more, `hold_h`, a whole number of hours above 0, `targets`, its rows, `normal`, its `spells` and `percentile`, `project`, a board project, and `skip`, a list of kinds of finding, `sources`, its rows, `sections`, the two its plan fills, and the values each request names: `playbook`, `class`, `serves` and `consent`"
     },
     "reactions": {
       "type": "array",
@@ -4198,7 +4273,8 @@
       "x-says": {
         "type": "`holders` is a list of rows, the last with `when: []`",
         "minItems": "`holders` is a list of rows, the last with `when: []`"
-      }
+      },
+      "x-unset": "The default pack's rows give out only work nobody holds."
     },
     "adoption": {
       "type": "array",
@@ -4260,7 +4336,8 @@
       "x-says": {
         "type": "`adoption` is a list of rows, the last with `when: []`",
         "minItems": "`adoption` is a list of rows, the last with `when: []`"
-      }
+      },
+      "x-unset": "The default pack's rows."
     },
     "hosts": {
       "type": "object",
@@ -4331,7 +4408,8 @@
           "not": {
             "const": ""
           },
-          "x-says": "`hosts.first_line` is a regular expression, written as text"
+          "x-says": "`hosts.first_line` is a regular expression, written as text",
+          "x-unset": "No first line marks host-session work."
         },
         "note": {
           "type": "string",
@@ -4340,7 +4418,8 @@
           "not": {
             "const": ""
           },
-          "x-says": "`hosts.note` is a regular expression, written as text"
+          "x-says": "`hosts.note` is a regular expression, written as text",
+          "x-unset": "No comment takes host-session work."
         },
         "ask": {
           "type": "string",
@@ -4349,13 +4428,15 @@
           "enum": [
             "blocking"
           ],
-          "x-says": "hosts.ask is `blocking`, or leave it out"
+          "x-says": "hosts.ask is `blocking`, or leave it out",
+          "x-unset": "Nobody is asked for a session."
         },
         "dismiss": {
           "type": "boolean",
           "title": "Any reply closes the ask",
           "description": "Optional, with ask: on, any reply but go or hold closes the ask for a session and wakes nobody. Off without it.",
-          "x-says": "hosts.dismiss is true or false"
+          "x-says": "hosts.dismiss is true or false",
+          "x-unset": "Off."
         },
         "go_metadata": {
           "type": "array",
@@ -4390,7 +4471,8 @@
           },
           "format": "table",
           "x-map-value": "value",
-          "x-says": "`hosts.go_metadata` maps a metadata key to the text a `go` on the host-session ask writes there, such as {host_go: '{time}'}"
+          "x-says": "`hosts.go_metadata` maps a metadata key to the text a `go` on the host-session ask writes there, such as {host_go: '{time}'}",
+          "x-unset": "A go for a session writes no board field."
         },
         "how": {
           "type": "string",
@@ -4398,7 +4480,8 @@
           "description": "How the ask explains starting a session. Optional, with ask: its text under Details, how to start one and what a go does. {key} is the host-session work, {request} the work that waits on it.",
           "format": "textarea",
           "pattern": "\\S",
-          "x-says": "`hosts.how` is the text the host-session ask shows under Details"
+          "x-says": "`hosts.how` is the text the host-session ask shows under Details",
+          "x-unset": "The ask for a session gives no text of yours under Details."
         }
       },
       "additionalProperties": false,
@@ -4413,7 +4496,8 @@
           "type": "string",
           "title": "Metadata key",
           "description": "The key, such as learnings.",
-          "minLength": 1
+          "minLength": 1,
+          "x-unset": "No key: a close resolves no comments as learnings."
         }
       },
       "required": [
@@ -4764,7 +4848,8 @@
       "description": "Optional: the one command your CI runs the tests with, on one line, such as python -m pytest tests -q. A plan's briefs are read against it.",
       "minLength": 1,
       "pattern": "^\\s*[^\\n]*\\s*$",
-      "x-says": "`test_command` is the one command your CI runs the tests with, on one line, such as `python -m pytest tests -q`"
+      "x-says": "`test_command` is the one command your CI runs the tests with, on one line, such as `python -m pytest tests -q`",
+      "x-unset": "No command: a plan's briefs are read against none."
     }
   },
   "required": [

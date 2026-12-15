@@ -12,7 +12,6 @@
 // project; mand admin with no stack says it is not read.
 import * as React from "react";
 import { Checkbox, Field, NativeSelect } from "@/kit/controls";
-import { WeekBars } from "@/kit/figures";
 import { OutLink } from "@/kit/link";
 import { RowItem } from "@/kit/page";
 import { AsOf, Badge, Bone, Card, Hint, IssueRef, Label, NotBuilt, NotBuiltSays, Row, RuleRef, RuleRefs, Table, InlineConfirm } from "@/kit/parts";
@@ -27,7 +26,7 @@ import { andList, pluralOf, when } from "@/lib/words";
 import { stageTitle } from "@/lib/flows";
 import type { ScreenProps } from "@/shell/screens";
 import { LOCAL, ProjectList, OnBoard } from "./list";
-import { topOf } from "./charts";
+import { BurnupBars } from "./charts";
 import { changeTitle, doneSays, EditButton, FLUSH, keys, NO_LIST_YET, pageOf, PLAYBOOKS_DOCS, shapeOf, useProjectChange, WaitingSays, NEXT_PASS,
   type Data, type Matrix, type Project, type ProjectRead } from "./model";
 import { Overview } from "./overview";
@@ -123,12 +122,10 @@ function ProgressPart({ name }: { name: string }) {
 function Burnup({ p }: { p: ProjectRead }) {
   const b = p.burnup;
   if (!b) return null;
-  const top = topOf(b.weeks);
   return (
     <Card className="pj-card" data-burnup="" aria-label="Outcome items over time">
       <Label>Outcome items over time</Label>
-      <WeekBars label="Outcome items over time" bars={b.weeks.map((w) => ({ key: w.week, label: w.week, value: `${w.done}/${w.scope}`,
-        share: w.scope / top, done: w.scope ? w.done / w.scope : 0, aria: `${w.week}: ${w.done} of ${w.scope} done`, hooks: { "data-week": w.week } }))} />
+      <BurnupBars weeks={b.weeks} />
       <Hint>Outcome items done against the list, each week.</Hint>
       <Row><RuleRef rule={b.rule} />{p.as_of ? <AsOf iso={p.as_of} /> : null}</Row>
     </Card>

@@ -266,6 +266,11 @@ is a new check, and the issue gets one line saying why. Each commit runs again s
 a new commit or a new `recheck` of yours checks again as before. A FAIL whose output names no failed test stays as it
 is.
 
+An agent that reads a FAIL as a flake asks for the same with its `rerun` tool. The commit gets the `recheck`
+`again:rerun`, and the check runs again once at that commit. When a required GitHub check is red there too, with
+re-runs left, the Integrator runs its failed jobs again in the same call, and a later `rerun` goes to those jobs alone.
+A second FAIL at that commit stands. It is the change's to fix, or a new commit checks again.
+
 ### Hold a box for a look
 
 To look at a change on its box yourself, say `ready` on the change's issue. The box is yours for `cloud.hold_hours`,

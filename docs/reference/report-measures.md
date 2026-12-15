@@ -107,3 +107,10 @@ Each repository and environment is its own stream. "Not measured" while the ledg
 
 An agent's run that a person's word woke has nothing to do, so the ledger marks it, and every count of runs leaves it
 out. Its cost, if it spent any, stays in the cost per merged change.
+
+## Running without a person
+
+Before the outcome layer's lines, `mand report` shows whether Mandately ran without a person stepping in: escape lines a day,
+repeat requests opened again, heals that hold, fixes by hand by a person and the owner's answers a day. It shows the
+last 7 whole days beside the 7 before, each target and whether the 7 days met it. Each number and its target are on
+[Running without a person](rules/lifecycle.md#running-without-a-person).

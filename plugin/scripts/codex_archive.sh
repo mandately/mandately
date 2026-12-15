@@ -16,9 +16,9 @@ plugin, out = Path(sys.argv[1]), Path(sys.argv[2])
 manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_text())
 for key in ("hooks", "mcpServers"):
     manifest.pop(key, None)
-# Without the hook and the server, the archive holds the skill alone, and its description says so.
-manifest["description"] = ("Work inside your team's mandate: a skill that says how to read the brief, check a path, "
-                           "ask a person and leave the end note.")
+# Without the hook and the server, the archive holds the skill alone, and its description says so: the one the
+# skills-only folder for Anthropic's directory, `directory/`, carries.
+manifest["description"] = json.loads((plugin / "directory/.claude-plugin/plugin.json").read_text())["description"]
 name, version = manifest["name"], manifest["version"]
 path = out / f"{name}-{version}-skills.zip"
 with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:

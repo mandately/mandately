@@ -69,8 +69,9 @@ def test_case_1_a_wait_that_names_the_works_own_open_item(pol):
 
 
 def test_case_2_a_wait_whose_reason_ended(pol):
-    """STK-3669 to STK-3672 waited on closed issues, STK-4472 on a person who had acted, STK-4418 on a step filed
-    after its wait was written."""
+    """STK-3669 to STK-3672 waited on closed issues, STK-4472 on a person who had acted. STK-4418 read as a wait on a
+    step filed after its wait was written, which its words could not name: since STK-5803 such a wait counts from that
+    filing (core.health `_written`)."""
     led = SQLiteLedger()
     issue(led, "WX-5", state="done", closed=ago(5))
     issue(led, "WX-1", md={"waiting_on": "WX-5 (the export)"})
@@ -88,11 +89,11 @@ def test_case_2_a_wait_whose_reason_ended(pol):
           route={"kind": "ask"})                                # an ask's own issue waits on Ann until she answers
     assert found(pol, led, "stale_waits") == []                 # (STK-4648)
 
-    for filed, stale in ((ago(4), []), (ago(2), [{"row": "board:WX-1", "later": ["WX-9"]}])):
-        led = SQLiteLedger()
+    for filed in (ago(4), ago(2)):          # words name only issues filed before them: a wait dated before WX-9's
+        led = SQLiteLedger()                # filing was written after it, and dated too early (STK-5803), not stale
         issue(led, "WX-1", md={"waiting_on": "WX-9, the push"}, wait_since=ago(3).isoformat())
         issue(led, "WX-9", opened=filed)
-        assert found(pol, led, "stale_waits") == stale
+        assert found(pol, led, "stale_waits") == []
 
 
 # STK-4821's wait as the doctor wrote it on 2026-12-06, the names made up: a day in prose is its reason, the closed
@@ -792,7 +793,8 @@ def test_machine_held_work_that_waits_for_its_release_is_named_whether_or_not_an
     """STK-5617 (class D) was named machine-held the minute its `after` lifted, while Mandately's delegation kept it
     off every Inbox for its proposal (core.intake `waiting_release`), and STK-5619 (class A) the pass after, before
     the Inbox listed its release (STK-5676). Work that waits for its own release with people who may give it waits
-    on them or on the delegation; released work left there, or work no one may release, is still found."""
+    on them or on the delegation; released work left there, or work no one may release, is still found. Its wait is
+    dispatch's own gate since STK-5838 (core.dispatch `why_held`): work no one may release says that gate's reason."""
     led = SQLiteLedger()
     led.set_mark(needs_you.KEPT, ago(1).isoformat())
     route = {"kind": "request", "start": start, "holders": [ANN]}
@@ -801,7 +803,9 @@ def test_machine_held_work_that_waits_for_its_release_is_named_whether_or_not_an
     assert not timeouts.on_a_person(row, pol, led)              # no Inbox lists it
     assert held(pol, led) == []                                 # its release names its wait
     issue(led, "WX-1", state="backlog", route={**route, "holders": []})
-    assert held(pol, led) == [nameless("board:WX-1", "backlog", ago(7))]    # no one may release it
+    unreleased = "dispatch holds it back: its request WX-1 is not released, or a hold or a wait stands on it"
+    assert held(pol, led) == [{**nameless("board:WX-1", "backlog", ago(7)),     # no one may release it
+                               "blocks": [*nameless("board:WX-1", "backlog", ago(7))["blocks"], unreleased]}]
     issue(led, "WX-1", state="backlog", route=route)
     said(led, "board:WX-1", ago(8), ANN, rule="command.release", verdict="proceed")
     assert held(pol, led) == [nameless("board:WX-1", "backlog", ago(7))]    # released, then left where it waits

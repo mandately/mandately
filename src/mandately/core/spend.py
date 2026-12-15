@@ -930,6 +930,9 @@ def of_comment(request: str, comment: str | None, ledger: Ledger) -> Row | None:
     return ledger.get(step_id(request, comment)) if comment else None
 
 
+REPLAN = "so only a new plan starts it"     # `holds` of a declined step: an agent's new plan ends it (core.dispatch)
+
+
 def holds(request: Row, item: str, ledger: Ledger) -> str | None:
     """Why the plan item `item` of `request` is not given yet: the plan comment that listed it named a paid step that
     is not approved (core.dispatch, the control plane's `spend_wait`). Only that comment's own step counts: another
@@ -944,5 +947,5 @@ def holds(request: Row, item: str, ledger: Ledger) -> str | None:
             "over_pot": "waits for the owner's `go`", "declined": "waits for the owner's `go`"}.get(row.state, "")
     money = _money(d["usd"], d.get("currency") or "")
     if row.closed is not None:
-        said = f"was declined ({d.get('declined') or 'no reason kept'}), so only a new plan starts it"
+        said = f"was declined ({d.get('declined') or 'no reason kept'}), {REPLAN}"
     return f"its plan's paid step of {money} ({d['kind']}) {said}"

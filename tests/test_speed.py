@@ -19,12 +19,19 @@ the record main keeps (`RECORD`) and to the limits every view is to come under.
   every object the process holds, not the view's, took 160 to 220 ms here and landed in about half the rounds of
   `/api/flows`' and `/api/forming`'s builds, so whether a round had one moved a build by 15% (STK-5662).
 - It fails when a view's size moves more than GROW from its record (bigger or smaller: the record is main's, so a change
-  that moves one records it, `MAND_SPEED_RECORD=1`), or its time grows more than GROW and FLOOR_MS past its record; when a
-  view is over `LIMIT_KB` or `LIMIT_MS` and `NOT_YET` does not name it; and when a view `NOT_YET` names is under both by
-  GROW (take it off: the list only shrinks; build 4b's second item, STK-5474, emptied it, and a view over a limit now
-  fails).
+  that moves one records it, `MAND_SPEED_RECORD=1`), or its time grows more than GROW (or NOISE times this run's spread)
+  and FLOOR_MS past its record; when a view is over `LIMIT_KB` or `LIMIT_MS` and `NOT_YET` does not name it; and when a
+  view `NOT_YET` names is under both by GROW (take it off: the list only shrinks; build 4b's second item, STK-5474,
+  emptied it, and a view over a limit now fails).
 - A time over its record is timed again, `ROUNDS` more of every view, up to `AGAIN` times, each view's least kept: a
   moment of the box's passes, and a view that grew is slower in every round.
+- A time is read against the runner's own noise, not one run against main's record alone (STK-5816): its limit is GROW
+  or NOISE times this run's spread (`spread`), whichever is more. The spread is how far this run's times sit from their
+  records once scaled, the median over every time the record holds at FLOOR_MS or more: beside other loads a view's share
+  moves, and six runs here (two alone, four at once on 8 cores) put it at 2.4 to 5.1%, the furthest time 13% off (a view of
+  tens of ms, which FLOOR_MS covers), the builds behind 9% at most. A quiet run is judged by GROW as before; a noisy one
+  widens the limit with its noise. A view that grew stands out of the spread, and the median holds while one view or a few
+  move: the Flows build 20% slower (1642 ms against 1368) fails while the spread is under 8%, 24% slower under 10%.
 - A view whose answer carries a file `.publish-exclude` keeps private (`PRIVATE`) has its size held to the record only
   where that file is in the copy: the published tree's tests run without it (tests/publish_test.sh).
 - A slow part built behind its page (cli/page.py `Kept.behind`, the rules forming, STK-5472) answers as kept and is read
@@ -42,6 +49,7 @@ import gc
 import gzip
 import json
 import os
+import statistics
 import time
 from pathlib import Path
 
@@ -68,6 +76,7 @@ AGAIN = 2
 TIMES = 10
 GROW = 0.10                     # the most a view may move from its record: 10%
 FLOOR_MS = 50                   # and its time by this much too, as a run of tens of milliseconds moves that much
+NOISE = 2                       # or a time by this many times this run's spread, where that is more (`spread`)
 MARGIN = 0.25                   # a view NOT_YET names comes off once under both limits by this much: one near a limit
 #                                 moves across it from run to run (Work > Ships: 258 to 367 ms)
 LIMIT_KB, LIMIT_MS = 50, 300    # every view's first read is to come under both (STK-5450's done-when)
@@ -160,10 +169,21 @@ def scaled(views: dict[str, dict], record: dict) -> dict[str, dict]:
     return {r: {**v, **{k: v[k] * factor for k in ("ms", "built") if k in v}} for r, v in views.items()}
 
 
+def spread(views: dict[str, dict], record: dict) -> float:
+    """This run's spread: the median of how far each time `scaled` sits from its record, over the times the record holds
+    at FLOOR_MS or more (module docstring); 0 where there are none."""
+    far = [abs(v[k] / was[k] - 1) for r, v in scaled(views, record).items() if (was := record["views"].get(r))
+           for k in ("ms", "built") if k in v and was.get(k, 0) >= FLOOR_MS]
+    return statistics.median(far) if far else 0.0
+
+
 def judge(views: dict[str, dict], record: dict, unsized=()) -> list[str]:
-    """What fails, in words: each view (its time `scaled`) against its record and against the limits, and the list of
-    views not moved yet against what is over them; a view `unsized` names is not held to its record's size."""
-    wrong = []
+    """What fails, in words: each view (its time `scaled`) against its record, by GROW or NOISE times this run's
+    `spread`, and against the limits, and the list of views not moved yet against what is over them; a view `unsized`
+    names is not held to its record's size."""
+    noise = spread(views, record)
+    wrong, grow = [], max(GROW, NOISE * noise)
+    slower = f"this run's spread {noise:.0%}, more than {grow:.0%} slower"
     for r, v in sorted(scaled(views, record).items()):
         was, ms = record["views"].get(r), v["ms"]
         if was is None:
@@ -172,11 +192,10 @@ def judge(views: dict[str, dict], record: dict, unsized=()) -> list[str]:
         if r not in unsized and abs(v["kb"] - was["kb"]) > max(GROW * was["kb"], 0.5):
             wrong.append(f"{r}: {v['kb']} KB gzipped against {was['kb']} KB on main, more than {GROW:.0%} apart; record "
                          "it with MAND_SPEED_RECORD=1 if the change means it")
-        if ms > was["ms"] * (1 + GROW) + FLOOR_MS:
-            wrong.append(f"{r}: built in {ms:.0f} ms against {was['ms']} ms on main, more than {GROW:.0%} slower")
-        if "built" in was and v.get("built", 0) > was["built"] * (1 + GROW) + FLOOR_MS:
-            wrong.append(f"{r}: built behind in {v['built']:.0f} ms against {was['built']} ms on main, more than "
-                         f"{GROW:.0%} slower")
+        if ms > was["ms"] * (1 + grow) + FLOOR_MS:
+            wrong.append(f"{r}: built in {ms:.0f} ms against {was['ms']} ms on main, {slower}")
+        if "built" in was and v.get("built", 0) > was["built"] * (1 + grow) + FLOOR_MS:
+            wrong.append(f"{r}: built behind in {v['built']:.0f} ms against {was['built']} ms on main, {slower}")
         if (v["kb"] > LIMIT_KB or ms > LIMIT_MS) and r not in NOT_YET:
             wrong.append(f"{r}: {v['kb']} KB gzipped and {ms:.0f} ms, over {LIMIT_KB} KB or {LIMIT_MS} ms, and not "
                          "named in NOT_YET")
@@ -209,7 +228,7 @@ def test_the_judge_names_a_view_that_grew_one_over_a_limit_and_one_listed_that_c
     assert judge(views, record) == [
         "/api/a: 11.5 KB gzipped against 10 KB on main, more than 10% apart; record it with MAND_SPEED_RECORD=1 if the "
         "change means it",
-        "/api/b: built in 126 ms against 20 ms on main, more than 10% slower",
+        "/api/b: built in 126 ms against 20 ms on main, this run's spread 10%, more than 21% slower",
         "/api/c: 60 KB gzipped against 3 KB on main, more than 10% apart; record it with MAND_SPEED_RECORD=1 if the "
         "change means it",
         "/api/c: 60 KB gzipped and 27 ms, over 50 KB or 300 ms, and not named in NOT_YET",

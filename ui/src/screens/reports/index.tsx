@@ -11,21 +11,25 @@
 // dashboard; every number names its definition as its rule, and oversight hours their caps' source, Mandately's own
 // default core/metrics.py OVERSIGHT_CAPS, with the caps in words (`data-own-default`, read-only). The head comes from
 // /api/reports (cli/reports.py), and each card or table from its own read (STK-5473: /api/reports-<part>, `PARTS`),
-// so the head draws at once and each part fills in its place with its shaped skeleton; the numbers and the outcome
-// lines are built behind the page. Each tab is an address (`?tab=`) that keeps the week and the slice; mand admin with
-// no stack says it is not read.
+// so the head draws at once and each part fills in its place with its shaped skeleton; the numbers, the outcome lines,
+// issue age and the burn-up across projects are built behind the page. A date range (`?since=&until=`, STK-5767) reads
+// its own days in the week's place, beside the period as long before it. Each number opens the rows it counts beside
+// the page (`?open=<key>`, /api/reports-rows), with Export as CSV, the same rows as a file. Each tab is an address
+// (`?tab=`) that keeps the week, the range and the slice; mand admin with no stack says it is not read.
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ValueFrom, type From } from "@/kit/advanced";
-import { Button, NativeSelect } from "@/kit/controls";
-import { BarList, Metric, Metrics, WeekBars } from "@/kit/figures";
+import { Button, Input, NativeSelect, linkLook } from "@/kit/controls";
+import { BarList, EvidenceRow, Metric, Metrics, WeekBars } from "@/kit/figures";
+import { FirstRows } from "@/kit/first-rows";
 import { ReadScreen, type Kept } from "@/kit/page";
 import { AppLink, OutLink } from "@/kit/link";
-import { Badge, Banner, CELL_BREAKS, Card, Hint, Label, NotBuiltSays, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
+import { Beside, usePanel } from "@/kit/panel";
+import { Badge, Banner, CELL_BREAKS, Card, Hint, IssueRef, Label, Row, RuleRef, Said, Table, TitledCard, type Rule } from "@/kit/parts";
 import { Part, sectionsAt } from "@/kit/section";
 import { ChartSkeleton, FeedSkeleton, RowsSkeleton, TilesSkeleton } from "@/kit/shapes";
 import { Word } from "@/kit/word";
-import { api } from "@/lib/api";
+import { api, saveFile } from "@/lib/api";
 import { useRead } from "@/lib/reads";
 import { minutes } from "@/lib/findings";
 import { useRights } from "@/lib/rights";
@@ -33,6 +37,7 @@ import { useSearchParam } from "@/lib/search";
 import { useSession } from "@/lib/session";
 import { clockOf, clockOrDay, pluralOf } from "@/lib/words";
 import { VIEWS, type ScreenProps } from "@/shell/screens";
+import { BurnupBars } from "../projects/charts";
 
 // a section's head: its title, and what it is beside it
 const HEAD_ROW = "flex flex-wrap items-center justify-between gap-gap";
@@ -59,7 +64,8 @@ type Again = { key: string; job: string | null; right: string; rule: Rule; run_n
 type IdleDay = { day: string; agents: { agent: string; role: string; idle: number; held: { reason: string; says: string; min: number }[] }[] };
 // the head (/api/reports), then each part's read, `/api/reports-<part>` (cli/reports.py `PARTS`)
 type Data = Kept & {
-  week: { iso: string; label: string; so_far: boolean; recorded: boolean; last_recorded: boolean };
+  week: { iso: string | null; label: string; so_far: boolean; recorded: boolean; last_recorded: boolean;
+    range: { since: string; until: string; days: number } | null; most_days: number; today: string };
   weeks: { iso: string; label: string }[];
   baseline: { recorded: boolean; says: string | null; rule: Rule; again: Again };
   dashboards: { rows: Dashboard[]; rule: Rule };
@@ -67,9 +73,12 @@ type Data = Kept & {
   grafana: Record<string, Grafana>;
   slicing: { facts: Fact[]; by: { fact: string; key: string; label: string; says: string } | null; rule: Rule;
     baseline: { says: string; rule: Rule } | null };
-  issue_age: { key: string };
-  rules: { baseline: Rule; recorded: Rule };
+  rules: { baseline: Rule; recorded: Rule; range: Rule };
 };
+// a number's rows (cli/reports.py `number_rows`): its words, its columns, its rows, and the same rows as CSV
+type NumberRows = { key: string; label: string; period: string; n: number; columns: { key: string; label: string }[];
+  rows: Record<string, string | number | boolean | null>[]; csv: string; file: string; rule: Rule };
+type BurnWeek = { week: string; since?: string; done: number; scope: number };
 type Parts = {
   numbers: { measures: Measure[]; idle?: { days: IdleDay[]; rule: Rule };
     seen?: { rows: { view: string; opens: number; within: number; p95: number | null }[]; within_ms: number; rule: Rule } };
@@ -80,6 +89,10 @@ type Parts = {
   delivery: { delivery: { rows: Row[]; notes: string[] } | null };
   sections: { sections: Section[] };
   outcomes: { outcomes: { title: string; scopes: Scope[]; rule: Rule; not_sliced: NotSliced } };
+  work: { work: { age: { title: string; at: string; open: number; median_days: number | null; rule: Rule;
+    buckets: { key: string; label: string; n: number }[] };
+    burnup: { title: string; key: string; weeks: BurnWeek[]; projects: string[]; rule: Rule; not_sliced: NotSliced } } };
+  rows: { rows: NumberRows | null };
 };
 type Q = Record<string, string>;
 /** A part of Reports with its own read over the week and slice shown, each keeping its last data under "Updating" while
@@ -101,16 +114,23 @@ export default function Reports(_: ScreenProps) {
   const { session } = useSession();
   const [week, setWeek] = useSearchParam("week");
   const [by, setBy] = useSearchParam("by");
+  const [since, setSince] = useSearchParam("since");
+  const [until, setUntil] = useSearchParam("until");
+  const [open, setOpen] = usePanel();
+  const close = React.useCallback(() => setOpen(null), [setOpen]);
   const [at] = useSearchParam("tab");
-  const q: Q = { ...(week ? { week } : {}), ...(by ? { by } : {}) }, g = session?.links?.grafana;
-  const [tab, links] = sectionsAt<keyof typeof TABS>(at, "Reports", `/reports${week || by ? `?${new URLSearchParams(q)}` : ""}`, TABS);
+  const ranged = since && until ? { since, until } : null;
+  const q: Q = { ...(week && !ranged ? { week } : {}), ...(ranged || {}), ...(by ? { by } : {}) }, g = session?.links?.grafana;
+  const [tab, links] = sectionsAt<keyof typeof TABS>(at, "Reports", `/reports${Object.keys(q).length ? `?${new URLSearchParams(q)}` : ""}`, TABS);
+  const onRange = (s: string | null, u: string | null) => { setSince(s); setUntil(u); if (s) setWeek(null); };
   return (
     <ReadScreen<Data> route="/api/reports" query={q} keep kicker="Reports" title="Reports"
       lead={LEAD} localLead="The week beside last week and your baseline." again="reports-read" shape={<TilesSkeleton n={4} />}>
       {(d) => (
-        <div className="reports grid min-w-0 gap-card" data-reports="">
-          <Filters d={d} grafana={session?.links?.grafana}
-            onWeek={(w) => setWeek(w === d.weeks[0]?.iso ? null : w)} onSlice={setBy} />
+        <Beside open={open} onClose={close} back="Reports" label={open ? "Its rows" : ""}
+          list={<div className="reports grid min-w-0 gap-card" data-reports="">
+          <Filters d={d} grafana={session?.links?.grafana} onRange={onRange}
+            onWeek={(w) => { onRange(null, null); setWeek(w === d.weeks[0]?.iso ? null : w); }} onSlice={setBy} />
           {d.slicing.by ? <Sliced d={d} onOff={() => setBy(null)} /> : null}
           {d.baseline.recorded ? <Baseline d={d} /> : (
             <Card data-baseline="none">
@@ -145,12 +165,8 @@ export default function Reports(_: ScreenProps) {
               <>
                 <Of part="sections" q={q}>{(r) => r.sections.map((s) => <ReportSection key={s.name} s={s} d={d} grafana={g} />)}</Of>
                 <Of part="verdicts" q={q} n={3}>{(v) => <Differed d={d} v={v.verdicts} grafana={g} />}</Of>
+                <Of part="work" q={q} shape={<Card><ChartSkeleton /></Card>}>{(w) => <Work d={d} w={w.work} />}</Of>
                 <Dashboards d={d} grafana={g} />
-                <Card data-issue-age="">
-                  <h2 className="m-0 text-subheading">Issue age and burn-up</h2>
-                  <Hint>How long open work has waited, and a project's outcome items over time.</Hint>
-                  <NotBuiltSays className="justify-self-start" {...session?.not_built?.[d.issue_age.key]} />
-                </Card>
               </>
             ) : (
               <>
@@ -172,10 +188,79 @@ export default function Reports(_: ScreenProps) {
               </>
             )}
           </div>
-        </div>
+        </div>}>
+          {open ? <Rows key={`${open} ${new URLSearchParams(q)}`} k={open} q={q} /> : null}
+        </Beside>
       )}
     </ReadScreen>
   );
+}
+
+// A number that opens the rows it counts beside the page (`?open=<key>`): the number itself, as a link in its place.
+function Opens({ k, children }: { k: string; children: React.ReactNode }) {
+  const [, open] = usePanel();
+  return (
+    <button type="button" className={linkLook("font-inherit text-inherit")} data-opens-rows={k} title="Open the rows it counts"
+      onClick={() => open(k)}>{children}</button>
+  );
+}
+
+// The rows a number counts over the period and slice shown (/api/reports-rows, cli/reports.py `number_rows`), the
+// first 50 then Show all, and Export as CSV: the same rows as a file. A row names its issue, else the ledger's row, and
+// its title, then its values on one line, which wraps: the panel is too narrow for a table of up to 7 columns.
+function Rows({ k, q }: { k: string; q: Q }) {
+  return (
+    <Part name="rows" read={useRead<Parts["rows"] & Kept>("/api/reports-rows", { ...q, key: k })} shape={<RowsSkeleton n={6} />}>
+      {(p) => p.rows ? <RowsOf r={p.rows} /> : null}
+    </Part>
+  );
+}
+
+// A byte-order mark first, so a spreadsheet reads the file as UTF-8 and a title in any script keeps its letters.
+const BOM = "\uFEFF";
+
+function RowsOf({ r }: { r: NumberRows }) {
+  const cols = r.columns.filter((c) => c.key !== "row" && c.key !== "issue");
+  return (
+    <div className="grid min-w-0 gap-stack" data-rows={r.key}>
+      <h2 className="m-0 text-subheading">{r.label}</h2>
+      <Hint small={false} data-rows-said="">{`${pluralOf(r.n, "row", "rows")} counted, ${r.period}.`}</Hint>
+      <Row>
+        <Button data-csv={r.file} disabled={!r.n} onClick={() => saveFile(new Blob([BOM, r.csv], { type: "text/csv;charset=utf-8" }), r.file)}>Export as CSV</Button>
+        <RuleRef rule={r.rule} />
+      </Row>
+      {r.n ? (
+        <FirstRows rows={r.rows} first={50} noun="rows">
+          {(shown, more) => (
+            <>
+              <ul className="m-0 grid min-w-0 list-none gap-gap p-0" aria-label={r.label}>
+                {shown.map((row, i) => (
+                  <li key={`${row.row} ${i}`} data-row={String(row.row ?? "")}
+                    className="grid min-w-0 gap-px border-0 border-b border-solid border-border pb-gap last:border-b-0">
+                    <span className="min-w-0">
+                      {row.issue ? <IssueRef issue={String(row.issue)} /> : <code className="font-code text-code">{String(row.row ?? "")}</code>}
+                      {row.title ? <> <Said text={String(row.title)} /></> : null}
+                    </span>
+                    <EvidenceRow facts={cols.filter((c) => c.key !== "title").map((c) => [c.label, cell(c.key, row[c.key])] as const)} />
+                  </li>
+                ))}
+              </ul>
+              {more}
+            </>
+          )}
+        </FirstRows>
+      ) : <Hint data-rows-none="">Nothing in this period counts toward it.</Hint>}
+    </div>
+  );
+}
+
+// A cell of a number's rows as the table says it: a time as its day and clock, yes or no, a number to two places.
+function cell(key: string, v: string | number | boolean | null | undefined): React.ReactNode {
+  if (v === null || v === undefined || v === "") return <span className="text-muted">None</span>;
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (typeof v === "number") return v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+  if (key === "at" || key === "entered" || key === "since") return clockOrDay(v);
+  return v;
 }
 
 // Grafana's dashboard for a part, where the stack knows Grafana's address (GRAFANA_URL).
@@ -187,18 +272,21 @@ function GrafanaLink({ base, g, label = "Open in Grafana" }: { base?: string; g?
   );
 }
 
-// The week picker, then the five filters: each All (the whole team), the values the week holds, and None (the work with
-// no value for it). One slice at a time, so choosing one sets the others back to All.
-function Filters({ d, grafana, onWeek, onSlice }: { d: Data; grafana?: string; onWeek: (w: string) => void;
-  onSlice: (by: string | null) => void }) {
+// The week picker, then a date range in its place (From and To, both days whole), then the five filters: each All (the
+// whole team), the values the week holds, and None (the work with no value for it). One slice at a time, so choosing one
+// sets the others back to All.
+function Filters({ d, grafana, onWeek, onRange, onSlice }: { d: Data; grafana?: string; onWeek: (w: string) => void;
+  onRange: (since: string | null, until: string | null) => void; onSlice: (by: string | null) => void }) {
   const on = d.slicing.by;
+  const weeks: [string, string][] = d.weeks.map((w) => [w.iso, w.label]);
   return (
     <section className="rp-filters flex min-w-0 flex-wrap items-end gap-x-card gap-y-gap" aria-label="Which week, and which slice">
       <label className="rp-f grid gap-inline">
         <Label as="span">Week</Label>
-        <NativeSelect aria-label="Week" data-week-pick="" value={d.week.iso} onChange={(e) => onWeek(e.target.value)}
-          options={d.weeks.map((w) => [w.iso, w.label] as const)} />
+        <NativeSelect aria-label="Week" data-week-pick="" value={d.week.iso ?? ""} onChange={(e) => e.target.value && onWeek(e.target.value)}
+          options={d.week.range ? [["", "Your dates"], ...weeks] : weeks} />
       </label>
+      <Range key={d.week.range ? `${d.week.range.since}..${d.week.range.until}` : "week"} d={d} onRange={onRange} />
       <div className="rp-slices flex min-w-0 flex-wrap items-end gap-gap" data-slicing="">
         {d.slicing.facts.map((f) => {
           const mine = on && on.fact === f.fact ? on : null;
@@ -219,6 +307,31 @@ function Filters({ d, grafana, onWeek, onSlice }: { d: Data; grafana?: string; o
         <GrafanaLink base={grafana} g={d.grafana.headline} />
       </div>
     </section>
+  );
+}
+
+// A date range in the week's place: From and To, each a whole day, read once both are set; Show the week takes it off.
+// Drawn anew for each range read (its `key`), so the two days start as the page reads them.
+function Range({ d, onRange }: { d: Data; onRange: (since: string | null, until: string | null) => void }) {
+  const r = d.week.range;
+  const [from, setFrom] = React.useState(r?.since ?? "");
+  const [to, setTo] = React.useState(r?.until ?? "");
+  const set = (f: string, t: string) => { if (f && t && f <= t) onRange(f, t); };
+  return (
+    <div className="rp-range flex min-w-0 flex-wrap items-end gap-gap" data-range={r ? `${r.since}..${r.until}` : ""}>
+      <label className="rp-f grid gap-inline">
+        <Label as="span">From</Label>
+        <Input type="date" aria-label="From" data-range-from="" value={from} max={to || d.week.today}
+          onChange={(e) => { setFrom(e.target.value); set(e.target.value, to); }} />
+      </label>
+      <label className="rp-f grid gap-inline">
+        <Label as="span">To</Label>
+        <Input type="date" aria-label="To" data-range-to="" value={to} min={from || undefined}
+          onChange={(e) => { setTo(e.target.value); set(from, e.target.value); }} />
+      </label>
+      {r ? <Button tone="ghost" data-range-off="" onClick={() => onRange(null, null)}>Show the week</Button> : null}
+      <RuleRef rule={d.rules.range} className="self-center" />
+    </div>
   );
 }
 
@@ -257,7 +370,7 @@ function Headline({ d, n }: { d: Data; n: Parts["numbers"] }) {
       <Metrics>
         {n.measures.filter((m) => m.headline).map((m) => (
           <Metric key={m.key} data-headline={m.key} label={m.label.replace(", median hours", "")}
-            value={m.value === null ? "Not measured" : m.text} none={m.value === null}
+            value={m.value === null ? "Not measured" : <Opens k={m.key}>{m.text}</Opens>} none={m.value === null}
             sub={[m.value === null ? m.why : m.sub, m.last !== null ? `last week ${m.last}` : null,
               m.baseline !== null ? `baseline ${m.baseline}` : d.slicing.baseline ? `baseline: ${d.slicing.baseline.says}` : null]
               .filter(Boolean).join(" · ")}>
@@ -278,12 +391,22 @@ function Merged({ d, m }: { d: Data; m: Parts["merged"]["merged"] }) {
     <>
       <WeekBars label="Merged changes per week"
         baseline={base !== null ? { share: base / top, label: `baseline ${base}`, hooks: { "data-baseline-line": "" } } : null}
-        bars={ws.map((w) => ({ key: w.week, label: w.label, value: w.n === null ? "-" : String(w.n), share: (w.n || 0) / top,
+        bars={ws.map((w) => ({ key: w.week, label: w.label, value: w.n === null ? "-" : (
+          <AppLink to={weekRows(w.week)} data-opens-rows="merged_changes">{String(w.n)}</AppLink>), share: (w.n || 0) / top,
           aria: `${w.label}: ${w.n === null ? "not measured" : w.n}`, hooks: { "data-week": w.week } }))} />
       {d.slicing.baseline ? <Hint data-not-sliced="baseline">Baseline: {d.slicing.baseline.says}.</Hint> : null}
       <Row><RuleRef rule={m.rule} said="merged change" /><RuleRef rule={d.slicing.baseline?.rule} /></Row>
     </>
   );
+}
+
+// A week's merged changes beside the page: that week shown, its rows open, the slice kept.
+function weekRows(week: string): string {
+  const q = new URLSearchParams(location.search);
+  ["since", "until", "tab"].forEach((k) => q.delete(k));
+  q.set("week", week);
+  q.set("open", "merged_changes");
+  return `/reports?${q}`;
 }
 
 // Time in each state: the median hours of the spells that ended this week, in lifecycle.yml's order.
@@ -293,10 +416,10 @@ function Flow({ d, f, grafana }: { d: Data; f: Parts["flow"]["flow"]; grafana?: 
     <>
       {f.states.length ? (
         <BarList label="Median hours in each state" bars={f.states.map((s) => ({ key: s.state, label: s.state.replace(/_/g, " "),
-          value: `${s.median_h} h`, share: top ? (s.median_h || 0) / top : 0, title: pluralOf(s.n, "spell", "spells"),
-          hooks: { "data-state": s.state } }))} />
+          value: <Opens k={`state.${s.state}`}>{`${s.median_h} h`}</Opens>, share: top ? (s.median_h || 0) / top : 0,
+          title: pluralOf(s.n, "spell", "spells"), hooks: { "data-state": s.state } }))} />
       ) : <Hint>No spell in a state ended this week.</Hint>}
-      <Hint data-wip="">Work in progress at the end of the week: {f.wip}.</Hint>
+      <Hint data-wip="">Work in progress at the end of the week: <Opens k="wip">{f.wip}</Opens>.</Hint>
       <Row><RuleRef rule={f.rule} /><RuleRef rule={f.states_rule} /><GrafanaLink base={grafana} g={d.grafana.flow} /></Row>
     </>
   );
@@ -307,7 +430,8 @@ function Verdicts({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]
   const top = Math.max(0, ...v.rows.map((r) => r.n));
   return (
     <>
-      <BarList label="Each verdict's count" bars={v.rows.map((r) => ({ key: r.verdict, label: r.label, value: r.n.toLocaleString("en-GB"),
+      <BarList label="Each verdict's count" bars={v.rows.map((r) => ({ key: r.verdict, label: r.label,
+        value: <Opens k={`verdict.${r.verdict}`}>{r.n.toLocaleString("en-GB")}</Opens>,
         share: top ? r.n / top : 0, hooks: { "data-verdict": r.verdict } }))} />
       <Hint data-agreed="">{v.asks ? `${v.agreed} of the ${pluralOf(v.asks, "ask", "asks")} agreed with what happened.`
         : "No ask this week, so there is nothing to compare."}</Hint>
@@ -320,7 +444,7 @@ function Verdicts({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]
 function Delivery({ d, x, grafana }: { d: Data; x: Parts["delivery"]["delivery"]; grafana?: string }) {
   return (
     <>
-      {x ? <Numbers rows={x.rows} d={d} attr="data-dora" />
+      {x ? <Numbers rows={x.rows} d={d} attr="data-dora" opens={(r) => `delivery.${r.key}`} />
         : <Hint data-no-deploy="">Delivery is measured once your ledger holds a deploy. Work &gt; Ships says how your team ships.</Hint>}
       {x?.notes.length ? <Notes notes={x.notes} hook="data-delivery-notes" /> : null}
       <Row><RuleRef rule={{ file: "core/metrics.py", key: "dora" }} /><GrafanaLink base={grafana} g={d.grafana.delivery} /></Row>
@@ -331,8 +455,10 @@ function Delivery({ d, x, grafana }: { d: Data; x: Parts["delivery"]["delivery"]
 // A table of numbers: each row's label, this week, last week and the baseline; `attr` marks each row with its key. While
 // a slice is on, a number's baseline cell says the baseline is the whole team's (a section's rows have none).
 type Numbered = Row & { rule?: Rule; definition?: string; own_default?: Measure["own_default"] };
-function Numbers({ rows, d, attr, rule }: { rows: Numbered[]; d: Data; attr: string; rule?: (r: Numbered) => React.ReactNode }) {
-  const last = d.week.last_recorded, base = d.baseline.recorded, whole = d.slicing.baseline;
+function Numbers({ rows, d, attr, rule, opens }: { rows: Numbered[]; d: Data; attr: string; rule?: (r: Numbered) => React.ReactNode;
+  /** the number whose rows the row's value opens, where it opens any */
+  opens?: (r: Numbered) => string | null }) {
+  const last = d.week.last_recorded, base = d.baseline.recorded, whole = d.slicing.baseline, range = d.week.range;
   const cell = "border-0 border-t border-solid border-border px-0 py-gap pr-stack align-baseline";
   return (
     <div className="rp-table min-w-0">
@@ -340,7 +466,7 @@ function Numbers({ rows, d, attr, rule }: { rows: Numbered[]; d: Data; attr: str
         <thead>
           <tr>
             <td className="pb-gap wide:w-1/2" />
-            {[d.week.so_far ? "This week" : "The week", "Last week", "Baseline"].map((h) => (
+            {[range ? "Your dates" : d.week.so_far ? "This week" : "The week", range ? "The days before" : "Last week", "Baseline"].map((h) => (
               <th key={h} scope="col" className="pb-gap pr-stack text-left text-label font-semibold uppercase text-muted">{h}</th>
             ))}
           </tr>
@@ -355,8 +481,9 @@ function Numbers({ rows, d, attr, rule }: { rows: Numbered[]; d: Data; attr: str
                   {rule ? rule(r) : null}
                 </span>
               </th>
-              <td className={`${cell} font-semibold`} data-this="">{r.text ?? "not measured"}</td>
-              <td className={`${cell}`} aria-label={`last week: ${r.last ?? "not measured"}`}>{r.last ?? (last ? "" : "not measured")}</td>
+              <td className={`${cell} font-semibold`} data-this="">{opens?.(r) && r.text !== null && r.text !== "not measured"
+                ? <Opens k={opens(r)!}>{r.text}</Opens> : r.text ?? "not measured"}</td>
+              <td className={`${cell}`} aria-label={`${range ? "the days before" : "last week"}: ${r.last ?? "not measured"}`}>{r.last ?? (last ? "" : "not measured")}</td>
               {whole && attr !== "data-key"
                 ? <td className={`${cell} text-muted`} data-not-sliced="baseline">{whole.says}</td>
                 : <td className={`${cell}`} aria-label={`baseline: ${r.baseline ?? "no baseline"}`}>{r.baseline ?? (base ? "" : "no baseline")}</td>}
@@ -376,7 +503,7 @@ function Measures({ d, n, grafana }: { d: Data; n: Parts["numbers"]; grafana?: s
         <h2 className="m-0 text-subheading">Every number</h2><GrafanaLink base={grafana} g={d.grafana.headline} />
       </div>
       <Numbers d={d} attr="data-measure" rows={n.measures.map((m) => ({ ...m, text: m.value === null ? "not measured" : m.text }))}
-        rule={(m) => <><RuleRef rule={m.rule} said={m.definition} /><OwnDefault o={m.own_default} /></>} />
+        rule={(m) => <><RuleRef rule={m.rule} said={m.definition} /><OwnDefault o={m.own_default} /></>} opens={(m) => m.key} />
     </Card>
   );
 }
@@ -402,7 +529,7 @@ function ReportSection({ s, d, grafana }: { s: Section; d: Data; grafana?: strin
         {s.not_sliced ? <Badge data-not-sliced={s.name}>{s.not_sliced.says}</Badge> : null}
         <GrafanaLink base={grafana} g={d.grafana[s.name]} />
       </div>
-      <Numbers rows={s.rows} d={d} attr="data-key" />
+      <Numbers rows={s.rows} d={d} attr="data-key" opens={(r) => r.key} />
       {s.records?.length ? (
         <ul className="m-0 grid gap-px pl-card" data-records="">
           {s.records.map((r, i) => <li key={i} className="text-small">{r.who} · {r.topic} · {r.state}</li>)}
@@ -469,7 +596,7 @@ function FlowNumbers({ d, f, grafana }: { d: Data; f: Parts["flow"]["flow"]; gra
       <div className={HEAD_ROW}>
         <h2 className="m-0 text-subheading">Flow</h2><GrafanaLink base={grafana} g={d.grafana.flow} />
       </div>
-      <Numbers d={d} attr="data-flow" rows={f.rows} />
+      <Numbers d={d} attr="data-flow" rows={f.rows} opens={(r) => r.key} />
       <Row><RuleRef rule={f.rule} /><RuleRef rule={f.states_rule} /></Row>
     </Card>
   );
@@ -541,6 +668,44 @@ function Differed({ d, v, grafana }: { d: Data; v: Parts["verdicts"]["verdicts"]
       ) : <Hint>Your team and the rules agreed on everything this week.</Hint>}
       <RuleRef rule={v.rule} />
     </Card>
+  );
+}
+
+// Issue age at the end of the period, over the slice: the open issues by how long each has been open, each bucket's
+// count opening its rows; and outcome items over time across projects, each project's burn-up summed week by week, drawn
+// as Projects draws one project's.
+function Work({ d, w }: { d: Data; w: Parts["work"]["work"] }) {
+  const a = w.age, b = w.burnup;
+  const top = Math.max(0, ...a.buckets.map((x) => x.n));
+  return (
+    <>
+      <Card data-part="age" aria-label={a.title}>
+        <h2 className="m-0 text-subheading">{a.title}</h2>
+        <Hint>How long each issue open at the end of {d.week.range ? "your dates" : "the week"} had been open then.</Hint>
+        {a.open ? (
+          <>
+            <p className="m-0" data-age-open=""><Opens k="age">{pluralOf(a.open, "issue", "issues")}</Opens>{` open, ${a.median_days} days open at the median.`}</p>
+            <BarList label="Open issues by age" bars={a.buckets.map((x) => ({ key: x.key, label: x.label,
+              value: x.n ? <Opens k={`age.${x.key}`}>{x.n.toLocaleString("en-GB")}</Opens> : "0", share: top ? x.n / top : 0,
+              quiet: !x.n, hooks: { "data-age": x.key } }))} />
+          </>
+        ) : <Hint data-age-none="">No issue was open then.</Hint>}
+        <RuleRef rule={a.rule} />
+      </Card>
+      <Card data-part="burnup" aria-label={b.title}>
+        <div className={HEAD_ROW}>
+          <h2 className="m-0 text-subheading">{b.title}</h2>
+          {b.not_sliced ? <Badge data-not-sliced="burnup">{b.not_sliced.says}</Badge> : null}
+        </div>
+        {b.weeks.length ? (
+          <>
+            <BurnupBars weeks={b.weeks} />
+            <Hint>{`Outcome items done against the lists of ${pluralOf(b.projects.length, "project", "projects")}, each week. `}<Opens k={b.key}>Each project&apos;s weeks</Opens></Hint>
+          </>
+        ) : <Hint data-burnup-none="">No project has an outcome list yet. A project&apos;s list shows here once it has one.</Hint>}
+        <RuleRef rule={b.rule} />
+      </Card>
+    </>
   );
 }
 

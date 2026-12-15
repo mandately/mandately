@@ -58,8 +58,8 @@ each pass of `mand watch` names the red check instead. The change still waits fo
 A red with no verdict goes to CI, not to the agent. That is a check that was cancelled, or one that only collects other
 jobs' results and failed because every red job under it was cancelled or ran out of time, with no failed test in its
 own log. Its failed jobs run again, as a fresh run does, and the agent hears nothing: the change's code is not
-what failed. Red again so, the change waits as `no_verdict`, which a `change.waits` row of yours can route, such as to
-a note or a person. With [`red_retry`](../reference/rules/lifecycle.md#change) set to `false`, nothing runs again and it waits so
+what failed. Red again so, the change waits as `no_verdict`. The default pack's `no_verdict` row wakes the role that
+builds 90 minutes on, and a `change.waits` row of yours can route it elsewhere, such as to a note or a person. With [`red_retry`](../reference/rules/lifecycle.md#change) set to `false`, nothing runs again and it waits so
 at once. Which ends are a verdict is your `main` block's `red` list. A job that failed beside a cancelled one
 is a verdict, and the agent hears it as above.
 

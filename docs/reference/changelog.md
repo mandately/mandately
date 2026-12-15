@@ -17,6 +17,7 @@ Mandately is not released yet. Its first version, 0.1.0, is the one below.
 | 0.1.0 | 5 | 5 |
 | 0.1.1 | 5 | 5 |
 | 0.1.2 | 5 | 5 |
+| 0.1.3 | 6 | 5 |
 
 A version moves the ledger's schema one step at a time, and keeps every row and every entry of the hash chain. A
 version that changes the keys of `mand ledger --kind <kind> --json` names it here as a breaking change.
@@ -90,3 +91,14 @@ Fixes from Thilak Rao, each a pull request on the public repository:
   While it does not answer, the app asks again every 60 seconds. (mandately/mandately#13)
 - The app refuses a post whose `Content-Length` is negative or not a number, so such a request can no longer hold one of
   its threads open. (mandately/mandately#14)
+
+## 0.1.3
+
+The ledger moves to schema 6 and the rules stay at format 5. A SQLite ledger moves when it opens, and a Postgres one
+when you run `mand upgrade --apply`. The step changes no link of the hash chain.
+
+- An ask that closed before it was posted, after a word given in the app, broke the chain check, so `mand export`
+  refused the ledger. Such an ask is now recorded so that the chain check reads it.
+- The step to schema 6 mends a ledger that holds such records. It reads what each record's id says, as the step to
+  schema 4 did.
+- When a pass of the watch finds that the chain breaks, `mand health` shows it, and your team chat gets one notice.

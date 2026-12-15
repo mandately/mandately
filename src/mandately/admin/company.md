@@ -4,13 +4,14 @@
 <!-- area: 1040 Company Prices and budgets -->
 <!-- area: 1050 Company Zones -->
 <!-- area: 1060 Company Words -->
+<!-- area: 1065 Company Guides -->
 <!-- area: 1070 Company Connections -->
 <!-- read again: 42 Settings · Company -->
 <!-- in docs/workspace-management/the-app.md: app 125 -->
 ## Company
 
 Company, a section of the settings menu, shows your company's settings, a page for each section: who is accountable,
-what each impact class needs, and the paths, prices, zones and words your rules keep. Each value changes where it is shown, as a
+what each impact class needs, and the paths, prices, zones, words and guides your rules keep. Each value changes where it is shown, as a
 setting. Each item of Company in the settings menu opens its section, and the screen keeps no menu of its own: the
 settings menu, a phone's drawer, also holds Flows, Setup's Integrations, Setup check, Upgrade and Files, and You.
 
@@ -20,13 +21,14 @@ settings menu, a phone's drawer, also holds Flows, Setup's Integrations, Setup c
 | Impact classes | each class with what it covers, whose word starts its work, lets its change merge and ships it, and the consent lines its issues name; the default class is marked. Change opens a class's row: its name, whose word starts, merges and ships it, its consent lines, how much is read, its automatic go and how it reads on sensitive paths. Then how an issue gets its class (its labels, the title rule, the default), the two switches, standing work, the automatic go and ship levels, and consent and review | every key of `classes.yml` |
 | The owner's paths and keys | each a setting: the paths that always need the owner's go, those no consent gives it, the paths every change may touch, generated output and the largest file; the credential names a change adds only with its consent, the pattern for the others and where a name is read; the checks known red, each with its repository and issue; and the Steward's agent, paths and canary | `sensitive.yml` |
 | Prices and budgets | each model's prices per million tokens with where and when each was read, each budget's caps (a pot counts the paid steps approved from it) and each seat, each row's Change opening its setting; then the currency and how spend is read, each a setting | `prices.yml` |
-| Zones | each zone: its containers, the credentials it may hold by name, where it may write and whether it may push, its Change opening its setting | `zones.yml` `zones` |
+| Zones | each zone: its containers, the credentials it may hold by name, where it may write and whether it may push, its Change opening its setting; then the git hooks your own tools write, which the isolation check passes by, as a setting | `zones.yml` `zones`, `hooks` |
 | Words | each word of your own, as "Your word expedite stands for release", with who may say it, its Change opening its setting: what it stands for and the class of work it sets | `lifecycle.yml` `words` |
+| Guides | each guide your `guides.yml` lists, as a setting: its name, title and description, and its starter files by path, with Remove to take it off your list; Add a guide adds the next one, with one starter file to fill in, `guides/<name>.md`. A starter file's text changes in Files. Your folder keeps the list, and nothing reads it yet: `mand init` offers the guides of the pack you start from | `guides.yml` `guides` |
 | Connections | each connection's settings, a secret only by its name | `connections.yml` |
 
 Each section is its own address and its own read. People and rights is at `/settings/company/people`, read from
 `GET /api/company`; each other section is at `/settings/company/<section>` (`classes`, `paths`, `prices`, `zones`,
-`words` and `connections`), read from `GET /api/company-<section>`. A section reads only what it shows: its file, its
+`words`, `guides` and `connections`), read from `GET /api/company-<section>`. A section reads only what it shows: its file, its
 rows and, where its values change in place, the settings of its own file, never another section's. Its heading, its
 Edit rules and the box Where a value comes from show at once; while its read is on its way, the section shows the shape
 of what lands there, a table's rows or a card's lines.

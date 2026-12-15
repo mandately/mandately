@@ -572,6 +572,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         personal.track(w, t, policy, ledger)            # `up` or `down` on a person's own box
         minter.track(w, t, policy, ledger)              # `box <hours>` on a change's issue: its test box stays up
         incidents.track(w, t, policy, ledger)           # `reset`, `start` or `wait` on a server's incident (STK-3347)
+        incidents.heard(w, t, policy, ledger, control_issue)    # a person's note, triage, close or fix (STK-5767)
         echoes += echo.heard(w, t, policy, ledger, control_issue)     # a word said here for other issues
         ships.append((w, t))
     intake.kept(policy, ledger, now, res.intake)        # a release kept for its filing, once that lacks nothing
@@ -730,11 +731,16 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     if dispatching:
         res.unassigned += environment.post(board, ledger)  # the plans' environment notes (core.environment)
     lap("incidents")
-    for source, conf in (alerts if isinstance(alerts, list) else [(alerts, incident)] if alerts is not None else []):
+    each = alerts if isinstance(alerts, list) else [(alerts, incident)] if alerts is not None else []
+    for source, conf in each:
         got = incidents.run(source, conf or incidents.Settings(source.name), register, board, policy, ledger, now,
                             post, every, start=start)       # each source of `alerts:` on its own (M1)
         res.incidents += got.filed
         res.unfiled += got.failed
+    # the incidents people opened, filed as the first alerts source's are, and the issues they closed
+    got = incidents.people(register, board, policy, ledger, now, post, every,
+                           next((c for _, c in each if c is not None), incident))
+    res.incidents, res.unfiled = res.incidents + got.filed, res.unfiled + got.failed
     lap("spend")
     res.unfiled += spend.run(board, policy, ledger, now, post, every, sources=spending)
     lap("rotation")

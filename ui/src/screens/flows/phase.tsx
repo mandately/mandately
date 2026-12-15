@@ -123,7 +123,8 @@ const flEditing = (edit: { rules: boolean; who: string | null }, b: string, ph: 
 // or Edit rules opens them.
 function BudgetSet({ ph }: { ph: Phase }) {
   const ctx = useCtx(), b = ctx.book, at = phaseKey(ctx.pb, b, ph), name = phaseName(ph.name), editing = flEditing(ctx.edit, b, ph);
-  const keys = [...(RUN_PHASES.includes(ph.name) ? [[...at, "appetite"]] : []), ...(editing ? [[...at, "produces"], [...at, "optional"]] : [])];
+  const keys = [...(RUN_PHASES.includes(ph.name) ? [[...at, "appetite"]] : []),
+    ...(editing ? [[...at, "produces"], [...at, "optional"], [...at, "exit_check"], [...at, "again"]] : [])];
   const w = useWheres("playbooks.yml", keys);
   return (
     <>
@@ -138,6 +139,8 @@ function BudgetSet({ ph }: { ph: Phase }) {
             says={(v) => (Array.isArray(v) && v.length ? `${name} produces ${andList(v as string[])}.` : `${name} names nothing it produces.`)} />
           <FlSet file="playbooks.yml" at={[...at, "optional"]} title="Turned on by" where={w.of([...at, "optional"])} error={w.error}
             says={(v) => (v ? `${name} runs only when ${v}. ${stageSays(ctx.pb, b, ph)}` : `Every piece of work of the ${b} playbook runs ${name}.`)} />
+          <FlSet file="playbooks.yml" at={[...at, "exit_check"]} where={w.of([...at, "exit_check"])} error={w.error} />
+          <FlSet file="playbooks.yml" at={[...at, "again"]} where={w.of([...at, "again"])} error={w.error} />
         </>
       ) : ph.optional ? <p className="linkback m-0" data-optional="">{`Optional: ${ph.optional}. ${stageSays(ctx.pb, b, ph)}`}</p> : null}
     </>
@@ -337,6 +340,9 @@ export function BookCard() {
       <Advanced id="book-every" as="h2" title="every playbook" sub="The default playbook, the zoom lines and the mix of work.">
         {() => <EveryBook />}
       </Advanced>
+      <Advanced id="book-work" as="h2" title="what holds work and who takes it" sub="What each wait holds back, who holds work, what a plan adopts and how host-session work is marked.">
+        {() => <WorkRules />}
+      </Advanced>
     </Card>
   );
 }
@@ -344,6 +350,19 @@ function Book() {
   const b = useCtx().book, keys = [["playbooks", b, "when"], ["playbooks", b, "standing"], ["playbooks", b, "done"]];
   const w = useWheres("playbooks.yml", keys);
   return <>{keys.map((k) => <FlSet key={k.join(".")} file="playbooks.yml" at={k} where={w.of(k)} error={w.error} />)}</>;
+}
+// lifecycle.yml's keys that hold work back or give it out, whatever its playbook (STK-5766): `hosts.metadata` is written
+// in Files, as a mark's value may be a list.
+const WORK = [["waits", "holds"], ["waits", "box"], ["waits", "merge"], ["holders"], ["adoption"], ["plans", "refuses"],
+  ["hold", "lifted_by"], ["learnings", "metadata"], ...["first_line", "note", "ask", "dismiss", "go_metadata", "how"].map((k) => ["hosts", k])];
+function WorkRules() {
+  const w = useWheres("lifecycle.yml", WORK);
+  return (
+    <>
+      {WORK.map((k) => <FlSet key={k.join(".")} file="lifecycle.yml" at={k} where={w.of(k)} error={w.error} />)}
+      <Hint data-files-only="hosts.metadata">The marks of host-session work are written in Files: a mark may name a list of values.</Hint>
+    </>
+  );
 }
 function EveryBook() {
   const ctx = useCtx(), all = Object.keys(books(ctx.pb));

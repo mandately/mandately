@@ -62,9 +62,22 @@ def and_list(words, last: str = "and") -> str:
     return ", ".join(words[:-1]) + f" {last} {words[-1]}" if len(words) > 1 else "".join(words)
 
 
+def capital(text: str) -> str:
+    """`text` with its first letter in upper case."""
+    return text[:1].upper() + text[1:]
+
+
 def or_list(words) -> str:
     """As `and_list`, with `or`: `a, b or c`."""
     return and_list(words, "or")
+
+
+def isolation_seen(seen: Mapping | None) -> str:
+    """What an isolation check found, from its mark's `seen` (core.health `isolation_mark`): each zone with findings
+    and each kind, counted, such as "1 `hook` in zone agents; 2 `secret` in zone review". Names of zones and kinds
+    only, never a container, a path or a credential; "" for none."""
+    return "; ".join(f"{and_list(f'{n} `{k}`' for k, n in sorted(found.items()))} in zone {zone}"
+                     for zone, z in sorted((seen or {}).items()) if (found := (z or {}).get("found")))
 
 
 def said_hours(n: float) -> str:
@@ -318,6 +331,9 @@ HEALTH = {
                     "each": "sources", "sep": "; ", "item": "`{where}`: {why}"},
     "slow_pass": "The watch's passes take too long: longer than their cadence{every} since {at:at}{took}.{steps} Give a "
                  "slow step a cadence of its own in schedule.yml, or lengthen the watch's.",
+    "broken_chain": "The ledger's chain breaks: as the pass at {at:at} found, {d[why]}. Until it holds, `mand export` "
+                    "refuses the ledger, and each pass checks it again. Find what changed the entry, or report it as "
+                    "a defect of Mandately.",
     "agents_differ": {"line": "Agents that differ from their files: {count} ({items}), since {at:at}. Push the files "
                               "on main to the board with `mand agents push`, or Push to the board on Agents.",
                       "each": "names", "item": "{x}"},
@@ -357,7 +373,7 @@ HEALTH = {
                  "schedule.",
     "isolation:unreadable": "The last isolation check left a record this Mandately cannot read. Run `mand runner "
                             "check` again.",
-    "isolation:findings": "The last isolation check found {found} to fix, at {at:at}. See them with `mand runner "
+    "isolation:findings": "The last isolation check found {found} to fix{where}, at {at:at}. See them with `mand runner "
                           "check`.",
 }
 HEALTH["control_autoship"] = HEALTH["control_autogo"]
@@ -396,6 +412,9 @@ NOTICES = {
                           "its key: the watch's log says why each read failed.",
     "pass.slow": "The watch's passes have taken longer than their cadence{every} since {since:stamp}{took}.{steps} Give "
                  "a slow step a cadence of its own in schedule.yml, or lengthen the watch's.",
+    "chain.broken": "The ledger's hash chain breaks, as the watch's pass at {at:stamp} found: {why}. Until it holds, "
+                    "`mand export` refuses the ledger. Find what changed the entry, or report it as a defect of "
+                    "Mandately.",
     "budget.over_cap": "Budget past its cap. {reading}",
     "run.loop": "{name} was started {runs} times on {issue} within {window_min} minutes, so `{row}` stopped waking it "
                 "there at {at:stamp}. Runs going were not stopped: read what they did, then comment on {issue} to let "
@@ -683,8 +702,7 @@ _ITEMS = {
     "stale_waits": lambda i, f: f"{_unit(i['row'])}, every issue it names closed ({', '.join(i['closed'])})"
                                 if "closed" in i else
                                 f"{_unit(i['row'])}, {i['acted']} acted on it at {_when(i)}, after its "
-                                "wait was written" if "acted" in i else
-                                f"{_unit(i['row'])}, it names {', '.join(i['later'])}, filed after its wait was written",
+                                "wait was written",
     "unreleased_work": lambda i, f: f"{_unit(i['row'])}, held by " + {"agent": "an agent", "squad": "a squad"}.get(
         i["holder"], "nobody"),
     "asked_again": lambda i, f: f"{_unit(i['row'])}, `{i['word']}`, also open on {_unit(i['also'])}" if "also" in i
@@ -766,7 +784,9 @@ _SAID = {
                                  "where": "; ".join(f.data["trace"].splitlines()) if f.data.get("trace") else ""},
     "steward_canary": lambda f: {} if f.data["result"] == "FAIL" else {
         "what": say(HEALTH[f"steward_canary:{f.data['result']}"], {"minutes": f.data.get("timeout_min")})},
-    "isolation": lambda f: {"found": _n(f.data["findings"], "thing", "things")} if f.data.get("findings") else {},
+    "isolation": lambda f: {"found": _n(f.data["findings"], "thing", "things"),
+                            "where": f" ({seen})" if (seen := isolation_seen(f.data.get("seen"))) else ""}
+    if f.data.get("findings") else {},
 }
 
 

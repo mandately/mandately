@@ -44,6 +44,8 @@ The operating team's own baseline (scripts/era_baseline.py) where one exists.
   and the gate's word at the merge; incidents beside them (see `escapes`).
 - learning: new versions of the rules, rule proposals merged, and the skills and agents changed after a run (`learning`).
 - scripts' value: moves by Mandately's scripts against the agents', and the tokens the scripts avoided (`scripts`).
+- upkeep (`upkeep`): whether Mandately runs without a person stepping in: escape lines, repeat requests opened again,
+  heals that hold, fixes by hand by a person and the owner's answers, a day and over 7 days, each against its target.
 - a playbook phase's numbers (`phases`), over the requests of one playbook: the releases that end its first phase,
   the counted runs of its plan and build, its merged changes as `measure` counts them, and incidents (see `phases`).
 - a failed run (`run_failed`): one that ended `failed` or `timed_out`, or in the state lifecycle.yml gives a failed
@@ -60,6 +62,12 @@ The operating team's own baseline (scripts/era_baseline.py) where one exists.
   `dora` read one slice with `by`, each number counted as above over the slice's rows. A row that names no issue (a
   change with no issue, a bill, a seat) counts only in the whole, so a slice's cost per merged change is its runs'.
 
+- issue age (`age`): the requests open at a time (opened before it and not closed by it; an ask issue left out), by
+  how long each had been open then, in AGE's buckets, with their median days open. With `by`, the slice's requests.
+- a number's rows (`rows`): the rows it counts, each with the values it reads, from the same function that counts the
+  number (`measure`, `flow`, `verdicts`, `age`, each with `found`): a count's rows, a median's spans, a share's rows,
+  and a ratio's numerator's rows (its denominator is merged changes, whose rows are its own).
+
 `table(policy, ledger, since, until, period)` lays the same numbers out as rows, one per period and key, for a store
 the dashboards read: `measure`, `flow`, `dora`, `verdicts`, `escapes`, `learning` and `scripts` for each day or week,
 never counted another way. HEADLINE names the three numbers a team reads first, COUNTED_BY the count each number is a
@@ -71,7 +79,7 @@ import statistics
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from mandately.core import incidents as incident_rows
 from mandately.core import reads
@@ -279,16 +287,17 @@ def sliced(policy: PolicySet, ledger: Ledger, by: Slice) -> set[str]:
     return keep
 
 
-def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None) -> dict:
-    """Every measure in MEASURES, plus the counts behind each, for the window; with `by`, over the slice's rows."""
+def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None,
+            found: dict | None = None) -> dict:
+    """Every measure in MEASURES, plus the counts behind each, for the window; with `by`, over the slice's rows. With
+    `found`, the rows each number counts, put in it as they are counted (`rows`)."""
     weeks = (until - since).total_seconds() / (7 * 86400)
     keep = None if by is None else sliced(policy, ledger, by)
     whole = _by_row(ledger)
     by_row = whole if keep is None else {rid: ts for rid, ts in whole.items() if rid in keep}
     rows = {r.id: r for r in ledger.rows()}
 
-    merged, agent_made, open_to_merge, review_wait = _lands(policy, by_row, rows, since, until)
-    approved = policy.change_state("pr.approved")
+    merged, agent_made, open_to_merge, review_wait = _lands(policy, by_row, rows, since, until, found=found)
 
     done, release_to_done, filed_to_done = 0, [], []
     for rid, ts in by_row.items():
@@ -304,20 +313,23 @@ def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
         go = _go_ahead(ts, done_at, policy)
         if go:
             release_to_done.append(_hours(go, done_at))
+        if found is not None:
+            found.setdefault("done", []).append(_unit(row, done_at, filed_to_done_h=filed_to_done[-1],
+                                                      release_to_done_h=release_to_done[-1] if go else None))
 
     touches = owner_touches = decisions = 0
-    for ts in by_row.values():
-        for t in ts:
-            if not _in(t.at, since, until) or t.actor_type != "person" or policy.is_agent(t.actor) or \
-                    forwarded(t):
-                continue
-            touches += 1
-            owner_touches += t.actor in policy.owner
-            decisions += (t.rule.startswith("command.") and t.verdict == "proceed") or (approved is not None and
-                                                                                        t.to_state == approved)
+    for t, decided in _touches(policy, by_row, since, until):
+        touches += 1
+        owner_touches += t.actor in policy.owner
+        decisions += decided
+        if found is not None:
+            found.setdefault("touches", []).append(_unit(rows.get(t.row_id), t.at, row_id=t.row_id, who=t.actor,
+                                                         rule=t.rule, owner=t.actor in policy.owner,
+                                                         decision=bool(decided)))
 
     deploy_rows = _deploys(ledger, whole)
-    spend, other = [], {}
+    spent: list[tuple[Row, float, str]] = []         # each cost counted: its row, its part in the window, what it is
+    other: dict[str, float] = {}
     for r in ledger.rows(kind="spend"):
         if r.cost is None or r.data.get("seat") or not _kept(keep, r) or (cost := _bill_cost(r, since, until)) is None:
             continue
@@ -325,16 +337,24 @@ def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
         if cur and cur != policy.currency:      # never two currencies in one sum: kept apart, by currency
             other[cur] = round(other.get(cur, 0.0) + cost, 6)
         else:
-            spend.append(cost)
-    spend += [c for c in (_seat_cost(r, since, until) for r in ledger.rows(kind="spend")
-                          if r.data.get("seat") and _kept(keep, r)) if c]
+            spent.append((r, cost, "bill"))
+    spent += [(r, c, "seat") for r in ledger.rows(kind="spend") if r.data.get("seat") and _kept(keep, r)
+              if (c := _seat_cost(r, since, until))]
     runs = [r for r in ledger.rows(kind="run") if r.closed and _in(r.closed, since, until) and _kept(keep, r)]
-    if not spend:
-        spend = [r.cost for r in runs if r.cost is not None]
+    if not spent:
+        spent = [(r, r.cost, "run") for r in runs if r.cost is not None]
+    spend = [c for _, c, _ in spent]
     unpriced = sum(1 for r in runs if r.cost is None and r.data.get("usage") and not woken_by_word(r))
     n = len(merged)
     acts = [o for o in oversight(policy, ledger, since, until) if keep is None or o["row"] in keep]
     oversight_min = sum(o["minutes"] for o in acts)
+    if found is not None:
+        found["spend"] = [_unit(r, r.closed or r.updated, cost=round(c, 6), paid_for=what) for r, c, what in spent]
+        found["oversight"] = [{**o, "title": (rows[o["row"]].data.get("title") or "") if o["row"] in rows else ""}
+                              for o in acts]
+        found["deploys"] = [_unit(d, at, repo=d.data.get("repo"), environment=d.data.get("environment"),
+                                  sha=d.data.get("sha")) for at, d in deploy_rows
+                            if _in(at, since, until) and _succeeded(d) and _kept(keep, d)]
     return {
         "since": since.isoformat(), "until": until.isoformat(), "weeks": round(weeks, 2),
         "merged_changes": n, "merged_per_week": _per(n, weeks, 1),
@@ -355,6 +375,19 @@ def measure(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
         "deploys": sum(_in(at, since, until) and _succeeded(d) and _kept(keep, d) for at, d in deploy_rows)
         if deploy_rows else None,
     }
+
+
+def _touches(policy: PolicySet, by_row: dict[str, list[Transition]], since: datetime,
+             until: datetime) -> Iterable[tuple[Transition, bool]]:
+    """Each touch in the window (this module's doc: a person's transition, never a copy of a word said for other rows),
+    and whether it is a decision: a command that stood, or a review that passes. `measure` and `upkeep` count these."""
+    approved = policy.change_state("pr.approved")
+    for ts in by_row.values():
+        for t in ts:
+            if _in(t.at, since, until) and t.actor_type == "person" and not policy.is_agent(t.actor) and \
+                    not forwarded(t):
+                yield t, (t.rule.startswith("command.") and t.verdict == "proceed") or (approved is not None and
+                                                                                        t.to_state == approved)
 
 
 # The rule behind oversight hours, in minutes: the most one act of a person counts for. The ledger records when a
@@ -379,6 +412,13 @@ def _issue_key(row: Row) -> str | None:
         return row.id[6:]
     ref = next((r for r in row.refs if r.startswith("board:")), None)
     return row.data.get("issue") or (ref[6:].split("/", 1)[0] if ref else None)
+
+
+def _unit(row: Row | None, at: datetime, row_id: str | None = None, **cols) -> dict:
+    """A row a number counts (`rows`): its id, the board issue it is for, its title, when it counted, and the values the
+    number reads of it (`cols`)."""
+    return {"row": row.id if row is not None else row_id, "issue": _issue_key(row) if row is not None else None,
+            "title": str(row.data.get("title") or "") if row is not None else "", "at": at.isoformat(), **cols}
 
 
 def oversight(policy: PolicySet, ledger: Ledger, since: datetime | None = None,
@@ -429,9 +469,11 @@ def oversight(policy: PolicySet, ledger: Ledger, since: datetime | None = None,
 
 
 def _lands(policy: PolicySet, by_row: dict[str, list[Transition]], rows: dict[str, Row], since: datetime,
-           until: datetime, issues: set[str] | None = None) -> tuple[list[str], int, list[float], list[float]]:
+           until: datetime, issues: set[str] | None = None,
+           found: dict | None = None) -> tuple[list[str], int, list[float], list[float]]:
     """The changes `measure` counts (land rows; with `issues`, those that name one of them, `change_issues`): the
-    merged ones' ids, how many of those agents made, opened to merged per merged change, and the review waits."""
+    merged ones' ids, how many of those agents made, opened to merged per merged change, and the review waits. With
+    `found`, each change counted as its row (`_unit`), under `merged` and `review` (`rows`)."""
     merged_states = {policy.change_state("pr.merged"), policy.change_state("push.main")} - {None}
     open_state, approved = policy.change_state("pr.opened"), policy.change_state("pr.approved")
     review_states = {policy.change_state("pr.review"), approved} - {None}
@@ -448,11 +490,18 @@ def _lands(policy: PolicySet, by_row: dict[str, list[Transition]], rows: dict[st
         opened_at = opened.at if opened else row.opened
         if review and _in(review.at, since, until):
             review_wait.append(_hours(opened_at, review.at))
+            if found is not None:
+                found.setdefault("review", []).append(_unit(row, review.at, review_wait_h=review_wait[-1],
+                                                            reviewer=review.actor))
         if first_merge and _in(first_merge.at, since, until):
             merged.append(rid)
-            agent_made += _agent_made(row, ts, policy)
-            if first_merge.at > opened_at:
-                open_to_merge.append(_hours(opened_at, first_merge.at))
+            made = _agent_made(row, ts, policy)
+            agent_made += made
+            span = _hours(opened_at, first_merge.at) if first_merge.at > opened_at else None
+            if span is not None:
+                open_to_merge.append(span)
+            if found is not None:
+                found.setdefault("merged", []).append(_unit(row, first_merge.at, agent_made=made, open_to_merge_h=span))
     return merged, agent_made, open_to_merge, review_wait
 
 
@@ -479,12 +528,13 @@ def _spread(cost: float, lo: datetime, hi: datetime, since: datetime, until: dat
     return None if span <= 0 or inside <= 0 else cost if inside >= span else cost * inside / span
 
 
-def verdicts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None) -> dict:
+def verdicts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None,
+             found: dict | None = None) -> dict:
     """What the rules said in the window: verdict counts, asks that agreed with what happened and that did not, and
     the disagreements by rule: how many times (`disagreed`), the units they concern (`units`, each once) and how many
     of those there are of each row kind (`units_by_kind`: a start judged again on each return to work is one issue).
     A word's copies on the rows it was said for are not counted again. With `by`, the words on the slice's rows
-    (`sliced`)."""
+    (`sliced`). With `found`, each word counted as its row, under `verdict.<verdict>` (`rows`)."""
     keep = None if by is None else sliced(policy, ledger, by)
     counts = {"proceed": 0, "ask": 0, "refuse": 0, "record": 0}
     agreed = disagreed = 0
@@ -495,6 +545,9 @@ def verdicts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
                 or chain.is_erasure(t)):      # a removal is no rule's word on work
             continue
         counts[t.verdict] = counts.get(t.verdict, 0) + 1
+        if found is not None:
+            found.setdefault(f"verdict.{t.verdict}", []).append(_unit(ledger.get(t.row_id), t.at, row_id=t.row_id,
+                                                                     rule=t.rule, who=t.actor, reason=t.reason))
         if t.agrees is True and t.verdict == "ask":
             agreed += 1
         if t.agrees is False:
@@ -514,7 +567,7 @@ def verdicts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
 
 
 def flow(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
-         only: Iterable[str] | None = None, by: Slice | None = None) -> dict:
+         only: Iterable[str] | None = None, by: Slice | None = None, found: dict | None = None) -> dict:
     """Flow measures for request rows (the Flow Framework's load and time, read from the ledger):
 
     - wip_at_end: requests started (moved into the policy's start state) before `until` and not yet in a terminal
@@ -524,7 +577,8 @@ def flow(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
       comments and assignments in between record the same state and neither start nor end it.
     - flow_velocity_per_week and flow_time_median_h are `measure`'s issues_done_per_week and release_to_done_median_h.
 
-    With `by`, over the slice's requests (`sliced`).
+    With `by`, over the slice's requests (`sliced`). With `found`, each spell counted as its row, under
+    `state.<state>`, and each request in progress at the end under `wip` (`rows`).
     """
     # `only`, when given, keeps the request rows whose ids it holds: one playbook's, for Flows (cli/flows.py). The
     # docstring above is the definition docs/insights/how-reports-are-derived.md was written from (tests/test_docs.py
@@ -544,12 +598,17 @@ def flow(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
         current = before[-1].to_state if before else None
         if started and current is not None and not policy.terminal(current):
             wip += 1
+            if found is not None:
+                found.setdefault("wip", []).append(_unit(rows[rid], before[-1].at, state=current))
         entry = ts[0] if ts else None
         for nxt in ts[1:]:
             if nxt.to_state == entry.to_state:
                 continue
             if _in(nxt.at, since, until):
                 spells.setdefault(entry.to_state, []).append(_hours(entry.at, nxt.at))
+                if found is not None:
+                    found.setdefault(f"state.{entry.to_state}", []).append(
+                        _unit(rows[rid], nxt.at, entered=entry.at.isoformat(), hours=spells[entry.to_state][-1]))
             entry = nxt
     return {"since": since.isoformat(), "until": until.isoformat(), "wip_at_end": wip,
             "time_in_state_median_h": {s: _median_h(v) for s, v in sorted(spells.items())},
@@ -816,7 +875,8 @@ def _carried(ledger: Ledger, by_row: dict[str, list[Transition]]) -> dict[str, l
     return out
 
 
-def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None) -> dict:
+def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by: Slice | None = None,
+         found: dict | None = None) -> dict:
     """DORA's four keys, from deploys (`deploy.finished`, a `ship` row each) joined to the changes they shipped:
 
     - deploys, deploys_per_week: deploys that succeeded in the window, rollbacks and repeats included, as DORA's
@@ -836,7 +896,8 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
       `fixes` (a label, a board project or a metadata value), on the change or on the board issue it names. Later
       rows count: a deploy in the window can be found failed by a revert after it.
     - an incident's fix: a change that names the incident (`fixes_incident`, core.incidents `named`: on its land row,
-      or on a board issue it names, as Ops sets it on the fix it files). The deploy that shipped the first of its
+      or on a board issue it names, as Ops sets it on the fix it files), or that a person named on the incident
+      (`fix`, core.incidents `fixed_on`). The deploy that shipped the first of its
       fixes is the incident's fix deploy; in that deploy's stream, the last deploy that shipped new changes before the
       incident opened is the failed change. A change that names an incident counts this way only, never as the next
       deploy's fix; one that names no incident on the ledger is a fix mark like any other.
@@ -860,6 +921,9 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
     With `by`, the slice's deploys (`sliced`: those that carried a change of it), the slice's changes among what they
     shipped, and its incidents. Whether a deploy failed is read from all the team's work: a deploy that carried two
     slices' changes counts, and fails, in each. fix_marks_seen stays the whole ledger's.
+
+    With `found`, each as its row: the deploys under `deploys`, each change timed under `lead`, each deploy that shipped
+    new changes under `shipped` (`failed` or not) and each failed one under `failed`, with its time to recover.
     """
     by_row = _by_row(ledger)
     kept = carried(ledger, by_row)                  # a deploy behind main: what it built, not to main's head
@@ -889,6 +953,9 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
             inc = incident_rows.find(incidents, name)
             if inc is not None and unit not in fixed_by.setdefault(inc.id, []):
                 fixed_by[inc.id].append(unit)
+    for inc in incidents:                           # a fix a person named on the incident (core.incidents `fix`)
+        fixed_by.setdefault(inc.id, []).extend(u for u in incident_rows.fixed_on(inc, ledger)
+                                               if u not in fixed_by[inc.id])
     linked = {u.id for us in fixed_by.values() for u in us if u.kind == "land"}
 
     def is_fix(change: Row) -> bool:
@@ -944,7 +1011,10 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
             if rollback:
                 continue
             new_deploys += 1
-            lead += [_hours(c.opened, at) for c in fresh if c.opened <= at and _kept(keep, c)]
+            timed = [(c, _hours(c.opened, at)) for c in fresh if c.opened <= at and _kept(keep, c)]
+            lead += [h for _, h in timed]
+            if found is not None:
+                found.setdefault("lead", []).extend(_unit(c, at, deploy=d.id, hours=h) for c, h in timed)
             joined = {c.data["merged_sha"] for c in changes(d)}
             for c in _commits(d, kept) if by is None else []:   # a commit no change joins names no issue: the whole's
                 if c.get("sha") and c["sha"] not in joined:
@@ -961,7 +1031,11 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
             nxt = next(((t, r) for t, r in later if r.data.get("direction") != "behind"), None)
             hot = nxt is not None and any(is_fix(c) for c in changes(nxt[1]))
             named = opened_at.get(d.id)
-            if not (reverted or rolled_back or hot or named):
+            broke = bool(reverted or rolled_back or hot or named)
+            if found is not None:
+                found.setdefault("shipped", []).append(_unit(d, at, repo=d.data.get("repo"),
+                                                             environment=d.data.get("environment"), failed=broke))
+            if not broke:
                 continue
             failed += 1
             began = min(named) if named else at         # an incident says when it broke, else the deploy does
@@ -971,8 +1045,15 @@ def dora(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, by
                 unrecovered += 1
             else:
                 recovery.append(_hours(began, fix))
+            if found is not None:
+                found.setdefault("failed", []).append(_unit(d, at, repo=d.data.get("repo"),
+                                                            environment=d.data.get("environment"),
+                                                            recovery_h=recovery[-1] if fix is not None else None))
     counted = [(at, d) for at, d in all_rows if _in(at, since, until) and _kept(keep, d)]
     deploys = sum(_succeeded(d) for _, d in counted)
+    if found is not None:
+        found["deploys"] = [_unit(d, at, repo=d.data.get("repo"), environment=d.data.get("environment"),
+                                  sha=d.data.get("sha")) for at, d in counted if _succeeded(d)]
     repeats = sum(_repeats(d) for _, d in counted)
     first = all_rows[0][0] if all_rows else None
     start = min(first, until) if first and first > since else since       # the weeks the source holds deploys for
@@ -1123,7 +1204,7 @@ def _repo(change: Row) -> str | None:
     return change.data.get("repo") or (ref.split("#", 1)[0].split("@", 1)[0] if "#" in ref or "@" in ref else None)
 
 
-def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime) -> dict:
+def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, found: dict | None = None) -> dict:
     """Changes that passed the gate and came back: the gate's word at each merge against what happened after it.
 
     - merged: changes merged in the window, as `measure` counts them (a land row's first move to `merged`).
@@ -1140,7 +1221,9 @@ def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
       to the change behind it, so they stand beside the escapes, never in them.
     - by_repeat: each class with a repeat request filed before `until` (core.repeats), whether its fixes hold
       (`_fixes_hold`).
+    With `found`, each change merged in the window as its row under `escape`, and each incident under `incident`.
     """
+    kept = found                                # `found` names what came back, below
     by_row = _by_row(ledger)
     rows = {r.id: r for r in ledger.rows()}
     merged_states = {policy.change_state("pr.merged"), policy.change_state("push.main")} - {None}
@@ -1187,12 +1270,18 @@ def escapes(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
         bump(by_class, klass, bool(found))
         bump(by_craft, str(craft), bool(found))
         bump(by_gate, merge.verdict, bool(found))
+        if kept is not None:
+            kept.setdefault("escape", []).append(_unit(row, merge.at, klass=klass, gate=merge.verdict,
+                                                       came_back=bool(found), reverted=bool(back), reopened=bool(again)))
         if found:
             reverted += bool(back)
             reopened += bool(again)
             changes.append({"row": rid, "class": klass, "craft": craft, "gate": merge.verdict,
                             "rule": merge.rule.split("@", 1)[0], "merged": merge.at.isoformat(), "found": found})
-    incidents = sum(1 for r in ledger.rows(kind="incident") if not r.data.get("smoke") and _in(r.opened, since, until))
+    opened = [r for r in ledger.rows(kind="incident") if not r.data.get("smoke") and _in(r.opened, since, until)]
+    incidents = len(opened)
+    if kept is not None:
+        kept["incident"] = [_unit(r, r.opened, severity=r.data.get("severity"), state=r.state) for r in opened]
     escaped = len(changes)
     return {"since": since.isoformat(), "until": until.isoformat(), "merged": merged, "escaped": escaped,
             "escape_rate": _per(escaped, merged), "reverted": reverted, "reopened": reopened,
@@ -1248,7 +1337,7 @@ def _after_a_run(pushes: list[dict], i: int, runs: list[Row], held) -> bool:
     return any(start <= r.closed <= at and held(r) == pushes[i - 1].get("version") for r in runs if r.closed)
 
 
-def learning(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime) -> dict:
+def learning(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, found: dict | None = None) -> dict:
     """What the team changed in how it works, from the ledger:
 
     - rule_versions: versions of the rules first cited by a verdict in the window (the `@<version>` of a transition's
@@ -1260,6 +1349,7 @@ def learning(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
       version before (its `skill_versions`), finished between that version's push and this one: learning from runs.
     - agent_changes and agent_changes_after_runs: the same for the agents' definitions (`agents.push`, a run's
       `agent_version`).
+    With `found`, each as its row: under `version`, `proposal`, `skill` and `agent`.
     """
     first: dict[str, datetime] = {}
     for t in ledger.transitions():
@@ -1275,6 +1365,8 @@ def learning(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
             continue                            # a widening on evidence (core.proposals): no ask repeated
         merged = next((t for t in ledger.transitions(r.id) if t.to_state == "merged"), None)
         proposals += bool(merged and _in(merged.at, since, until))
+        if found is not None and merged and _in(merged.at, since, until):
+            found.setdefault("proposal", []).append(_unit(r, merged.at))
 
     runs = [r for r in counted_runs(ledger) if r.closed]
 
@@ -1302,6 +1394,9 @@ def learning(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime
 
     skills, skills_after = changes("skill", skill_held)
     agents, agents_after = changes("agent", agent_held)
+    if found is not None:
+        found["version"] = [{"at": at.isoformat(), "version": v} for at, v in versions]
+        found["skill"], found["agent"] = skills, agents
     return {"since": since.isoformat(), "until": until.isoformat(),
             "rule_versions": len(versions), "versions": [{"version": v, "at": at.isoformat()} for at, v in versions],
             "proposals_merged": proposals,
@@ -1328,7 +1423,7 @@ def _family(rule: str) -> str:
     return rule.split("@", 1)[0].split(".", 1)[0].split(":", 1)[0] or "(none)"
 
 
-def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime) -> dict:
+def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, found: dict | None = None) -> dict:
     """What Mandately's scripts did against what the agents did, in the window:
 
     - script_moves: the transitions Mandately made as code (actor `mandately`) on any row but a run's, without its own
@@ -1342,6 +1437,8 @@ def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
       instead, one run per unit: the runs of the agent named like that part (an `agent` row whose name is the part's,
       as an agent Integrator is `integrator`'s), else every agent's runs; `equivalent` names which. None without runs
       with usage in the window; the total adds up the parts that have one, over `units_moved`.
+    With `found`, each move as its row under `move` (`by` a script or an agent), each run with usage under `tokens`
+    and each part under `part`.
     """
     kinds = {r.id: r.kind for r in ledger.rows()}
     by_script: dict[str, dict] = {}
@@ -1355,8 +1452,14 @@ def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
                 entry = by_script.setdefault(_family(t.rule), {"moves": 0, "units": set()})
                 entry["moves"] += 1
                 entry["units"].add(t.row_id)
+                if found is not None:
+                    found.setdefault("move", []).append(_unit(ledger.get(t.row_id), t.at, row_id=t.row_id, by="script",
+                                                              who=t.actor, rule=t.rule))
         elif t.actor_type == "agent" or policy.is_agent(t.actor):
             model += 1
+            if found is not None:
+                found.setdefault("move", []).append(_unit(ledger.get(t.row_id), t.at, row_id=t.row_id, by="agent",
+                                                          who=t.actor, rule=t.rule))
 
     used = [(r, n) for r in counted_runs(ledger) if r.closed and _in(r.closed, since, until)
             and (n := run_tokens(r)) is not None]
@@ -1375,6 +1478,10 @@ def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
                          "run_tokens_median": per_run, "tokens_avoided": None if per_run is None else units * per_run}
     script = sum(p["moves"] for p in parts.values())
     avoided = [p["tokens_avoided"] for p in parts.values() if p["tokens_avoided"] is not None]
+    if found is not None:
+        found["tokens"] = [_unit(r, r.closed, agent=r.data.get("agent"), tokens=n) for r, n in used]
+        found["part"] = [{"part": f, **{k: p[k] for k in ("units", "equivalent", "run_tokens_median", "tokens_avoided")}}
+                         for f, p in parts.items() if p["tokens_avoided"] is not None]
     return {"since": since.isoformat(), "until": until.isoformat(), "script_moves": script, "model_moves": model,
             "moves_n": script + model, "deterministic_first_share": _per(script, script + model),
             "run_tokens_median": median([n for _, n in used]), "runs_n": len(used),
@@ -1383,6 +1490,302 @@ def scripts(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime)
 
 
 # --- the numbers as rows -------------------------------------------------------------------------------------------
+
+UPKEEP = ("escapes", "reopened", "heals_held", "person_fixes", "owner_answers")    # `upkeep`'s numbers, in order
+OTHER = "other"                         # an escape line whose triage word is none of core.heals ESCAPES
+UNNAMED = "no row named"                # a heal recorded with no heals.yml row's name (core.reactions REACTION)
+
+
+def upkeep(policy: PolicySet, ledger: Ledger, until: datetime, days: int = 21, now: datetime | None = None) -> dict:
+    """Whether Mandately runs without a person stepping in (outcome 8, STK-5763): five numbers a day over the `days`
+    whole UTC days before `until`'s day, over the last 7 against the 7 before, and the first four read against their
+    targets (lifecycle.yml `repeats.targets`, each `at_most` or `at_least`). Each is counted as its source counts it:
+    - escapes: escape lines kept (core.repeats `heard`), by the day written and by the word each opens with (core.heals
+      `triage`: one of ESCAPES, else OTHER), a day's mean against its target.
+    - reopened: repeat requests opened again (core.repeats REOPENED) over those filed (FILED), by the day of each.
+    - heals_held: of the spells a heals.yml row's heal cleared (core.repeats `Spell.heal`, no fix by hand), by the day
+      each cleared, those whose finding row (its kind and subject) began no spell within `repeats.hold_h` hours of the
+      clear; one still inside those hours at `now` is `pending`, in no share. By heals.yml row (its REACTION) and in
+      all; the target holds each row to it.
+    - person_fixes: spells cleared by a fix by hand (HAND_FIX) a person made, as the `hand_fixes` source counts a fix
+      by hand (`Spell.out`: a real wait counts none), by the day each cleared; the doctor's and the agents' are not.
+    - owner_answers: the owner's decisions, as `measure` counts decisions (`_touches`), a day's mean; no target.
+    A share with nothing to share (no request filed, no heal held or back) meets its target while nothing it counts
+    happened. Each day's `met` reads the targets over the 7 days that end with it (None before 7 days are read);
+    `days_met` is how many days in a row, up to the last, met every target. `now` (default `until`) is when a heal's
+    hours are read to."""
+    from mandately.core import heals, repeats     # each reads this module
+    end = until.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start, now = end - timedelta(days=days), now or until
+    conf = policy.repeats or {}
+    hold = timedelta(hours=conf.get("hold_h") or 24)        # the default pack's, for rules with no `repeats` block
+    rows = {(start + timedelta(days=i)).date().isoformat(): {
+        "escapes": dict.fromkeys((*heals.ESCAPES, OTHER), 0), "filed": 0, "reopened": 0, "heals": {},
+        "person_fixes": 0, "owner_answers": 0} for i in range(days)}
+
+    def on(at: datetime) -> dict:
+        return rows[at.astimezone(timezone.utc).date().isoformat()]
+
+    for got in repeats.spells(ledger, start - timedelta(microseconds=1), heard=repeats.ESCAPE).values():
+        for s in got:
+            if start <= s.seen < end:
+                m = repeats.ESCAPE_LINE.search(s.said)
+                word = heals.triage(m["says"]) if m is not None else ""
+                on(s.seen)["escapes"][word if word in heals.ESCAPES else OTHER] += 1
+    for r in ledger.rows(kind=repeats.KIND, since=start):
+        for t in ledger.transitions(r.id):
+            if start <= t.at < end and t.rule in (repeats.FILED, repeats.REOPENED):
+                on(t.at)["filed" if t.rule == repeats.FILED else "reopened"] += 1
+    found: dict[str, list] = {}                 # each finding row's spells, oldest first
+    ids = [r.id for r in ledger.rows(kind="finding", since=start)]
+    for got in repeats.spells(ledger, None, ops=True, ids=ids).values():
+        for s in got:
+            if s.kind not in repeats.HEARD:
+                found.setdefault(s.row, []).append(s)
+    for s in (s for mine in found.values() for s in mine):
+        last = s.heal()
+        if last is not None and last.data.get(heals.HAND_FIX) and start <= s.cleared < end:
+            on(s.cleared)["person_fixes"] += not s.out(conf) and _person_said(last.actor, policy, last.actor_type)
+    for s, name, how in heal_holds(found, hold, now):
+        if start <= s.cleared < end:
+            on(s.cleared)["heals"].setdefault(name, dict.fromkeys(("held", "back", "pending"), 0))[how] += 1
+    for t, decided in _touches(policy, _by_row(ledger), start, end):
+        on(t.at)["owner_answers"] += decided and t.actor in policy.owner
+
+    targets = conf.get("targets") or {}
+    out = [{"day": day, **r} for day, r in rows.items()]
+    for i, d in enumerate(out):
+        d["met"] = _met(_upkept(out[i - 6:i + 1]), targets)["all"] if i >= 6 else None
+    week, before = _upkept(out[-7:]), _upkept(out[-14:-7]) if days >= 14 else None
+    met = _met(week, targets)
+    in_a_row = next((n for n, d in enumerate(reversed(out)) if not d["met"]), len(out))
+    return {"since": start.isoformat(), "until": end.isoformat(), "hold_h": hold.total_seconds() / 3600,
+            "days": out, "week": week, "before": before, "targets": met["targets"],
+            "met": "met" if met["all"] else "not met", "days_met": in_a_row}
+
+
+def heal_holds(found: dict[str, list], hold: timedelta, now: datetime) -> Iterator[tuple]:
+    """Each spell a heals.yml row's heal cleared (core.repeats `Spell.heal`, no fix by hand), among `found` (each
+    finding row's spells), with its row's name (its REACTION, else UNNAMED) and whether it held: `back` when its finding
+    row began its next spell within `hold` of the clear on the same thing (`Spell.what`, core.health WHAT, where both
+    spells say it), `pending` while it is still inside `hold` at `now`, else `held`. A next spell on another thing is
+    something new that ended, not the heal undone: on 2026-12-11 STK-5452 waited on STK-5501, then STK-5502, then
+    STK-5503, each written after the one before closed, and each `stale_waits` heal that took one off read as `back`
+    (STK-5803). The one definition of a heal that holds: `upkeep` counts by it, and core.repeats files a row that does
+    not hold."""
+    from mandately.core import heals, reactions     # each reads this module
+    for mine in found.values():
+        mine = sorted(mine, key=lambda s: s.seen)
+        for s, nxt in zip(mine, [*mine[1:], None]):
+            last = s.heal()
+            if last is None or last.data.get(heals.HAND_FIX):
+                continue
+            yield s, str(last.data.get(reactions.REACTION) or UNNAMED), \
+                "back" if nxt is not None and nxt.seen - s.cleared <= hold and \
+                (not s.what or not nxt.what or nxt.what == s.what) else \
+                "pending" if s.cleared + hold > now else "held"
+
+
+def within(target: dict, value: float) -> bool:
+    """Is `value` within a lifecycle.yml `repeats.targets` row: at most its `at_most`, else at least its `at_least`."""
+    return value <= target["at_most"] if "at_most" in target else value >= target["at_least"]
+
+
+def _upkept(span: list[dict]) -> dict:
+    """`upkeep`'s numbers over the days in `span`."""
+    n = len(span)
+    words = {w: sum(d["escapes"][w] for d in span) for w in span[0]["escapes"]} if span else {}
+    lines, filed, reopened = sum(words.values()), sum(d["filed"] for d in span), sum(d["reopened"] for d in span)
+    by_row: dict[str, dict] = {}
+    for d in span:
+        for name, h in d["heals"].items():
+            mine = by_row.setdefault(name, dict.fromkeys(("held", "back", "pending"), 0))
+            for k, v in h.items():
+                mine[k] += v
+    for h in by_row.values():
+        h["share"] = _per(h["held"], h["held"] + h["back"])
+    held, back = sum(h["held"] for h in by_row.values()), sum(h["back"] for h in by_row.values())
+    answers = sum(d["owner_answers"] for d in span)
+    return {"days": n, "escapes": _per(lines, n, 1), "escape_lines": lines, "by_class": words,
+            "filed": filed, "reopened": reopened, "reopened_share": _per(reopened, filed),
+            "heals": {"held": held, "back": back, "pending": sum(h["pending"] for h in by_row.values()),
+                      "share": _per(held, held + back), "rows": dict(sorted(by_row.items()))},
+            "person_fixes": sum(d["person_fixes"] for d in span),
+            "owner_answers": _per(answers, n, 1), "owner_answers_n": answers}
+
+
+def _met(n: dict, targets: dict) -> dict:
+    """Each target of lifecycle.yml `repeats.targets` read on `upkeep`'s numbers `n`: {targets: {name: {its bound,
+    value, met}}, all: whether every one is met}. A share with nothing to share is met while nothing it counts came."""
+    rows = n["heals"]["rows"]
+    value = {"escapes": n["escapes"], "reopened": n["reopened_share"], "heals_held": n["heals"]["share"],
+             "person_fixes": n["person_fixes"]}
+
+    def meets(key: str) -> bool:
+        if key == "heals_held":                 # each heals.yml row's share, held to it on its own
+            return all(within(targets[key], h["share"]) for h in rows.values() if h["share"] is not None)
+        return within(targets[key], value[key]) if value[key] is not None else key != "reopened" or not n["reopened"]
+
+    out = {k: {**{b: t[b] for b in ("at_most", "at_least") if b in t}, "value": value[k],
+               "met": "met" if meets(k) else "not met"} for k, t in targets.items()}
+    if "heals_held" in out:
+        low = min(((h["share"], name) for name, h in rows.items() if h["share"] is not None), default=None)
+        out["heals_held"]["lowest"] = {"row": low[1], "share": low[0]} if low else None
+    return {"targets": out, "all": all(v["met"] == "met" for v in out.values())}
+
+
+# --- the rows behind each number (STK-5767) -----------------------------------------------------------------------
+# Issue age's buckets: the most days open each holds (None: no most), in order, with its words.
+AGE = (("day", 1, "Under a day"), ("days", 3, "1 to 3 days"), ("week", 7, "3 to 7 days"), ("weeks", 14, "1 to 2 weeks"),
+       ("month", 28, "2 to 4 weeks"), ("older", None, "Over 4 weeks"))
+
+
+def age(policy: PolicySet, ledger: Ledger, at: datetime, by: Slice | None = None, found: dict | None = None) -> dict:
+    """Issue age: the requests open at `at` (opened before it and not closed by it; an ask issue left out), by how long
+    each had been open then, in AGE's buckets: each bucket's count, every open request's count and their median days
+    open. With `by`, over the slice's requests (`sliced`). With `found`, each request as its row under `age` and
+    `age.<bucket>` (`rows`)."""
+    keep = None if by is None else sliced(policy, ledger, by)
+    counts, days = {k: 0 for k, _, _ in AGE}, []
+    for r in sorted(ledger.rows(kind="request"), key=lambda r: (r.opened, r.id)):
+        if r.opened >= at or r.closed is not None and r.closed < at or policy.is_ask(r.data) or not _kept(keep, r):
+            continue
+        d = (at - r.opened).total_seconds() / 86400
+        days.append(d)
+        bucket = next(k for k, most, _ in AGE if most is None or d < most)
+        counts[bucket] += 1
+        if found is not None:
+            u = _unit(r, r.opened, days_open=d, bucket=bucket, state=r.state, project=r.data.get("project"))
+            found.setdefault("age", []).append(u)
+            found.setdefault(f"age.{bucket}", []).append(u)
+    return {"at": at.isoformat(), "open": len(days), "median_days": round(statistics.median(days), 1) if days else None,
+            "buckets": [{"key": k, "label": label, "n": counts[k]} for k, _, label in AGE]}
+
+
+# The rows each number of MEASURES counts: the group `measure` puts them under, and the value a row must hold to count
+# (None: every row of the group). A ratio's rows are its numerator's; its denominator is merged changes, a number too.
+MEASURE_ROWS = {"merged_changes": ("merged", None), "merged_per_week": ("merged", None),
+                "agent_made_share": ("merged", None), "issues_done": ("done", None),
+                "issues_done_per_week": ("done", None), "release_to_done_median_h": ("done", "release_to_done_h"),
+                "filed_to_done_median_h": ("done", None), "open_to_merge_median_h": ("merged", "open_to_merge_h"),
+                "review_wait_median_h": ("review", None), "person_touches_per_merged": ("touches", None),
+                "owner_touches_per_merged": ("touches", "owner"), "decisions_per_merged": ("touches", "decision"),
+                "cost_per_merged_change": ("spend", None), "oversight_hours_per_merged": ("oversight", None),
+                "deploys": ("deploys", None)}
+# The rows each number of Delivery and of the report sections counts (`delivery.<key>`, `<section>.<key>`, as Reports
+# names them): the function that counts them, the group it puts them under, and what a row must hold to count: a
+# column that is true, (column, value) for one equal to it, or None for every row of the group. A literacy key reads
+# its records (`literacy`), each person's who has one, else the people with none.
+REPORT_ROWS = {"delivery.deploys": ("dora", "deploys", None), "delivery.deploys_per_week": ("dora", "deploys", None),
+               "delivery.change_lead_time_median_h": ("dora", "lead", None),
+               "delivery.change_fail_rate": ("dora", "shipped", None),
+               "delivery.recovery_median_h": ("dora", "failed", "recovery_h"),
+               "escapes.escaped": ("escapes", "escape", "came_back"), "escapes.escape_rate": ("escapes", "escape", None),
+               "escapes.reverted": ("escapes", "escape", "reverted"),
+               "escapes.reopened": ("escapes", "escape", "reopened"),
+               "escapes.incidents": ("escapes", "incident", None),
+               "learning.rule_versions": ("learning", "version", None),
+               "learning.proposals_merged": ("learning", "proposal", None),
+               "learning.skill_changes": ("learning", "skill", None),
+               "learning.skill_changes_after_runs": ("learning", "skill", "after_a_run"),
+               "learning.agent_changes": ("learning", "agent", None),
+               "learning.agent_changes_after_runs": ("learning", "agent", "after_a_run"),
+               "scripts.script_moves": ("scripts", "move", ("by", "script")),
+               "scripts.model_moves": ("scripts", "move", ("by", "agent")),
+               "scripts.deterministic_first_share": ("scripts", "move", None),
+               "scripts.run_tokens_median": ("scripts", "tokens", None),
+               "scripts.tokens_avoided": ("scripts", "part", None),
+               "literacy.current": ("literacy", "training", ("state", "current")),
+               "literacy.due": ("literacy", "training", ("state", "due")),
+               "literacy.no_record": ("literacy", "training", ("state", "no record"))}
+# What a row of each group holds, in order: the columns of its table and its CSV.
+COLUMNS = {"merged": ("row", "issue", "title", "at", "agent_made", "open_to_merge_h"),
+           "done": ("row", "issue", "title", "at", "filed_to_done_h", "release_to_done_h"),
+           "review": ("row", "issue", "title", "at", "reviewer", "review_wait_h"),
+           "touches": ("row", "issue", "title", "at", "who", "rule", "owner", "decision"),
+           "spend": ("row", "issue", "title", "at", "paid_for", "cost"),
+           "oversight": ("row", "issue", "title", "at", "who", "kind", "minutes"),
+           "deploys": ("row", "issue", "title", "at", "repo", "environment", "sha"),
+           "state": ("row", "issue", "title", "entered", "at", "hours"),
+           "wip": ("row", "issue", "title", "at", "state"),
+           "verdict": ("row", "issue", "title", "at", "who", "rule", "reason"),
+           "age": ("row", "issue", "title", "at", "days_open", "bucket", "state", "project"),
+           "lead": ("row", "issue", "title", "at", "deploy", "hours"),
+           "shipped": ("row", "issue", "title", "at", "repo", "environment", "failed"),
+           "failed": ("row", "issue", "title", "at", "repo", "environment", "recovery_h"),
+           "escape": ("row", "issue", "title", "at", "klass", "gate", "came_back", "reverted", "reopened"),
+           "incident": ("row", "issue", "title", "at", "severity", "state"),
+           "version": ("at", "version"), "proposal": ("row", "issue", "title", "at"),
+           "skill": ("row", "name", "at", "version", "after_a_run"), "agent": ("row", "name", "at", "version", "after_a_run"),
+           "move": ("row", "issue", "title", "at", "by", "who", "rule"),
+           "tokens": ("row", "issue", "title", "at", "agent", "tokens"),
+           "part": ("part", "units", "equivalent", "run_tokens_median", "tokens_avoided"),
+           "training": ("who", "topic", "at", "valid_until", "state")}
+
+
+def group_of(key: str) -> str:
+    """The group of a number's rows (COLUMNS): a key of MEASURES, `wip`, `state.<state>`, `verdict.<verdict>`, `age`
+    or `age.<bucket>`; KeyError for any other."""
+    if key in MEASURE_ROWS:
+        return MEASURE_ROWS[key][0]
+    if key in REPORT_ROWS:
+        return REPORT_ROWS[key][1]
+    head = key.split(".", 1)[0]
+    if key == "wip" or head in ("state", "verdict") and "." in key or key == "age" or \
+            head == "age" and key[4:] in {k for k, _, _ in AGE}:
+        return head
+    raise KeyError(key)
+
+
+def rows(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, key: str,
+         by: Slice | None = None) -> list[dict]:
+    """The rows the number `key` counts in [since, until), over the slice `by`, each as `_unit` gives it with its
+    group's columns (COLUMNS), the oldest first: counted by the same function that counts the number, never another
+    way (`measure`, `flow`, `verdicts`, `age`, `dora`, `escapes`, `learning` or `scripts`, each with `found`; a
+    literacy key from `literacy`'s own records). Issue age is read at `until`. The report sections are the whole
+    team's, as they count: `by` slices only what their function slices. KeyError for a key `group_of` does not know."""
+    group, found = group_of(key), {}
+    if key in MEASURE_ROWS or key in REPORT_ROWS:
+        reader, _, only = REPORT_ROWS.get(key) or ("measure", *MEASURE_ROWS[key])
+        if reader == "literacy":
+            found[group] = trained(literacy(policy, ledger, since, until))
+        elif reader in ("measure", "dora"):
+            {"measure": measure, "dora": dora}[reader](policy, ledger, since, until, by, found)
+        else:
+            {"escapes": escapes, "learning": learning, "scripts": scripts}[reader](policy, ledger, since, until, found)
+        out = [r for r in found.get(group, []) if only is None or (r.get(only[0]) == only[1] if isinstance(only, tuple)
+                                                                    else r.get(only) is not None
+                                                                    and r.get(only) is not False)]
+    else:
+        if group == "verdict":
+            verdicts(policy, ledger, since, until, by, found)
+        elif group == "age":
+            age(policy, ledger, until, by, found)
+        else:
+            flow(policy, ledger, since, until, by=by, found=found)
+        out = found.get(key, [])
+    return [{c: round(r.get(c), 3) if isinstance(r.get(c), float) else r.get(c) for c in COLUMNS[group]}
+            for r in sorted(out, key=lambda r: (r.get("at") or "", str(r.get("row") or r.get("who") or r.get("part"))))]
+
+
+def trained(lit: dict) -> list[dict]:
+    """The training records' rows, one per person as `literacy` counts people: a person due on any topic is due, with
+    the topics that lapsed, the latest date among them and the first day one lapsed; a current person with every topic,
+    its latest date and the first day one lapses (None: none lapses); and each person with no record."""
+    each: dict[str, list[dict]] = {}
+    for e in lit["records"]:
+        each.setdefault(e["person"], []).append(e)
+    out = []
+    for who, es in each.items():
+        due = [e for e in es if e["state"] == "due"]
+        behind = due or es
+        lapse = sorted(e["valid_until"] for e in behind if e["valid_until"])
+        out.append({"who": who, "topic": ", ".join(e["topic"] for e in behind if e["topic"]) or None,
+                    "at": max(e["date"] for e in behind), "valid_until": lapse[0] if lapse else None,
+                    "state": "due" if due else "current"})
+    return out + [{"who": p, "topic": None, "at": None, "valid_until": None, "state": "no record"}
+                  for p in lit["no_record"]]
+
 
 PERIODS = ("day", "week")
 DELIVERY_KEYS = (("deploys", None), ("deploys_per_week", None),

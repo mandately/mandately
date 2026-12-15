@@ -20,6 +20,8 @@ from test_signin import ACCOUNTS, CONNECTIONS, ENV, PEOPLE, call, multica, repo,
 UTC = timezone.utc
 T = datetime(2026, 11, 16, 9, 0, 30, tzinfo=UTC)      # a Monday, half a minute past nine
 JOBS = schedule.load("/no/such/folder")                # the default pack's schedule
+# the default pack's schedule and a job not runnable yet, which the pack no longer holds (STK-5766)
+LATER = schedule.parse((schedule.DEFAULT_PACK / schedule.FILE).read_text() + "  pager:\n    every: day\n    later: WX-58\n")
 ANN, BO, CARA = "ann@wexby.test", "bo@wexby.test", "cara@wexby.test"
 LEAKS = ["mand", "leaks"]                              # the leaks job's command: hourly, at minute 0
 
@@ -71,7 +73,9 @@ def test_a_run_now_without_the_right_is_refused_naming_who_holds_it(pol, who, na
 
 @pytest.mark.parametrize("job, says", [
     ("nightly", "nightly is no job in schedule.yml, so nothing was asked."),
-    ("digest", "digest has no command yet: STK-2621 builds it. Nothing was asked."),
+    ("pager", "pager has no command yet: WX-58 builds it. Nothing was asked."),
+    ("digest", "digest is a step of the notices job's pass, which does it at that job's time. It never runs alone, "
+               "so nothing was asked."),
     ("dispatch", "dispatch is a step of the watch job's pass, which does it at that job's time. It never runs alone, so "
                  "nothing was asked."),
     ("watch", "Mandately's stack runs watch in its own service, at its own time. No scheduler can tell that service to "
@@ -83,7 +87,7 @@ def test_a_job_no_scheduler_can_run_now_is_refused_in_words(pol, job, says):
     led = SQLiteLedger()
     held(led, without_stack())
     with pytest.raises(queue.NotNow) as e:
-        queue.ask(pol, led, JOBS, job, ANN, "Ann Smith", T)
+        queue.ask(pol, led, LATER, job, ANN, "Ann Smith", T)
     assert str(e.value) == says and queue.asked(led) == {}
 
 

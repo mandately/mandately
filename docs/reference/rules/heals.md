@@ -25,7 +25,7 @@ heals:
     when: [finding_open, finding is slots, not paused, not on_hold]
     then: wake Conductor
     why: a request has held its slot with no agent's run on it or under it
-    text: "{issue} has held its slot with no agent's run on it or under it. Move it on, park it with why, or give its slot back."
+    text: "{issue} has held its slot with no agent's run on it or under it.{moved} Move it on, park it with why, or give its slot back."
     verify_min: 60
   machine_held:
     when: [finding_open, finding is machine_held, 'held in [change, pass, more_lands, sub_issue, action, run, exit_check, unpassed, review]', not paused, not on_hold]
@@ -88,6 +88,7 @@ Each alert Mandately raises about its own work is a finding, so a row may heal i
 |---|---|
 | `failed_jobs` | a job of your schedule that failed, had nothing to do, or missed its time |
 | `watch`, `failing_passes`, `slow_pass`, `unconnected` | the watch gone quiet, failing, slow, or without a source |
+| `broken_chain` | the ledger's hash chain breaks, as the watch's last pass found: the seq where it breaks, and why |
 | `push_missed` | changes on your board in the last day that the board's push did not tell the watch of, which it read on its next pass |
 | `stack` | a service of your stack gone quiet: the scheduler, or the dashboards with no write for 45 minutes |
 | `isolation` | the runner's isolation check found something, or went quiet |
@@ -245,8 +246,8 @@ action fixes, and send the rest on to the doctor, then the owner's digest:
 
 | kind | Mandately's row does |
 |---|---|
-| `own_item_waits` | `after own`: makes the items a wait names under the work its `after`, and takes the wait off when it names nothing else. A wait that also names a person stays. An open ask in the `after` is found no more, so a wait on the person it asked clears the finding on the next pass. |
-| `stale_waits` | `clear wait`: takes off the wait whose reason ended. A wait that names a person, an agent or a day still to come is not found, so it stays on, whatever the issues it cites say. |
+| `own_item_waits` | `after own`: makes the items a wait names under the work its `after`, and takes the wait off when it names nothing else. A wait that also names a person stays. An open ask in the `after` is found no more, so a wait on the person it asked clears the finding on the next pass. The agents' `ask` tool puts the ask issue it files in the work's `after` itself. The tool `note` and the doctor's `wait` do the same for an open ask their wait names. This row is the net for any other writer, such as a mark set by hand. |
+| `stale_waits` | `clear wait`: takes off the wait whose reason ended: every issue it names closed, or a person it names acted on the work since it was written. A wait that names a person, an agent or a day still to come stays on, whatever the issues it cites say, until that person acts. Where a reply wakes your Conductor, a comment of that person's leaves the wait on for it to read, whether the reply row or the comment's own mention woke it, and only a word of theirs that took effect, such as a `release`, ends the wait; and a wait counts from when it was written, never from before an issue it names was filed. |
 | `dated_waits` | `set date`: opens a person's wait with the one day still to come it names, as `2026-12-10: <its words>`, so the work waits for that day. A wait that names several such days, or a person beside its day, stays as it is. Half an hour after it was first seen, the row `dated_wait_days` wakes your Conductor on it, naming the days. |
 | `stuck` | `wake Conductor`: tells your Conductor, in the pass that finds it, what blocks open work that would stay open even if every wait it names ended. By hand, the doctor clears it by `wake Conductor`, `clear wait` or `drop above`, which takes the work above out of the `after` |
 | `finished_open` | `wake Conductor`: tells your Conductor what holds the close of a request whose items are all closed |
@@ -257,7 +258,7 @@ action fixes, and send the rest on to the doctor, then the owner's digest:
 | `held_admissions` | sends it on an hour after first seen |
 | `asked_again` | sends it on an hour after first seen |
 | `unpushed_lands` | `run land_push`: lands it as your doctor, under its [grant](#the-doctor-s-grants) |
-| `agents_differ` | `run agents_push`: pushes the agent files on main to your board as your doctor, under its grant |
+| `agents_differ` | `run agents_push`: pushes the agent files on main to your board as your doctor, under its grant. Its finding names each file at its version. A later merge of another version is a new difference, so the push before it held. |
 
 With no grant, the last two run nothing and ask nobody: a person was asked already. A heal that did not hold goes on
 30 minutes later, or 60 for `stuck`, `finished_open`, `unpushed_lands` and the Conductor's wake on `dated_waits`. Each row names `escalate: [doctor,
@@ -483,7 +484,9 @@ Why the row acts, in a few words. Every row says why.
 ### `text`
 
 For `wake`: what the woken agent or person is told. It may name `{issue}`, `{kind}`, `{subject}`, `{since}` (when the
-finding was first seen), `{attempt}` and `{max}`. A row that reads only `machine_held` may also name `{work}`, the
+finding was first seen), `{attempt}` and `{max}`. A row that reads only `slots` may also name `{moved}`: Mandately's
+last move on the idle work, such as the request it opened again, as a sentence of its own, or nothing when it made
+none. A row that reads only `machine_held` may also name `{work}`, the
 issue or deploy, `{state}`, the state it stands in, and `{holds}`, a sentence that says what holds its close, such as
 a phase's [`exit_check`](lifecycle.md#landing). A row that reads only `failed_steps` may also name `{step}`, the
 step, `{request}`, its request, `{command}`, the command that ran, as a code block of its own, `{exit}`, its exit

@@ -64,4 +64,8 @@ plugin/scripts/codex_archive.sh
 
 It writes `mandately-<version>-skills.zip` in the current folder: the manifest without the hook, and `skills/`.
 
+Anthropic's directory takes the skill alone too, from a folder in the repository: `directory/` holds the manifest
+without the hook, the listing's icon, the same skill and its own README. `tests/test_plugin.py` keeps them the same as
+this folder's.
+
 Read more on [mandately.dev](https://mandately.dev).

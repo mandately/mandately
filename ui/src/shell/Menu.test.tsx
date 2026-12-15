@@ -51,7 +51,7 @@ describe("Menu", () => {
     expect([...side.querySelectorAll(".top-l .item")].every((a) => a.querySelector("svg.ico"))).toBe(true);
     expect(heads(side)).toEqual(["Setup", "Company", "Flows"]);
     expect(views(side, "[data-area=Setup] [data-view]")).toEqual(["area:setup-check", "area:integrations", "area:upgrade", "area:files"]);
-    expect(views(side, "[data-area=Company] [data-view]")).toHaveLength(7);
+    expect(views(side, "[data-area=Company] [data-view]")).toHaveLength(8);       // Guides since STK-5766
     expect(side.querySelector("[data-view='area:company:zones']")!.getAttribute("aria-current")).toBe("page");
     expect(side.querySelector("[data-view='area:integrations'] .count")!.textContent).toBe("1 to fix");
     expect(side.querySelector("[data-view='area:loops'] .count")!.textContent).toBe("38");

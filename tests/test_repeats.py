@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import FakeBoard
-from mandately.core import heals, health, mainline, policy, repeats, schema, watch
+from mandately.core import heals, health, mainline, policy, reactions, repeats, schema, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core.policy import Reaction
@@ -473,6 +473,87 @@ def test_a_fix_that_is_a_heal_working_or_a_real_wait_does_not_count(pol, monkeyp
     assert why == {{"a heals.yml row cleared it": "a heal cleared it",
                     "the hand_fixes row is off": "a fix by hand cleared it",
                     "a real wait, on a day": "its fix by hand was a real wait, on a day"}[case]}
+
+
+# --- a heal that does not hold (STK-5764) -------------------------------------------------------------------------------
+def cleared_by(pol, led, monkeypatch, at, unit: str, row: str = "rerun", back_min: int | None = None) -> None:
+    """`unit` found at `at`, the heals.yml row `row` heals it 5 minutes on (its name on the act, as core.reactions
+    records it), and found no more 10 minutes on; with `back_min`, found again that many minutes after `at` and gone
+    10 minutes later on its own, inside the 30 that count."""
+    seen(pol, led, monkeypatch, at, unit)
+    rid = health.finding_id(KIND, unit)
+    heals.healed(Reaction(key=f"heals.{row}", on="", heal="rerun", verify_min=30), SimpleNamespace(row=led.get(rid)),
+                 f"{rid}#heal@{at}", "The failed run was started again.", {reactions.REACTION: row},
+                 at + timedelta(minutes=5), led)
+    seen(pol, led, monkeypatch, at + timedelta(minutes=10))
+    if back_min is not None:
+        seen(pol, led, monkeypatch, at + timedelta(minutes=back_min), unit)
+        seen(pol, led, monkeypatch, at + timedelta(minutes=back_min + 10))
+
+
+def test_a_heal_that_holds_counts_nothing(pol, monkeypatch):
+    """STK-4738 to STK-4744 filed heals doing their job as repeats: a heal whose finding is not back on its subject within
+    `hold_h` hours is a heal working, however often its row heals."""
+    led, board = SQLiteLedger(), Filing()
+    cleared_by(pol, led, monkeypatch, NOW, RUN_A, back_min=25 * 60)                 # back after 25 h: it held
+    cleared_by(pol, led, monkeypatch, NOW + timedelta(hours=2), RUN_B)
+    end = NOW + timedelta(days=3)
+    assert repeats.run(board, pol, led, end, True) == [] and board.filed == []
+    found = repeats.spells(led, NOW - timedelta(minutes=1))
+    assert set(found) == {(KIND, "")} and {s.out(pol.repeats, None, end) for s in found[(KIND, "")]} == {
+        "a heal cleared it", "it cleared on its own after 10 min, under the 30 that count"}
+
+
+def test_a_heal_whose_finding_comes_back_counts_against_its_row_each_time_and_files_the_row_s_class(pol, monkeypatch):
+    """STK-5764: in the 7 days to 2026-12-14 `idle_with_work`'s heal ran 23 times and its finding came back after 20,
+    each counted as a heal working. Each heal that did not hold is a time of its row's class, `heals.yml: <row>`, one
+    subject's included, and the row's one request is filed; the finding's own class takes none of them."""
+    led, board = SQLiteLedger(), Filing()
+    cleared_by(pol, led, monkeypatch, NOW, RUN_A, back_min=60)
+    rid = health.finding_id(KIND, RUN_A)
+    heals.healed(Reaction(key="heals.rerun", on="", heal="rerun", verify_min=30), SimpleNamespace(row=led.get(rid)),
+                 f"{rid}#heal2", "The failed run was started again.", {reactions.REACTION: "rerun"},
+                 NOW + timedelta(minutes=62), led)                                  # healed again, back again
+    seen(pol, led, monkeypatch, NOW + timedelta(minutes=120), RUN_A)
+    seen(pol, led, monkeypatch, NOW + timedelta(minutes=130))
+    end = NOW + timedelta(hours=3)
+    assert repeats.run(board, pol, led, end, True) == []
+    [req] = board.filed
+    assert req["title"] == "A finding keeps coming back: failed_runs (heals.yml: rerun), 2 times in 14 days"
+    assert req["metadata"] == {"kind": "defect", "signature": "repeat:heals.yml: rerun"}
+    assert "the heals.yml row `rerun` cleared it, and it was found again within 24 hours." in req["description"]
+    assert "Fix the row so its heal holds." in req["description"] and "—" not in req["description"]
+    row = led.get(f"{repeats.KIND}:heals.yml: rerun/1")
+    assert (row.state, row.data["class"], row.data["issue"]) == (repeats.OPEN, "heals.yml: rerun", "WX-101")
+    assert [r.id for r in led.rows(kind=repeats.KIND)] == [row.id]
+    later = end + timedelta(days=1, hours=1)
+    cleared_by(pol, led, monkeypatch, later - timedelta(hours=1), RUN_B, back_min=30)
+    assert repeats.run(board, pol, led, later, True) == [] and len(board.filed) == 1
+    [(ref, text)] = board.comments                                                  # a later time: on its request
+    assert ref == "WX-101" and RUN_B in text
+
+
+@pytest.mark.parametrize("held, files", [(18, False), (17, True), (0, None)])
+def test_a_row_files_only_while_its_heals_held_under_its_target_over_7_days(pol, monkeypatch, held, files):
+    """The default pack's `heals_held` target, 90%, read over the last 7 days: 18 heals that held beside 2 that came
+    back is 90%, its row holds, and its times are left out saying so; 17 is under it and files. Without the target
+    (`held` 0 here, `files` None) a heal counts as working, as before STK-5764."""
+    own = pol if files is not None else rules_of(pol, schema.over(pol.repeats, targets={}))
+    led, board = SQLiteLedger(), Filing()
+    for n in range(held):
+        cleared_by(own, led, monkeypatch, NOW + timedelta(hours=n), f"board:WX-{10 + n}/runs/r")
+    for n, unit in ((20, RUN_A), (21, RUN_B)):
+        cleared_by(own, led, monkeypatch, NOW + timedelta(hours=n), unit, back_min=60)
+    end = NOW + timedelta(hours=50)                                                 # past every heal's 24 hours
+    assert repeats.run(board, own, led, end, True) == []
+    assert [f["metadata"]["signature"] for f in board.filed] == (["repeat:heals.yml: rerun"] if files else [])
+    if files is False:
+        back = [s for s in repeats._held(repeats.spells(led, NOW - timedelta(minutes=1)), own.repeats, end).values()]
+        assert {s.out(own.repeats, None, end) for s in back} == {
+            "its heals.yml row `rerun` held 90% of its heals over the last 7 days, within its target"}
+    later = end + timedelta(days=8)                                                 # its heals out of the 7 days
+    assert repeats.run(board, own, led, later, True) == [] and len(board.filed) == (1 if files else 0)
+
 
 
 def test_a_spell_open_for_minutes_does_not_count_until_it_outlasts_its_floor(pol, monkeypatch):

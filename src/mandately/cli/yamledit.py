@@ -378,6 +378,9 @@ def put(text: str, path: tuple[str, ...] | str, value: Any, after: str | None = 
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
+    added = _appended(lines, path, value) if path[-1].isdigit() else None
+    if added is not None:
+        return _read_back(added, path, value)
     try:
         _find(lines, path)
     except EditError:
@@ -414,7 +417,27 @@ def put(text: str, path: tuple[str, ...] | str, value: Any, after: str | None = 
             else:                               # the block's comments right after the sibling stay with the next key
                 while at > start + 1 and not _content(lines[at - 1]):
                     at -= 1
-    out = "".join(lines[:at] + _render(path[-1], value, indent, (0, ""), False, flow=flow) + lines[at:])
+    return _read_back("".join(lines[:at] + _render(path[-1], value, indent, (0, ""), False, flow=flow) + lines[at:]),
+                      path, value)
+
+
+def _appended(lines: list[str], path: tuple[str, ...], value: Any) -> str | None:
+    """A block list's new last item, at the place one past its end (`guides.2` of a list of 2: Settings > Company's Add
+    a guide), on one line of its own after the last item; None where `path` names no such place."""
+    try:
+        start, end, _ = _find(lines, path[:-1])
+    except EditError:
+        return None
+    body = [i for i in range(start + 1, end) if _content(lines[i])]
+    dashes = [i for i in body if _dash(lines[i]) and _indent(lines[i]) == min(_indent(lines[j]) for j in body)]
+    if not dashes or len(dashes) != int(path[-1]):
+        return None
+    at = _item_end(lines, dashes[-1], _indent(lines[dashes[-1]]))
+    return "".join(lines[:at] + [f"{' ' * _indent(lines[dashes[-1]])}- {_scalar(_plain(value))}\n"] + lines[at:])
+
+
+def _read_back(out: str, path: tuple[str, ...], value: Any) -> str:
+    """`out`, once the value at `path` reads back as written; EditError naming the key where it does not."""
     try:
         got = _get(yaml_load(out), path)
     except (yaml.YAMLError, KeyError, TypeError, IndexError) as e:

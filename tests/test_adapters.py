@@ -1978,6 +1978,26 @@ def test_github_reads_back_the_reverts_before_a_time_as_its_events_gave_them(gra
     assert g.past_reverts(UNTIL, done=["wx/api"]) == {} and len(fake.calls) == calls
 
 
+@pytest.mark.parametrize("graphql", [False, True], ids=["rest", "graphql"])
+def test_github_reads_a_fixes_incident_trailer_on_a_merged_change_and_a_direct_commit(graphql):
+    """A `Fixes-Incident:` trailer (STK-5767): on a merged pull request's commit, or its description, its pr.merged names
+    the incidents it fixes, each once; on a direct commit, its push.main. A trailer only quoted inside a line is none."""
+    routes = {**GH, "/repos/wx/api/pulls/7/commits": [
+        {"commit": {"message": "Login\n\nFixes-Incident: WX-58\nCo-Authored" + "-By: Claude <noreply@anthropic.com>"}},
+        {"commit": {"message": "Tidy\n\nfixes-incident:  WX-58, WX-61"}}],
+        "/repos/wx/api/commits": [commit(M7, 300, D1),
+                                  commit(D1, 150, R2, message="hotfix\n\nnot a trailer: Fixes-Incident: WX-9\n\n"
+                                                              "Fixes-Incident: incident:sentry:a@1"),
+                                  commit(R2, 20, "old", login=None)]}
+    evs, _ = _read(routes, graphql)
+    merged = next(d for kind, _, _, ref, _, d in evs if kind == "pr.merged" and ref == "wx/api#7")
+    pushed = next(d for kind, _, _, ref, _, d in evs if kind == "push.main" and ref == f"wx/api@{D1[:12]}")
+    assert merged["fixes_incident"] == "WX-58 WX-61" and pushed["fixes_incident"] == "incident:sentry:a@1"
+    assert not any("fixes_incident" in d for kind, _, _, ref, _, d in evs if ref != "wx/api#7" and kind == "pr.merged")
+    assert github.fixes_incident(["Body\n\nFixes-Incident: WX-3", "x\nFixes-Incident: WX-3 WX-4"]) == "WX-3 WX-4"
+    assert github.fixes_incident(["Fixes-Incident:", "say Fixes-Incident: WX-1"]) is None
+
+
 def test_github_conforms_with_deploys_and_reverts():
     f, _ = dora_forge(issue_prefix="WX")
     assert check_forge(f, SINCE, UNTIL) == []

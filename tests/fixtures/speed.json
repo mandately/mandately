@@ -32,6 +32,10 @@
    "kb": 1.2,
    "ms": 3
   },
+  "/api/company-guides": {
+   "kb": 2.9,
+   "ms": 3
+  },
   "/api/company-paths": {
    "kb": 3.0,
    "ms": 4
@@ -53,7 +57,7 @@
    "ms": 24
   },
   "/api/file-form?path=lifecycle.yml": {
-   "kb": 36.3,
+   "kb": 38.3,
    "ms": 20
   },
   "/api/file-head?path=lifecycle.yml": {
@@ -61,11 +65,11 @@
    "ms": 44
   },
   "/api/file-pack?path=lifecycle.yml": {
-   "kb": 17.6,
+   "kb": 19.4,
    "ms": 3
   },
   "/api/file-text?path=lifecycle.yml": {
-   "kb": 17.6,
+   "kb": 19.4,
    "ms": 3
   },
   "/api/file-versions?path=lifecycle.yml": {
@@ -176,7 +180,7 @@
    "ms": 5
   },
   "/api/loops": {
-   "kb": 4.2,
+   "kb": 4.4,
    "ms": 90
   },
   "/api/overview": {
@@ -270,6 +274,10 @@
    "kb": 1.8,
    "ms": 4
   },
+  "/api/reports-rows": {
+   "kb": 0.1,
+   "ms": 47
+  },
   "/api/reports-sections": {
    "kb": 1.3,
    "ms": 190
@@ -277,6 +285,11 @@
   "/api/reports-verdicts": {
    "kb": 0.4,
    "ms": 46
+  },
+  "/api/reports-work": {
+   "built": 60,
+   "kb": 0.4,
+   "ms": 4
   },
   "/api/role-settings?path=roles/builder.md": {
    "kb": 4.2,

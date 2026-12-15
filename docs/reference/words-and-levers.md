@@ -82,6 +82,24 @@ work and lifts no hold. Read [The Planner's draft](../intake/write-a-request.md#
 Answers the merge check's consent ask: Mandately writes the lines it names into the consent of the issue's request, as
 yours. With no such ask open, it widens nothing. Read [Widen it with a reply](../intake/consent.md#widen-it-with-a-reply).
 
+### On an incident
+
+A person who holds `prod` in `people.yml` acts on an incident with a word on its issue, on the board or on Work >
+Incidents, which says it there for you (STK-5767). The watch records each as yours, the rule `incident.word.<word>`,
+and changes nothing for anyone else:
+
+- `note: <what you found>` keeps a note on the incident.
+- `triaged` marks it triaged by you, and moves it from open or waiting to triaging.
+- `resolved` moves it to resolved. Whoever holds its issue is then asked to write the outcome and close it.
+- `closed` closes its issue on your board as done, and the incident closes with it.
+- `fix WX-59`, or a change such as `fix acme/api#12`, names its fix: the change fail rate and the time to recover
+  count it.
+- `incident sev2: checkout fails`, on your control issue, opens an incident. Its issue is filed for Ops with its triage
+  note, as an alert's is: in the project, with the metadata and naming the triage guide of your first alerts source.
+
+A red main's incident takes a note alone: it closes when main is green again. An issue a person filed under the
+`incident` playbook takes a note and `closed`.
+
 ## The control issue
 
 The first `mand agents push` with the board's writes on makes the control issue, tags it in the board's metadata and

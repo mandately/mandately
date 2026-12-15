@@ -15,7 +15,7 @@ from functools import cache
 
 from mandately.core import engine, integrator, mainline, metrics, proposals, reads, review, selection, steward, waits
 from mandately.core.asks import holders, whom
-from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.ledger import Ledger, Row, Transition, key_of as _key
 from mandately.core.lines import and_list
 from mandately.core.policy import WAIT_MERGE, PolicySet
 from mandately.core.stands import rule
@@ -108,10 +108,6 @@ def _merges(r: Row, ledger: Ledger) -> str | None:
         if t.rule == "policy.proposed":
             return next((s for s in (proposals.OWNERS_GO, proposals.MERGE_CHECK) if f". {s}" in t.reason), None)
     return None
-
-
-def _key(row_id: str) -> str:
-    return row_id.removeprefix("board:").split("/", 1)[0]
 
 
 def _open(r: Row) -> bool:

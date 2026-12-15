@@ -55,7 +55,7 @@ admin. It changes none of the workspace's other settings.
 | `mand headline` | `--json` | prints the 3 numbers and the outcome layer's lines as JSON |
 | `mand inbox --write` | `--dry-run` | prints each person's Inbox text, the owner's with its [cracks](rules/lifecycle.md#cracks), and writes nothing |
 | `mand health` | `--hours` | reads failed runs, runs a person's word woke that still spent, refusals and asks over another window than the last 24 hours |
-| `mand health` | `--json` | prints what needs you as JSON |
+| `mand health` | `--json` | prints what needs you as JSON, and under `upkeep` the [numbers that say whether Mandately runs without a person](rules/lifecycle.md#running-without-a-person) |
 | `mand health` | `--push` | posts what needs a person now to your [team chat](../integrations/team-chat.md#its-settings), a stopped watch included, instead of printing it; your schedule runs it every 5 minutes |
 | `mand agents check` | `NAME` | checks only the agents named, instead of every file |
 | `mand agents check` | `--unmerged` | checks the files in `.mandately/` instead of the ones merged on main; `mand agents push` sends only what is merged |

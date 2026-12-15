@@ -224,12 +224,20 @@ SEL_KEYS = (
     *(("params", "loop", k) for k in selection.LOOP),
     ("params", "filing", "needs", "*"),         # the chosen playbook's template, under `filing`
 )
+# What holds work and who takes it, lifecycle.yml's keys under Every playbook (STK-5766): the waits, who holds work and what
+# a plan adopts, where no plan is filed, what lifts a hold, the learnings' key and how host-session work is marked and taken
+# (`hosts.metadata` in Files, as a mark's value may be a list).
+WORK = (("waits", "holds"), ("waits", "box"), ("waits", "merge"), ("holders",), ("adoption",), ("plans", "refuses"),
+        ("hold", "lifted_by"), ("learnings", "metadata"),
+        *(("hosts", k) for k in ("first_line", "note", "ask", "dismiss", "go_metadata", "how")))
 FIELDS = (                       # a phase's, a table's and the lifecycle editor's on the phase that holds it, its fold open
     *(page.Field(PB, _keys("marks", m), "flow:request") for m in MARKS),
     page.Field(PB, ("checks",), "flow:request", part="phase"), page.Field(PB, ("checks", ROW, "why"), "flow:request", part="phase"),
     page.Field(PB, ("default",), "flow:request"),
     *(page.Field(PB, ("playbooks", ROW, k), "flow:request") for k in ("when", "standing", "done")),
-    *(page.Field(PB, _keys(PHASE, k), "flow:request", part="phase") for k in ("produces", "appetite", "exit", ("who", ROW), "optional")),
+    *(page.Field(PB, _keys(PHASE, k), "flow:request", part="phase") for k in ("produces", "appetite", "exit", ("who", ROW), "optional",
+                                                                              "exit_check", "again")),
+    *(page.Field(LC, k, "flow:request") for k in WORK),
     page.Field(PB, ("mix", "intent", ROW), "flow:request"),
     *(page.Field(PB, ("zoom", *k), "flow:request") for k in (("sensitive_d",), ("rework", "window"), ("rework", NAMED))),
     *(page.Field(LC, (b, "states", ROW, *k), "flow:request", part="phase") for b in BLOCKS

@@ -1500,8 +1500,8 @@ class Approvals(Protocol):
 # silent past its limit, a job that keeps failing, one that ran and had nothing to do, what a job says itself, the
 # watch's passes longer than its cadence, a budget past its cap, a spend connection that reads no bills (core.notify).
 NOTICE_KINDS = ("ask", "incident.opened", "incident.resolved", "watch.silent", "watch.failing", "source.silent",
-                "schedule.silent", "job.failed", "job.empty", "job.said", "pass.slow", "budget.over_cap", "spend.silent",
-                "stack.behind", "run.loop", "finding.digest")
+                "schedule.silent", "job.failed", "job.empty", "job.said", "pass.slow", "chain.broken", "budget.over_cap",
+                "spend.silent", "stack.behind", "run.loop", "finding.digest")
 NOTICE_MOST = 1500          # the characters of a notice's text a chat is sent; the rest is cut
 
 

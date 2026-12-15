@@ -55,12 +55,21 @@
    },
    "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
   },
+  "area:company:guides": {
+   "path": "/settings/company/guides",
+   "menu": {
+    "area": "Company",
+    "label": "Guides",
+    "at": 70
+   },
+   "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
+  },
   "area:company:connections": {
    "path": "/settings/company/connections",
    "menu": {
     "area": "Company",
     "label": "Connections",
-    "at": 70
+    "at": 80
    },
    "fills": "Read from your rules on main, so it is complete now. A change is a pull request."
   }

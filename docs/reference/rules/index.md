@@ -22,7 +22,8 @@ as it ships. A change to any of them is a pull request that waits for the owner'
 | [`shift.yml`](shift.md) | optional: the services you measure, and the events agreed beforehand that make defects and risks start first |
 | [`ship.yml`](ship.md) | optional: what Mandately checks around a deploy, from each data plane's word to the smoke checks after it |
 | [`routing.yml`](routing.md) | optional: which agent takes each item, and the seat each agent's runs use |
-| [`guides.yml`](guides.md) | optional: the guides your agents follow beside your rules |
+| [`guides.yml`](guides.md) | optional: guides for your agents; nothing reads your folder's copy yet |
+| [`standards.yml`](standards.md) | optional: how your rules support the obligations of the standards your team chooses |
 
 A role's file, an agent's and a skill's are under Agents and automation:
 [`roles/<role>.md`](../../agents-and-automation/roles/index.md#a-role-s-file),

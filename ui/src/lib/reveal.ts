@@ -10,14 +10,15 @@
 // table's Add while it has none, once nothing nearer is drawn), the folds and parts that hold it
 // open, it scrolls into view below the header, which stays in view (shell/Shell.tsx), its fold's heading too where both
 // fit, and it is marked a moment in the accent (`animate-found`, src/theme.css; none under reduced motion). Every other
-// fold and part goes back to how it was. A setting the page does not draw ends the search once its reads are in and no
-// control is left to press. The page says where the search is on <html> (`data-reveal`: seeking, found or missed;
-// `data-reveal-key`, the setting), which the tests watch.
+// fold and part goes back to how it was. A setting the page does not draw ends the search once its reads are in (no
+// skeleton and no call out, api.ts `out`) and no control is left to press. The page says where the search is on
+// <html> (`data-reveal`: seeking, found or missed; `data-reveal-key`, the setting), which the tests watch.
 import * as React from "react";
 import { useLocation } from "@tanstack/react-router";
+import { out } from "./api";
 
 export const PARAM = "setting";
-const SETTLE_MS = 400;          // no skeleton for this long, and the setting not drawn: it is not on this page
+const SETTLE_MS = 400;          // no skeleton and no call out for this long, and the setting not drawn: not on this page
 const LIMIT_MS = 10000;         // a page still reading after this long: the search ends all the same
 
 type Reveal = { key: string; done: boolean };
@@ -33,7 +34,7 @@ function tell(r: Reveal | null, state: string | null): void {
   else { delete at.reveal; delete at.revealKey; }
   subs.forEach((f) => f());
 }
-const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+const subscribe = (f: () => void) => (subs.add(f), () => subs.delete(f));
 
 /** Whether a setting is being sought now: a closed Fold or a part not chosen then draws what it holds, hidden. */
 export const useSeeking = () => React.useSyncExternalStore(subscribe, () => now !== null && !now.done);
@@ -41,7 +42,7 @@ export const useSeeking = () => React.useSyncExternalStore(subscribe, () => now 
 /** A closed fold's or a part's hidden body while a setting is sought, and how it opens when it holds the setting. */
 export function holdWhileSeeking(body: HTMLElement, open: () => void): () => void {
   holders.set(body, open);
-  return () => { holders.delete(body); };
+  return () => holders.delete(body);
 }
 
 // a setting's words in parts, its file's and its key's; a part of the registry's `[]`, `*` or `<name>` stands for any
@@ -118,12 +119,12 @@ function seek(key: string): () => void {
   const look = () => {
     const found = drawn(false);
     if (found) return end(found);
-    if (one("[data-skeleton]")) quietSince = Date.now();
-    const late = Date.now() - began >= LIMIT_MS;
-    if (Date.now() - quietSince < SETTLE_MS && !late) return;
+    const t = Date.now(), late = t - began >= LIMIT_MS;
+    if (one("[data-skeleton]") || out) quietSince = t;   // a part's read out may draw it (STK-5816)
+    if (t - quietSince < SETTLE_MS && !late) return;
     const near = drawn(true);
     if (near || late || !press()) end(near);
-    else quietSince = Date.now();
+    else quietSince = t;
   };
   const observer = new MutationObserver(look);
   observer.observe(document.body, { childList: true, subtree: true });

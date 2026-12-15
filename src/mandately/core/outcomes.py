@@ -58,7 +58,7 @@ from datetime import datetime
 
 from mandately.core import appetite as appetites, asks, checks, control, intake, metrics, phases, plans, roles, shift
 from mandately.core.engine import AGAIN, PASSED_ON
-from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.ledger import Ledger, Row, Transition, key_of as _key
 from mandately.core.playbooks import KINDS, NOT_TYPED, book_of, work_kind
 from mandately.core.policy import PolicySet
 from mandately.core.roles import Role
@@ -125,10 +125,6 @@ def _in(at: datetime, since: datetime, until: datetime) -> bool:
 
 def _median(xs: list[float], nd: int = 0) -> float | None:
     return round(statistics.median(xs), nd) if xs else None
-
-
-def _key(row_id: str) -> str:
-    return row_id.removeprefix("board:").split("/", 1)[0]
 
 
 def _issue(row: Row, ledger: Ledger) -> Row | None:

@@ -303,7 +303,7 @@ def test_mand_schedule_runs_the_default_jobs_on_one_machine(merged, monkeypatch,
     assert cli.main(["-C", str(merged), "schedule", "--list"]) == 0
     listed = capsys.readouterr().out
     assert "watch" in listed and "`mand watch --once`. Last run: done" in listed
-    assert "digest" in listed and "not runnable yet (STK-2621)" in listed
+    assert "digest" in listed and "done by the notices job's pass" in listed
     assert "done by the watch job's pass" in listed
 
 

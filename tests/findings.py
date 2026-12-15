@@ -40,7 +40,7 @@ def every_finding():
     yield Finding("dated_after", 1, data={"items": [{"row": "WEXBY-1", "dates": ["2026-11-20"]}]})
     row = "board:" + key                                    # the flow's checks (STK-4541): every wording of each item
     for kind, items in {"own_item_waits": [{"items": [key]}],
-                        "stale_waits": [{"closed": [key]}, {"acted": "ann@wexby.example", "at": t}, {"later": [key]}],
+                        "stale_waits": [{"closed": [key]}, {"acted": "ann@wexby.example", "at": t}],
                         "dated_waits": [{"dates": ["2026-12-13"]}],
                         "freed_waits": [{"since": t, "why": "A14: every place in progress is held"}, {"since": t}],
                         "stuck": [{"since": t, "blocks": ["its wait names WEXBY-1, itself or work above it, open "
@@ -83,8 +83,12 @@ def every_finding():
                                                                "trace": "board\nissues"})
     yield Finding("unconnected", 1, at=at, data={"sources": [{"where": "github", "why": "token"}]})
     yield Finding("slow_pass", 1, at=at, data={"seconds": 75.2, "every": 60, "steps": [("board", 40.0)]})
+    yield Finding("broken_chain", 1, at=at, data={"broke": 209391, "why": "seq 209391 holds no data, and its event id "
+                                                          "says it holds some: a Mandately before schema 4 recorded "
+                                                          "it, or its data was removed"})
     yield Finding("push_missed", 1, at=at, data={"missed": [{"ref": key, "kind": "issue.comment", "at": t}]})
-    for data in ({"findings": 2}, {"unreadable": True}, {}):
+    for data in ({"findings": 2, "seen": {"agents": {"containers": 2, "found": {"hook": 1, "secret": 1}}}},
+                 {"unreadable": True}, {}):
         yield Finding("isolation", 1, at=at, data=data)
     yield Finding("boxes", 1, data={"boxes": [{"name": "box-1", "row": "WEXBY-1", "hours_over": 2}]})
     yield Finding("main", 1, data={"red": [{"check": "ci", "repo": "api", "end": "failure", "since": t, "told": "Builder"}],

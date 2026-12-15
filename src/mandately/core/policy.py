@@ -1324,7 +1324,8 @@ def load(directory: str | Path) -> PolicySet:
     session_for = timedelta(minutes=cracks_block.get("session_min") or     # a block written before the key: the pack's
                             _default_block("lifecycle.yml", "cracks").get("session_min") or 480)
     repeats = docs["lifecycle.yml"].get("repeats") or _default_block("lifecycle.yml", "repeats")
-    for key in ("min_open_min", "normal", "quiet_days", "keyed", "engine", "sections"):  # a block before the key: the pack's
+    for key in ("min_open_min", "normal", "quiet_days", "hold_h", "targets", "keyed", "engine",
+                "sections"):            # a block before the key: the pack's
         if key not in repeats:
             repeats = schema.over(repeats, **{key: _default_block("lifecycle.yml", "repeats")[key]})
     if wrong := _unknown_kinds(repeats.get("skip") or ()):

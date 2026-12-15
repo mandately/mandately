@@ -191,7 +191,7 @@ def test_each_project_reads_its_stage_its_items_and_the_checks_findings(pol, fil
     # the watch's open findings: check 3 took APP-3's wait, check 1 the changed list, which waits for a word
     assert app["findings"] == {"serves_outcome": ["APP-1"], "live_path": [], "build_waits_on_building": ["APP-3"]}
     (ask,) = app["asks"]
-    assert ask["issue"] == "APP-1" and [w for w, _ in ask["options"]] == ["release", "hold"]
+    assert ask["issue"] == "APP-1" and [w for w, _ in ask["options"]] == ["release"]   # one ask on the project
     assert ask["what"].startswith(f"The outcome list of {APP} changed.")
     assert [c["rule"] for c in app["changes"]] == ["outcomes.changed"] and app["changes"][0]["by"] is None
     # Site: its request carries the list and no plan serves the item, so it has no path
@@ -527,13 +527,14 @@ def _rows(led, project):
 def test_a_project_starts_at_its_blocks_stage_and_a_hand_edit_of_the_stage_moves_nothing(filled):
     row = filled.get(f"{checks.PROJECT}{APP}")
     assert (row.kind, row.state, row.data["start"]) == ("project", "business_as_usual", "business_as_usual")
-    (t,) = filled.transitions(row.id)
+    (t,) = [t for t in filled.transitions(row.id) if t.verdict != "ask"]     # beside it, the changed list's finding
     assert (t.rule, t.actor, t.actor_type, t.reason) == ("projects.started", "mandately", "bot",
                                                          "The watch read the block of App: it starts at business as "
                                                          "usual.")
     checks.note(Event("board", "issue.comment", at(50), "APP-1", PERSON,
                       {"project": APP, "outcomes_block": block(MORE, stage="retire")}, id="hand"), filled)
-    assert checks.stage(APP, filled) == "business_as_usual" and len(list(filled.transitions(row.id))) == 1
+    assert checks.stage(APP, filled) == "business_as_usual" and \
+        len([t for t in filled.transitions(row.id) if t.verdict != "ask"]) == 1
 
 
 def test_the_right_persons_exit_word_moves_a_project_on_in_one_transition_and_the_block_says_it(pol, board):

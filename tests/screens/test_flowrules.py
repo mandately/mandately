@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mandately.cli import admin, flowrules, laptop
+from mandately.cli import admin, flowrules, inbox, laptop
 from mandately.core import policy
 from stack_page import (HISTORY_CONTROL, SCHEMES, WIDTHS, _Frames, _listed, _shots, _slug, _until, address,  # noqa: F401
                         element_frame, frame, made_weeks, on_laptop, open_fold, open_view, repo, scenario, scenario_files, sh)
@@ -406,21 +406,22 @@ def _unheld(fields) -> list[str]:
     for file, key in sorted(keys):
         if (file, ".".join(key)) in admin.FILES_ONLY:       # named Files only, exactly
             continue
-        held = [f for f in fields if f.file == file and len(f.key) == len(key)
+        held = [f for f in fields if f.file == file and (len(f.key) == len(key) or len(f.key) == len(key) + 1 and
+                                                         f.key[-1] in ("[]", "*"))      # a table drawn row by row
                 and all(a == "[]" or a == b for a, b in zip(f.key, key))]
         if not held:
             missing.append(f"{file} {'.'.join(key)}")
             continue
-        at = [("x" if k == "[]" else k) for k in held[0].key]
+        at = [("x" if k in ("[]", "*") else k) for k in held[0].key]
         assert admin.control(file, at, schema.at_path(file, at)) is not None, f"{file} {'.'.join(key)} draws no field"
     return missing
 
 
 def test_every_key_of_the_blocks_it_holds_is_a_field_here_or_named_files_only():
     """lifecycle.yml's `change`, `incident`, `fixes` and `asks`, shift.yml whole and sensitive.yml's merge-check keys:
-    each key a field the two screens hold (`FIELDS`, served at /api/fields) and drawn as one (cli/admin.py `control`),
-    or named Files only with why (`FILES_ONLY`)."""
-    assert _unheld(flowrules.FIELDS) == []
+    each key a field the two screens hold (`FIELDS`, served at /api/fields), or the Inbox for its rules (`asks`, `step`,
+    STK-5766), and drawn as one (cli/admin.py `control`), or named Files only with why (`FILES_ONLY`)."""
+    assert _unheld((*flowrules.FIELDS, *inbox.FIELDS)) == []
     assert all(why for (n, _), why in admin.FILES_ONLY.items())
     assert len(_schema_keys("lifecycle.yml", ("change",))) == 27       # the states' keys too, each by its column
 
@@ -430,7 +431,7 @@ def test_the_guard_finds_a_key_whose_field_is_taken_out():
     named, as is a service's column with only the whole row left."""
     states = [f for f in flowrules.FIELDS if f.key[:3] == ("change", "states", "[]") and len(f.key) > 3]
     columns = [f for f in flowrules.FIELDS if f.key[:2] == ("services", "[]") and len(f.key) > 2]
-    missing = _unheld([f for f in flowrules.FIELDS if f not in states and f not in columns])
+    missing = _unheld([*(f for f in flowrules.FIELDS if f not in states and f not in columns), *inbox.FIELDS])
     assert {"lifecycle.yml change.states.[].owner", "lifecycle.yml change.states.[].timeout_h",
             "lifecycle.yml change.states.[].review.rounds", "shift.yml services.[].owner"} <= set(missing)
     assert len(missing) == len(states) + len(columns)
@@ -698,11 +699,9 @@ def test_flows_incidents_says_where_each_value_comes_from(scenario, browser, tmp
         rules.update(main.locator("[data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)"))
         for key in ("fixes.labels", "fixes.metadata", "asks.title", "asks.metadata"):
             assert main.locator(f"[data-setting='lifecycle.yml {key}'] [data-setting-layers]").count() == 1, key
-        trailer = main.locator("[data-fix] [data-field=trailer]")            # no git connection reads it: switched off
-        assert trailer.locator("code").inner_text() == "Fixes-Incident:"
-        assert trailer.locator(".nb").inner_text() == (
-            "Not built yet: a fix marked by its commit's trailer, which no git connection reads yet: the "
-            "adapters/github.py read, STK-3667's follow-up, STK-2618")
+        trailer = main.locator("[data-fix] [data-field=trailer]")            # the git connection reads it (STK-5767)
+        assert trailer.locator("code").inner_text() == "Fixes-Incident:" and trailer.locator(".nb").count() == 0
+        assert "A merged commit's line Fixes-Incident: names the incident it fixes" in trailer.inner_text()
         # Shift and services: each trigger an incident raises as one path, its rows, what keeps its place, the quiet
         _at_tab(p, "shift-and-services", frames)
         froms.update(main.locator("[data-from]").all_inner_texts())
@@ -725,7 +724,8 @@ def test_flows_incidents_says_where_each_value_comes_from(scenario, browser, tmp
             "pass every minute. Then the owner is asked what starts next: the next project or a push on debt.")
         rules.update(main.locator("[data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)"))
         assert {"lifecycle.yml incident.states", "core/incidents.py run", "lifecycle.yml fixes",
-                "core/incidents.py fixes_incident", "core/shift.py run", "core/shift.py quiet"} <= rules
+                "core/incidents.py fixes_incident", "adapters/github.py FIXES_INCIDENT", "core/shift.py run",
+                "core/shift.py quiet"} <= rules
         assert main.locator("[data-as-of]").count() >= 1
         _at_tab(p, "closed", frames)
         main.locator("[data-ends-says=closed]").wait_for()

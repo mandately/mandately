@@ -85,7 +85,6 @@ import subprocess
 import tempfile
 import zipfile
 from http import HTTPStatus
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
@@ -185,7 +184,7 @@ for _screen in page.found():
 # skill's file by its pattern, `<...>` standing for any name (`docs`); a skill in either folder core.skills reads.
 RULES_DOCS = {**{f"{name}.yml": f"/reference/rules/{name}" for name in (     # Reference > Rules files (STK-4809)
                   "people", "classes", "sensitive", "lifecycle", "connections", "prices", "zones", "keys", "playbooks",
-                  "heals", "selection", "schedule", "shift", "ship", "routing", "guides")},
+                  "heals", "selection", "schedule", "shift", "ship", "routing", "guides", "standards")},
               f"{core_roles.DIR}/<role>.md": "/agents-and-automation/roles/#a-role-s-file",
               f"{core_agents.DIR}/<agent>.md": "/agents-and-automation/agents-as-files#your-agents-definitions",
               **{f"{d}/<name>/SKILL.md": "/agents-and-automation/skills#your-team-s-skills" for d in core_skills.DIRS}}
@@ -518,6 +517,12 @@ WORD_CONTROLS = {
     "pot": "overview",
     "project": "inbox",
     "debt": "inbox",
+    "note": "incidents",
+    "triaged": "incidents",
+    "resolved": "incidents",
+    "closed": "incidents",
+    "fix": "incidents",
+    "incident": "incidents",
 }
 TERMINAL_ONLY, BOARD_ONLY = "terminal-only:", "board-only:"
 
@@ -2472,11 +2477,11 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             return True
 
         def _sid(self) -> str | None:
-            try:
-                jar = SimpleCookie(self.headers.get("Cookie", ""))
-            except CookieError:
-                return None
-            return jar[signin.COOKIE].value if signin.COOKIE in jar else None
+            return signin.sid_of(self.headers.get("Cookie", ""))
+
+        def _loopback(self) -> bool:
+            """Whether the page was opened on this machine's own address (an SSH tunnel), not the team's proxy."""
+            return LOCAL.fullmatch(self.headers.get("Host", "").lower()) is not None
 
         def _token_ok(self) -> bool:
             return hmac.compare_digest(self.headers.get("X-Mand-Token", ""), token)
@@ -2587,11 +2592,13 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             except signin.SignInRefused as e:
                 return self._json(HTTPStatus.UNAUTHORIZED, {"error": str(e), "signed_in": False,
                                                             "scenario": e.scenario})
-            self._json(HTTPStatus.OK, self._whoami(person, team.session(sid)[0]), {"Set-Cookie": team.cookie(sid)})
+            self._json(HTTPStatus.OK, self._whoami(person, team.session(sid)[0]),
+                       {"Set-Cookie": team.cookie(sid, loopback=self._loopback())})
 
         def _sign_out(self) -> None:
             team.sign_out(self._sid())
-            self._json(HTTPStatus.OK, {"signed_in": False}, {"Set-Cookie": team.cookie("", 0)})
+            self._json(HTTPStatus.OK, {"signed_in": False},
+                       {"Set-Cookie": team.cookie("", 0, loopback=self._loopback())})
 
         def _no_write(self, path: str, body: dict) -> bool:
             """In the stack nothing is written: a save is refused in words that say why, for this person."""

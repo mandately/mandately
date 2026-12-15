@@ -57,3 +57,20 @@ def test_a_week_with_asks_keeps_how_many_agreed(pol):
     lines = said(pol, ledger(("ask", True), ("ask", False), ("proceed", True)))
     assert lines[1] == "  Needed a person's word         2  (1 agreed with what happened, 1 did not)"
     assert "nothing to compare" not in "\n".join(lines)
+
+
+def test_the_report_says_whether_mandately_ran_without_a_person_against_each_target(pol):
+    """STK-5763: core.metrics `upkeep` as one section, the last 7 days beside the 7 before, each target and whether
+    the 7 days met it, and the days in a row that met every one."""
+    text = report_cli.report_text(report_cli.report_data(pol, ledger(("proceed", True)), *WEEK, None, week=True),
+                                  "Week 47", "l.db")
+    lines = text.splitlines()
+    at = lines.index("Running without a person, the 7 days to 22 November 2026 against the 7 before")
+    assert [" ".join(x.split()) for x in lines[at + 1:at + 8]] == [
+        "last 7 days 7 before target",
+        "Escape lines a day 0 0 at most 10: met",
+        "Repeat requests opened again 0 of 0 0 of 0 at most 20%: met",
+        "Heals that hold 0 of 0 0 of 0 at least 90% for each heals.yml row: met",
+        "Fixes by hand by a person 0 0 at most 0: met",
+        "The owner's answers a day 0 0 no target",
+        "Every target met: 15 days in a row."]

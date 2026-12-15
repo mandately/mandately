@@ -253,6 +253,9 @@ def cmd_health(args) -> int:
     led = core_reads.once(ledger)
     jobs, register = core_schedule.jobs_watched(rules), core_roles.team_roles(rules)
     data = with_rows(health_data(policy, led, now, args.hours, jobs, register), led)
+    if args.json:                               # outcome 8's numbers, for a script that reads them (STK-5763)
+        from mandately.core import metrics
+        data["upkeep"] = metrics.upkeep(policy, led, now)
     _out(json.dumps(data, indent=2, sort_keys=True) if args.json
          else health_text(data, local.ledger_name(state)))
     return 0

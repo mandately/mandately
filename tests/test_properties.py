@@ -119,6 +119,7 @@ def test_a_team_with_its_own_states_and_no_reactions_block_reads_the_default_row
         req["states"] = {f"q_{k}": v for k, v in req["states"].items()}
         req["board_status"] = {k: f"q_{v}" for k, v in req["board_status"].items()}
         req["start"], req["done"] = f"q_{req['start']}", f"q_{req['done']}"
+        req["changes"] = f"q_{req['changes']}"                     # where a `changes` review sends the work back
         life.pop("reactions", None)
     keys = {r.key for r in policy.load(pack(tmp_path / "b", rename)).reactions}
     assert {"reactions.after", "reactions.plan"} <= keys
@@ -131,6 +132,7 @@ def test_renaming_every_state_and_class_renames_the_record_and_changes_nothing_e
         req["states"] = {f"q_{k}": v for k, v in req["states"].items()}
         req["board_status"] = {k: f"q_{v}" for k, v in req["board_status"].items()}
         req["start"], req["done"] = f"q_{req['start']}", f"q_{req['done']}"
+        req["changes"] = f"q_{req['changes']}"                     # where a `changes` review sends the work back
         for row in (life.get("reactions") or {}).values():     # its request states (YAML reads a bare `on` as True)
             if row.get("states") and row.get("on", row.get(True)) in ("request.unplanned", "state.entered") and \
                     "request" in (row.get("kinds") or ["request"]):

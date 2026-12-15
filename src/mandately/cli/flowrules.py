@@ -19,7 +19,8 @@ each value with where it comes from, and each changed in place, one setting at a
 - an incident: lifecycle.yml `incident.states` (core/policy.py `FIXED`: the five names never change), each with who
   holds it and its wait, the default pack's block where the team's file has none, and on the stack the incidents in it
   now; where they come from (connections.yml `alerts`, each source's kind); how a fix is marked (lifecycle.yml
-  `fixes`, the fix's own `fixes_incident`, core/incidents.py `MARK`, and the `Fixes-Incident:` trailer, not built yet); how
+  `fixes`, the fix's own `fixes_incident`, core/incidents.py `MARK`, and the `Fixes-Incident:` trailer a merged commit
+  carries, adapters/github.py `FIXES_INCIDENT`); how
   an ask is marked (lifecycle.yml `asks`); the shift's triggers, those an incident can raise apart (their rows, read by
   core.selection `decide`), what starts first, what ends it, the
   classes it keeps, the quiet period and the services (shift.yml, core.shift).
@@ -52,10 +53,8 @@ For a change here: both are stored per rules version like Flows > Projects (Pull
 `flow:incident`) have no address since mandately d65db2f9 (STK-4288, after outcome 2's parity read, STK-4077):
 Settings > Files is each file's page, and tests/screens/test_flowrules.py `TODAY` holds each change they could make to
 a setting here. The brief put `known_red` in selection.yml: the engine reads it from sensitive.yml
-(core/policy.py `known_reds`), so the screen does. No git connection reads the `Fixes-Incident:` trailer
-(core/events.py names it; core/engine.py passes on only a `fixes_incident` the forge set), so the screen draws it
-switched off, Not built yet (`fix-trailer`), naming the adapters/github.py request STK-3667's follow-up recorded on
-STK-2618 (2026-11-20), until it is filed. Every not-built entry names an issue (tests/test_signin.py).
+(core/policy.py `known_reds`), so the screen does. The `Fixes-Incident:` trailer is read where the git connection
+reads merges (adapters/github.py `FIXES_INCIDENT`, STK-5767), and core/engine.py keeps it on the change's row.
 """
 from __future__ import annotations
 
@@ -82,7 +81,7 @@ CONNECTIONS, SHIFT = local.CONNECTIONS, core_shift.FILE
 WAIT = ("owner", "timeout_h", "repeat_h", "escalate_to")      # a state's wait, as core.timeouts reads it
 WEEKS = 4                                                     # the wait for a first review: this many, this week last
 REVIEW = "review_wait_median_h"
-TRAILER = "Fixes-Incident:"     # what a git event names a change's incident by (core/events.py `pr.merged`)
+TRAILER = "Fixes-Incident:"     # what a merged commit names its incident by (adapters/github.py `FIXES_INCIDENT`)
 
 
 def rule(file: str, key: str) -> dict:
@@ -266,7 +265,7 @@ def incidents(policy: PolicySet, conns: dict, ledger: Ledger | None, now: dateti
            "shift": shift(policy, folder),
            "rules": {"states": rule(LIFECYCLE, "incident.states"), "waits": rule("core/timeouts.py", "timeout_h"),
                      "opens": rule("core/incidents.py", "run"), "fix": rule("core/incidents.py", core_incidents.MARK),
-                     "trailer": rule("core/events.py", "pr.merged"), "marks": rule(LIFECYCLE, "fixes"),
+                     "trailer": rule("adapters/github.py", "FIXES_INCIDENT"), "marks": rule(LIFECYCLE, "fixes"),
                      "counts": rule("core/metrics.py", "dora"), "shift": rule("core/shift.py", "run"),
                      "quiet": rule("core/shift.py", "quiet")}}
     if ledger is not None:
@@ -365,6 +364,11 @@ HOLDS = ("go_paths", ("keys", "names"), "generated", "max_blob_mb", "known_red",
 MARKS = (("fixes", "labels"), ("fixes", "projects"), ("fixes", "metadata"), ("asks", "title"), ("asks", "metadata"),
          ("asks", "status"), ("asks", "extra"))
 SHIFT_TOP = (("starts_first",), ("keeps",), ("quiet", "below"), ("quiet", "passes"))
+# What belongs to no one state of a change, on Checks and reviews (STK-5766): the re-runs of a red commit and the test
+# command; how the default branch's checks are read (`main.states` in Files); and when work closes on landing.
+CHECKS = (("change", "reruns"), ("test_command",), *(("main", *k) for k in (
+    ("red",), ("rerun",), ("holds",), ("wake", "role"), ("incident",), ("flaky",), ("flaky_days",), ("test_line",))),
+    *(("landing", *k) for k in (("holds",), ("leaves",), ("keeps_open",), ("refused", "role"), ("quiet_min",))))
 SERVICE = ("measures", "target", "window", "owner", "alert")         # a service's row, each column a field of it
 
 
@@ -382,6 +386,7 @@ FIELDS = (
     *(_tab(LIFECYCLE, ("change", "states", ROW, *k), PRS) for k in CHANGE_STATE),
     *(_tab(LIFECYCLE, ("change", "events", e), PRS) for e in forge_events()),
     _tab(LIFECYCLE, ("change", "unstarted_after_min"), PRS), _tab(LIFECYCLE, ("change", "red_retry"), PRS),
+    *(_tab(LIFECYCLE, k, PRS) for k in CHECKS),
     *(_tab(SENSITIVE, _keys(k), PRS) for k in HOLDS), _tab(CLASSES, ("review_rounds",), PRS),
     *(_tab(LIFECYCLE, ("incident", "states", s, *k), INCS) for s in INCIDENT
       for k in page.keys_at(LIFECYCLE, ("incident", "states", s))),
@@ -400,6 +405,7 @@ def drawn(policy: PolicySet, kind: str) -> list[tuple[str, tuple[str, ...]]]:
                 *((LIFECYCLE, ("change", "states", s, *k)) for s in policy.change_states for k in CHANGE_STATE),
                 *((LIFECYCLE, ("change", "events", e)) for e in forge_events()),
                 (LIFECYCLE, ("change", "unstarted_after_min")), (LIFECYCLE, ("change", "red_retry")),
+                *((LIFECYCLE, k) for k in CHECKS),
                 *((SENSITIVE, _keys(k)) for k in HOLDS), (CLASSES, ("review_rounds",))]
     r = policy.shift
     return [*((LIFECYCLE, ("incident", "states", s, *k)) for s in INCIDENT for k in STATE),
@@ -465,9 +471,4 @@ SCREEN = page.Screen("flowrules", paths={"area:flows-pull-requests": "/flows/pul
                                      reads=("*",)),
                            page.Kept(kept_incidents, "/api/flows-incidents",
                                      reads=("incident",))),
-                     fields=FIELDS,
-                     # no git connection reads the trailer: the adapters/github.py request STK-3667's follow-up
-                     # recorded on STK-2618 (2026-11-20), drawn switched off until it is filed
-                     not_built={"fix-trailer": {"what": "a fix marked by its commit's trailer, which no git connection "
-                                                        "reads yet: the adapters/github.py read, STK-3667's follow-up",
-                                                "issue": "STK-2618"}})
+                     fields=FIELDS)

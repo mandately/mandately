@@ -57,6 +57,11 @@ def base_of(t) -> str:
     return (t.data or {}).get(BASE) or t.event
 
 
+def key_of(row_id: str) -> str:
+    """The issue a row's id names: `board:WX-1/asks/...` names WX-1."""
+    return row_id.removeprefix("board:").split("/", 1)[0]
+
+
 def forwarded(t) -> bool:
     """Is `t` a word's copy for another issue (FORWARDED), which the reports count once, where it was said?"""
     return FOR in (t.data or {})
@@ -186,9 +191,10 @@ CREATE INDEX IF NOT EXISTS rows_open ON rows(kind) WHERE closed IS NULL;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS erased (seq INTEGER PRIMARY KEY, hash TEXT NOT NULL);
 """ + PREFS + ";\n"
-SCHEMA_VERSION = "5"        # 2: transitions carry their link in the hash chain; 3: retention leaves `erased` entries;
+SCHEMA_VERSION = "6"        # 2: transitions carry their link in the hash chain; 3: retention leaves `erased` entries;
 #                             4: transitions carry their values in `data` (core.migrations, the step to 4);
-#                             5: a person's own settings in `prefs`, outside the chain (core.prefs, the step to 5)
+#                             5: a person's own settings in `prefs`, outside the chain (core.prefs, the step to 5);
+#                             6: entries recorded since with no data their ids give are filled (the step to 6)
 # A new version comes with its step in core.migrations.STEPS and its row in docs/reference/changelog.md.
 
 

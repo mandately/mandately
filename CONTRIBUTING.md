@@ -57,13 +57,17 @@ internals: each meets the other through `src/mandately/adapters/base.py` and `sr
 
 1. **The checks.** Each pull request runs the checks in the table below, and each push runs them again. Until a pull
    request of yours has merged here, its runs start once the owner approves them.
-2. **The review.** The owner reviews pull requests in a weekly sitting.
-3. **The merge.** We merge with a squash, reading its message first. The commit on main is yours, with your sign-off,
+2. **The trial.** We try your pull request's latest head against our private main: our review reads it, and when the
+   review passes, our CI runs it. Our GitHub App then posts the review's findings and the CI result as one comment,
+   and sets the check `mandately/trial` on that head. Until a pull request of yours has merged here, its trial starts
+   once the owner has read the change.
+3. **The review.** The owner reviews pull requests in a weekly sitting.
+4. **The merge.** We merge with a squash, reading its message first. The commit on main is yours, with your sign-off,
    and it stays yours in every version after it.
-4. **Main.** Our own work is published to main each night, so main is about a day behind it. A clash with our
+5. **Main.** Our own work is published to main each night, so main is about a day behind it. A clash with our
    unpublished work is rare, and when one happens, we resolve it on our side. We rebuild the generated pages
    (`docs/**/*.html`, `site/*.html`) on our side too, so they can stay as they are in your pull request.
-5. **The version.** Each version is built on top of main, then published to PyPI. Its notes in the
+6. **The version.** Each version is built on top of main, then published to PyPI. Its notes in the
    [changelog](docs/reference/changelog.md) name each pull request it carries and its author. Each of those pull
    requests gets a comment, "Published in Mandately <version>", with a link to the notes.
 

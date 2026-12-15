@@ -522,11 +522,14 @@ It asks when:
   without them. An outcome item no item of the plan served is not asked about: the Projects page shows it with no path.
   Nor is one whose items your board marked duplicates of other work, while an open issue of the project serves it by
   its `serves` mark: the work moved, and the project still serves it
-- the project's list differs from the list agreed for the request. `release` makes the new list the one later plans
-  are checked against
+- the project's list differs from the list its requests agreed. This is one ask for the project, however many
+  requests carry the list, posted on the oldest of them that no other check or ask is on, so one word answers one
+  ask. While each of them has another ask, it waits until one is clear. `release` makes the new list the one later
+  plans of each are checked against. Putting the list back closes the ask
 
-A `drop`, or a `release` that agrees a new list, is recorded on the request's row, with the rule `outcomes.agreed`.
-`hold` stops the request's work until a later word.
+A `drop` is recorded on the request's row, with the rule `outcomes.agreed`. A `release` that agrees a new list is
+recorded the same way on the row of each request it agrees. `hold` stops the work of the request the ask is on until a
+later word, and the list stays as agreed.
 
 Without an outcome list, the request is the one outcome item, and it asks when every item of its plan is cancelled.
 

@@ -95,37 +95,32 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
     assert [k for k in EIGHT if f"`{k}` since 16 November 2026" not in text] == []
 
 
-def test_stk_5240_stuck_work_wakes_the_conductor_in_the_pass_that_keeps_it_with_what_blocks_it(tmp_path):
-    """STK-5143 waited 18.7 hours for `other_kinds`, whose doctor can only wake the Conductor: `stuck` wakes it in the
-    first pass that reads the finding, with what blocks the work."""
-    pol, reg = granted(tmp_path)
-    led, board = ledger(), Clinic()
-    issue(led, "WX-1")
-    blocks = ("It cannot close: its work landed and nothing holds its close, but no rule closes it: it closes by its "
-              "items, and none of them is done.")
-    rid = found(led, "stuck", "board:WX-1", blocks=blocks)
-    assert run(pol, reg, led, board, 1) == {"finding.open": 1}
-    assert board.woken == [("WX-1", CONDUCTOR.id, "WX-1 would stay open even if every wait it names ended, as the "
-                                                  f"watch has found since 09:00 UTC on 16 November. {blocks} Do what "
-                                                  "it names, or close it.")]
-    assert led.get(rid).state == "verifying"
+STUCK = ("It cannot close: its work landed and nothing holds its close, but no rule closes it: it closes by its items, "
+         "and none of them is done.")
+REVIEW_HELD = "Its close waits on its review, with no open change: review it, or send it back."
 
 
-def test_stk_5240_review_work_quiet_with_no_change_wakes_the_conductor_by_its_machine_held_row(tmp_path):
-    """Review work quiet with no open change that no review left standing had no `held` the `machine_held` row reads,
-    so it waited the hour for `other_kinds`: it holds `review` now, and its row wakes the Conductor in the first pass
-    that reads it (the reviewer acts on it)."""
+@pytest.mark.parametrize("state, kind, facts, says", [
+    # STK-5143 waited 18.7 hours for `other_kinds`, whose doctor can only wake the Conductor
+    ("todo", "stuck", {"blocks": STUCK}, f"WX-1 would stay open even if every wait it names ended, as the watch has "
+                                         f"found since 09:00 UTC on 16 November. {STUCK} Do what it names, or close it."),
+    # review work quiet with no open change that no review left standing had no `held` the `machine_held` row reads, so
+    # it waited the hour for `other_kinds`: it holds `review` now (the reviewer acts on it)
+    ("in_review", "machine_held", {"work": "WX-1", "state": "in_review", "held": [health.REVIEW], "holds": REVIEW_HELD},
+     f"WX-1 has stood still in `in_review`, and no person's Inbox lists it, as the watch has found since 09:00 UTC on "
+     f"16 November. {REVIEW_HELD} Do what it names, or record what it waits on with your `note`'s `waits_on`."),
+])
+def test_stk_5240_quiet_work_wakes_the_conductor_by_its_row_in_the_pass_that_keeps_it_with_what_holds_it(
+        tmp_path, state, kind, facts, says):
+    """`stuck` and `machine_held` wake the Conductor in the first pass that reads the finding, with what blocks or holds
+    the work, never the hour `other_kinds` waits."""
     pol, reg = granted(tmp_path)
     led, board = ledger(), Clinic()
-    issue(led, "WX-1", state="in_review")
-    holds = "Its close waits on its review, with no open change: review it, or send it back."
-    rid = found(led, "machine_held", "board:WX-1", work="WX-1", state="in_review", held=[health.REVIEW], holds=holds)
+    issue(led, "WX-1", state=state)
+    rid = found(led, kind, "board:WX-1", **facts)
     assert run(pol, reg, led, board, 1) == {"finding.open": 1}
-    assert board.woken == [("WX-1", CONDUCTOR.id, "WX-1 has stood still in `in_review`, and no person's Inbox lists "
-                                                  "it, as the watch has found since 09:00 UTC on 16 November. "
-                                                  f"{holds} Do what it names, or record what it waits on with your "
-                                                  "`note`'s `waits_on`.")]
-    assert led.get(rid).state == "verifying" and led.get(rid).data["heal"] == "machine_held"
+    assert board.woken == [("WX-1", CONDUCTOR.id, says)]
+    assert led.get(rid).state == "verifying" and led.get(rid).data.get("heal", kind) == kind
 
 
 def test_a_closed_ask_whose_issue_closed_since_has_nothing_to_close(tmp_path):
@@ -365,7 +360,8 @@ def test_agents_that_differ_are_named_from_the_reading(tmp_path):
                                                "since": T0.isoformat()}))
     got = health._agents_differ(led)
     assert (got.kind, got.count, got.units, got.at, got.data) == (
-        "agents_differ", 1, [], T0, {"names": ["Builder"], "facts": {"": {"marks": [reactions.DIFFER]}}})
+        "agents_differ", 1, [], T0, {"names": ["Builder"], "facts": {"": {"marks": [reactions.DIFFER]}},
+                                     "what": {"": "Builder@abc"}})
     led.set_mark(reactions.DIFFER, json.dumps({"key": "", "read": T0.isoformat(), "differ": [], "since": None}))
     assert health._agents_differ(led) is None
 

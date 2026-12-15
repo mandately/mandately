@@ -564,6 +564,11 @@ class Asking(Board):
         return f"c-{len(self.posted)}"
 
 
+def asks_of(board) -> list[tuple[str, str]]:
+    """The asks posted: the default pack's `request.changes` notes that nobody is woken, on work no agent holds, aside."""
+    return [(ref, text) for ref, text in board.posted if text.startswith("ASK")]
+
+
 def rounds(pol, led, board, repo, forge, heads, start: int = 10) -> None:
     """For each head, 10 minutes apart from `start`: the watch asks for a review there, and the Reviewer asks for
     changes at it."""
@@ -578,13 +583,13 @@ def test_the_third_round_of_changes_asks_the_owner_and_nobody_reviews_again(pol)
     repo, forge = connect()
     rounds(pol, led, board, repo, forge, [A, B])
     run(pol, led, board, repo, forge, 25)
-    assert board.posted == []                                   # two rounds go back to the builder, as before
+    assert asks_of(board) == []                                 # two rounds go back to the builder, as before
     rounds(pol, led, board, repo, forge, [C], start=26)         # the third
     run(pol, led, board, repo, forge, 30)
     got = [(t.verdict, t.rule.split("@")[0]) for t in led.transitions("board:WX-21") if t.event.startswith("b:")
            and "review" in t.rule]
     assert got == [("proceed", "reviewer.changes")] * 2 + [("ask", "classes.review_rounds")]
-    (ask,) = [text for ref, text in board.posted if ref == "WX-21"]
+    (ask,) = [text for ref, text in asks_of(board) if ref == "WX-21"]
     assert ask.startswith("ASK (release): The review of WX-21 is past its rounds of changes.\nReviewer asked for "
                           "changes at ccccccc, round 3. Your rules allow 2 before a person decides. "
                           f"(classes.review_rounds@{pol.version[:8]})")
@@ -771,10 +776,10 @@ def test_review_rounds_sets_the_cap(tmp_path):
     repo, forge = connect()
     rounds(pol, led, board, repo, forge, [A])
     run(pol, led, board, repo, forge, 15)
-    assert board.posted == []
+    assert asks_of(board) == []
     rounds(pol, led, board, repo, forge, [B], start=16)
     run(pol, led, board, repo, forge, 25)
-    assert [text.splitlines()[1] for ref, text in board.posted] == [
+    assert [text.splitlines()[1] for ref, text in asks_of(board)] == [
         f"Reviewer asked for changes at bbbbbbb, round 2. Your rules allow 1 before a person decides. "
         f"(classes.review_rounds@{pol.version[:8]})"]
 

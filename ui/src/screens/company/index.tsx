@@ -15,7 +15,7 @@
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { Button, Input, linkLook, Switch } from "@/kit/controls";
-import { AppLink, DocsLink, useGo } from "@/kit/link";
+import { AppLink, DocsLink, FileLink, useGo } from "@/kit/link";
 import { NameFirst } from "@/kit/name-first";
 import { Page, type Kept } from "@/kit/page";
 import { ReadOnlySays, Who } from "@/kit/people";
@@ -29,7 +29,7 @@ import { isObj, type Obj } from "@/lib/obj";
 import { pathOf } from "@/lib/paths";
 import { useRead } from "@/lib/reads";
 import { useRights, useShownSession } from "@/lib/rights";
-import { andList, orList, slug } from "@/lib/words";
+import { andList, capital, orList, slug } from "@/lib/words";
 import { PATHS, type ScreenProps } from "@/shell/screens";
 
 // a setting's row
@@ -55,6 +55,7 @@ type CompanyRead = Kept & {
     seats: { seat: string; list?: number; billed?: number; provider?: string; plan?: string; rule: Rule }[] };
   zones: { from: Origin; zones: { zone: string; label?: string; name?: string; keys: string[]; writes: string[]; push: boolean; rule: Rule }[] };
   words: { from: Origin; words: { word: string; command: string; class?: string; right?: string; holders: string[]; rule: Rule }[] };
+  guides: { from: Origin; guides: { name: string; title: string; starter: string[]; rule: Rule }[] };
   fields: Record<string, Field[]>;
 };
 
@@ -726,6 +727,9 @@ function Zones() {
       <From given={[z.from]} />
       <OpenedRows file="zones.yml" table="zones" />
       <Row><NewRow file="zones.yml" table="zones" label="Add a zone" what="zone" placeholder="agents" /></Row>
+      <Folded id="hooks" title={d.settings[k("zones.yml", ["hooks"])]?.title || "hooks"}>
+        {() => <Card className="co-settings" data-co-settings="hooks"><Set1 file="zones.yml" at={["hooks"]} /></Card>}
+      </Folded>
       <Hint>The runner's isolation check and its jobs are on <AppLink to="/agents/runner">Agents · Runner</AppLink>.</Hint>
     </>
   );
@@ -780,6 +784,59 @@ function RowChange({ file, table, name }: { file: string; table: string; name: s
   );
 }
 
+// --- Guides (guides.yml, STK-5766) ---------------------------------------------------------------------------------------
+// Each guide your guides.yml lists is its row's one setting, at rest: its name, title and description, and Remove takes
+// it off the list. Nothing reads the team's file yet: `mand init` offers its pack's own (cli/init.py `load_guides`).
+// Its starter files are listed by path: their text runs over many lines, so it changes in Files. Add a guide is the
+// list's next row with one starter file to fill in, `guides/<name>.md`, as `mand init` names a guide's own file.
+const GUIDES = "guides.yml";
+// Where a guide's value comes from names its name, title and description: its starter's text is the line under it.
+const brief = (w: Where): Where => ({ ...w, layers: w.layers.map((l) => (isObj(l.value)
+  ? { ...l, value: Object.fromEntries(Object.entries(l.value).filter(([c]) => c !== "starter")) } : l)) });
+const STARTER = "_Fill in: what this guide says, and a line on what goes in each part._";
+function Guides() {
+  const { d, ui, set } = useCo();
+  const g = d.guides, keys = g.guides.map((_, i) => ["guides", String(i)]);
+  const w = useWheres(GUIDES, keys);
+  const next = String(g.guides.length), adding = `${GUIDES} guides` in ui.newRow;
+  const adds = (v: unknown): Op[] => [{ op: "put", key: ["guides", next],
+    value: { ...(isObj(v) ? v : {}), starter: { [`guides/${isObj(v) && v.name ? String(v.name) : "guide"}.md`]: STARTER } } }];
+  const toggle = (on: boolean) => set((u) => {
+    const newRow = { ...u.newRow };
+    if (on) newRow[`${GUIDES} guides`] = ""; else delete newRow[`${GUIDES} guides`];
+    return { ...u, newRow };
+  });
+  return (
+    <>
+      {g.guides.length ? (
+        <Card className="co-fields gap-0 p-0 wide:p-0" data-guides="">
+          {g.guides.map((r, i) => (
+            <div key={`${i} ${r.name}`} className={FIELD_ROW} data-guide={r.name}>
+              <Setting file={GUIDES} at={keys[i]} where={w.of(keys[i])} error={w.error} title={capital(r.title || r.name)}
+                keep={`company ${GUIDES} ${i}`} whySaid shape={brief}
+                says={(v) => (v === null ? `The ${r.title || r.name} guide is taken off your list.` : null)} />
+              <Hint data-guide-starter={r.name}>
+                {r.starter.length ? <>Its starter: {r.starter.map((f, n) => <React.Fragment key={f}>{n ? ", " : ""}<code className="font-code text-code">{f}</code></React.Fragment>)}. </> : null}
+                Their text changes in <FileLink path={GUIDES} docs={false}>{GUIDES}</FileLink>.
+              </Hint>
+            </div>
+          ))}
+        </Card>
+      ) : <Hint data-guides="">Your guides.yml lists no guide.</Hint>}
+      <From given={[g.from]} />
+      {adding ? (
+        <Card className="co-new grid gap-gap" data-co-new="guides">
+          <Setting file={GUIDES} at={["guides", next]} title="New guide" ops={adds} keep={`company ${GUIDES} new`} whySaid
+            says={(v) => (isObj(v) && v.name ? `The guide ${String(v.name)} is added to your list, with a starter to fill in at guides/${String(v.name)}.md.` : null)}
+            discarded={() => toggle(false)} />
+          <Row><Button tone="ghost" data-co-new-cancel="" onClick={() => toggle(false)}>Cancel</Button></Row>
+        </Card>
+      ) : <Row><Button startsChange data-co-add="Add a guide" data-setting-new={`${GUIDES} guides`} onClick={() => toggle(true)}>Add a guide</Button></Row>}
+      <Hint data-guides-read=""><Code text="Your folder keeps this list, and nothing reads it yet. When you set up, `mand init` offers the guides of the pack you start from, and writes each one you pick to `skills/`." /> Your agents' skills are on <AppLink to="/agents/skills">Skills</AppLink>.</Hint>
+    </>
+  );
+}
+
 // --- Connections (connections.yml) ---------------------------------------------------------------------------------------
 function Connections() {
   const { d } = useCo();
@@ -820,6 +877,8 @@ const SECS = {
     "zones.yml", Zones, loading(ZONE_HEAD)],
   words: ["Words", "Your team's own words for a command. Each counts exactly as its command, from the same people.", "lifecycle.yml", Words,
     <FactsSkeleton n={3} label={false} />],
+  guides: ["Guides", "The guides your team lists, such as a design system or a testing guide, each with its starter files. Your folder keeps the list, and nothing reads it yet.",
+    GUIDES, Guides, <FactsSkeleton n={3} label={false} />],
   connections: ["Connections", "How Mandately reads your board and your git provider. Tokens are never kept here: each comes from the environment, by name.",
     "connections.yml", Connections, <FactsSkeleton n={6} />],
 } as const;

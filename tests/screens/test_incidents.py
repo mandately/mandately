@@ -193,6 +193,116 @@ INCIDENTS_SEEN = {  # what each board scenario shows on top, by its element and 
 INCIDENT_CARDS = {"A shift stands": 3, "Some closed": 2}           # the open incidents' cards each scenario draws
 
 
+# A person's acts on an incident (STK-5767): each said through /api/word on the incident's issue, or on the control
+# issue to open one, kept as that person's word and recorded by the watch's next pass as the same word on the board.
+ACTS = {"triaged": ("triaged", "incident.word.triaged"), "resolved": ("resolved", "incident.word.resolved"),
+        "note": ("note: the cache is cold", "incident.word.note"), "fix": ("fix WX-59", "incident.word.fix"),
+        "closed": ("closed", "incident.word.closed")}
+
+
+@pytest.mark.parametrize("act", [*ACTS, "open"])
+@pytest.mark.parametrize("incidents_srv", ["A shift stands"], indirect=True)
+def test_each_act_on_incidents_is_kept_as_the_persons_word_and_the_pass_records_it_as_the_board_would(incidents_srv, act):
+    """Cara holds no `prod`: her act is refused, naming who may. Ann's is kept on the ledger as her word on the
+    incident's issue (the control issue to open one), and the watch's next pass records it as the same word said there
+    on the board: the incident's row moves, and the screen reads it."""
+    from mandately.core import incidents
+    from mandately.core import words as core_words
+    data = _incidents(incidents_srv)
+    inc = next(i for i in data["incidents"] if act == "open" or act in i["acts"])
+    issue, (text, rule) = (HISTORY_CONTROL, ("incident sev2: checkout fails", "incident.word.incident")) if act == "open" \
+        else (inc["issue"], ACTS[act])
+    assert data["acts"]["right"] == "prod" and data["control"] == HISTORY_CONTROL
+    status, _, refused = call(incidents_srv, "POST", "/api/word", {"issue": issue, "text": text},
+                              headers=sign_in(incidents_srv, "tok-cara")[0])
+    assert status == 403 and "needs `prod` in people.yml" in refused["error"], refused
+    h = sign_in(incidents_srv, "tok-ann")[0]
+    status, _, said = call(incidents_srv, "POST", "/api/word", {"issue": issue, "text": text}, headers=h)
+    assert status == 200, said
+    led = SQLiteLedger(incidents_srv.ledger)
+    try:
+        assert [(s.actor, s.ref, s.text) for _, s in core_words.waiting(led)] == [(OWNER, issue, text)]
+    finally:
+        led.db.close()
+    _history_pass(incidents_srv)
+    led = SQLiteLedger(incidents_srv.ledger)
+    try:
+        rec = [(t.actor, t.verdict, t.row_id) for t in led.transitions() if t.rule == rule]
+        assert [(a, v) for a, v, _ in rec] == [(OWNER, "proceed")], rec
+        row = led.get(rec[0][2])
+        if act == "open":
+            assert row.data["source"] == incidents.PERSON and row.data["name"] == "checkout fails"
+        elif act == "fix":
+            assert row.data[incidents.FIXES] == ["WX-59"]
+        elif act == "closed":
+            assert led.marks(f"{incidents.CLOSE}{issue}") or led.get(f"board:{issue}").closed is not None
+    finally:
+        led.db.close()
+    after = _incidents(incidents_srv)
+    mine = next((i for i in after["incidents"] if i["id"] == inc["id"]), None)
+    if act == "triaged":
+        assert mine["now"]["kind"] != "untriaged" and mine["triaged"]["by"] == OWNER and "triaged" not in mine["acts"]
+    elif act == "resolved":
+        assert mine["state"] == "resolved" and "resolved" not in mine["acts"]
+    elif act == "open":
+        assert any(i["source"]["kind"] == incidents.PERSON for i in after["incidents"])
+
+
+@pytest.mark.parametrize("incidents_srv", ["A shift stands"], indirect=True)
+def test_incidents_draws_its_acts_and_open_an_incident_at_400_and_1280_px_light_and_dark(incidents_srv, browser, tmp_path):
+    """Each open incident's acts (Mark triaged, Mark resolved, Close, a note and its fix) and Open an incident, framed as
+    `area-incidents-acts-...`; Mark triaged asks first and, said, is off with its said line, and a note is said the
+    same way once written; one without `prod` sees every act off, naming who may."""
+    into = _shots(tmp_path)
+    wrong = {}
+    data = _incidents(incidents_srv)
+    inc = next(i for i in data["incidents"] if "triaged" in i["acts"])
+    assert [i["issue"] for i in data["incidents"] if "triaged" in i["acts"]] == [inc["issue"]]  # the untriaged one
+    for width in WIDTHS:
+        for scheme in SCHEMES:
+            frames = _Frames(incidents_srv, browser, width, scheme, into)
+            try:
+                frames.show("area:incidents")
+                p = frames.page
+                acts = p.locator(f"[data-main] [data-acts='{inc['id']}']")
+                assert acts.locator("[data-word=triaged] button").inner_text() == "Mark triaged"
+                assert acts.locator("[data-typed]").count() == 0                     # folded at rest
+                assert acts.locator("[data-more]").count() == 1
+                assert p.locator("[data-open-one] [data-open-missing]").count() == 1
+                frames.save("area-incidents-acts")
+                found = frames.check("area:incidents")
+                if found:
+                    wrong[f"{width}-{scheme}"] = found
+            finally:
+                frames.page.close()
+    assert wrong == {}, wrong
+    frames = _Frames(incidents_srv, browser, 1280, "light", into)
+    try:
+        frames.show("area:incidents")
+        p = frames.page
+        acts = p.locator(f"[data-main] [data-acts='{inc['id']}']")
+        acts.locator("[data-word=triaged] button").click()
+        p.locator(".confirm .btn.primary").click()
+        acts.locator("[data-word=triaged] button[data-said]").wait_for()
+        acts.locator("[data-more] button").first.click()                     # the note and the fix: folded at rest
+        acts.locator("[data-typed=note] input").fill("the cache is cold")
+        acts.locator("[data-word=note] button").click()
+        p.locator(".confirm .btn.primary").click()
+        acts.locator("[data-typed=note] [data-missing]").wait_for()        # said: the field is clear for the next
+        p.locator("[data-open-one] [data-open-name]").fill("checkout fails")
+        assert p.locator("[data-open-one] [data-word] button").inner_text() == "Open the incident"
+        frames.save("area-incidents-acts-said")
+    finally:
+        frames.page.close()
+    led = SQLiteLedger(incidents_srv.ledger)
+    try:
+        from mandately.core import words as core_words
+        assert [(s.ref, s.text) for _, s in core_words.waiting(led)] == [(inc["issue"], "triaged"),
+                                                                         (inc["issue"], "note: the cache is cold")]
+    finally:
+        led.db.close()
+
+
 def _shown(p, where: str) -> str:
     return " ".join(p.locator(where).first.inner_text().replace("`", "").split())
 

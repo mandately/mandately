@@ -233,6 +233,9 @@ one, against your main. Its `public_pr` mark names that pull request, such as `o
 - The Lander opens its pull request as a draft. Mandately merges no draft and brings none up to date.
 - Its merge check stays pending, "Trial", at every head, after the Reviewer's pass too. A person who marks the draft
   ready changes nothing: the check still holds it.
+- A review that asks for changes is not sent back to a builder, so nobody adds a commit to their change here. Its
+  findings are for the person who opened the outside pull request, on that pull request. Their next commit is a new
+  trial.
 - The outside pull request merges where it was opened. Then your import brings that change in, as a change of its own.
 
 The hold is a [`waits`](../reference/rules/lifecycle.md#waits) `merge` row, `{when: [mark.public_pr], then: trial}`.

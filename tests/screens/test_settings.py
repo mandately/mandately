@@ -511,18 +511,20 @@ def test_files_keys_reads_each_keys_layer_line_its_screens_and_files_only(files_
     assert ship["planes"]["held"][0]["place"] == "area:flows-ships"
     guides = current(files_srv, "/api/files/keys?path=guides.yml", h)[2]          # the default pack's applies
     assert guides["keys"][0]["line"] == "the default pack · packs/default/guides.yml · guides"
-    assert guides["files_only"] == [{"key": "guides", "path": ["guides"], "why": admin.FILES_ONLY[("guides.yml", "guides")]}]
+    starter = admin.FILES_ONLY[("guides.yml", "guides.[].starter")]          # each guide on Company > Guides (STK-5766)
+    assert guides["files_only"] == [{"key": "guides.[].starter", "path": ["guides", "[]", "starter"], "why": starter}]
     role = current(files_srv, "/api/files/keys?path=roles/builder.md", h)[2]       # a role's front matter
     assert {k["key"]: k["line"] for k in role["keys"]}["may"] == "team · roles/builder.md · may · this one counts"
     assert current(files_srv, "/api/files/keys?path=README.md", h)[0] == 404
     assert current(files_srv, "/api/files/keys?path=../x.yml", h)[0] == 400
     rows = {f["path"]: f for f in _every_file(lambda r: current(files_srv, r, h)[2])[1]}
     assert [x["place"] for x in rows["people.yml"]["screens"]] == ["area:company:people"]
+    assert [x["place"] for x in rows["guides.yml"]["screens"]] == ["area:company:guides"]            # STK-5766
     assert rows["ship.yml"]["files_only"] == 6
     assert [x["place"] for x in rows["playbooks.yml"]["screens"]] == ["flow:request", "area:flows-projects"]   # STK-4066
     assert [x["place"] for x in rows["lifecycle.yml"]["screens"]] == ["area:company:words", "area:flows-pull-requests",
-                                                                      "area:flows-incidents", "flow:request", "area:loops",
-                                                                      "area:record:retention"]   # STK-4066, STK-4070
+                                                                      "area:flows-incidents", "flow:request", "area:inbox",
+                                                                      "area:loops", "area:record:retention"]   # STK-4066, STK-4070, STK-5766
     assert rows["guides.yml"]["in_folder"] is False
 
 
@@ -597,10 +599,10 @@ def test_files_form_its_keys_lines_a_change_as_a_pull_request_and_guides(files_s
         assert main.locator("[data-file='ship.yml'] [data-held]").all_inner_texts() == ["Flows > Ships"]
         assert main.locator("[data-file='ship.yml'] [data-files-only]").inner_text() == "Files only: 6"
         assert main.locator("[data-file='playbooks.yml'] .set-held").inner_text() == \
-            "Its keys on Flows > Issues, Flows > Projects; 8 keys here only."            # STK-4066
+            "Its keys on Flows > Issues, Flows > Projects; 6 keys here only."            # STK-4066, STK-5766
         _files_tab(main, "Connections and costs")
         assert main.locator("[data-file='guides.yml'] .set-held").inner_text() == \
-            "No screen holds its keys yet: its form here changes each of them."
+            "Its keys on Settings > Company > Guides; 1 key here only."                  # STK-5766
         _files_tab(main, "Who decides")
         framed("list")
         frames.show("file:classes.yml")

@@ -161,6 +161,7 @@ def report_data(policy, ledger, since: datetime, until: datetime, baseline: dict
             "literacy": m.literacy(policy, ledger, since, until) if trained else None,
             "reports": dashboards.reports_data(policy, ledger, since, until, (ps, pu) if seen else None, bw),
             "outcomes": outcomes.lines(policy, ledger, since, until, now or until),
+            "upkeep": m.upkeep(policy, ledger, until, now=now),
             "previous": {"since": ps.isoformat(), "until": pu.isoformat(), "week": week,  # None: nothing recorded
                          "measures": m.measure(policy, ledger, ps, pu) if seen else None,
                          "flow": m.flow(policy, ledger, ps, pu) if seen else None,
@@ -311,8 +312,60 @@ def report_text(data: dict, label: str, ledger_path: Path | str) -> str:
         for rule, e in v["by_rule"].items():
             units = ", ".join(_unit(u) for u in e["units"][:5]) + (" and more" if len(e["units"]) > 5 else "")
             lines.append(f"  {rule:<{rw}}  {counts[rule]:<{cw}}  {units}")
+    lines += _upkeep_lines(data.get("upkeep"), width)
     lines += dashboards.outcome_lines(data.get("outcomes"))
     return "\n".join(lines) + "\n"
+
+
+# `core.metrics.upkeep`'s numbers as a person reads them, in UPKEEP's order: the label, and the key of its 7 days' value
+UPKEEP_LABELS = {"escapes": ("Escape lines a day", "escapes"),
+                 "reopened": ("Repeat requests opened again", "reopened_share"),
+                 "heals_held": ("Heals that hold", "share"),
+                 "person_fixes": ("Fixes by hand by a person", "person_fixes"),
+                 "owner_answers": ("The owner's answers a day", "owner_answers")}
+
+
+def _upkeep_cell(key: str, n: dict | None) -> str:
+    """One number of `upkeep` over 7 days, with what a share is of."""
+    if n is None:
+        return "not measured"
+    if key == "reopened":
+        return f"{n['reopened']} of {n['filed']}"
+    if key == "heals_held":
+        return f"{n['heals']['held']} of {n['heals']['held'] + n['heals']['back']}"
+    return _fmt(key, n[UPKEEP_LABELS[key][1]])
+
+
+def _target(key: str, t: dict) -> str:
+    """A target and whether its 7 days met it: "at most 10, met"."""
+    bound, v = ("at most", t["at_most"]) if "at_most" in t else ("at least", t["at_least"])
+    each = " for each heals.yml row" if key == "heals_held" else ""
+    said = f"{round(v * 100)}%" if key in ("reopened", "heals_held") else f"{v:g}"
+    low = t.get("lowest") if t["met"] != "met" else None
+    return f"{bound} {said}{each}: {t['met']}" + (f", lowest {low['row']} {round(low['share'] * 100)}%" if low else "")
+
+
+def _upkeep_lines(u: dict | None, width: int) -> list[str]:
+    """Whether Mandately runs without a person stepping in (core.metrics `upkeep`): its 7 days, the 7 before, each
+    target, and the days in a row that met every one."""
+    if not u:
+        return []
+    last = datetime.fromisoformat(u["until"]) - timedelta(days=1)
+    w, b = u["week"], u["before"]
+    lines = ["", f"Running without a person, the 7 days to {_day(last)} against the 7 before",
+             f"  {'':<{width}}  {'last 7 days':>13}  {'7 before':>13}  target"]
+    for key in core_metrics.UPKEEP:
+        t = u["targets"].get(key)
+        lines.append(f"  {UPKEEP_LABELS[key][0]:<{width}}  {_upkeep_cell(key, w):>13}  {_upkeep_cell(key, b):>13}  "
+                     f"{_target(key, t) if t else 'no target'}".rstrip())
+    words = ", ".join(f"{k} {n}" for k, n in w["by_class"].items() if n)
+    if words:
+        lines.append(f"  Escape lines by class: {words}.")
+    if w["heals"]["pending"]:
+        lines.append(f"  {w['heals']['pending']} heals are still inside their {u['hold_h']:g} hours, in no share yet.")
+    lines.append(f"  Every target met: {u['days_met']} {'day' if u['days_met'] == 1 else 'days'} in a row."
+                 if u["met"] == "met" else "  Not every target is met over the last 7 days.")
+    return lines
 
 
 def cmd_report(args) -> int:

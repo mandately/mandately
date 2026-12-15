@@ -96,6 +96,52 @@
         "type": "`zones` maps each zone's name to what it may hold",
         "minItems": "`zones` maps each zone's name to what it may hold"
       }
+    },
+    "hooks": {
+      "type": "array",
+      "title": "Hooks your tools write",
+      "description": "Git hooks your own tools write into your agents' clones. The isolation check passes by a hook of that name whose body is the one given, and names any other.",
+      "x-unset": "Only the Multica daemon's own Co-authored-by hook is passed by. Every other git hook in a workspace is a finding.",
+      "items": {
+        "type": "object",
+        "title": "Hook",
+        "description": "One hook your tools write.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Written by",
+            "description": "What writes it, such as commit-template, for you to read.",
+            "minLength": 1,
+            "x-says": "{path} names what writes the hook"
+          },
+          "hook": {
+            "type": "string",
+            "title": "Hook",
+            "description": "The hook's file name, such as prepare-commit-msg.",
+            "pattern": "^[\\w.\\-]+$",
+            "x-says": "{path} is a hook's file name, such as prepare-commit-msg"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Body digest",
+            "description": "The sha256 of the hook's body without its blank lines. Zones and keys in the docs gives the command that makes it.",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "x-says": "{path} is the 64 hex digits of grep -v '^[[:space:]]*$' <hook> | sha256sum"
+          }
+        },
+        "required": [
+          "name",
+          "hook",
+          "sha256"
+        ],
+        "additionalProperties": false,
+        "x-says": {
+          "type": "{path} must be a mapping",
+          "required": "{path} gives the hook's name, hook and sha256"
+        }
+      },
+      "format": "table",
+      "x-says": "{path} is a list of hooks, each with its name, hook and sha256"
     }
   },
   "required": [

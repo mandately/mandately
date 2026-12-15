@@ -9,6 +9,11 @@ claims list before it changes here.
 Page: `claude.ai/directory/manage`, from a paid claude.ai plan, with the GitHub account connected on claude.ai. Select
 **Submit new**, then **Plugin bundle**.
 
+The directory takes the skill alone, from `plugin/directory/`: from an organisation Anthropic has not verified, it
+refuses hooks of any type, a server that runs on the user's machine, and scripts (its validation of `plugin/`, 15
+December 2026). There is no form to ask for that status. The folder holds the manifest without the hook, its icon, the
+skill and a README, and `tests/test_plugin.py` keeps them the same as the full plugin's.
+
 ### Source
 
 **Repository**
@@ -20,7 +25,7 @@ mandately/mandately
 **Plugin path**
 
 ```text
-plugin
+plugin/directory
 ```
 
 **Branch or tag**
@@ -29,11 +34,14 @@ plugin
 main
 ```
 
-Select **Validate**. The plugin carries a README of more than 40 words and the `license` field in `plugin.json`.
+Select **Validate**. The folder carries a README of more than 40 words, the `license` field in `plugin.json`, and a
+512 px square icon at `.claude-plugin/icon.png`, which becomes the listing's icon the first time the plugin is saved or
+submitted.
 
 ### Listing details
 
-Nothing to type: the form reads them from `plugin/.claude-plugin/plugin.json` and `plugin/README.md`. The name is
+Nothing to type: the form reads them from `plugin/directory/.claude-plugin/plugin.json` and
+`plugin/directory/README.md`. The name is
 `mandately`, the short description is the manifest's `description`, and the README is the listing's description. A
 change to either is a pull request here, then a new version.
 
@@ -42,13 +50,13 @@ change to either is a pull request here, then a new version.
 **Does the plugin read or store personal data?**
 
 ```text
-Yes. It reads the team's issues and comments through the connections they set up, such as their board and GitHub, and these hold the team's names. Mandately records each decision in its ledger, on the team's own machine or in their stack's own Postgres.
+The plugin itself does not: it is one skill, text the model reads. Where the team has installed `mand`, the skill runs `mand brief`, which reads the team's issues and comments through the connections they set up, such as their board and GitHub, and these hold the team's names. Mandately records each decision in its ledger, on the team's own machine or in their stack's own Postgres.
 ```
 
 **Does it send data to services other than its declared connectors?**
 
 ```text
-No. The plugin runs nothing of its own: its hook and its server start `mand` on the team's machine. `mand` reaches only the connections the team set up, such as their board and GitHub, with their own access. Nothing goes to Mandately the company: no telemetry, no copy of the team's code or ledger.
+No. The plugin runs nothing of its own: where the team has installed `mand`, the skill runs it on the team's machine. `mand` reaches only the connections the team set up, such as their board and GitHub, with their own access. Nothing goes to Mandately the company: no telemetry, no copy of the team's code or ledger.
 ```
 
 **How long does it keep data?**

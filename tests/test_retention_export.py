@@ -217,7 +217,7 @@ def test_a_ledger_from_before_retention_gains_the_table_and_keeps_its_chain(tmp_
     led.db.commit()
     led.db.close()
     again = SQLiteLedger(path)
-    assert again.db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone() == (SCHEMA_VERSION,) == ("5",)
+    assert again.db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone() == (SCHEMA_VERSION,)
     assert [(s, t.hash) for s, t in again.chain()] == first and chain.verify(again.chain()) == []
     assert "erased" in SCHEMA
 

@@ -12,6 +12,7 @@ import pytest
 
 from mandately import cli
 from mandately.adapters import multica
+from mandately.cli import agents as agents_cli
 from mandately.cli import local
 from mandately.core import agents, control, engine, policy
 from mandately.core.events import Actor, Event
@@ -372,6 +373,30 @@ def test_a_second_runtime_is_picked_by_name(bare, capsys):
     assert mand(repo, "push", "--runtime", "claude (laptop)") == 0
     assert "claude: made on the runtime Claude (laptop)." in capsys.readouterr().out
     assert next(b for m, p, _, b in fake.sent if (m, p) == ("POST", "/api/agents"))["runtime_id"] == "r-2"
+
+
+def test_a_deputy_is_never_made_by_a_push_and_the_others_still_go(team, capsys):
+    """STK-5865: a deputy (people.yml `deputy`) is made by hand under its own board account on its person's seat. Its
+    file merged before that, with two runtimes online, stopped the whole push on "Name the one with --runtime", and that
+    name would have made the deputy on the wrong runtime. Now a push leaves it, pushes the rest and ends 0; check and push
+    both say how it is made."""
+    repo, fake, live = team
+    rules = repo / ".mandately"
+    fake.routes["/api/runtimes"] = [RUNTIME, {**RUNTIME, "id": "r-2", "name": "Claude (laptop)"}]
+    (rules / "zones.yml").write_text((rules / "zones.yml").read_text()
+                                     + "  deputies:\n    match: {label: mandately.zone=deputies}\n    keys: []\n")
+    (rules / "people.yml").write_text((rules / "people.yml").read_text()
+                                      + "deputy:\n  owner: {board: deputy@wexby.example, zone: deputies, seat: owner}\n")
+    (rules / "agents" / "deputy.md").write_text(BUILDER.replace("name: claude", "name: deputy")
+                                                .replace("zone: build", "zone: deputies"))
+    merge(repo)
+    says = "deputy: no agent of that name on the board. " + agents_cli.BY_HAND
+    assert mand(repo, "check") == 1
+    assert says in capsys.readouterr().out
+    assert mand(repo, "push") == 0
+    out = capsys.readouterr().out
+    assert says in out and f"claude: pushed version {agents.parse('claude.md', BUILDER).version}" in out
+    assert not [p for m, p, *_ in fake.sent if (m, p) == ("POST", "/api/agents")]   # nothing made, no runtime asked
 
 
 def test_a_member_login_is_told_to_become_an_admin(bare, monkeypatch, capsys):

@@ -20,7 +20,7 @@ import pytest
 
 from conftest import format_4
 
-from mandately.core import dispatch, health, policy, reactions, starts, timeouts
+from mandately.core import dispatch, health, policy, reactions, repeats, starts, timeouts
 from mandately.core import lines as core_lines
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger, Transition
@@ -274,23 +274,60 @@ def test_stk_3230_work_given_to_an_agent_that_sits_in_its_state_wakes_the_conduc
     assert board.woken == [("WX-1", CONDUCTOR.id, wake_text("WX-1", 61, "todo", "request.states.todo.limits.wake.60"))]
 
 
-# --- F. building: only when no run goes on it -------------------------------------------------------------------------
-def test_building_work_is_woken_at_240_minutes_only_while_no_run_goes_on_it(tmp_path):
-    """The control plane's `building.state.stall.240` waited while a run was active (policy/lifecycle.yml:526)."""
-    pol = limited(tmp_path, in_progress="{owner: assignee, unless: [paused, on_hold], "
-                                        "limits: [{after_min: 240, wake: Conductor, unless: [run_going]}]}")
-    for run_ends in (None, 300):
-        led, board = SQLiteLedger(), Wakes([*held()])
-        a_pass(pol, led, board, 1, first=True)
-        board.said(move("WX-1", 2, "in_progress", "todo"))
-        if run_ends:
-            board.said(started("WX-1", "t-1", 3))
-        a_pass(pol, led, board, 243)
-        if run_ends:
-            assert board.woken == []
-            board.said(finished("WX-1", "t-1", run_ends, "ok"))
-            a_pass(pol, led, board, run_ends + 1)
-        assert [w[:2] for w in board.woken] == [("WX-1", CONDUCTOR.id)], run_ends
+# --- F. building: only when no run goes on it and the work waits on nothing -------------------------------------------
+# the operating team's `building` row, on the default pack's `in_progress`
+BUILDING = ("{owner: assignee, unless: [paused, on_hold, items_open, quiet_time], limits: [{when: ['route in [request, "
+            "item]', not run_going, not person_waits], then: wake Conductor, why: its time in building is up, "
+            "after_min: 240}]}")
+TRIAL = {"metadata": {"public_pr": "mandately/mandately#7"}}
+STEP = {"step_id": "WX-8", "request": "WX-1", "person": BO, "what": "Upload the key", "command": "upload",
+        "reply": "done", "filed_by": AGENT.id, "metadata": {"ledger_kind": "step"}}
+
+
+def quiet_days(led, fixed: bool = True) -> None:
+    """A class's request, WX-1, which lifecycle.yml `repeats` holds open for its quiet days once its work closed done
+    (`fixed`: core.repeats `held_quiet`), whatever its class."""
+    led.put(Row(id="repeat:refused:command.go/1", kind=repeats.KIND, state=repeats.OPEN, opened=mins(0),
+                updated=mins(0), data={"class": "refused:command.go", "kind": "refused", "round": 1, "issue": "WX-1",
+                                       **({repeats.FIXED: mins(0).isoformat()} if fixed else {})}))
+
+
+@pytest.mark.parametrize("marks, early, later, ledger, woken, why", [
+    ({}, [], {}, None, [CONDUCTOR.id], None),
+    ({}, [started("WX-1", "t-1", 3)], {}, None, [], None),                               # a run goes on it
+    ({"metadata": {"after": "WX-7"}}, held("WX-7", 0.1), {}, None, [], "it waits on WX-7"),
+    ({}, [edit("WX-1", 1.5, metadata={"parked": "until the partner's go"})], {}, None, [], None),
+    ({"start_date": "2026-11-30"}, [], {}, None, [], None),                              # a day to come
+    ({}, [], {}, quiet_days, [],
+     "it waits until lifecycle.yml `repeats` closes it, once its class reads zero for 7 days"),       # Mandately's
+    ({}, [], {}, lambda led: quiet_days(led, fixed=False), [CONDUCTOR.id], None),         # its work not done yet
+    (TRIAL, [changes(150)], {}, None, [], "it waits on the contributor's next head on mandately/mandately#7"),
+    (TRIAL, [passed(150)], {}, None, [CONDUCTOR.id], None),
+    ({}, [ev("step.opened", 0.8, "WX-8", "s1", **STEP), edit("WX-1", 1.5, metadata={"waiting_on": "WX-8 (Bo)"})],
+     {201: [ev("step.closed", 200, "WX-8", "s2", step_id="WX-8", request="WX-1", result="ok")],
+      243: [started("WX-1", "t-1", 202)]}, None, [AGENT.id], None),                      # its holder woken at once
+], ids=["nothing", "run", "after", "parked", "date", "quiet", "not-quiet", "trial", "trial-passed", "step"])
+def test_building_work_is_woken_at_240_minutes_only_while_it_waits_on_nothing(tmp_path, marks, early, later, ledger,
+                                                                               woken, why):
+    """The control plane's `building.state.stall.240` waited while a run was active (policy/lifecycle.yml:526), and
+    dropped the stall while the row waited on a person or the clock (cp/steps/timeouts.py:1030-1046). Each wait the
+    time limits can be held by (`waits_elsewhere`, core.reactions `_own_wait`) holds the operating team's `building`
+    row for any work: an `after`, a park, a day, a repeat request in its quiet days, which only Mandately closes
+    (STK-5794), and a trial whose review asked for changes, which only the contributor's next head ends (STK-5757).
+    A step its wait names that closes wakes the work's own agent in that pass (STK-5452, STK-5723), whose run then
+    holds the Conductor's wake: a person's wait gates that wake (`not person_waits`) but holds no clock (core.timeouts
+    `named`), so the wait's time counts towards the 240 minutes."""
+    pol = limited(tmp_path, in_progress=BUILDING)
+    led, board = SQLiteLedger(), Wakes([*held(**marks), *early])
+    if ledger:
+        ledger(led)
+    a_pass(pol, led, board, 1, first=True)
+    board.said(move("WX-1", 2, "in_progress", "todo"))
+    for n in (201, 243):
+        board.said(*later.get(n, ()))
+        a_pass(pol, led, board, n)
+    assert [w[1] for w in board.woken if w[0] == "WX-1"] == woken
+    assert why is None or said(led, "WX-1", timeouts.HELD) == [f"Its time limit in `in_progress` waits: {why}."]
 
 
 # --- G. a retry row acts `max` times, `after_min` apart ---------------------------------------------------------------

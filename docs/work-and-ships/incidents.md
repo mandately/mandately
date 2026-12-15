@@ -38,6 +38,19 @@ board's writes must be on: with `writes: false`, the incident is recorded and no
 If you retire this role, or give it to Mandately itself, or your board has no agent of its name, the issue opens
 unassigned. The owner then gets one ask on it.
 
+A person opens one too: Open an incident on Work > Incidents, or `incident sev2: checkout fails` on your control issue.
+Its issue is filed for Ops with its triage note on the next pass, as an alert's is. It goes in the project your first
+alerts source names, with its metadata, and the note names its triage guide. A person who files an issue on the
+board under the `incident` playbook opens one as well; it is held by whoever it is assigned to.
+
+## Act on an incident
+
+A person who holds `prod` in `people.yml` acts on an incident on Work > Incidents, or with the same word on its issue on
+the board: Mark triaged (`triaged`), Mark resolved (`resolved`), Close (`closed`), a note (`note: <what you found>`) and
+its fix (`fix WX-59`). Each is recorded as that person's word on the watch's next pass, and the page's word is posted on
+the issue, so Ops reads it there. Close closes the issue on your board as done, and the incident closes with it. Read
+[On an incident](../reference/words-and-levers.md#on-an-incident) for each word.
+
 ## Severity
 
 Each incident keeps the severity its source gives it: a Grafana alert's `severity` label, or a Sentry issue's level. A
@@ -69,7 +82,8 @@ agent that holds it once per incident, to write the outcome and close it. Read [
 ## Mark the fix
 
 The fix is work of its own: Ops files it as its own issue, with the metadata `fixes_incident` set to the incident's
-issue. What marks a change as a fix is your lifecycle.yml `fixes`. A change carrying the mark, on itself or on the
+issue. A merged commit whose message carries the line `Fixes-Incident: WX-58` marks its change the same way, where
+your GitHub connection reads merges, and `fix WX-59` on the incident's issue names a fix from the incident's side. What marks a change as a fix is your lifecycle.yml `fixes`. A change carrying the mark, on itself or on the
 issue it names, means the deploy before it failed, and the report counts it in the
 [change fail rate](../insights/how-reports-are-derived.md#change-fail-rate). Any one match counts:
 

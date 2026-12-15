@@ -23,13 +23,22 @@ each pass that opened spells counts once, and only when it found a subject not f
 is one instance, two late issues are two (`times`); a subject that is its own cause, a job, is found anew each time,
 so one job that failed twice is two. A spell counts only when nothing cleared it on its own: one a
 heals.yml row cleared by rule (its last heal a core.heals `HEALING` transition with no `hand`, a heal whose act changed
-nothing, `nothing`, left out as if it never came, STK-5745) is a heal working, and
+nothing, `nothing`, left out as if it never came, STK-5745) is a heal working while it holds, and
 one that cleared within its normal time a timer or a retry working (2026-12-03: of the nine requests the first pass
 filed on 18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as
 designed: STK-4738, STK-4740, STK-4741, STK-4743, STK-4744). A fix by hand counts, however soon it cleared: a role, an
 agent or a person had to step in (on 2026-12-08 a host session's two fixes, STK-5216 and STK-5143, left no count). A
 doctor's `wait` on a day, a person or open work (core.heals REAL) is a real wait, and does not count; with the
-`hand_fixes` source off, no fix by hand counts. A spell still open counts toward a filing once it outlasts its normal
+`hand_fixes` source off, no fix by hand counts.
+A heal holds while its finding row begins no spell within lifecycle.yml `repeats.hold_h` hours of the clear (core.metrics
+`heal_holds`, the one definition `mand health`'s upkeep counts by too, STK-5764). One that came back is a time of its
+heals.yml row's class, `heals.yml: <row>` (HEALED, an escape line's shape), not of its finding's (`_held`): in the 7
+days to 2026-12-14 `idle_with_work`'s heal ran 23 times and its finding came back after 20, and `stale_waits` and
+`own_item_waits` after about 1 in 4, while each counted as a heal working and filed nothing. It counts while its row's
+heals held under the `heals_held` target over the last 7 days (the default pack's 90%), so its one request is filed,
+or takes the time as a comment, through the filing below; a row at or above it, or with no heal in those days, leaves
+its times out, saying so, and its request closes on its quiet days. Each one is a time (`times`): a heal that did not
+hold failed again, whatever its subject. Without that target a heal counts as working, as before. A spell still open counts toward a filing once it outlasts its normal
 time, at least `min_open_min` (STK-5211 was filed on two `said` spells minutes old), and never opens a closed request
 again (`closed`, below).
 
@@ -107,12 +116,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 
 from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import heals, health, mainline, playbooks, reads, selection, timeouts
+from mandately.core import heals, health, mainline, metrics, playbooks, reads, selection, starts, timeouts
+from mandately.core.events import Actor
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.metrics import FINDINGS
 from mandately.core.policy import PolicySet
@@ -162,6 +173,8 @@ ISSUE = re.compile(r"\b[A-Z][A-Z0-9]*-[0-9]+\b")    # an issue's key, as a reque
 ITEM = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*(?:[-*+]|[0-9]+[.)])[ \t])")    # where a section's next item starts
 WORK = "defect"                         # the kind of work a repeat's request is filed as (playbooks.yml `kinds`)
 LEVERS = tuple(k for k in health.KINDS if k.startswith("control_"))     # chosen, never counted (module doc)
+HEALED = "heals.yml: "                  # the class of a heals.yml row whose heals do not hold, before its name (`_held`)
+WEEK = 7                                # the days a row's heals are held to their target over, as `mand health` reads
 
 
 @dataclass(frozen=True)
@@ -179,10 +192,17 @@ class Spell:
     source: str = "findings"            # the row of lifecycle.yml `repeats.sources` it counts under
     said: str = ""                      # a fix by hand's or a heard comment's words, as its request lists them
     left: str = ""                      # why it never counts, known as it is read: an alert of no key (`_alert`)
+    what: str = ""                      # what it found on its subject, where its kind says (core.health WHAT)
 
     def own(self) -> bool:
         """Did it clear on its own: cleared, with no heal, escalation or sort by hand before (`normal_times`)?"""
         return self.cleared is not None and not self.heals and not self.acted
+
+    def heal(self) -> Transition | None:
+        """The heal that cleared it: the last one tried in a spell that cleared, None when none did or that one changed
+        nothing (as though no heal came, STK-5745). A heals.yml row's, or a fix by hand's (HAND_FIX in its data)."""
+        last = self.heals[-1] if self.cleared is not None and self.heals else None
+        return None if last is None or last.data.get(heals.NOTHING) else last
 
     def minutes(self, now: datetime) -> float:
         return ((self.cleared or now) - self.seen).total_seconds() / 60
@@ -202,9 +222,9 @@ class Spell:
             return f"its escape line names {self.cause} with no key"
         if self.source != "findings":
             return ""                           # a comment heard: one moment that always counts
-        last = self.heals[-1] if self.cleared is not None and self.heals else None
-        if last is not None and last.data.get(heals.NOTHING):
-            last = None                         # the last heal changed nothing: as though no heal came (STK-5745)
+        if self.cause.startswith(HEALED):
+            return ""                           # a heal that did not hold, its row under its target (`_held`)
+        last = self.heal()                      # a last heal that changed nothing: as though none came (STK-5745)
         if last is not None and not last.data.get(heals.HAND_FIX):
             return "a heal cleared it"
         if last is not None and not hands:
@@ -255,7 +275,8 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
         for t in sorted(ledger.transitions(row.id), key=lambda t: t.at):
             if t.rule == health.SEEN:
                 found.append({"seen": t.at, "cleared": None, "heals": [], "acted": False,
-                              "cause": str(t.data.get(health.CAUSE) or ""), "said": t.reason if heard else ""})
+                              "cause": str(t.data.get(health.CAUSE) or ""), "said": t.reason if heard else "",
+                              "what": str(t.data.get(health.WHAT) or "")})
             elif found and found[-1]["cleared"] is None and t.rule == health.CLEARED:
                 found[-1]["cleared"] = t.at
             elif found and found[-1]["cleared"] is None and t.rule == heals.HEALING:
@@ -270,7 +291,7 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
                 cause = f["cause"] or alert or health.cause_of(kind, row.data.get("subject") or "", ledger, f["seen"])
                 out.setdefault((kind, cause), []).append(Spell(
                     row.id, row.data.get("subject") or "", f["seen"], f["cleared"], tried, tuple(f["heals"]), cause,
-                    kind, f["acted"], source_of(kind), f["said"], left if not f["cause"] else ""))
+                    kind, f["acted"], source_of(kind), f["said"], left if not f["cause"] else "", f["what"]))
     return {k: sorted(v, key=lambda s: (s.seen, s.row)) for k, v in out.items()}
 
 
@@ -355,22 +376,23 @@ def span(minutes: float) -> str:
 def times(found: list[Spell]) -> int:
     """How many times the spells came back: each pass that opened one counts once, and only when it found something
     not found before (the kind as a whole, with no subject, is found anew each time, and so is a subject that is its
-    own cause, a job of `failed_jobs`: each time it failed again is a time, as each red run of `main` is)."""
+    own cause, a job of `failed_jobs`: each time it failed again is a time, as each red run of `main` is, and so is
+    each heal of a row that did not hold, HEALED)."""
     n, known = 0, set()
     for at in sorted({s.seen for s in found}):
         mine = {s.subject for s in found if s.seen == at}
-        anew = any(s.cause == s.subject for s in found if s.seen == at)
+        anew = any(s.cause == s.subject or s.cause.startswith(HEALED) for s in found if s.seen == at)
         n, known = n + bool(mine - known or "" in mine or anew), known | mine
     return n
 
 
 def class_of(kind: str, cause: str) -> str:
     """The class a spell counts in (module doc): its cause where that names a part, a path (an escape line's, a part
-    a detector or a sort names: `.mandately/lifecycle.yml: request.states.built`), so findings, fixes by hand and
-    escapes of one part count as one; else its kind, and the cause after it (`refused:command.release`, as a
+    a detector or a sort names: `.mandately/lifecycle.yml: request.states.built`, or a heals.yml row whose heals do
+    not hold, `heals.yml: idle_with_work`), so findings, fixes by hand and escapes of one part count as one; else its kind, and the cause after it (`refused:command.release`, as a
     request's signature named it before STK-5238; `failed_jobs:liveness`, a job's); a product alert's by its kind
     always."""
-    if cause and (kind in HEARD or "/" in cause and kind not in health.OPS):
+    if cause and (kind in HEARD or cause.startswith(HEALED) or "/" in cause and kind not in health.OPS):
         return cause
     return f"{kind}:{cause}" if cause else kind
 
@@ -424,10 +446,12 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
     normal = normal_times(every, conf, days, now)
     keep_normal(ledger, normal, now)
     skip = tuple(conf.get("skip") or ())
+    back = _held(every, conf, now)
     found: dict[str, list[Spell]] = {}
     for (kind, _), mine in every.items():
         if kind not in skip:
             for s in mine:
+                s = back.get((s.row, s.seen), s)
                 found.setdefault(s.cls, []).append(s)
     for kind in HEARD:                          # the comments `heard` kept: an `open` row reads them since its close
         name_ = SOURCES[kind]
@@ -483,6 +507,30 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
                       f"\"{title(key, counted, src)}\". Nothing was filed: the board's writes are off, or it cannot "
                       "file an issue.")
     return failed
+
+
+def _held(every: dict[tuple[str, str], list[Spell]], conf, now: datetime) -> dict[tuple[str, datetime], Spell]:
+    """Each spell in `every` a heals.yml row's heal cleared and whose finding came back within `hold_h` (core.metrics
+    `heal_holds`), by its row and when it was seen, as a time of its row's class (HEALED): one that counts while the row
+    held under its `heals_held` target over the last WEEK days, else left out with why (module doc). None without that
+    target, or for a heal that names no row."""
+    target = (conf.get("targets") or {}).get("heals_held")
+    if not target:
+        return {}
+    by_row: dict[str, list[Spell]] = {}
+    for s in (s for mine in every.values() for s in mine):
+        by_row.setdefault(s.row, []).append(s)
+    holds = [h for h in metrics.heal_holds(by_row, timedelta(hours=conf.get("hold_h") or 24), now)
+             if h[1] != metrics.UNNAMED]
+    week = Counter((row, how) for s, row, how in holds if s.cleared > now - timedelta(days=WEEK))
+    out = {}
+    for s, row, _ in (h for h in holds if h[2] == "back"):
+        share = metrics._per(week[row, "held"], week[row, "held"] + week[row, "back"])
+        out[(s.row, s.seen)] = replace(s, cause=HEALED + row, left=(
+            f"its heals.yml row `{row}` cleared nothing that could come back in the last {WEEK} days" if share is None
+            else "" if not metrics.within(target, share) else
+            f"its heals.yml row `{row}` held {share:.0%} of its heals over the last {WEEK} days, within its target"))
+    return out
 
 
 def _old(latest: dict[str, Row]) -> tuple[dict[str, Row], dict[str, datetime]]:
@@ -593,15 +641,28 @@ def _closed(row: Row, req: Row, mine: list[Spell], counts: list[Spell], board, p
 
 def _reopen(row: Row, new: list[Spell], board, policy: PolicySet, ledger: Ledger, now: datetime) -> list[str]:
     """Open a class's request again, in the board status a request waits for its release in, with the times it came
-    back since its close as one comment: no second request is filed (module doc)."""
+    back since its close as one comment: no second request is filed (module doc). The comment wakes the agent that
+    planned it (`planner`), whose move the new times are, and a run of it is expected there (core.starts): a request
+    that held its slot holds it again, and nothing else wakes anyone on it (STK-5802: STK-5136, opened again at 08:01Z
+    and 19:09Z on 2026-12-09 and 13:42Z on 12-10 with a comment that mentioned no one, was found by `slots` within a
+    minute each time, and its wake was the Conductor's only word of it). The control plane had no answer: it filed no
+    repeats (module doc)."""
     issue = row.data["issue"]
-    wait = selection._filed(policy)
+    wait, req = selection._filed(policy), ledger.get(f"board:{issue}")
+    who = planner(req) if offers(board, "runs") else None
+    said = f"{name(row_class(row), '', code=True)} came back {_times(times(new))} since this request closed, so it " \
+           f"is open again:\n{_list(new)}\n\n"
     try:
         board.move_issue(issue, timeouts.status_of(policy, "request", wait) or wait)
-        board.comment(issue, f"{name(row_class(row), '', code=True)} came back {_times(times(new))} since this request "
-                             f"closed, so it is open again:\n{_list(new)}\n\n{ADDED}")
+        if who is None:
+            board.comment(issue, f"{said}{ADDED}")
+        else:
+            board.wake(issue, who.id, f"{said}You planned it: plan these times onto it. Its fix did not hold, so its "
+                                      f"class still has work. {ADDED}")
     except Exception as err:  # noqa: BLE001 - tried again on the next pass
         return [f"{issue}, whose class came back: {err}"]
+    if who is not None and req is not None:
+        starts.expect(req, who, "mention", now, f"{row.id}#{REOPENED}@{now.isoformat()}", ledger)
     row.closed = row.outcome = None
     row.data.pop(FIXED, None)
     row.data.update(told=new[-1].seen.isoformat(), told_at=now.isoformat(),
@@ -609,6 +670,17 @@ def _reopen(row: Row, new: list[Spell], board, policy: PolicySet, ledger: Ledger
     _move(row, OPEN, now, ledger, REOPENED, f"Opened {issue} again: {name(row_class(row), '')} came back "
           f"{_times(times(new))} since it closed.")
     return []
+
+
+def planner(req: Row | None) -> Actor | None:
+    """The agent that planned request `req` (the plan handoff, core.reactions `_assign`), else the agent it is assigned
+    to on the board; None for neither."""
+    got = (req.data.get("planning") or {}) if req is not None else {}
+    if got.get("agent"):
+        return Actor(str(got["agent"]), str(got.get("name") or got["agent"]), "agent")
+    if req is not None and req.data.get("assignee_type") == "agent" and req.data.get("assignee"):
+        return Actor(str(req.data["assignee"]), str(req.data["assignee"]), "agent")
+    return None
 
 
 def heard(e, policy: PolicySet, ledger: Ledger) -> str | None:
@@ -728,6 +800,10 @@ def body(kind: str, cause: str, window: list[Spell], conf, normal: float | None 
     pct = int((conf.get("normal") or {}).get("percentile") or 90)
     usual = (f" Its normal time is {span(normal)}, the {pct}th percentile of its times that cleared on their own."
              if normal is not None else "")
+    if cause.startswith(HEALED):                # a heals.yml row whose heals do not hold (`_held`)
+        usual = (f" Each time listed, the heals.yml row `{cause.removeprefix(HEALED)}` cleared it, and it was found "
+                 f"again within {conf.get('hold_h') or 24} hours. The row's heals held under their target over the last "
+                 f"{WEEK} days (lifecycle.yml `repeats.targets`, `heals_held`). Fix the row so its heal holds.")
     said = BODIES[name_].format(what=what, kind=act[0], act=act[-1], cause=cause, n=_times(times(counted)),
                                 days=days, times=_times(want), want=want, open=len({s.subject for s in counted}),
                                 issue=src.issue if src is not None else "")

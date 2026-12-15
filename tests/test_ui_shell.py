@@ -1084,6 +1084,8 @@ train:
   kinds: {deploy-web.yml: web, deploy-api.yml: api}
 """,
     "routing.yml": stack_page.SCENARIO_ROUTING + "lane:\n  titles: {'[ops]': runner}\n",
+    # a job not runnable yet, its `later`'s row: the default pack holds none since its digest became a step (STK-5766)
+    "schedule.yml": (policy.DEFAULT_PACK / "schedule.yml").read_text() + "  pager:\n    every: day\n    later: WX-58\n",
     "playbooks.yml": (policy.DEFAULT_PACK / "playbooks.yml").read_text().replace("  host: {}  ", "  host: {ledger_kind: host}  ", 1),
     "shift.yml": (policy.DEFAULT_PACK / "shift.yml").read_text().replace(
         "services: {}  ", "services: {api: {measures: share under 500 ms, target: 99.5%, window: 28, owner: ann@wexby.test}}  ", 1),

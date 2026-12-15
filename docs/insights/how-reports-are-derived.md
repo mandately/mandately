@@ -52,7 +52,8 @@ signal" when there were none, and "at least" before the share when there were so
 
 An incident's fix is a change that names the incident: the metadata `fixes_incident` on its issue, set to the
 incident's issue, as the triage note asks Ops to set it. A change whose own record carries `fixes_incident` counts the
-same. Once the fix ships, the deploy live when the incident opened is the failed change. That is the last deploy
+same: a merged commit's `Fixes-Incident: WX-58` line sets it. So does a fix a person named on the incident, with
+`fix WX-59` on its issue or on Work > Incidents. Once the fix ships, the deploy live when the incident opened is the failed change. That is the last deploy
 that shipped new changes before the incident opened, where the fix shipped. A change that names an incident counts
 this way only, never as the next deploy's fix.
 
@@ -149,6 +150,31 @@ What Mandately's scripts did in the window, against what your agents did.
   tokens of the run that would have moved them instead, one run per unit. That run is one of the agent named like the
   part, such as an agent Integrator for `integrator`, else any of your agents. "Not measured" while no run in the
   window reported its usage.
+
+## Running without a person
+
+Whether Mandately runs without a person stepping in, a day and over the last 7 whole days against the 7 before, each
+number against its target: escape lines a day, repeat requests opened again, heals that hold, fixes by hand by a
+person and the owner's answers a day. `mand health --json` gives them under `upkeep`. Each is counted as its source
+counts it, and each target is a row of your rules: read
+[Running without a person](../reference/rules/lifecycle.md#running-without-a-person).
+
+## Issue age
+
+The issues open at the end of the window: opened before it and not closed by then, an ask's issue left out. Each is
+counted by how long it had been open then, in 6 buckets: under a day, 1 to 3 days, 3 to 7 days, 1 to 2 weeks, 2 to 4
+weeks and over 4 weeks, with the median days open. Over a slice, its issues only.
+
+## The rows behind a number
+
+Each number opens the rows it counts, and Export as CSV gives the same rows as a file. They are counted by the same
+function that counts the number, never another way: a count's rows, a median's spans with their hours, a share's
+rows with what it reads of each, and a ratio's rows over merged changes, which open their own rows. A report section
+counts your whole team, so its rows do too. Training records count people, so their rows are one per person: a person
+due on any topic is due, with the topics that lapsed.
+
+In the file, a value that starts with `=`, `+`, `-` or `@` is written after a `'`, so a spreadsheet shows it as text
+and never runs it. The file starts with a byte-order mark, so a spreadsheet reads every title's letters.
 
 ## One slice of the work
 

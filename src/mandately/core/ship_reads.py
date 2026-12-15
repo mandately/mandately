@@ -15,7 +15,7 @@ from datetime import datetime
 
 from mandately.core import asks, minter, schedule, selection, shipper
 from mandately.core.ledger import Ledger, Row
-from mandately.core.lines import and_list
+from mandately.core.lines import and_list, capital as _capital
 from mandately.core.policy import PolicySet
 from mandately.core.stands import rule
 
@@ -332,7 +332,3 @@ def card(row: Row, ask: Row) -> dict:
             "words": [{"word": r, "label": LABELS.get(r, _capital(r)), "issue": word["issue"], "text": r,
                        "does": f"{_capital(does)}.", "primary": r == shape.get("recommended")}
                       for r, does in shape.get("options") or []]}
-
-
-def _capital(text: str) -> str:
-    return text[:1].upper() + text[1:]

@@ -25,7 +25,9 @@ neither reads the other's names at import time, so the cycle resolves): a pause 
 sub-issue (`items_open`), and the others. A request's or a build's also waits, whatever its state says, while the work
 waits on something else its board issue names (`waits_elsewhere`, lifecycle.yml's `waits.holds` rows as core.waits
 reads them, the one reading: an `after` on open work, the pack's `waits_on` or `parked` mark, a start date to come; a
-wait those rows answer, such as one on issues that all closed, holds nothing). Such work is never
+wait those rows answer, such as one on issues that all closed, holds nothing), or on what only Mandately or a person
+off the board ends: a repeat request's quiet days (core.repeats `held_quiet`), a trial's contributor once its latest
+review asks for changes (core.reactions `_own_wait`). Such work is never
 late, so nobody is asked about its time in the state; `mand health` and the Inbox read the same. A `hold` and an open
 ask keep their own rules below where the state's `unless` does not name `on_hold`: a `hold` from anyone asked answers
 the wait's ask and ends its rounds, and an open ask keeps the work from closing. With the board's writes on, a pass
@@ -105,7 +107,7 @@ from datetime import datetime, timedelta, timezone
 
 from mandately.core import adoption, asks, checks, control, dispatch, intake, plans, reactions, selection, waits
 from mandately.core.events import Event
-from mandately.core.ledger import VIA, Ledger, Row, Transition, made_from
+from mandately.core.ledger import VIA, Ledger, Row, Transition, carried, made_from
 from mandately.core.lines import said_hours
 from mandately.core.policy import ROUTED, PolicySet
 from mandately.core.reads import mine, peek
@@ -866,7 +868,9 @@ def held(issue: str, who: list[str], since: datetime, policy: PolicySet, ledger:
 
 
 def moved(ask: Row, by: Transition, ledger: Ledger) -> None:
-    """Close the posted timeout ask `ask`: the wait it was about ended, as `by` shows."""
+    """Close the posted timeout ask `ask`: the wait it was about ended, as `by` shows, recorded under `by`'s own id with
+    what `by`'s data keeps of it (ledger `carried`), as `asks.answered` records a reply, so a word given on the stack's
+    page reads there as it does on `by` (STK-5810)."""
     state = ask.data["timeout"]["state"]
     at = max(ask.updated, by.at)
     ask.state, ask.closed, ask.outcome, ask.updated = "moved", at, "moved", at
@@ -874,8 +878,8 @@ def moved(ask: Row, by: Transition, ledger: Ledger) -> None:
     why = f"{by.reason} Nobody needs asking about it meanwhile." if by.rule == HELD else \
         f"The work left `{state}`, so nobody needs asking any more."
     ledger.record(Transition(ask.id, at, "moved", asks.ASKER.id, asks.ASKER.type, from_state="open",
-                             event=by.event or f"{ask.data['event']}#ask", verdict="record", rule="ask.moved",
-                             reason=why))
+                             event=by.event or f"{ask.data['event']}#ask", data=carried(by) if by.event else {},
+                             verdict="record", rule="ask.moved", reason=why))
 
 
 # --- closing work its last round left waiting (STK-3005) ------------------------------------------------------------

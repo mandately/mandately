@@ -661,9 +661,11 @@ def test_a_list_changed_without_a_persons_word_asks_and_their_release_makes_it_t
     changes = [t for t in led.transitions("board:WX-2697") if t.rule == "outcomes.changed"]
     assert len(changes) == 1 and changes[0].reason.endswith("The board did not record who changed it.")
     (t,) = found(led)
-    assert t.reason == ("The outcome list of Mandately changed after WX-2697 was shaped, with no person's word: "
-                        "removed: Postgres as the ledger store; Hatchet as the scheduler, added: The first rollout week.")
-    ((_, text, _),) = b.posted
+    assert (t.row_id, t.reason) == ("project:Mandately", "The outcome list of Mandately changed with no person's "
+                                    "word: removed: Postgres as the ledger store; Hatchet as the scheduler, added: The "
+                                    "first rollout week. 1 open request carries the list as agreed before: WX-2697.")
+    ((ref, text, _),) = b.posted
+    assert ref == "WX-2697"
     assert text.startswith("ASK (release): The outcome list of Mandately changed. Only you change the list. Is the "
                            "new one yours?\n")
     assert "- `release`: the new list is the one later plans for WX-2697 are checked against (recommended)\n" in text
@@ -686,6 +688,160 @@ def test_a_list_changed_without_a_persons_word_asks_and_their_release_makes_it_t
     run(pol, led, b, 9)
     assert len(found(led)) == 1 and len(posts(b)) == 1
     assert [a.state for a in led.rows(kind="ask")] == ["answered"]
+
+
+def many(b: Board, n: int) -> list[str]:
+    """`n` requests Ann filed in Mandately, each released with the 3 November list (class D starts alone)."""
+    keys = [f"WX-{5700 + k}" for k in range(n)]
+    for k, key in enumerate(keys):
+        request(b, key, at=k / 100, outcomes=SHAPED)
+    return keys
+
+
+def test_a_list_changed_on_the_board_under_27_requests_asks_once_and_one_release_agrees_them_all(pol):
+    """STK-5765: on 2026-12-14 one outcome added to a project on the board opened 27 asks, one per request carrying
+    the list. One finding now, on the project's row, asked once on its oldest request; one `release` agrees all 27."""
+    b, led = Board(), SQLiteLedger()
+    keys = many(b, 27)
+    run(pol, led, b, 1, first=True)
+    assert all(led.get(f"board:{k}").data["outcomes"]["agreed"] == SHAPED for k in keys) and posts(b) == []
+    added = [*SHAPED, "Runs without a person"]
+    b.add("issue.comment", keys[5], 2, PLANNER, text="Started.", project="Mandately", outcomes_block=block(added))
+    run(pol, led, b, 3)
+    (t,) = found(led)
+    assert (t.row_id, t.reason) == ("project:Mandately", "The outcome list of Mandately changed with no person's "
+                                    "word: added: Runs without a person. 27 open requests carry the list as agreed "
+                                    f"before: {', '.join(keys[:-1])} and {keys[-1]}.")
+    ((ref, text, mention),) = posts(b)
+    assert (ref, mention) == (keys[0], [ANN])
+    assert "- `release`: the new list is the one later plans for all 27 requests are checked against " \
+           "(recommended)\n" in text
+    assert len([t for t in led.transitions() if t.rule == "outcomes.changed"]) == 27     # records, never asks
+    run(pol, led, b, 4)
+    assert len(posts(b)) == 1 and len(found(led)) == 1
+
+    b.add("issue.comment", keys[0], 5, text="release")
+    run(pol, led, b, 6)
+    word = next(t for t in led.transitions(f"board:{keys[0]}") if t.rule == "command.release")
+    for k in keys:
+        assert led.get(f"board:{k}").data["outcomes"]["agreed"] == added
+        (agreed,) = [t for t in led.transitions(f"board:{k}") if t.rule == "outcomes.agreed"]
+        assert agreed.reason.startswith(f"{ANN} said `release`. The outcome list is now 1. Multica as the board;")
+        assert agreed.data["word"] == word.event            # whose word it was: Ann's (core.outcomes `_whose_word`)
+    assert not led.get("project:Mandately").data.get(checks.OPEN)
+    assert [a.state for a in led.rows(kind="ask")] == ["answered"]
+    run(pol, led, b, 30)
+    assert len(posts(b)) == 1 and len(found(led)) == 1
+
+
+def test_a_list_put_back_closes_its_one_ask_and_hold_leaves_the_list_as_agreed(pol):
+    b, led = Board(), SQLiteLedger()
+    keys = many(b, 3)
+    run(pol, led, b, 1, first=True)
+    b.add("issue.comment", keys[1], 2, PLANNER, text="Started.", project="Mandately",
+          outcomes_block=block(SHAPED[:-1]))
+    run(pol, led, b, 3)
+    assert len(found(led)) == 1 and [ref for ref, _, _ in posts(b)] == [keys[0]]
+    b.add("issue.comment", keys[1], 4, PLANNER, text="Put back.", project="Mandately", outcomes_block=block(SHAPED))
+    run(pol, led, b, 5)
+    assert not led.get("project:Mandately").data.get(checks.OPEN)
+    assert [a.state for a in led.rows(kind="ask")] == ["moved"]
+
+    b.add("issue.comment", keys[1], 6, PLANNER, text="Again.", project="Mandately", outcomes_block=block(SHAPED[1:]))
+    run(pol, led, b, 7)
+    assert len(found(led)) == 2 and len(posts(b)) == 2
+    b.add("issue.comment", keys[0], 8, text="hold")
+    run(pol, led, b, 9)
+    assert all(led.get(f"board:{k}").data["outcomes"]["agreed"] == SHAPED for k in keys)
+    assert not [t for t in led.transitions() if t.rule == "outcomes.agreed"]
+    assert not led.get("project:Mandately").data.get(checks.OPEN)
+    run(pol, led, b, 30)
+    assert len(found(led)) == 2 and len(posts(b)) == 2      # the same change never asks twice
+
+
+def waits(b: Board, key: str, at: float = 0) -> None:
+    """A request of Mandately with the 3 November list that waits on an outside party: check 3 asks on it."""
+    request(b, key, at=at, outcomes=SHAPED, metadata={"waiting_on": "Apple's review"},
+            first_line="Waits on: Apple's review")
+
+
+def agreed_lists(led, keys: list[str]) -> list[list[str]]:
+    return [led.get(f"board:{k}").data["outcomes"]["agreed"] for k in keys]
+
+
+def test_stk_5765_a_list_is_asked_where_no_other_check_asks_so_a_release_for_a_wait_agrees_no_list(pol):
+    """The oldest request that carries the list waits on an outside party, and check 3 asks there (`release`: it
+    waits as it is). The list is asked on the next one, and the `release` said for the wait agrees no list."""
+    b, led = Board(), SQLiteLedger()
+    waits(b, "WX-5700")
+    request(b, "WX-5701", at=0.01, outcomes=SHAPED)
+    request(b, "WX-5702", at=0.02, outcomes=SHAPED)
+    run(pol, led, b, 1, first=True)
+    assert [ref for ref, _, _ in posts(b)] == ["WX-5700"]
+    added = [*SHAPED, "Runs without a person"]
+    b.add("issue.comment", "WX-5702", 2, PLANNER, text="Started.", project="Mandately", outcomes_block=block(added))
+    run(pol, led, b, 3)
+    ((ref, text, _),) = posts(b)[1:]
+    assert ref == "WX-5701" and text.startswith("ASK (release): The outcome list of Mandately changed.")
+    assert "3 open requests carry the list as agreed before: WX-5700, WX-5701 and WX-5702." in \
+        found(led, "serves_outcome")[0].reason
+    b.add("issue.comment", "WX-5700", 4, text="release")
+    run(pol, led, b, 5)
+    assert agreed_lists(led, ["WX-5700", "WX-5701", "WX-5702"]) == [SHAPED] * 3
+    assert not [t for t in led.transitions() if t.rule == "outcomes.agreed"]
+    assert len(led.get("project:Mandately").data[checks.OPEN]) == 1
+    b.add("issue.comment", "WX-5701", 6, text="release")
+    run(pol, led, b, 7)
+    assert agreed_lists(led, ["WX-5700", "WX-5701", "WX-5702"]) == [added] * 3
+    run(pol, led, b, 30)
+    assert len(posts(b)) == 2 and len(found(led, "serves_outcome")) == 1
+
+
+def test_stk_5765_a_list_whose_every_request_has_another_ask_is_asked_once_one_is_clear(pol):
+    """The one request that carries the list waits, with check 3's ask on it: the list waits too, and is asked there
+    once, when the wait is lifted."""
+    b, led = Board(), SQLiteLedger()
+    waits(b, "WX-5700")
+    run(pol, led, b, 1, first=True)
+    added = [*SHAPED, "Runs without a person"]
+    b.add("issue.comment", "WX-5700", 2, PLANNER, text="Started.", project="Mandately", outcomes_block=block(added))
+    run(pol, led, b, 3)
+    run(pol, led, b, 4)
+    assert len(posts(b)) == 1 and found(led, "serves_outcome") == []
+    b.add("issue.comment", "WX-5700", 5, text="release")             # for the wait: it agrees no list
+    run(pol, led, b, 6)
+    assert agreed_lists(led, ["WX-5700"]) == [SHAPED] and found(led, "serves_outcome") == []
+    b.add("issue.created", "WX-5700", 7, first_line="Ready to release", impact="D", project="Mandately",
+          creator=ANN, metadata={"ledger_kind": "request"})           # the wait is lifted
+    run(pol, led, b, 8)
+    run(pol, led, b, 9)
+    ((ref, text, _),) = posts(b)[1:]
+    assert ref == "WX-5700" and text.startswith("ASK (release): The outcome list of Mandately changed.")
+    b.add("issue.comment", "WX-5700", 10, text="release")
+    run(pol, led, b, 11)
+    assert agreed_lists(led, ["WX-5700"]) == [added]
+    run(pol, led, b, 30)
+    assert len(posts(b)) == 2
+
+
+def test_stk_5765_settle_closes_the_ask_of_the_finding_that_went_on_the_issue_it_was_asked_on(pol):
+    """A project's row can keep findings asked on two requests: the one that no longer holds closes its own ask,
+    looked up on its own request, whichever finding the row keeps last."""
+    b, led = Board(), SQLiteLedger()
+    keys = many(b, 2)
+    run(pol, led, b, 1, first=True)
+    b.add("issue.comment", keys[1], 2, PLANNER, text="Started.", project="Mandately", outcomes_block=block(SHAPED[1:]))
+    run(pol, led, b, 3)
+    (ask,) = led.rows(kind="ask")
+    assert ask.refs == [f"board:{keys[0]}"] and ask.state == "open"
+    row = led.get("project:Mandately")
+    ((fid, kept),) = row.data[checks.OPEN].items()
+    other = checks.Finding.of({**kept, "request": keys[1], "act": {"agree": SHAPED[2:]}})
+    row.data[checks.OPEN][other.id] = other.kept(T0 + timedelta(hours=3))        # kept after it, on another request
+    led.put(row)
+    checks.settle([other], pol, led, T0 + timedelta(hours=4))
+    assert list(led.get("project:Mandately").data[checks.OPEN]) == [other.id]
+    assert led.get(ask.id).state == "moved"
 
 
 # --- STK-3316: a word does no more than the person meant ------------------------------------------------------------

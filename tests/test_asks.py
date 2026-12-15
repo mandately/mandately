@@ -248,7 +248,7 @@ def test_an_unposted_ask_is_withdrawn_when_the_word_comes_or_the_work_closes_fir
     assert (r.posted, r.unposted, r.answered) == (0, [], 0)
     assert (row.state, row.outcome, row.closed) == ("withdrawn", "withdrawn", T0 + timedelta(minutes=40))
     last = list(led.transitions(ASK_ROW))[-1]
-    assert (last.rule, last.from_state, last.event) == ("ask.withdrawn", "unposted", "multica:g3")
+    assert (last.rule, last.from_state, last.event) == ("ask.withdrawn", "unposted", "multica:g3#withdrawn")
     assert watch.run_once(pol, led, b, now=T0 + timedelta(minutes=60)).unposted == []
 
     tl = started_by_an_agent()

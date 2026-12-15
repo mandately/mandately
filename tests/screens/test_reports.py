@@ -9,6 +9,7 @@ import re
 import shutil
 import threading
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -75,16 +76,137 @@ def _reports(srv, week: str | None = None, by: str | None = None) -> dict:
     page once its queue built it (`current`)."""
     from mandately.cli import reports
     q, h, out = "&".join(f"{k}={v}" for k, v in (("week", week), ("by", by)) if v is not None), sign_in(srv, "tok-ann")[0], {}
-    for route in reports.PARTS.values():
+    for name, route in reports.PARTS.items():
+        if name == "rows":                              # a number's rows: `_rows`
+            continue
         status, _, data = current(srv, route + (f"?{q}" if q else ""), headers=h)
         assert status == 200 and data["as_of"], (route, data)
         out.update(data)
     return out
 
 
+def _rows(srv, key: str, **q) -> dict:
+    """A number's rows over the period and slice `q` (`/api/reports-rows`, cli/reports.py `number_rows`)."""
+    import urllib.parse
+    status, _, data = current(srv, "/api/reports-rows?" + urllib.parse.urlencode({"key": key, **q}),
+                              headers=sign_in(srv, "tok-ann")[0])
+    assert status == 200 and data["as_of"], (key, data)
+    return data["rows"]
+
+
+def _keys(data: dict) -> list[str]:
+    """Every number of Reports that opens its rows: each of MEASURES, the work in progress, each state measured, each
+    verdict, issue age and each of its buckets, the burn-up across projects, Delivery's and each report section's."""
+    return [*(m["key"] for m in data["measures"]), "wip", *(f"state.{x['state']}" for x in data["flow"]["states"]),
+            *(f"verdict.{v['verdict']}" for v in data["verdicts"]["rows"]), "age",
+            *(f"age.{b['key']}" for b in data["work"]["age"]["buckets"]), data["work"]["burnup"]["key"],
+            *(f"delivery.{r['key']}" for r in (data["delivery"] or {}).get("rows", [])),
+            *(r["key"] for sec in data["sections"] for r in sec["rows"])]
+
+
 def _empty_week(data: dict) -> str:
     """The oldest week the picker offers: the made week began a week ago, so nothing is on the ledger then."""
     return data["weeks"][-1]["iso"]
+
+
+@pytest.mark.parametrize("q", [{}, {"by": "class:C"}, {"since": "2026-11-13", "until": "2026-11-18"}],
+                         ids=["the week", "a slice", "a date range"])
+@pytest.mark.parametrize("reports_srv", ["This week"], indirect=True)
+def test_every_number_on_reports_opens_its_rows_and_its_csv_holds_the_rows_it_counts(reports_srv, q):
+    """Each number opens the rows it counts (STK-5767), as core.metrics `rows` counts them over the same period and
+    slice, and its CSV holds those rows and no other: a count is its rows, a median their values' median, the work in
+    progress, a state's spells, a verdict's words, issue age and its buckets, and the burn-up's sums each project's."""
+    import csv
+    import io
+    import statistics
+    from mandately.cli import reports
+    from mandately.core import metrics
+    data = _reports(reports_srv, **({"by": q["by"]} if "by" in q else {})) if "since" not in q else _ranged(reports_srv, q)
+    pol = policy.load(reports_srv.rules)
+    since = datetime.datetime.fromisoformat(data["week"]["since"])
+    until = datetime.datetime.fromisoformat(data["week"]["until"])
+    by = reports.parse_by(q.get("by"))
+    led = SQLiteLedger(reports_srv.ledger)
+    try:
+        for key in _keys(data):
+            got = _rows(reports_srv, key, **q)
+            assert got["key"] == key and got["n"] == len(got["rows"]) and got["rule"]["file"], key
+            assert [c["key"] for c in got["columns"]] == list(next(iter(got["rows"]), {}) or
+                                                              [c["key"] for c in got["columns"]]), key
+            if key != data["work"]["burnup"]["key"]:         # this week so far: up to the rows read's own clock
+                at = datetime.datetime.fromisoformat(got["since"]), datetime.datetime.fromisoformat(got["until"])
+                assert at[0] == since and at[1] >= until
+                assert got["rows"] == metrics.rows(pol, led, *at, key, by), key
+            parsed = list(csv.reader(io.StringIO(got["csv"])))
+            assert parsed[0] == [c["key"] for c in got["columns"]] and len(parsed) == got["n"] + 1, key
+            assert [r[got["columns"][0]["key"]] or "" for r in got["rows"]] == [line[0] for line in parsed[1:]], key
+            assert got["file"].startswith(f"{key}-") and got["file"].endswith(".csv")
+        m = {x["key"]: x["value"] for x in data["measures"]}
+        assert _rows(reports_srv, "merged_changes", **q)["n"] == m["merged_changes"]
+        assert _rows(reports_srv, "issues_done", **q)["n"] == m["issues_done"]
+        spans = [r["filed_to_done_h"] for r in _rows(reports_srv, "filed_to_done_median_h", **q)["rows"]]
+        assert (round(statistics.median(spans), 1) if spans else None) == pytest.approx(m["filed_to_done_median_h"],
+                                                                                         abs=0.1)
+        assert _rows(reports_srv, "wip", **q)["n"] == data["flow"]["wip"]
+        for v in data["verdicts"]["rows"]:
+            assert _rows(reports_srv, f"verdict.{v['verdict']}", **q)["n"] == v["n"]
+        for b in data["work"]["age"]["buckets"]:
+            assert _rows(reports_srv, f"age.{b['key']}", **q)["n"] == b["n"]
+        burn = _rows(reports_srv, data["work"]["burnup"]["key"], **q)["rows"]
+        for w in data["work"]["burnup"]["weeks"]:
+            assert sum(r["done"] for r in burn if r["week"] == w["week"]) == w["done"]
+            assert sum(r["scope"] for r in burn if r["week"] == w["week"]) == w["scope"]
+    finally:
+        led.db.close()
+    h = sign_in(reports_srv, "tok-ann")[0]
+    status, _, refused = call(reports_srv, "GET", "/api/reports-rows?key=merged", headers=h)
+    assert status == 400 and refused["error"] == "merged is no number of Reports. Open a number on the page."
+    status, _, none = call(reports_srv, "GET", "/api/reports-rows", headers=h)
+    assert status == 200 and none["rows"] is None                    # no number open: no rows
+
+
+def _ranged(srv, q: dict) -> dict:
+    """Reports' reads as one over the date range `q` (`since`, `until`)."""
+    from mandately.cli import reports
+    h, out = sign_in(srv, "tok-ann")[0], {}
+    for name, route in reports.PARTS.items():
+        if name == "rows":
+            continue
+        status, _, data = current(srv, f"{route}?since={q['since']}&until={q['until']}", headers=h)
+        assert status == 200 and data["as_of"], (route, data)
+        out.update(data)
+    return out
+
+
+@pytest.mark.parametrize("reports_srv", ["This week"], indirect=True)
+def test_a_date_range_reads_its_days_beside_the_period_as_long_before_it(reports_srv):
+    """A date range in the week's place (`?since=&until=`, STK-5767): its whole days in UTC, every number over them,
+    beside the period as long just before it; a range the page cannot read is refused in words."""
+    from mandately.core import metrics
+    data = _ranged(reports_srv, {"since": "2026-11-13", "until": "2026-11-18"})
+    w = data["week"]
+    assert w["range"] == {"since": "2026-11-13", "until": "2026-11-18", "days": 6} and w["iso"] is None
+    assert w["label"] == "13 November to 18 November 2026" and not w["so_far"]
+    assert (w["since"], w["until"]) == ("2026-11-13T00:00:00+00:00", "2026-11-19T00:00:00+00:00")
+    pol = policy.load(reports_srv.rules)
+    led = SQLiteLedger(reports_srv.ledger)
+    try:
+        since = datetime.datetime(2026, 11, 13, tzinfo=datetime.timezone.utc)
+        this = metrics.measure(pol, led, since, since + timedelta(days=6))
+        before = metrics.measure(pol, led, since - timedelta(days=6), since)
+    finally:
+        led.db.close()
+    got = {m["key"]: m for m in data["measures"]}
+    assert got["merged_changes"]["value"] == this["merged_changes"]
+    assert got["issues_done"]["value"] == this["issues_done"]
+    if w["last_recorded"]:
+        assert got["merged_changes"]["last"] == str(before["merged_changes"])
+    assert [x["week"] for x in data["merged"]["weeks"]][-1] == "2026-W47"     # up to the week its last day is in
+    h = sign_in(reports_srv, "tok-ann")[0]
+    for q, says in ((("2026-11-18", "2026-11-13"), "ends after it starts"), (("2026-11-13", ""), "both days"),
+                    (("2025-01-01", "2026-11-18"), "at most 366 days")):
+        status, _, refused = call(reports_srv, "GET", f"/api/reports?since={q[0]}&until={q[1]}", headers=h)
+        assert status == 400 and says in refused["error"], refused
 
 
 @pytest.mark.parametrize("reports_srv", REPORT_SCENARIOS, indirect=True)
@@ -584,7 +706,8 @@ def test_reports_draws_every_measure_and_section_in_each_board_scenario_at_400_a
                 assert {main.locator("[data-report]").nth(k).get_attribute("data-report")
                         for k in range(main.locator("[data-report]").count())} >= {n for n, _ in dashboards.REPORTS}
                 assert main.locator("[data-report=literacy]").count() == 1
-                assert main.locator("[data-issue-age] .nb").count() == 1
+                main.locator("[data-part=age]").wait_for()                          # issue age, built (STK-5767)
+                assert main.locator("[data-part=burnup]").count() == 1 and main.locator(".nb").count() == 0
                 assert main.locator("[data-differed-rule]").count() == len(read["verdicts"]["differed"])
                 assert main.locator("[data-dashboard]").evaluate_all("els => els.map((e) => e.dataset.dashboard)") == \
                     [uid for _, uid, *_ in reports.DASHBOARDS]
@@ -739,6 +862,74 @@ def test_reports_draws_a_slice_at_400_and_1280_px_light_and_dark_and_all_gives_t
                 _tab(frames, "Every number", "numbers")
                 assert _numbers(p) == whole and p.evaluate("location.search") == "?tab=numbers"
                 assert main.locator("[data-not-sliced]").count() == 0
+            finally:
+                frames.page.close()
+    assert wrong == {}, wrong
+
+
+@pytest.mark.parametrize("reports_srv", ["This week"], indirect=True)
+def test_each_number_opens_its_rows_beside_the_page_and_its_csv_at_400_and_1280_px_light_and_dark(
+        reports_srv, browser, tmp_path):
+    """A number opens the rows it counts beside the page (STK-5767), framed as `area-reports-rows-...`: its words, how
+    many rows over which period, the rows, and Export as CSV, which saves the read's CSV as it is; More reports draws issue
+    age and the burn-up across projects (`area-reports-work-...`), a bucket opening its rows; and a date range in the
+    week's place reads its days (`area-reports-range-...`), Show the week taking it off."""
+    into = _shots(tmp_path)
+    wrong = {}
+    for width in WIDTHS:
+        for scheme in SCHEMES:
+            frames = _Frames(reports_srv, browser, width, scheme, into)
+            try:
+                frames.show("area:reports")
+                p = frames.page
+                main = p.locator("[data-main]")
+                _tab(frames, "Every number", "numbers")
+                main.locator("[data-measure=merged_changes] [data-opens-rows=merged_changes]").click()
+                rows = main.locator("[data-panel=merged_changes] [data-rows=merged_changes]")
+                rows.wait_for()
+                frames.settle()
+                said = _rows(reports_srv, "merged_changes")
+                assert "open=merged_changes" in p.evaluate("location.search")
+                assert rows.locator("h2").inner_text() == "Merged changes"
+                assert rows.locator("[data-rows-said]").inner_text() == f"{said['n']} rows counted, {said['period']}."
+                assert rows.locator("[data-row]").count() == min(said["n"], 50) and said["n"] > 0
+                with p.expect_download() as got:
+                    rows.locator("[data-csv]").click()
+                assert got.value.suggested_filename == said["file"]
+                assert Path(got.value.path()).read_text(encoding="utf-8") == "\ufeff" + said["csv"]   # a byte-order mark first
+                frames.save("area-reports-rows")
+                found = frames.check("area:reports")
+                if found:
+                    wrong[f"rows-{width}-{scheme}"] = found
+                p.keyboard.press("Escape")
+                rows.wait_for(state="detached")
+                assert "open=" not in p.evaluate("location.search")
+                _tab(frames, "More reports", "reports")
+                age = main.locator("[data-part=age]")
+                age.wait_for()
+                main.locator("[data-part=burnup] [data-week]").first.wait_for()
+                assert age.locator("[data-age]").count() == 6
+                frames.save("area-reports-work")
+                bucket = age.locator("[data-opens-rows^='age.']").first
+                key = bucket.get_attribute("data-opens-rows")
+                bucket.click()
+                main.locator(f"[data-panel='{key}'] [data-rows='{key}']").wait_for()
+                assert main.locator(f"[data-panel='{key}'] [data-row]").count() == int(bucket.inner_text())
+                p.keyboard.press("Escape")
+                main.locator(f"[data-panel='{key}']").wait_for(state="detached")
+                main.locator("[data-range-from]").fill("2026-11-13")
+                main.locator("[data-range-to]").fill("2026-11-18")
+                main.locator("[data-range='2026-11-13..2026-11-18']").wait_for()
+                frames.settle()
+                assert "since=2026-11-13" in p.evaluate("location.search") and "week=" not in p.evaluate("location.search")
+                assert main.locator("[data-week-label]").inner_text() == "13 November to 18 November 2026"
+                frames.save("area-reports-range")
+                found = frames.check("area:reports")
+                if found:
+                    wrong[f"range-{width}-{scheme}"] = found
+                main.locator("[data-range-off]").click()
+                main.locator("[data-range='']").wait_for()
+                assert "since=" not in p.evaluate("location.search")
             finally:
                 frames.page.close()
     assert wrong == {}, wrong

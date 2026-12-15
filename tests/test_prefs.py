@@ -95,8 +95,8 @@ def test_the_step_to_5_brings_the_0_1_0_ledger_a_prefs_table_with_its_entries_an
     con = sqlite3.connect(tmp_path / "ledger.db")
     assert con.execute("SELECT 1 FROM sqlite_master WHERE name = 'prefs'").fetchone() is None      # the pre-release had none
     con.close()
-    led = SQLiteLedger(tmp_path / "ledger.db")                   # opening migrates it: 3 to 4 to 5
-    assert led._version() == ledger.SCHEMA_VERSION == "5"
+    led = SQLiteLedger(tmp_path / "ledger.db")                   # opening migrates it: 3 to 4 to 5, and on
+    assert led._version() == ledger.SCHEMA_VERSION
     counts, _, problems = _held(led)
     assert problems == [] and counts[2] > 0                       # the chain holds, retention's entries kept
     before = _held(led)
@@ -115,7 +115,7 @@ def test_the_step_to_5_run_on_a_ledger_that_has_the_table_changes_nothing(tmp_pa
     led.db.commit()
     led.db.close()
     again = SQLiteLedger(tmp_path / "ledger.db")
-    assert again._version() == "5" and prefs.get(again, "ann@wexby.test").updated == T0.isoformat()
+    assert again._version() == ledger.SCHEMA_VERSION and prefs.get(again, "ann@wexby.test").updated == T0.isoformat()
     again.db.close()
 
 
@@ -131,9 +131,10 @@ def test_postgres_takes_the_step_to_5_when_asked_and_keeps_each_persons_row_apar
     dst.db.execute("DROP TABLE prefs")                             # as a ledger at schema 4 holds it
     dst.db.execute("UPDATE meta SET value = '4' WHERE key = 'schema'")
     dst.close()
-    with pytest.raises(ledger.SchemaMismatch, match=r"schema 4, and this Mandately reads schema 5\. Upgrade it once"):
+    with pytest.raises(ledger.SchemaMismatch,
+                       match=rf"schema 4, and this Mandately reads schema {ledger.SCHEMA_VERSION}\. Upgrade it once"):
         postgres.PostgresLedger(dsn)                               # never on open
-    assert postgres.upgrade(dsn) == [5] and postgres.upgrade(dsn) == []
+    assert postgres.upgrade(dsn) == list(range(5, int(ledger.SCHEMA_VERSION) + 1)) and postgres.upgrade(dsn) == []
     led = postgres.PostgresLedger(dsn)
     before = _held(led)
     assert before[2] == []

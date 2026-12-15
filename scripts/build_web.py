@@ -769,9 +769,11 @@ def who_may(word: str) -> str:
     lever of core/control.py its own (`right`; the quiet period's answers the owner's), then core/policy.py `RIGHTS`
     for a right people.yml may leave out, read as the right it stands for until people.yml names it."""
     _package()
-    from mandately.core import commands, control, policy
+    from mandately.core import commands, control, incidents, policy
     if word in commands.COMMANDS:
         right = commands.COMMANDS[word]
+    elif word in (*incidents.ACTS, incidents.OPENS):
+        right = incidents.PROD                  # a person's word on an incident (core/incidents.py `heard`)
     else:
         w = control.parse(word) or control.parse(word.split()[0])
         right = "owner" if w.lever == "quiet" else control.right(w)
@@ -787,16 +789,18 @@ def who_may(word: str) -> str:
 
 def include_words(text: str) -> str:
     """`<!-- words -->` on its own line becomes the table of every word a person says on the board (cli/admin.py
-    `WORD_CONTROLS`, guard 5.8: core/commands.py's commands and core/control.py's levers, each form once), with who may
-    say it (`who_may`) and the control the app gives it, or why it stays on the board; a command links its section, a
-    lever the control issue's."""
+    `WORD_CONTROLS`, guard 5.8: core/commands.py's commands, core/control.py's levers and core/incidents.py's words on an
+    incident, each form once), with who may say it (`who_may`) and the control the app gives it, or why it stays on the
+    board; a command links its section, an incident's word its own, a lever the control issue's."""
     if "<!-- words -->" not in text:
         return text
     _package()
     from mandately.cli import admin
-    from mandately.core import commands
+    from mandately.core import commands, incidents
     held = _held("words")
-    rows = [f"| [`{w}`](#{slug(w) if w in commands.COMMANDS else 'the-control-issue'}) | {who_may(w)} | "
+    on = lambda w: slug(w) if w in commands.COMMANDS else "on-an-incident" if w in (*incidents.ACTS, incidents.OPENS) \
+        else "the-control-issue"                                                                  # noqa: E731
+    rows = [f"| [`{w}`](#{on(w)}) | {who_may(w)} | "
             f"{_cell(_in_app(w, admin.WORD_CONTROLS, held, 'board-only:'))} |" for w in admin.WORD_CONTROLS]
     table = "| word | who may say it (`people.yml`) | in the app |\n|---|---|---|\n" + "\n".join(rows)
     return re.sub(r"^<!-- words -->$", lambda _: table, text, flags=re.M)

@@ -43,6 +43,7 @@ OWN_DEFAULTS: dict[tuple[str, str], str | None] = {
         ("waiting", "_waiting"), ("waiting_order", "WAITING_MOVES"), ("waiting_link", "load"))},
     ("people.yml", "session_hours"): None, ("people.yml", "session_recheck_min"): None,
     ("people.yml", "boxes"): "core/personal.py parse",
+    ("zones.yml", "hooks"): "runner/isolation.py KNOWN",
     ("people.yml", "consent"): "core/deputies.py parse_standing", ("people.yml", "deputy"): "core/deputies.py parse",
     ("classes.yml", "default"): None,
     **{("classes.yml", k): f"{_POLICY} {v}" for k, v in (

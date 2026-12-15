@@ -6,7 +6,7 @@ backwards. The pre-release is main at 1249ec9 (4 November 2026, never published)
 The fixture under fixtures/upgrade/pre-release/ is what the pre-release wrote (its make.py says how it was made);
 expected.json is what it read from it. Schema 4 is the first real step (STK-3335: a transition carries its values in
 `data`, filled from its event id), schema 5 the second (STK-3904: a person's own settings in `prefs`, outside the chain;
-tests/test_prefs.py), and rules format 2 the first real rules step (STK-3626: selection.yml's metadata facts as operator
+tests/test_prefs.py), schema 6 the third (STK-5810: entries recorded with no data their ids give are filled), and rules format 2 the first real rules step (STK-3626: selection.yml's metadata facts as operator
 terms, core.old_rules; format 3, STK-3634: lifecycle.yml's waits as rows). The schema after this code's (`NEXT`) and the
 rules format after the newest (`RULES_NEXT`) do not exist yet, so a test-only step for each, registered here, proves
 that a real one keeps every entry, the chain, the cursors and the marks, and that a failure part way changes nothing.
@@ -111,7 +111,7 @@ def _add_note_postgres(execute) -> None:
     execute('ALTER TABLE rows ADD COLUMN IF NOT EXISTS note TEXT COLLATE "C"')
 
 
-REAL = tuple(migrations.STEPS)      # the real steps: 3 to 4 and 4 to 5
+REAL = tuple(migrations.STEPS)      # the real steps: 3 to 4, 4 to 5 and 5 to 6
 HEAD = ledger.SCHEMA_VERSION        # the schema this code writes
 NEXT = str(int(HEAD) + 1)           # the test-only step's
 STEP_NEXT = migrations.Step(int(NEXT), sql=("CREATE INDEX IF NOT EXISTS rows_kind ON rows(kind)",), sqlite=_add_note_sqlite,

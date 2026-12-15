@@ -1,5 +1,7 @@
 """The plugin for the sessions people start by hand (STK-2883): `plugin/`, its marketplace at the repository's root,
-the Cursor manifest beside the Claude Code one, and the skills-only archive for OpenAI's directory.
+the Cursor manifest beside the Claude Code one, the skills-only archive for OpenAI's directory, and the skills-only
+folder `plugin/directory/` for Anthropic's, which takes no hook, local server or script from an organisation it has not
+verified.
 
 The plugin carries what `mand init` writes into a repository, so it is held to the same code: the hook is
 cli/check.py's `HOOKS`, the server cli/mcp.py's `SERVER`, the version pyproject.toml's, and the skill names every tool
@@ -21,6 +23,7 @@ from conftest import private, private_names
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin"
+DIRECTORY = PLUGIN / "directory"
 SKILL = PLUGIN / "skills" / "mandately" / "SKILL.md"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 
@@ -46,6 +49,7 @@ def test_the_manifests_carry_mand_s_name_and_version():
     claude, cursor = load(PLUGIN / ".claude-plugin/plugin.json"), load(PLUGIN / ".cursor-plugin/plugin.json")
     assert (claude["name"], claude["version"]) == ("mandately", version)
     assert (cursor["name"], cursor["version"]) == ("mandately", version)
+    assert (load(DIRECTORY / ".claude-plugin/plugin.json")["version"]) == version
     listed = load(MARKETPLACE)
     assert listed["name"] == "mandately"
     assert [(p["name"], p["source"]) for p in listed["plugins"]] == [("mandately", "./plugin")]
@@ -78,6 +82,7 @@ def test_the_skill_names_every_tool_and_no_provider():
 
 @pytest.mark.parametrize("path", ["plugin/skills/mandately/SKILL.md", "plugin/README.md", "plugin/listings.md",
                                   "plugin/.claude-plugin/plugin.json", "plugin/.cursor-plugin/plugin.json",
+                                  "plugin/directory/README.md", "plugin/directory/.claude-plugin/plugin.json",
                                   "plugin/hooks/claude-code.json", ".claude-plugin/marketplace.json"],
                          ids=lambda p: p)
 def test_the_published_words_follow_the_copy_rules(path):
@@ -95,7 +100,9 @@ def test_the_plugin_is_published():
             assert not (path.startswith(spec) or spec.rstrip("/") == path.rstrip("/")), (spec, path)
 
 
-def test_the_archive_for_openai_holds_the_manifest_and_the_skills_only(tmp_path):
+def test_the_archive_and_the_folder_for_the_directories_hold_the_skill_only(tmp_path):
+    """OpenAI's archive and Anthropic's folder: the full manifest less the hook, with the skills-only description,
+    and the same skills; the folder adds its README and the listing's icon (square PNG, 512 to 2048 px, under 2 MB)."""
     out = subprocess.run(["bash", str(PLUGIN / "scripts/codex_archive.sh"), str(tmp_path)], check=True,
                          capture_output=True, text=True).stdout.strip()
     version = load(PLUGIN / ".claude-plugin/plugin.json")["version"]
@@ -110,3 +117,14 @@ def test_the_archive_for_openai_holds_the_manifest_and_the_skills_only(tmp_path)
     assert "hooks" not in manifest and "mcpServers" not in manifest and manifest["description"].strip()
     assert (manifest["name"], manifest["version"]) == ("mandately", version)
     assert skill == SKILL.read_text()
+    folder = load(DIRECTORY / ".claude-plugin/plugin.json")
+    full = {k: v for k, v in load(PLUGIN / ".claude-plugin/plugin.json").items() if k != "hooks"}
+    assert folder == {**full, "description": manifest["description"], "icon": "./.claude-plugin/icon.png"}
+    files = sorted(p.relative_to(DIRECTORY).as_posix() for p in DIRECTORY.rglob("*") if p.is_file())
+    assert files == sorted([".claude-plugin/plugin.json", ".claude-plugin/icon.png", "README.md",
+                            *(n.removeprefix("mandately/") for n in skills)])
+    assert all((DIRECTORY / n.removeprefix("mandately/")).read_bytes() == (PLUGIN / n.removeprefix("mandately/"))
+               .read_bytes() for n in skills)
+    icon = (DIRECTORY / ".claude-plugin/icon.png").read_bytes()
+    width, height = int.from_bytes(icon[16:20], "big"), int.from_bytes(icon[20:24], "big")
+    assert icon[:8] == b"\x89PNG\r\n\x1a\n" and width == height and 512 <= width <= 2048 and len(icon) < 2 << 20

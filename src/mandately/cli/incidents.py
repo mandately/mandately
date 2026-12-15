@@ -19,7 +19,11 @@ the watch writes, never counted here.
   when it closed, how long it was open (`open_min`) and its outcome (done or cancelled as its issue closed, green for a
   red main), and its fix (`fix`, the same `fixes` read, None for one with none);
 - fail_rate: the change fail rate this ISO week (core.metrics `dora`);
-- sources: the alerts sources the rules name (connections.yml `alerts`), in the file's order.
+- sources: the alerts sources the rules name (connections.yml `alerts`), in the file's order;
+- acts: what a person may do here (STK-5767): each incident's own words (`acts`, core.incidents `offered`: a note,
+  triaged, resolved, closed, a fix), and opening one on the control issue (`incident <severity>: <name>`, the severities
+  core.incidents SEVERITIES_OPENED offers), each kept as their word through `/api/word` as a board comment would be
+  (core.words, core.incidents `heard`), with the right they need (`prod`).
 
 Every row names the rule that decides it, with its file (`rule`, UI31). A person is named as the ledger and the rules
 know them (core.names `names`), else by their people.yml id, and `renamed` names them again by the names Multica gave at
@@ -28,7 +32,8 @@ it shows at once (core.words `waiting`).
 
 Its calls (cli/page.py): `/api/incidents` is Work > Incidents (STK-3719): each incident open now by state, severity,
 source, triage and fix, those closed in the last 30 days, the shift that stands and the change fail rate this week; End the shift says `shift end` on the
-control issue through `/api/word`.
+control issue through `/api/word`, and each act on an incident its word on the incident's issue, or on the control issue
+to open one, the same way.
 
 For a change here: Work > Incidents is held on `make_incidents` (tests/test_reads.py), which drives the watch with two
 alerts sources and a board that files each incident for Ops to the canvas's AppIncidents scenarios (a `sev1` shift, an
@@ -67,7 +72,9 @@ def data(policy: PolicySet, ledger: Ledger, conns: dict, now: datetime, control_
     return {"read": True, "shift": incident_reads.standing(policy, ledger, control_issue, names), "incidents": rows,
             "closed": closed, "closed_days": CLOSED_DAYS,
             "fail_rate": incident_reads.fail_rate(policy, ledger, now), "sources": incident_reads.sources(conns),
-            "control": control_issue,
+            "control": control_issue, "acts": {"right": incidents.PROD, "severities": list(incidents.SEVERITIES_OPENED),
+                                               "rule": rule("core/incidents.py", "said"),
+                                               "right_rule": rule("people.yml", f"roles.{incidents.PROD}")},
             "rules": {"states": rule("lifecycle.yml", "incident.states"), "fixes": rule("core/incidents.py", incidents.MARK),
                       "untriaged": rule("core/health.py", "health.untriaged"),
                       "sources": rule("connections.yml", "alerts"), "closed": rule("cli/incidents.py", "CLOSED_DAYS")}}
@@ -112,4 +119,5 @@ SCREEN = page.Screen("incidents", counted=counted, paths={"area:incidents": "/wo
                                      compute=lambda pg, policy, snap, now: data(policy, snap, pg.connections(), now,
                                                                                 pg.control(snap)),
                                      reads=("*", "mark:ui:word:")),),
-                     words={"shift end": "area:incidents"})
+                     words={"shift end": "area:incidents", **dict.fromkeys(incidents.ACTS, "area:incidents"),
+                            incidents.OPENS: "area:incidents"})

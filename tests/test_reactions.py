@@ -45,10 +45,11 @@ MOVED = "  wakes:\n    empty: {states: [done], role: Conductor, after_min: 12, e
 MAND = Actor("mandately@wexby.example", "Mandately", "person")     # its board account: people.yml lists it as an agent
 
 
-def pol_with(tmp_path: Path, rows: str = ENTERED, wakes: str = "", changes: bool = False, extra: str = "",
+def pol_with(tmp_path: Path, rows: str = ENTERED, wakes: str = "", changes: bool | None = False, extra: str = "",
              reactions_block: bool = True) -> policy.PolicySet:
-    """The default pack with `rows` added to its `reactions:`, `wakes` under `run:`, the `changes` row and `extra` at
-    the end; without `reactions_block`, the file has no `reactions:` at all."""
+    """The default pack with `rows` added to its `reactions:`, `wakes` under `run:`, the request's `changes` row alone
+    (`changes`; False: none, None: the pack's own, the request's and the build's) and `extra` at the end; without
+    `reactions_block`, the file has no `reactions:` at all."""
     intake_rules(tmp_path, "default")
     d = tmp_path / ".mandately-default"
     text = (d / "lifecycle.yml").read_text()
@@ -56,6 +57,8 @@ def pol_with(tmp_path: Path, rows: str = ENTERED, wakes: str = "", changes: bool
         text = text[:text.index("\n# What Mandately does once a fact holds")] + "\n"
     else:
         text = text.replace("\nreactions:\n", "\nreactions:\n" + rows, 1)
+    if changes is not None:
+        text = re.sub(r"^  changes: .*\n(?:  # {20,}.*\n)?", "", text, flags=re.M)
     if changes:
         text = text.replace("  done: done ", "  changes: in_progress\n  done: done ", 1)
     if wakes:
@@ -974,8 +977,9 @@ def test_a_file_without_reactions_takes_the_default_packs_rows_and_an_empty_bloc
     default = policy.load(PACKS / "default").reactions
     limits = ["incident.states.resolved.limits.wake.5"]          # a state's limit, not a row of `reactions:`
     assert [r.key for r in default] == ["reactions.after", "reactions.adopt", "reactions.plan", "reactions.red",
-                                        "reactions.refused", "reactions.pending", "reactions.own_red",
-                                        "reactions.repin", *limits]
-    assert pol_with(tmp_path / "none", reactions_block=False).reactions == default
+                                        "reactions.box", "reactions.refused", "reactions.no_verdict",
+                                        "reactions.pending", "reactions.own_red", "reactions.repin", "request.changes",
+                                        "build.changes", *limits]
+    assert pol_with(tmp_path / "none", reactions_block=False, changes=None).reactions == default
     off = pol_with(tmp_path / "off", reactions_block=False, extra="\nreactions: {}\n")
     assert [r.key for r in off.reactions] == limits

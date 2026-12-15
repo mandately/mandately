@@ -261,11 +261,6 @@ def record(policy: PolicySet, ledger: Ledger, now: datetime) -> None:
                   f"The {seat} seat's usage limit reset: its agents get new items again.")
 
 
-def _idle(seat: str, ledger: Ledger) -> bool:
-    """No run on the seat is going."""
-    return not any(r.closed is None and r.data.get("seat") == seat for r in ledger.rows(kind="run"))
-
-
 def on_seat(board, policy: PolicySet, seat: str) -> list[str]:
     """The board's ids of the agents whose runs use seat `seat`, by routing.yml (`seat_of`): their names on the board,
     or the names people.yml's aliases give their ids, as core.engine stamps a run's seat."""
@@ -358,7 +353,7 @@ def lend(board, policy: PolicySet, ledger: Ledger, now: datetime, out: Result, k
         lender = _row(rule.lender, ledger)
         if until is None or until - now > timedelta(hours=rule.max_hours) or lend_to(rule.to, ledger) or \
                 limit_of(rule.lender, ledger, now) or (lender is not None and lender.data.get("lent")) or \
-                not _idle(rule.lender, ledger):
+                any(r.closed is None and r.data.get("seat") == rule.lender for r in ledger.rows(kind="run")):
             continue                            # not at a short limit, lent to already, or the lender is not free
         if not moves:
             out.lines.append(f"The {rule.to} seat is at its usage limit until {_clock(until, policy)}. Nothing is "

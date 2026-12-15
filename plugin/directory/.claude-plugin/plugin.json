@@ -1,0 +1,15 @@
+{
+  "name": "mandately",
+  "version": "0.1.2",
+  "description": "Work inside your team's mandate: a skill that says how to read the brief, check a path, ask a person and leave the end note.",
+  "author": {
+    "name": "Mandately",
+    "email": "hello@mandately.ai",
+    "url": "https://mandately.ai"
+  },
+  "homepage": "https://mandately.dev",
+  "repository": "https://github.com/mandately/mandately",
+  "license": "BUSL-1.1",
+  "keywords": ["mandate", "rules", "ledger", "asks", "board", "agents"],
+  "icon": "./.claude-plugin/icon.png"
+}

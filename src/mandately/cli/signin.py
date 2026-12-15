@@ -391,12 +391,25 @@ class Team:
     def csrf_ok(s: _Session, sent: str) -> bool:
         return hmac.compare_digest(sent or "", s.csrf)
 
-    def cookie(self, sid: str, max_age: int | None = None) -> str:
+    def cookie(self, sid: str, max_age: int | None = None, loopback: bool = False) -> str:
         """The Set-Cookie value: readable by this server only (HttpOnly), sent by this site only (SameSite=Strict), for
-        the session's life unless `max_age` says (0 ends it)."""
+        the session's life unless `max_age` says (0 ends it). Secure behind the team's TLS proxy, but not for the page
+        opened on this machine's own address (`loopback`, an SSH tunnel's http://localhost), where a browser may keep
+        no Secure cookie: Safari's sign-in came back signed out on every load."""
         max_age = self.ttl() if max_age is None else max_age
         return (f"{COOKIE}={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
-                + ("; Secure" if self.secure else ""))
+                + ("; Secure" if self.secure and not loopback else ""))
+
+
+def sid_of(header: str) -> str | None:
+    """The session cookie's value from a request's Cookie header, read pair by pair. A browser sends every cookie its
+    host holds, from any port, and http.cookies stops reading at the first one it cannot parse (a JSON value, a space):
+    another local app's cookie on localhost hid this one, and every call came back signed out."""
+    for pair in (header or "").split(";"):
+        name, eq, value = pair.strip().partition("=")
+        if eq and name.strip() == COOKIE and value.strip():
+            return value.strip()
+    return None
 
 
 def _iso(t: float) -> str:

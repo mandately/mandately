@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from mandately.core import checks, control, dispatch, engine, intake, metrics, plans, selection, shift, waits
 from mandately.core import wait_kinds
 from mandately.core.ledger import Ledger, Row
-from mandately.core.lines import and_list
+from mandately.core.lines import and_list, capital as _capital
 from mandately.core.policy import PolicySet
 from mandately.core.roles import Role, file_name
 from mandately.core.stands import rule
@@ -242,7 +242,9 @@ def place(req: Row, policy: PolicySet, ledger: Ledger, register: list[Role], sel
         kind, why = wait_kinds.wait_kind(key, now, policy, ledger)
         said = f"Gave its slot up while its work waits on no agent: {why}." if why else \
             "Gave its slot up, and nothing holds its work now: it takes a slot back, or a finding names it."
-        return put("waits", kind, said, numbered(sel, "admission", _freed_why(sel)), at=freed.get("at"))
+        return put("waits", kind, said, numbered(sel, "admission", next(     # its admission row (`freed`, A6)
+            (r.get("why") for r in (sel or {}).get("admission") or [] if r.get("then") == "freed"), None)),
+                   at=freed.get("at"))
     who_held = engine.held(engine.lineage(req.id, req.data.get("parent"), ledger), ledger, policy)
     if who_held:
         return put("waits", "person", f"On hold by {who_held} until someone says release on it.",
@@ -343,20 +345,11 @@ def _order(sel: dict | None, key: str, work_class, policy: PolicySet, ledger: Le
     return (st.group(work_class, row.data.get("work_kind") if row else None), selection._released_at(key, ledger, policy), key)
 
 
-def _freed_why(sel: dict | None) -> str | None:
-    """The `why` of the admission row that gives a slot up (`freed`, A6), for its number."""
-    return next((r.get("why") for r in (sel or {}).get("admission") or [] if r.get("then") == "freed"), None)
-
-
 def _bare(why: str | None) -> str:
     """A row's `why` without its id: "A14: every WIP slot is held" says "every WIP slot is held"."""
     text = str(why or "")
     head, _, rest = text.partition(": ")
     return rest if rest and " " not in head else text
-
-
-def _capital(text: str) -> str:
-    return text[:1].upper() + text[1:]
 
 
 def _since(took: dict | None) -> str:

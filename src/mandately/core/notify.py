@@ -84,6 +84,10 @@ What a pass pushes, read from the ledger alone, each fact once (adapters.base NO
 - pass.slow: the watch's passes have taken longer than its cadence for schedule.yml's `limits.slow` (core.passes keeps
   the first such pass until one fits again), once per spell, naming the last pass's slowest steps. The control plane
   ran each step as a job of its own and had no such rule; its Hatchet timed a step out instead.
+- chain.broken: the last pass's check of the ledger's hash chain does not hold (core.health `broken_chain`), once a
+  break: its key is the seq where it breaks, so a later break elsewhere is a new notice. The signed export refuses the
+  ledger meanwhile (STK-5810: the chain broke on 2026-12-11 and three days passed before anyone knew). The control
+  plane pushed a broken decision log chain once, as urgent (tools/hygiene.py:1858-1883, :2085-2093).
 - budget.over_cap: a budget's month past its cap (core.spend, `past_cap`), once per budget and month: its row is the
   month's, and again only if it fell under its cap (a cap raised) and crossed it again.
 - spend.silent: a spend connection that has read no bills (or estimates) for prices.yml `no_reading_h` (core.spend
@@ -494,6 +498,10 @@ def notices(conf: Settings, policy: PolicySet, ledger: Ledger, now: datetime,
     slow = passes.slow(ledger)
     if slow is not None and now - datetime.fromisoformat(slow["since"]) >= limits.slow:
         add(f"pass.slow:{slow['since']}", "pass.slow", slow_text(slow), lever)
+    broke = health.broken_chain(ledger)
+    if broke is not None:
+        add(f"chain.broken:{broke.data['broke']}", "chain.broken", say(NOTICES["chain.broken"], {
+            "at": broke.at, "why": broke.data["why"]}), lever)
     for row in spend.current(policy, ledger, now):
         if row.state == "past_cap":         # the row is the budget's month; back under its cap, the mark goes
             add(f"budget.over_cap:{row.id}", "budget.over_cap", say(NOTICES["budget.over_cap"],

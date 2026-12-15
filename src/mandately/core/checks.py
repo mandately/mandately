@@ -35,7 +35,8 @@ pages/playbooks.html "Three checks on every plan change", and the review 08b). T
    outside the request serves that item (its `serves` mark) moved the work, and ask nothing (`_moved`, STK-493). An outcome item no item of
    this plan served is not asked about here: a one-item plan serves one outcome item, and the others are other
    requests' to serve, read on the Projects page (STK-3214, STK-3211's plan asked about 5 it never meant to serve); (c) the project's list differs from the list as agreed, with no person's word (an
-   item the board's list no longer holds is then (c)'s, not (b)'s).
+   item the board's list no longer holds is then (c)'s, not (b)'s): one finding for the project, whatever the number of
+   its requests that carry the list (`_list_changed`, STK-5765: one edit on the board asked 27 times on 2026-12-14).
    Without an outcome list the request is the one outcome item, and (b) asks when every item of its plan is cancelled.
 2. `live_path`. Each outcome item (the request, without a list) is done, in work (a serving item is open and waits on
    nothing), or waiting on an event with an owner and a day it should pass. An owner is a person of people.yml, an
@@ -64,9 +65,11 @@ asked 1 and 3 on one issue at once. The rows port nothing of the control plane's
 
 Where they run (core.watch): after each event the watch records, for the plan the event changed (core.plans `track`)
 or the agent's issue it started, at the event's time; then once per pass for every open request, as checks 2 and 3
-turn on time. Each finding is a transition on the issue it is about (the item, or the request for an outcome item or
-the list), with the verdict `ask` and the rule `checks.<name>@<version>`, recorded once whether or not the board's
-writes are on, and kept whole on that issue's row while it is open (`OPEN`). Its event id is fixed by the check, the
+turn on time. Each finding is a transition on the issue it is about (the item, or the request for an outcome item), or
+for a changed list on its project's row (`project:<project>`, `Finding.row`), with the verdict `ask` and the rule
+`checks.<name>@<version>`, recorded once whether or not the board's writes are on, and kept whole on that row while it
+is open (`OPEN`). A changed list is asked on one open request that carries it (`Finding.issue`), where a word
+answers it: the oldest where nothing else is found or asked, so one word never answers two asks (`_anchor`). Its event id is fixed by the check, the
 request, the subject and what was found: the same finding never asks twice, and a changed one asks again. With writes
 on, outside the watch week, the watch posts every open finding that has no ask yet before dispatch (`post`): this
 pass's, and one an earlier pass recorded with writes off or in the watch week. It goes to the people who hold
@@ -81,8 +84,9 @@ its state is the stage it is at, which only a person's exit word moves after tha
 the row. A request keeps its
 lists on its row (`data.outcomes`): the list as shaped when it is released (`outcomes.shaped`), the list later plans are
 checked against (`agreed`), and the items a person let go (`dropped`). A list that differs is recorded once
-(`outcomes.changed`). A person's `release` on the request after the ask about a changed list is the recorded word
-(`outcomes.agreed`): the new list becomes the agreed one. After the ask about unserved items, `release` lets the plan
+(`outcomes.changed`). A person's `release` after the ask about a changed list, said on the request it is asked on, is
+the recorded word (`outcomes.agreed` on every open request of the project that carries another list, each naming that
+word): the new list becomes the agreed one for them all. After the ask about unserved items, `release` lets the plan
 go on and leaves the agreed list as it is; only the ask's own reply, `drop` (`DROP`), takes the unserved
 items off it (`outcomes.agreed`), from a person who holds `release`, said on the board (`track` keeps it as
 `DROPPED`) or on the stack's page (core.words `ask_reply`, `reply`). A `hold` changes nothing (STK-3316: on STK-3208 a
@@ -167,6 +171,8 @@ class Finding:
     started: bool = False       # an agent's issue that started serving nothing: settled by `serves`, not `evaluate`
     wait: str = ""              # check 3: what it waits on (ROLLOUT, OUTSIDE or MEASUREMENT); not part of its id
     lapse: str = ""             # check 2: how its wait lapsed (PAST, NO_OWNER or NO_PASS); not part of its id
+    project: str = ""           # a changed list: the project whose row keeps it (`_list_changed`); its id reads the
+    #                             new list and the request it is asked on, never the others `found` names
 
     @property
     def issue(self) -> str:
@@ -175,8 +181,14 @@ class Finding:
 
     @property
     def id(self) -> str:
-        found = hashlib.sha256(self.found.encode()).hexdigest()[:12]
+        said = json.dumps([self.project, self.act]) if self.project else self.found
+        found = hashlib.sha256(said.encode()).hexdigest()[:12]
         return f"checks:{self.check}:{self.request}:{self.subject}:{found}"
+
+    @property
+    def row(self) -> str:
+        """The row that keeps it: its project's for a changed list, else its issue's."""
+        return f"{PROJECT}{self.project}" if self.project else f"board:{self.issue}"
 
     def kept(self, at: datetime) -> dict:
         """The finding as its issue's row keeps it while it is open (`OPEN`), whole, so a later pass can post it."""
@@ -184,7 +196,7 @@ class Finding:
                 "act": self.act, "started": self.started, "found": self.found, "what": self.what,
                 "move": list(self.move) if self.move else None, "options": [list(o) for o in self.options],
                 "recommended": self.recommended, "if_no_answer": self.if_no_answer, "wait": self.wait,
-                "lapse": self.lapse}
+                "lapse": self.lapse, **({"project": self.project} if self.project else {})}
 
     @classmethod
     def of(cls, kept: dict) -> "Finding | None":
@@ -192,7 +204,7 @@ class Finding:
         return None if "what" not in kept else cls(kept["check"], kept["request"], kept["subject"], kept["found"], kept["what"],
                    tuple(kept["move"]) if kept.get("move") else None, tuple(tuple(o) for o in kept["options"]),
                    kept["recommended"], kept["if_no_answer"], dict(kept.get("act") or {}), bool(kept.get("started")),
-                   str(kept.get("wait") or ""), str(kept.get("lapse") or ""))
+                   str(kept.get("wait") or ""), str(kept.get("lapse") or ""), str(kept.get("project") or ""))
 
     def ask(self, policy: PolicySet) -> asks.Ask:
         who = [p for p in asks.holders(policy, NEEDS) if not policy.is_agent(p)]
@@ -785,19 +797,48 @@ def _dropped(request: str, items: list[str]) -> Finding:
                    act={"drop": items})
 
 
-def _changed(request: str, project: str, agreed: list[str], now: list[str]) -> Finding:
+def _list_changed(project: str, carry: list[Row], now: list[str], anchor: str) -> Finding:
+    """One finding for a project whose list differs from the list its open requests agreed (`carry`, oldest first),
+    kept on the project's row and asked on one of them (`anchor`, `_anchor`): the change, read against the list most of
+    them agreed, and every request that carries it. Before STK-5765 each request asked on its own: one edit of a project on the
+    board on 2026-12-14 put 27 asks in the owner's Inbox. New: the control plane had no outcome list."""
+    lists = [list((r.data.get("outcomes") or {}).get("agreed") or []) for r in carry]
+    agreed = max(lists, key=lists.count)        # the first of the most agreed, on a tie
     gone, new = [i for i in agreed if i not in now], [i for i in now if i not in agreed]
     parts = ["the list was removed"] if not now else ([f"removed: {'; '.join(gone)}"] if gone else []) + \
         ([f"added: {'; '.join(new)}"] if new else []) or ["the same items, in another order"]
-    return Finding(SERVES, request, "the outcome list",
-                   f"The outcome list of {project} changed after {request} was shaped, with no person's word: "
-                   f"{', '.join(parts)}.",
+    keys = [_key(r) for r in carry]
+    n = len(keys)
+    return Finding(SERVES, anchor, "the outcome list",
+                   f"The outcome list of {project} changed with no person's word: {', '.join(parts)}. "
+                   f"{n} open request{'s' * (n != 1)} carr{'ies' if n == 1 else 'y'} the list as agreed before: "
+                   f"{and_list(keys)}.",
                    f"The outcome list of {project} changed. Only you change the list. Is the new one yours?",
                    ("put the list back as it was", "this ask closes"),
-                   (("release", f"the new list is the one later plans for {request} are checked against"),
-                    ("hold", f"work on {request} stops until someone says otherwise")),
-                   "release", f"plans for {request} are checked against the list as it was agreed.",
-                   act={"agree": now})
+                   (("release", f"the new list is the one later plans for "
+                                f"{anchor if n == 1 else f'all {n} requests'} are checked against"),),
+                   "release", "plans are checked against the list as it was agreed, and nobody is asked again "
+                              "about this change.",
+                   act={"agree": now}, project=project)
+
+
+def _anchor(project: str, carry: list[Row], now: list[str], out: list[Finding], ledger: Ledger) -> str | None:
+    """The request a changed list is asked on, of those that carry it (`carry`, oldest first): the one it was asked on
+    already, while it carries the list, where the rows say which check asks (`_asked`) and the same finding never asks
+    twice; else the oldest where no other plan check finds anything and no other ask is open, so a person's word there
+    answers the list alone; else none yet, and the list is asked once one is clear. On the oldest whatever it held, a
+    `release` meant for its wait (check 3) agreed the list for every request (STK-5765)."""
+    project_row = ledger.get(f"{PROJECT}{project}")
+    rows = [project_row] if project_row is not None else carry          # where `record` keeps it
+    ids = {Finding(SERVES, _key(r), "the outcome list", "", "", None, (), "", "", {"agree": now},
+                   project=project).id: _key(r) for r in carry}
+    if (at := next((ids[t.event] for r in rows for t in ledger.transitions(r.id) if t.event in ids), None)):
+        return at
+    lists = {fid for r in rows for fid, k in (r.data.get(OPEN) or {}).items() if k.get("project") == project}
+    busy = {f.issue for f in out} | {ref.removeprefix("board:") for r in ledger.rows(kind="ask", open_only=True)
+                                     if r.closed is None and not r.data.get("timeout") and not r.data.get("asked_by")
+                                     and r.id.partition("/asks/")[2] not in lists for ref in r.refs}
+    return next((_key(r) for r in carry if _key(r) not in busy), None)
 
 
 def _tree(rows: list[Row], requests) -> tuple[dict[str, list[Row]], dict[str, str]]:
@@ -863,10 +904,20 @@ def _found(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role
         w = wait_of(r, policy, ledger, today, register)
         if w is not None and (f := _check_build(r, top[_key(r)], w, policy, ledger, children)):
             out.append(f)
+    carry: dict[str, list[Row]] = {}
     for req in rows:
         if req.closed is not None or top[_key(req)] != _key(req) or not requests(req) or standing(req, policy):
             continue                            # an outcome is a request, its own; standing work has no end
         out += _outcomes(req, policy, ledger, today, children, waiting, register)
+        oc, project = req.data.get("outcomes"), str(req.data.get("project") or "")
+        listed = outcome_list(project, ledger) if oc else None
+        if listed is not None and listed != oc.get("agreed"):
+            carry.setdefault(project, []).append(req)
+    if only is None:                            # a list is the project's: read over every request, once a pass
+        for project, reqs in sorted(carry.items()):
+            reqs, listed = sorted(reqs, key=lambda r: (r.opened, _key(r))), outcome_list(project, ledger) or []
+            if (at := _anchor(project, reqs, listed, out, ledger)) is not None:
+                out.append(_list_changed(project, reqs, listed, at))
     return out
 
 
@@ -878,9 +929,7 @@ def _outcomes(req: Row, policy: PolicySet, ledger: Ledger, today: str, children:
     plan = plans.items(req)
     rows = {i.key: ledger.get(f"board:{i.key}") for i in plan}
     if oc:
-        now = outcome_list(req.data.get("project"), ledger)
-        if now is not None and now != oc.get("agreed"):
-            out.append(_changed(key, str(req.data.get("project")), list(oc.get("agreed") or []), now))
+        now = outcome_list(req.data.get("project"), ledger)     # a list that differs is its project's (`_found`)
         for i in plan:
             r = rows[i.key]
             if not _rides(i, oc, policy) and not (r and (r.closed is not None or
@@ -956,8 +1005,9 @@ def _path(served: list[Row], req: Row, policy: PolicySet, ledger: Ledger, today:
 
 # --- on the ledger -------------------------------------------------------------------------------------------------------
 def record(f: Finding, at: datetime, policy: PolicySet, ledger: Ledger) -> bool:
-    """Record the finding on its issue's row, once: False when the ledger has it already, or not the issue."""
-    rid = f"board:{f.issue}"
+    """Record the finding on its row (`Finding.row`: a changed list's project, else its issue), once: False when the
+    ledger has it already, or not the row. A project with no row (its block never read whole) keeps it on the issue."""
+    rid = f.row if ledger.get(f.row) is not None else f"board:{f.issue}"
     row = ledger.get(rid)
     if row is None or any(t.event == f.id for t in ledger.transitions(rid)):
         return False
@@ -971,6 +1021,19 @@ def record(f: Finding, at: datetime, policy: PolicySet, ledger: Ledger) -> bool:
     if f.lapse:
         ledger.set_mark(f"{LAPSE_MARK}{f.id}", f.lapse)
     return True
+
+
+def _holding(ledger: Ledger, open_only: bool = False) -> list[Row]:
+    """The rows that keep open findings (`OPEN`), as the store holds them: requests and the issues under them, and
+    projects, whose row keeps a changed list (`_list_changed`)."""
+    return [r for kind in ("request", "project") for r in reads.peek(ledger, kind, open_only=open_only)
+            if r.data.get(OPEN)]
+
+
+def _on(kept: dict) -> str:
+    """The issue a kept finding is asked on (`Finding.issue`)."""
+    subject = str(kept.get("subject") or "")
+    return subject if ISSUE.fullmatch(subject) else str(kept["request"])
 
 
 def lapses_found(ledger: Ledger) -> dict[str, str]:
@@ -1023,50 +1086,60 @@ def changed(req: Row, at: datetime, ledger: Ledger) -> None:
 
 
 def answers(row: Row, policy: PolicySet, ledger: Ledger) -> None:
-    """Act on the first word a person gave on the issue since each of its open findings: on a changed list, `release`
-    agrees the new list (`outcomes.agreed`); on unserved items, `release` lets the plan go on with the list as agreed
-    (a `go` is no word a release ask takes, core.asks `takes_go`), and `drop` (`DROPPED`) lets those items go (`outcomes.agreed`, and its ask closes with it); `hold`
-    changes nothing. Each closes the finding."""
+    """Act on the first word a person gave on the issue each of the row's open findings is asked on, since it: on a
+    changed list, `release` agrees the new list (`outcomes.agreed`) on every open request of the project that carries
+    another (`_carriers`), one word for them all; on unserved items, `release` lets the plan go on with the list as
+    agreed (a `go` is no word a release ask takes, core.asks `takes_go`), and `drop` (`DROPPED`) lets those items go
+    (`outcomes.agreed`, and its ask closes with it); `hold` changes nothing. Each closes the finding. The agreement
+    names the word it acted on in its data (`word`), so whose it was reads as that word's person (core.outcomes
+    `_whose_word`)."""
     open_ = row.data.get(OPEN) or {}
     for fid, f in list(open_.items()):
         if not f.get("act"):
             continue
-        since = datetime.fromisoformat(f["at"])
-        said = [w for w in (asks.reply(_key(row), NEEDS, since, policy, ledger),
-                            _dropped_by(row, since, ledger) if "drop" in f["act"] else None) if w is not None]
+        since, issue = datetime.fromisoformat(f["at"]), _on(f)
+        said = [w for w in (asks.reply(issue, NEEDS, since, policy, ledger),     # the first `drop` since, as `track`
+                            next((t for t in ledger.transitions(row.id, since=since) if t.rule == DROPPED), None)
+                            if "drop" in f["act"] else None) if w is not None]      # kept it (`DROPPED`)
         if not said:
             continue
         by = min(said, key=lambda t: t.at)
         del open_[fid]
         word = by.rule.split(".", 1)[1]
-        req = row if _key(row) == f["request"] else ledger.get(f"board:{f['request']}")
-        oc = req.data.get("outcomes") if req else None
-        if word == "hold" or not oc or ("drop" in f["act"]) != (word == DROP):
-            ledger.put(row)             # a `release` on unserved items: the plan goes on, and the list stays
-            continue
-        if "agree" in f["act"]:
-            oc["agreed"] = list(f["act"]["agree"])
-            oc["project"] = req.data.get("project") or oc.get("project")     # the list of the project it is in now
-            oc["dropped"] = [d for d in oc.get("dropped") or [] if d in oc["agreed"]]
-            said = f"The outcome list is now {_numbered(oc['agreed']) or 'empty'}."
+        if word == "hold" or ("drop" in f["act"]) != (word == DROP):
+            reqs = []                   # a `release` on unserved items: the plan goes on, and the list stays
+        elif f.get("project"):
+            reqs = _carriers(str(f["project"]), list(f["act"]["agree"]), ledger)
         else:
-            oc["dropped"] = list(dict.fromkeys([*(oc.get("dropped") or []), *f["act"]["drop"]]))
-            said = f"These leave the outcome list: {'; '.join(f['act']['drop'])}."
-        if req is not row:
-            ledger.put(req)
-        ledger.put(row)
+            req = row if _key(row) == f["request"] else ledger.get(f"board:{f['request']}")
+            reqs = [req] if req is not None and req.data.get("outcomes") else []
         eid, data = made_from(by, f"#outcomes:{fid}", word=by.event)
-        ledger.record(Transition(req.id, by.at, req.state, asks.ASKER.id, asks.ASKER.type, from_state=req.state,
-                                 event=eid, verdict="record", rule="outcomes.agreed",
-                                 reason=f"{by.actor} said `{word}`. {said}", data=data))
-        ask = ledger.get(asks.row_id(_key(row), Event("board", "checks", by.at, _key(row), asks.ASKER, id=fid)))
-        if word == DROP and ask is not None and ask.closed is None:
+        for req in reqs:
+            oc = req.data["outcomes"]
+            if "agree" in f["act"]:
+                oc["agreed"] = list(f["act"]["agree"])
+                oc["project"] = req.data.get("project") or oc.get("project")     # the list of the project it is in now
+                oc["dropped"] = [d for d in oc.get("dropped") or [] if d in oc["agreed"]]
+                said = f"The outcome list is now {_numbered(oc['agreed']) or 'empty'}."
+            else:
+                oc["dropped"] = list(dict.fromkeys([*(oc.get("dropped") or []), *f["act"]["drop"]]))
+                said = f"These leave the outcome list: {'; '.join(f['act']['drop'])}."
+            if req is not row:
+                ledger.put(req)
+            ledger.record(Transition(req.id, by.at, req.state, asks.ASKER.id, asks.ASKER.type, from_state=req.state,
+                                     event=eid, verdict="record", rule="outcomes.agreed",
+                                     reason=f"{by.actor} said `{word}`. {said}", data=data))
+        ledger.put(row)
+        ask = ledger.get(asks.row_id(issue, Event("board", "checks", by.at, issue, asks.ASKER, id=fid)))
+        if reqs and word == DROP and ask is not None and ask.closed is None:
             asks.answered(ask, by, ledger)      # a command's ask the watch closes (core.watch `_close`); this one here
 
 
-def _dropped_by(row: Row, since: datetime, ledger: Ledger) -> Transition | None:
-    """The first `drop` a person said on the issue since `since`, as `track` kept it (`DROPPED`)."""
-    return next((t for t in ledger.transitions(row.id, since=since) if t.rule == DROPPED), None)
+def _carriers(project: str, agree: list[str], ledger: Ledger) -> list[Row]:
+    """The open requests of `project` that carry an agreed list other than `agree`, each its own copy to change."""
+    return [reads.mine(ledger, r) for r in reads.peek(ledger, "request", open_only=True)
+            if r.closed is None and r.data.get("project") == project and r.data.get("outcomes")
+            and r.data["outcomes"].get("agreed") != agree]
 
 
 def reply(ask: Row, text: str, ledger: Ledger) -> str | None:
@@ -1104,24 +1177,25 @@ def settle(found: list[Finding], policy: PolicySet, ledger: Ledger, now: datetim
     """Close each open finding that no longer holds at `now`, and its ask as moved: one `evaluate` made over the same
     rows did not find it again, or, for an agent's started issue, it serves now or closed."""
     ids = {f.id for f in found}
-    for row in [reads.mine(ledger, r) for r in reads.peek(ledger, "request") if r.data.get(OPEN)]:
+    for row in [reads.mine(ledger, r) for r in _holding(ledger)]:
         open_ = row.data.get(OPEN) or {}
-        gone = []
+        gone = {}
         for fid, f in open_.items():
             if only is not None and f["request"] != only:
                 continue
             holds = (row.closed is None and not serves(row, policy, ledger, register)) if f.get("started") \
                 else fid in ids
             if not holds:
-                gone.append(fid)
+                gone[fid] = f
         if not gone:
             continue
-        for fid in gone:
+        for fid, f in gone.items():
             del open_[fid]
             _wait_closed(fid, now, ledger)
-            ask = ledger.get(asks.row_id(_key(row), Event("board", "checks", now, _key(row), asks.ASKER, id=fid)))
+            issue = _on(f)
+            ask = ledger.get(asks.row_id(issue, Event("board", "checks", now, issue, asks.ASKER, id=fid)))
             if ask is None or ask.closed is not None or asks.reply(
-                    _key(row), NEEDS, datetime.fromisoformat(ask.data["waiting_since"]), policy, ledger) is not None:
+                    issue, NEEDS, datetime.fromisoformat(ask.data["waiting_since"]), policy, ledger) is not None:
                 continue                        # closed, or a person's word answered it: the watch closes it so
             asks.moot(ask, "What it asked about changed.", now, f"{fid}#settled", ledger)
         ledger.put(row)
@@ -1163,7 +1237,7 @@ def sweep(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role]
     closed."""
     # each kind read through core.reads `peek`, and only the rows a step goes on to change copied (`mine`): copying
     # every request, closed ones too, twice a pass was most of this step's own time (STK-4782)
-    for row in [r for r in reads.peek(ledger, "request") if r.data.get(OPEN)]:
+    for row in _holding(ledger):                # requests first: a project's answer changes them
         answers(reads.mine(ledger, row), policy, ledger)
     for req in [r for r in reads.peek(ledger, "request", open_only=True) if "/" not in _key(r)]:
         shape(reads.mine(ledger, req), now, policy, ledger, register)
@@ -1179,7 +1253,7 @@ def post(poster, policy: PolicySet, ledger: Ledger, now: datetime) -> tuple[int,
     recorded on an earlier one that posted nothing (writes off, the watch week). Not when its issue closed or a person
     gave the word since it was found. (How many were posted, "<issue>: <why>" for each the board did not take.) One the
     board did not take waits on the ledger, and the watch's next pass tries it again (core.asks `unposted`)."""
-    due = sorted(((kept["at"], fid, f) for row in ledger.rows(kind="request", open_only=True) if row.closed is None
+    due = sorted(((kept["at"], fid, f) for row in _holding(ledger, open_only=True) if row.closed is None
                   for fid, kept in (row.data.get(OPEN) or {}).items() if (f := Finding.of(kept)) is not None),
                  key=lambda d: d[:2])
     n, failed = 0, []

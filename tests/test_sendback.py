@@ -12,6 +12,7 @@ Through `watch.run_once` on test_intake.py's board in memory, with the default p
 written here: WX-1 is a request the agent Claude holds, and the Reviewer reviews it."""
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -37,6 +38,7 @@ def pol_with(tmp_path: Path, row: str | None = "  changes: in_progress\n", round
     d = tmp_path / ".mandately-default"
     text = (d / "lifecycle.yml").read_text().replace("    in_review: {owner: reviewer}\n",
                                                       "    in_review: {owner: reviewer, timeout_h: 3}\n", 1)
+    text = re.sub(r"^  changes: .*\n(?:  # {20,}.*\n)?", "", text, flags=re.M)     # the default pack's, as `row` says
     if row is not None:
         text = text.replace("  done: done ", row + "  done: done ", 1)
     (d / "lifecycle.yml").write_text(format_4(text))
@@ -78,9 +80,9 @@ class Moves(Wakes):
         self.moved.append((ref, status))
 
 
-def built(ref: str = "WX-1") -> list[Event]:
+def built(ref: str = "WX-1", **marks) -> list[Event]:
     """An item filed, released, given to the agent Claude, started and handed in for review."""
-    return [filed(ref, 0, f"{ref}:f", LINE, assignee=AGENT.id, assignee_type="agent"),
+    return [filed(ref, 0, f"{ref}:f", LINE, assignee=AGENT.id, assignee_type="agent", **marks),
             ev("issue.comment", 0.5, ref, f"{ref}:r", text="release"),
             ev("issue.status", 1, ref, f"{ref}:s1", AGENT, **{"from": "todo", "to": "in_progress"}),
             ev("issue.status", 2, ref, f"{ref}:s2", AGENT, **{"from": "in_progress", "to": "in_review"})]
@@ -154,6 +156,20 @@ def test_a_review_that_passes_or_a_rules_folder_without_the_row_sends_nothing_ba
         board.said(ev("issue.comment", 4, "WX-1", "c-1", REVIEWER, text=text))
         a_pass(pol, led, board, 5)
         assert board.moved == [] and board.woken == [] and sent(led) == []
+
+
+@pytest.mark.parametrize("trial, woken", [("wexby/public#9", 0), ("", 1)], ids=["trial", "empty public_pr"])
+def test_stk_5786_a_changes_review_on_a_trial_sends_nothing_back(pol, trial, woken):
+    """STK-5786 (on STK-5758): a trial of an outside pull request (its `public_pr` mark) carries the contributor's head
+    and nothing else, and its findings reach them through the public mirror. Its `changes` once woke the Runner with
+    "Fix them on the same branch", and it put a private commit on their head. Now it moves nothing and wakes nobody;
+    with the mark empty, the work is sent back as any other."""
+    board, led = Moves(built(metadata={"public_pr": trial})), SQLiteLedger()
+    a_pass(pol, led, board, 3, first=True)
+    board.said(changes(4))
+    res = a_pass(pol, led, board, 5)
+    a_pass(pol, led, board, 6)
+    assert len(board.woken) == len(board.moved) == res.sent_back == len(sent(led)) == woken
 
 
 def test_a_round_past_the_cap_is_a_persons_to_decide_and_sends_nothing_back(tmp_path):

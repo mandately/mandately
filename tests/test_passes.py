@@ -77,6 +77,10 @@ def test_a_pass_reads_the_store_as_often_on_a_ledger_four_times_as_large(made, t
     for times in (1, 4):
         led = copy(path, tmp_path / f"l{times}.db")
         grow(led, times)
+        # a grown ledger's copies keep the originals' links, so its chain breaks (core.health `broken_chain`): the
+        # last link of the one not grown breaks too, so both passes find and keep the same
+        led.db.execute("UPDATE transitions SET reason = 'changed' WHERE seq = (SELECT max(seq) FROM transitions)")
+        led.db.commit()
         shared = reads.Shared(led)
         quiet_pass(pol, shared, NOW)                            # the first pass reads the ledger whole
         seen = statements(led)

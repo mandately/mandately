@@ -60,6 +60,7 @@ type Loop = {
 type Shared = {
   writes: { rule: Rule; table: Control };
   limits: { rule: Rule; keys: string[] };
+  quiet?: { rule: Rule; keys: string[][] };
   states: Record<string, { rule: Rule; names: string[]; keys: string[] }>;
 };
 // What each of the screen's reads holds (cli/loops.py `_part`): the list's each loop's row; a loop's own and its Rule's,
@@ -390,6 +391,9 @@ function SharedRules({ s }: { s: Shared }) {
       <Card><Advanced id="loops-limits" title="when a job is late" sub="How late, failing or slow a job or the watch is before Mandately tells you.">
         {() => <SharedFields file={s.limits.rule.file} keys={s.limits.keys.map((k) => ["limits", k])} rule={s.limits.rule} />}
       </Advanced></Card>
+      {s.quiet ? <Card><Advanced id="loops-quiet" title="when work is quiet and a finding comes back" sub="When work no rule moves is a crack, when a finding that keeps coming back files its request, and the line under what Mandately posts.">
+        {() => <SharedFields file={s.quiet!.rule.file} keys={s.quiet!.keys} rule={s.quiet!.rule} />}
+      </Advanced></Card> : null}
       <Card><Advanced id="loops-states" title="who holds a budget and a key" sub="Who each state waits on, and how long a budget may wait before they are asked.">
         {() => Object.entries(s.states).map(([b, x]) => (
           <div key={b} className="lp-states grid gap-stack" data-states={b}>

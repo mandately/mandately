@@ -145,7 +145,7 @@ def test_a_ledger_from_before_findings_takes_them_with_no_step(pol, tmp_path):
     late(pol, led)
     led.db.execute("VACUUM INTO ?", (str(path),))
     before = SQLiteLedger(path)
-    assert before._version() == SCHEMA_VERSION == "5" and migrations.pending(SCHEMA_VERSION) == []
+    assert before._version() == SCHEMA_VERSION and migrations.pending(SCHEMA_VERSION) == []
     a_pass(pol, before, NOW)
     again = SQLiteLedger(path)
     assert again.get(LATE).state == "open" and not chain.verify(again.chain())

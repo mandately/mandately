@@ -304,7 +304,11 @@ def admit(policy: PolicySet, ledger: Ledger, now: datetime, levers: control.Leve
             got, row, wait = _holding(key, policy, ledger, now)
             if got is selection.NOT_COMPARED:
                 continue                                    # a fact it could not read: the rows said nothing new
-            back = got == "slot" and ready(req, req.data.get("parent"), policy, ledger, now, _items_of(req)) and \
+            # an `after` naming one of its own items holds nothing for its slot, as selection.lineage_wait reads it
+            # (`row_wait`'s `mine`): STK-4407's `after: STK-4462` named its own item, so `ready` read it as waiting
+            # while lineage_wait did not, and it could take no slot back while that item was open (STK-4745)
+            back = got == "slot" and ready(req, req.data.get("parent"), policy, ledger, now,
+                                           frozenset(i.key.upper() for i in plans.items(req))) and \
                 _agents_work(req, policy, ledger, now)
             if back:
                 cands.append(req)                           # waits on an agent again: it asks for a slot back
@@ -329,14 +333,6 @@ def admit(policy: PolicySet, ledger: Ledger, now: datetime, levers: control.Leve
             held[a.ref] = rows[a.ref]
             twins.admitted(rows[a.ref], policy, ledger, now)     # a likely twin, named once (core.twins)
     return set(held)
-
-
-def _items_of(req: Row) -> frozenset:
-    """The keys of the request's own items, upper case: an `after` that names one holds nothing for its slot, as
-    selection.lineage_wait reads it (`row_wait`'s `mine`). STK-4407's `after: STK-4462` named its own item, so `ready`
-    read it as waiting while lineage_wait did not, and it could take no slot back while that item was open
-    (STK-4745)."""
-    return frozenset(i.key.upper() for i in plans.items(req))
 
 
 def _keep_freed(req: Row, wait: str | None, back: bool, now: datetime, ledger: Ledger) -> None:
@@ -697,9 +693,33 @@ WAITS_RULE, PASSED_OVER = "dispatch.waits", "passed_over"   # why a pass gave ou
 SAID = {NO_SLOT: "its agent has no free slot", SEAT_OUT: "its agent's seat sits out a usage limit until it resets"}
 
 
-class Quiet(str):
+# Whose act ends a reason dispatch holds work back for (`Held.ends`). core.health reads each but `agent`'s as a wait
+# something named holds (`_named_wait`); `agent`'s, which only an agent's own fix ends, stays `stuck`, its reason in
+# `blocks` (STK-5838)
+ENDS = {"person": "a person's word", "issue": "another issue's close or its code going live",
+        "pass": "Mandately's own pass", "planner": "the plan of the agent it was given to plan",
+        "agent": "an agent's fix to the work or its plan"}
+
+
+class Held(str):
+    """Why `shut_why` or `held_back` holds work back, with whose act ends it (`ends`, an ENDS key). A plain string is a
+    reason that names no such act: the pass's report says it (core.health reads it only with the register)."""
+    def __new__(cls, text: str, ends: str) -> "Held":
+        (held := super().__new__(cls, text)).ends = ends
+        return held
+
+
+class Quiet(Held):
     """Why `gate` or `shut_why` gives nothing out that the pass's report leaves out, a wait nobody need act on yet; kept
     on the item's row all the same (`passed_over`)."""
+
+
+def _release_ends(row: Row) -> str:
+    """Whose act ends the wait of work `ready` reads as not released: a person's release, where its route names people
+    who may give it or it starts with its request's (core.intake `_start`); else nobody may release it, and only an
+    agent's fix moves it (STK-5676: work no one may release is still found)."""
+    return "person" if (route := row.data.get("route") or {}).get("holders") or route.get("start") == "parent" else \
+        "agent"
 
 
 def waiting(row: Row | None, policy: PolicySet, ledger: Ledger) -> bool:
@@ -771,18 +791,19 @@ def shut_why(req: Row, policy: PolicySet, ledger: Ledger, now: datetime, levers:
              admitted: set[str] | None = None) -> str | None:
     """Why `run` gives none of the planned request `req`'s items now, or None when it may: "" when it is done; a
     `Quiet` reason when it waits, is not expedite while a `pause` stands, or is not one of `admitted` (the live
-    admission's keys, `admit`; None without a selection.yml), kept on each item's row (`passed_over`); else the wait of
-    its first phase, which a release covers but whose rows still wait."""
+    admission's keys, `admit`; None without a selection.yml), kept on each item's row (`passed_over`), each with whose
+    act ends it (ENDS: a person's release, or an agent's fix where no one may release it; a person's `resume`; the
+    admission's own pass); else the wait of its first phase, which a release covers but whose rows still wait."""
     key = req.id.removeprefix("board:")
     if req.closed is not None:
         return ""
     if not ready(req, req.data.get("parent"), policy, ledger, now):
-        return Quiet(f"its request {key} is not released, or a hold or a wait stands on it")
+        return Quiet(f"its request {key} is not released, or a hold or a wait stands on it", _release_ends(req))
     if not levers.may_start(_class_of(req, ledger)):
-        return Quiet("a `pause` stands, and its class of work is not expedite")
+        return Quiet("a `pause` stands, and its class of work is not expedite", "person")
     if admitted is not None and key not in admitted:
         why = not_admitted(req)
-        return Quiet(f"its request {key} is not admitted now" + (f": {why}" if why else ""))
+        return Quiet(f"its request {key} is not admitted now" + (f": {why}" if why else ""), "pass")
     shaping = phases.unstarted(req, policy, ledger)
     return None if shaping is None else \
         f"its {shaping.phase.replace('_', ' ')} does not end yet: {phases.lacks(shaping)}"
@@ -839,28 +860,60 @@ def held_back(req: Row, item: plans.Item, row: Row, policy: PolicySet, ledger: L
     slots it has free (`gate`'s reasons before the board's agents), or the role whose agent takes it and the words of
     its routing row (`item_role`). core.idle reads it before it names an item work an idle agent could take, so the
     watch's finding and dispatch read one rule (STK-5745: on 2026-12-12 the Lander was found idle with STK-5538 and
-    then STK-5540 to give, while dispatch held each for the box check its filing lacked, `intake.filing`)."""
+    then STK-5540 to give, while dispatch held each for the box check its filing lacked, `intake.filing`). Each `Held`
+    says whose act ends it (ENDS), which core.health's `stuck` reads (`why_held`, STK-5838): an agent's fix for a plan
+    line with no role, a paid step declined or work no one may release; the planning agent's plan while it is being
+    planned; a person's release, word on its outcome item or approval of its paid step; another issue for its
+    `after`."""
     if not item.role:
-        return Quiet("its plan names no role for it")
+        return Quiet("its plan names no role for it", "agent")
     own = row.id == req.id                      # planned onto itself: its own build is the item (core.plans)
     if planning(row) and not own:
-        return Quiet("it is being planned")
+        return Quiet("it is being planned", "planner")
     parent, rkey = row.data.get("parent"), req.id.removeprefix("board:")
     if str(parent or "").upper() != rkey.upper() and not own:
         return elsewhere(parent, rkey)
     if not ready(row, parent, policy, ledger, now):
-        return Quiet("it is not released, or a hold or a wait stands on it")
+        return Quiet("it is not released, or a hold or a wait stands on it", _release_ends(row))
     code = waits.for_code(row, policy)
     after = [k for k in item.after if not _after_met(k, rkey, code, req, policy, ledger)]
     if after:
         return Quiet(f"it waits for {', '.join(after)}'s code to be live (its `after`)" if code else
-                     f"it waits for {', '.join(after)} to close (its `after`)")
+                     f"it waits for {', '.join(after)} to close (its `after`)", "issue")
     lacks = intake.filing(row, policy, ledger)
     if lacks is not None and lacks.missing and lacks.needs != intake.BEFORE:     # old work: as before
         return lacking(lacks, row, policy)
     if not checks.serves(row, policy, ledger, register):
-        return Quiet("the ask about the outcome item it serves waits for a person's word (core.checks)")
-    return spend.holds(req, item.key, ledger) or item_role(row, item, policy, register)
+        return Quiet("the ask about the outcome item it serves waits for a person's word (core.checks)", "person")
+    return Held(paid, "agent" if paid.endswith(spend.REPLAN) else "person") \
+        if (paid := spend.holds(req, item.key, ledger)) else item_role(row, item, policy, register)
+
+
+def listed(ledger: Ledger) -> dict[str, tuple[Row, plans.Item]]:
+    """Each planned item by its key, upper case: (the request whose plan lists it, the item), the oldest plan's where
+    two list it."""
+    return {i.key.upper(): (req, i) for req in plans.planned(ledger)[::-1] for i in plans.items(req)[::-1]}
+
+
+def why_held(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] | None, now: datetime,
+             levers: control.Levers, items: dict[str, tuple[Row, plans.Item]] | None = None) -> str | None:
+    """Why dispatch holds the open work on `row` back, read as `run` reads it and changing nothing: `shut_why` of the
+    request it is, or of the request whose plan lists it (`items`, `listed`, read once for many rows), then `held_back`
+    of that item, whoever holds it on the board; the admission as each request's row keeps it (`holds_slot`), never
+    made here. A `Held` says whose act ends it. None when nothing holds it back, or it is no request and no plan lists
+    it, or intake has not routed it (no row of the board's is so past its first event). core.health's `stuck` reads it
+    (STK-5838), so the watch and dispatch read one gate."""
+    req, item = (items if items is not None else listed(ledger)).get(row.id.removeprefix("board:").upper(),
+                                                                     (None, None))
+    req = req or (row if intake.kind_of(row) == "request" else None)
+    if req is None or row.closed is not None or not row.data.get("route"):
+        return None
+    admitted = ({req.id.removeprefix("board:")} if holds_slot(req, ledger) else set()) \
+        if policy.selection and req.data.get("plan") else None
+    if (shut := shut_why(req, policy, ledger, now, levers, admitted)) is not None or item is None:
+        return shut or None
+    why = held_back(req, item, row, policy, ledger, register or [], now)
+    return why if isinstance(why, str) and why else None
 
 
 def run(board, policy: PolicySet, ledger: Ledger, register: list[Role], now: datetime,

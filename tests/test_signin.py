@@ -508,6 +508,17 @@ def test_a_signed_in_person_gets_their_name_rights_and_a_session_of_their_own(st
     assert call(stack, "GET", "/api/state", headers=h)[0] == 401
 
 
+def test_another_apps_cookie_on_the_same_host_does_not_sign_the_person_out(stack):
+    """A browser sends every cookie localhost holds, from any port: one http.cookies cannot read (a JSON value, a
+    space, a reserved name) before the session's hid it, and every call came back signed out."""
+    h, _ = sign_in(stack, "tok-ann")
+    for before in ('ph_x_posthog={"distinct_id":"a b"}', "foo=bar baz", "Path=/", "x=\\u00e9"):
+        mixed = {**h, "Cookie": f"{before}; {h['Cookie']}; after=1"}
+        assert call(stack, "GET", "/api/state", headers=mixed)[0] == 200, before
+    assert signin.sid_of("") is None and signin.sid_of("mand_session=") is None
+    assert signin.sid_of("a=1; mand_session=abc ; b=2") == "abc"
+
+
 def test_rights_follow_people_yml_and_nothing_is_written_from_the_stack(stack, repo, tmp_path):
     bo, person = sign_in(stack, "tok-bo")
     assert (person["id"], person["said"], person["read_only"]) == ("bo", "release, go", False)
@@ -557,6 +568,12 @@ def test_another_site_and_another_name_are_refused(stack, repo, tmp_path, multic
         status, head, _ = call(behind, "POST", "/api/sign-in", {"token": "tok-ann"},
                                headers={"Host": "mandately.wexby.test", "Origin": "https://mandately.wexby.test"})
         assert status == 200 and "Secure" in head["set-cookie"]      # behind the team's TLS proxy
+        # the same page opened on this machine (an SSH tunnel's http://localhost): no Secure, which Safari would not
+        # keep there, so its sign-in came back signed out on every load
+        status, head, _ = call(behind, "POST", "/api/sign-in", {"token": "tok-ann"})
+        assert status == 200 and "Secure" not in head["set-cookie"]
+        status, head, _ = call(behind, "POST", "/api/sign-out", headers={"Host": "mandately.wexby.test"})
+        assert "Max-Age=0" in head["set-cookie"] and "Secure" in head["set-cookie"]
     finally:
         behind.shutdown()
         behind.server_close()

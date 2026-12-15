@@ -18,7 +18,6 @@ from test_admin import repo, server  # noqa: F401
 RUN_WAKES = ("  wakes:\n    failed: {when: [run_ended, state is failed, not paused, not usage_stopped, not control_cancelled, "
              "not on_hold, not run_going], then: wake Conductor, why: a failed run, within_h: 24}   # a failed run "
              "wakes the Conductor\n")      # rules format 5: a row as the step to 5 (core.old_rules `to_5`) writes one
-CHANGES = "  changes: in_progress       # a review that asks for changes sends work back here\n"
 HOSTS = """\
 # How host-session work is marked.
 hosts:
@@ -119,7 +118,8 @@ def test_review_clicked_straight_from_a_field_lands_and_reads_what_was_typed_las
 
 def test_where_a_review_sends_work_back_saves_one_field_as_its_line(form, repo):  # noqa: F811
     folder = repo / ".mandately"
-    before = _with(folder, "lifecycle.yml", lambda t: t.replace("  done: done ", CHANGES + "  done: done ", 1))
+    before = _with(folder, "lifecycle.yml", lambda t: t)       # the pack writes the request's `changes` (STK-5802)
+    line = next(x for x in before.splitlines() if x.startswith("  changes: "))
     open_, save, page = form
     page = open_("lifecycle.yml")
     box = page.locator("[data-kind-settings='request'] [name='root[changes]']")
@@ -127,10 +127,10 @@ def test_where_a_review_sends_work_back_saves_one_field_as_its_line(form, repo):
     words = save("lifecycle.yml", box, "todo")
     after = (folder / "lifecycle.yml").read_text()
     gone, came = _lines(before, after)
-    assert gone == [CHANGES.rstrip("\n")] and len(came) == 1
-    assert re.fullmatch(r"  changes: todo\s+# a review that asks for changes sends work back here", came[0]), came
+    assert gone == [line] and len(came) == 1
+    assert re.fullmatch(r"  changes: todo\s+" + re.escape(line[line.index("#"):]), came[0]), came
     assert words == ["Requests › When a review asks for changes: in_progress becomes todo."]
-    assert [r.move for r in policy.load(folder).reactions if r.on == "review.changes"] == ["todo"]
+    assert [r.move for r in policy.load(folder).reactions if r.key == "request.changes"] == ["todo"]
 
 
 def test_how_host_session_work_is_marked_saves_one_field_as_its_line(form, repo):  # noqa: F811

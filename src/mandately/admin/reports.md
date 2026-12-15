@@ -21,6 +21,7 @@ From the top:
 | part | what it shows | the rule |
 |---|---|---|
 | Week | this week so far, or one of the 7 weeks before it, from Monday. A week with nothing on the ledger says so and is not measured: the ledger cannot tell a quiet week from one nobody watched. | `core/metrics.py` `recorded` |
+| From and To | a date range in the week's place: whole days in UTC, up to 366 of them, such as 1 to 10 December. Every number counts those days, beside the same number of days just before them, and the address keeps them (`?since=2026-12-01&until=2026-12-10`). Show the week takes the range off. | `cli/reports.py` `span_of` |
 | Filters | Project, Kind, Class, Playbook and Agent, one at a time. Each offers All (your whole team), the values the week's issues hold, and None (the work with no value for it). An issue takes its own value, else the nearest issue's above it; by Agent, the agents whose runs worked on it. With one on, a banner names it, every number on the screen counts that slice only, and Show the whole team turns it off. The baseline and the report sections count your whole team, so they say "whole team, not sliced", and no baseline number stands beside the slice's. | `core/metrics.py` `sliced`, `rebase` |
 | No baseline yet | "No baseline yet: the schedule measures your history on its next run, or run `mand baseline` now." | `core/metrics.py` `rebase` |
 | Your baseline | once one is recorded: when it was measured and over what window, such as "over 12 to 15 November 2026 (3 days)". Measure again asks the schedule's baseline job to run now, and needs `release` in `people.yml`. Its scheduler measures your history again on its next beat and replaces the baseline, as `mand baseline --replace` does in a terminal. The job's own runs still measure only while no baseline is recorded. Until the run ends, the card says who asked and when, so nobody asks twice. After it, the card shows the new time and window and who asked. The ledger keeps that run with who asked and the window it measured. On Mandately's stack, the watch service measures the baseline itself and takes Measure again within a minute, once. While that service is stopped, or busy for over 5 minutes, the page says so and keeps nothing. | `baseline.py` `capture`, `core/queue.py` `ask`, `core/queue.py` `take_stack`, `schedule.yml` `jobs.baseline.unless` |
@@ -36,8 +37,16 @@ From the top:
 | Training records | who is current, who is due and who has no record, then each record with its topic and until when it holds. | `core/metrics.py` `literacy` |
 | Where your team and the rules differed | each rule, how many times on how many issues, and the first 5 of them. | `core/metrics.py` `verdicts` |
 | Grafana pages | the stack's 6 Grafana pages, each beside the part of this app that shows the same numbers: Headline numbers, Flow, Delivery, What the rules said, Escapes, learning and scripts, and Health, which is Overview's What needs you. | `deploy/grafana/build.py` `BUILDERS` |
-| Issue age and burn-up | drawn with "Not built yet": how long open work has waited, and a project's outcome items over time. | |
+| Issue age | the issues open at the end of the week or range, by how long each had been open then: under a day, 1 to 3 days, 3 to 7 days, 1 to 2 weeks, 2 to 4 weeks and over 4 weeks, with the median. A filter counts its slice only. | `core/metrics.py` `age` |
+| Outcome items over time, across projects | each project's outcome items over the last 5 weeks, as Projects draws one project's, added up week by week: the items done against the lists. With a Project filter, that project's alone; with another filter, your whole team's. | `core/outcomes.py` `outcome_items` |
 | By outcome | the outcome layer's lines, as `mand headline` and `mand report` print them: the shifts for every project, then each project's lines (outcome items true, in work, waiting and dropped, work that serves an outcome, the mix by run cost and by people's minutes, asks per person, phases past their appetite and the rest), each with what lies behind it, its window and its source. With a filter on, they count your whole team. | `core/outcomes.py` and the line's key |
+
+Every number opens the rows it counts, beside the page: press it, such as 22 beside Merged changes. The rows show each
+issue or change with its title, when it counted and the values the number reads of it, the first 50 and then Show all.
+They are counted by the same function that counts the number, over the same week or range and filter. Export as CSV
+saves the same rows as a file named for the number and the period, such as `merged_changes-2026-W47.csv`, one column
+per value. The address keeps the open number (`?open=merged_changes`), and Close or Escape closes it. The outcome
+layer's lines are sentences: they open no rows.
 
 Open in Grafana opens the stack's dashboard for a part, where the stack has Grafana's address in `GRAFANA_URL`: Headline
 numbers, Flow, What the rules said, Delivery, and Escapes, learning and scripts, and all 6 under Grafana pages. They

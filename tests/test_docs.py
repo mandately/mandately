@@ -807,9 +807,9 @@ def test_every_address_that_moved_redirects_to_a_page_that_is():
         assert not anchor or f'id="{anchor}"' in (DOCS / f"{pages[path]}.html").read_text(), (old, new)
 
 
-# The rules files Settings > Files lists that have no docs page yet, each with why (guard 5.11).
-NO_DOCS = {"standards.yml": "the standards mapping is private until the legal read (STK-2624), as is the map's "
-                            "Standards page, gated"}
+# The rules files Settings > Files lists that have no docs page yet, each with why (guard 5.11). standards.yml has its
+# page since STK-5766: its settings, never the mapping, which stays private until the legal read (STK-2624).
+NO_DOCS: dict[str, str] = {}
 
 
 def test_guard_5_11_rules_docs_has_a_page_for_every_file_the_page_lists():
@@ -1090,13 +1090,16 @@ def test_the_layers_are_said_as_the_app_says_them():
 
 
 def test_standards_is_gated_with_its_reason_and_nothing_of_it_is_published():
-    """The map keeps Standards gated on the legal read (STK-2624): no page, no menu entry and no docs link for
-    `standards.yml`, and the section's landing says why it waits."""
+    """The map keeps Standards gated on the legal read (STK-2624): no page and no menu entry, and the section's landing
+    says why it waits. `standards.yml` has its page under Reference > Rules files since STK-5766: the file's settings
+    alone, never the pack's mapping nor any obligation's number."""
     (row,) = [r for r in _workspace() if r[0] == "Standards"]
     assert row[2] == "gated" and row[4] == "STK-2624" and row[5] == ()
     assert not _page_of(row[1]).exists()
     assert row[1] not in [a for _, links in _build().NAV for _, a in links]
-    assert "standards.yml" in NO_DOCS
+    page = (DOCS / "reference" / "rules" / "standards.md").read_text()
+    assert "<!-- pack: standards.yml -->" not in page and "<!-- settings: standards.yml -->" not in page
+    assert not re.search(r"\bArt\. ?\d|\bCC\d|\bA\.\d|\b(GOVERN|MAP|MEASURE|MANAGE) \d", page)
     landing = (DOCS / "workspace-management" / "index.md").read_text()
     assert re.search(r"^Standards, .* the legal read of its mapping", landing, re.M | re.S)
 
@@ -1257,8 +1260,12 @@ def test_the_words_page_has_every_word_with_who_may_say_it_and_its_control():
     for word in commands.COMMANDS:
         assert f'<h3 id="{_build().slug(word)}"><code>{word}</code></h3>' in page, word
     levers = page.split('id="the-control-issue"', 1)[1]
+    from mandately.core import incidents
+    acts = page.split('id="on-an-incident"', 1)[1].split('id="the-control-issue"', 1)[0]
     for word in admin.WORD_CONTROLS:
-        if word not in commands.COMMANDS and word != "adopt":
+        if word in (*incidents.ACTS, incidents.OPENS):             # a person's word on an incident (STK-5767)
+            assert f"<code>{word}" in acts, word
+        elif word not in commands.COMMANDS and word != "adopt":
             assert f"<code>{word}" in levers, word
 
 
@@ -1300,6 +1307,10 @@ def _place(view: str) -> str:
     return _build().place(view)
 
 
+# The default pack's files a rules page never quotes, each with why: they stay out of the published tree.
+UNQUOTED = {"standards.yml": "the standards mapping is private until the legal read (STK-2624, .publish-exclude)"}
+
+
 def test_each_rules_file_has_its_page_opening_with_change_it_in_the_app_then_its_settings_then_the_default():
     """Reference > Rules files (the DocsRules board, UI31): each rules file cli/admin.py `RULES_DOCS` gives a page under
     /reference/rules/ is titled by its file, opens with "Change it in the app" naming each screen that holds its keys
@@ -1308,7 +1319,7 @@ def test_each_rules_file_has_its_page_opening_with_change_it_in_the_app_then_its
     from mandately.cli import admin, settings
     pack = ROOT / "src" / "mandately" / "packs" / "default"
     files = [f for f, url in admin.RULES_DOCS.items() if url.startswith("/reference/rules/")]
-    assert len(files) == 16 and all(admin.RULES_DOCS[f] == f"/reference/rules/{f[:-len('.yml')]}" for f in files)
+    assert len(files) == 17 and all(admin.RULES_DOCS[f] == f"/reference/rules/{f[:-len('.yml')]}" for f in files)
     index = (DOCS / "reference" / "rules" / "index.md").read_text()
     assert re.findall(r"^\| \[`([a-z]+\.yml)`\]\(([a-z]+)\.md\) \|", index, re.M) == [(f, f[:-4]) for f in files]
     for file in files:
@@ -1323,7 +1334,8 @@ def test_each_rules_file_has_its_page_opening_with_change_it_in_the_app_then_its
         wants = {_place(x["place"]) for x in where["held"]} or {"Settings > Files"}
         assert not [w for w in wants if w not in " ".join(change.split())], (file, wants)
         default = text.split("\n## The default\n", 1)[1].split("\n## ", 1)[0]
-        assert ((pack / file).is_file()) == (f"<!-- pack: {file} -->" in default), file
+        shown = (pack / file).is_file() and file not in UNQUOTED
+        assert shown == (f"<!-- pack: {file} -->" in default), file
 
 
 # The pages of today that moved under Reference (STK-4809): each old address answers at its new one. install.md's last
@@ -1447,7 +1459,7 @@ def test_the_reports_page_defines_each_outcome_line_once_in_the_order_a_report_s
 # The definitions docs/reference/report-measures.md and docs/insights/how-reports-are-derived.md were written from:
 # core/metrics.py's own words for each number. When this fails, a definition changed. Say the same on those pages, then
 # pin the new digest here.
-DEFINITIONS = "298005dc04f0"
+DEFINITIONS = "6706ccea2f57"
 
 
 def test_the_reports_page_was_written_from_the_definitions_as_they_stand():

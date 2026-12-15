@@ -50,7 +50,7 @@ def cmd_runner(args) -> int:
     if args.action == "steps":
         return _runner_steps(args, root, policy, rules)
     try:
-        named = zones.load(rules)
+        named, hooks = zones.load(rules), isolation.KNOWN + zones.hooks(rules)
     except PolicyError as e:
         raise CliError(f"Your rules have a mistake in {e}. Fix it by pull request, then run this again.") from e
     if not named:       # a note, not a failure: the schedule runs this job every 10 minutes on every install (STK-2804)
@@ -58,7 +58,7 @@ def cmd_runner(args) -> int:
              ".mandately/zones.yml by pull request: each place your agents run, and what it may hold.")
         return 0
     try:
-        results = isolation.check(named, isolation.docker_cli)
+        results = isolation.check(named, isolation.docker_cli, hooks)
     except (RuntimeError, OSError, ValueError) as e:
         raise CliError(f"Could not read the containers ({e}). Is Docker running, and may this user use it?") from e
     found = 0

@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mandately.cli import admin, loops
+from mandately.cli import admin, loops, page
 from mandately.core import policy, queue
 from mandately.core import schedule as core_schedule
 from mandately.core.ledger import SQLiteLedger
@@ -441,7 +441,7 @@ def test_loops_draws_each_loops_fields_its_locks_and_what_every_loop_shares(loop
     assert by["schedule:baseline"]["edit"]["fields"] == ["title", "does", "every", "run", "unless", "empty", "outside"]
     assert by["schedule:runs"]["edit"]["fields"] == ["title", "does", "with"]
     assert by["schedule:proposals"]["edit"]["fields"] == ["title", "does", "every", "with"]
-    assert by["schedule:digest"]["edit"]["fields"] == ["title", "does", "every", "at", "later"]
+    assert by["schedule:digest"]["edit"]["fields"] == ["title", "does", "with"]       # a step of notices (STK-5766)
     after = by["event:reactions.after"]["edit"]
     assert after["fields"] == list(loops.REACTION_KEYS) and after["off"]["may"]
     assert after["locked"] == {"when": "A loop waits while a person's hold, pause or missing release stands."}
@@ -502,10 +502,13 @@ def _schema_keys(file: str, path: tuple[str, ...]) -> set[str]:
 
 def test_every_key_loops_holds_is_a_field_here_or_named_files_only():
     """Every key of schedule.yml's jobs and limits, and of lifecycle.yml's reactions, writes, spend and rotation
-    blocks: a field Loops draws, or a Files-only key with why. A key a schema gains fails here by name."""
+    blocks, and its cracks, repeats and signature (STK-5766): a field Loops draws, or a Files-only key with why. A key a
+    schema gains fails here by name."""
     keys = {("schedule.yml", k) for k in _schema_keys("schedule.yml", ("jobs",)) | _schema_keys("schedule.yml", ("limits",))}
     keys |= {("lifecycle.yml", k) for b in (("reactions",), ("writes",), ("spend", "states"), ("rotation", "states"))
              for k in _schema_keys("lifecycle.yml", b)}
+    keys |= {("lifecycle.yml", ".".join((b, *k))) for b in ("cracks", "repeats") for k in page.keys_at("lifecycle.yml", (b,))}
+    keys |= {("lifecycle.yml", "signature")}
     held = {(f.file, ".".join(f.key)) for f in loops.FIELDS}
     # a table drawn whole as one field (`writes`, the kit's rule table, STK-4156) holds every key of its rows
     whole = lambda k: any(k[0] == f and k[1].startswith(f"{h}.") for f, h in held)  # noqa: E731

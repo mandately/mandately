@@ -901,7 +901,11 @@ def row_wait(ref: str, at: datetime, policy, ledger, mine: frozenset = frozenset
     return waits.held(row, policy, ledger, now, ("after",), mine)
 
 
-def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] = ()) -> str | None:
+PERSON_HOLD = "person_waits"    # the hold of a `change.waits` row that keeps its wake for a person (`change_wait`)
+
+
+def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] = (), at: datetime | None = None
+                ) -> str | None:
     """Why issue `key`'s own changes wait on no agent, or None: selection.yml `params.waits_on_no_agent.changes` names
     the merge check's reasons that do (core.policy CHANGE_WAITS: a person's `look` or `go`, the box check's `box`, the
     forge's `pending` while the checks run), and every open change of the issue (a `land` row whose first board ref is
@@ -918,9 +922,14 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
     that an agent held (tools/release_guard.py:629 `running`, :443 `agent_held`); the land's next move was cp-land's or
     a person's, never an agent's (cp/lineage.py:209-214 `LAND_STATES`, :268-275). STK-3669 held its slot from 19:36Z
     on 2026-12-02 with every item closed while its own change waited for a look; STK-4487 and STK-4538 held two while
-    their items' changes waited on box checks."""
+    their items' changes waited on box checks.
+    With `at`, a change that waits for a reason an agent answers (a failed box check, a red check) whose
+    `change.waits` row keeps its wake for a person's step or ask (`person_waits`, core.reactions `owed`) waits on that
+    person, not an agent: the slot count reads whose move it is as the row that would wake the agent reads it (STK-5802:
+    STK-5401's box FAIL on 2026-12-13, which the operating team's `reactions.box` held for its request's open step
+    STK-5456, held its request's slot as an agent's, and `slots` woke the Conductor on it at 22:58Z and 05:53Z)."""
     from mandately.core import waits
-    from mandately.core.reactions import waits_why
+    from mandately.core.reactions import owed, waits_why
     names = set(_no_agent(policy).get("changes") or ()) - set(but)
     row = ledger.get(f"board:{key}") if today else None
     if row is not None and (waits.merge(row, policy, ledger, today, ("land_after",)) or ("",))[0] == "land_after":
@@ -933,9 +942,14 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
             continue
         j = r.data.get("judged") or {}
         why, head = waits_why(j)[0], str(r.data.get("head_sha") or j.get("sha") or "").lower()
-        if why not in names or not j.get("sha") or str(j["sha"]).lower() != head or \
-                why == "box" and j.get("conclusion") == "failure":
+        if not j.get("sha") or str(j["sha"]).lower() != head:
             return None
+        if why not in names or why == "box" and j.get("conclusion") == "failure":
+            got = owed(key, policy, ledger, at) if at is not None and why not in but else None
+            if got is None or got.change != r.id.removeprefix("git:") or got.hold != PERSON_HOLD:
+                return None
+            out.append(f"{got.change} on `{why}`, its wake kept for a person: {got.held}")
+            continue
         out.append(f"{r.id.removeprefix('git:')} on `{why}`")
     return f"its change waits, no agent's: {', '.join(out)}" if out else None
 
@@ -1021,7 +1035,7 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
         mine = frozenset(below(kids, key))
         why = row_wait(key, at, policy, ledger, mine)
         if why is None and not mine:            # with open sub-issues its changes are read through them, as a state is
-            why = change_wait(key, policy, ledger, today)
+            why = change_wait(key, policy, ledger, today, at=at)
         if why is None and key.upper() in held_open:
             why = f"lifecycle.yml `repeats` closes it once its class reads zero for " \
                 f"{(policy.repeats or {}).get('quiet_days')} days since its work closed"

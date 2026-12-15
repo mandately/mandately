@@ -99,7 +99,11 @@ def find(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
              *(_no_taker(policy, ledger, register, agents, control_issue, now) if register is not None else []),
              *((row, f"{req.id.removeprefix('board:')}'s adoption could not map it: {why}", "unmapped")
                for req, row, why in plans.unmapped(ledger)),
-             *_unrouted(ledger), *_unstarted(policy, ledger, now), *_unadmitted(ledger)]
+             *_unrouted(ledger), *_unstarted(policy, ledger, now),
+             *((r, f"the selection row \"{a.get('why')}\" needs {', '.join(a.get('unknown') or [])}, which Mandately "
+                   "cannot read, so nothing admits it", "unadmitted")
+               for r in ledger.rows(kind="request", open_only=True)
+               if r.closed is None and (a := r.data.get("admission") or {}).get("verdict") == "not_compared")]
     today, moving = now.date().isoformat(), _moved(policy, ledger, now)
     for row, why, case in quiet:
         if now - row.updated >= policy.crack_after and not (case in SAID and _said_wait(row, policy, ledger, today)) \
@@ -159,12 +163,6 @@ def _unrouted(ledger: Ledger) -> list[tuple[Row, str, str]]:
             and watch.ROUTE not in r.data and f"{watch.READ}{r.id.removeprefix('board:')}" in read]
 
 
-def _open_items(ledger: Ledger) -> list[Row]:
-    """Open items intake routed as items, that nobody holds and dispatch gave to nobody."""
-    return [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None and (r.data.get("route") or {}).get("kind") ==
-            "item" and r.data.get("parent") and not r.data.get("assignee") and not r.data.get("dispatched")]
-
-
 def never_planned(parent: Row, policy: PolicySet, control_issue: str | None) -> str | None:
     """Why the plan handoff (core.dispatch `unplanned`) never gives `parent` out, so it never has a plan, whoever holds
     it: None when it has one, when it went to an agent to plan, when intake has not routed it, or when it is a request
@@ -186,9 +184,11 @@ def never_planned(parent: Row, policy: PolicySet, control_issue: str | None) -> 
 
 def _unplanned_parents(policy: PolicySet, ledger: Ledger, control_issue: str | None,
                        now: datetime) -> list[tuple[Row, str, str]]:
-    listed = {i.key.upper() for req in plans.planned(ledger) for i in plans.items(req)}
+    listed = dispatch.listed(ledger)
     out = []
-    for row in _open_items(ledger):
+    for row in (r for r in ledger.rows(kind="request", open_only=True) if r.closed is None and   # open items intake
+                (r.data.get("route") or {}).get("kind") == "item" and r.data.get("parent") and  # routed, that nobody
+                not r.data.get("assignee") and not r.data.get("dispatched")):                   # holds or was given
         parent = str(row.data["parent"])
         p = ledger.get(f"board:{parent}")
         if p is None or row.id.removeprefix("board:").upper() in listed or \
@@ -271,13 +271,6 @@ def _unstarted(policy: PolicySet, ledger: Ledger, now: datetime) -> list[tuple[R
     return out
 
 
-def _unadmitted(ledger: Ledger) -> list[tuple[Row, str, str]]:
-    return [(r, f"the selection row \"{a.get('why')}\" needs {', '.join(a.get('unknown') or [])}, which Mandately "
-                "cannot read, so nothing admits it", "unadmitted")
-            for r in ledger.rows(kind="request", open_only=True)
-            if r.closed is None and (a := r.data.get("admission") or {}).get("verdict") == "not_compared"]
-
-
 def _late(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None) -> list[tuple[Row, str]]:
     out = []
     for w in timeouts.late(policy, ledger, now):
@@ -310,8 +303,5 @@ def _queued(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] | 
     """Is `row` a plan's item that dispatch has not given and has a role to give it to: a queue, not a crack?"""
     if register is None or row.data.get("assignee") or row.data.get("dispatched"):
         return False
-    for req in plans.planned(ledger):
-        item = next((i for i in plans.items(req) if i.key.upper() == row.id.removeprefix("board:").upper()), None)
-        if item is not None:
-            return not isinstance(dispatch.item_role(row, item, policy, register), str)
-    return False
+    _, item = dispatch.listed(ledger).get(row.id.removeprefix("board:").upper(), (None, None))
+    return item is not None and not isinstance(dispatch.item_role(row, item, policy, register), str)

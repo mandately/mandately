@@ -23,6 +23,10 @@ export function stopCalls(): void {
   calls = new AbortController();
 }
 
+// The calls not answered yet: Go to (reveal.ts) says a setting is not on the page only once none is out, as a part that
+// draws nothing while its read is out (no skeleton) draws the setting after it.
+export let out = 0;
+
 // How long a call may take before the page says it lost the stack, as for a call that fails (STK-4453): a call on a
 // connection that died with no close (a laptop asleep, a tunnel dropped) never answers. The setup check (POST
 // /api/ready) runs a Claude turn of up to 2 minutes (cli/ready.py `TURN_WAIT`), so it has longer.
@@ -34,13 +38,14 @@ const LIMIT = 30_000, LONGER: Record<string, number> = { "/api/ready": 300_000 }
 // stopped, never as a lost stack; one past its limit is a lost stack.
 async function send<T>(path: string, body: unknown, signal: AbortSignal | undefined, read: (r: Response) => Promise<T>): Promise<T> {
   const timed = new AbortController(), timer = setTimeout(() => timed.abort(), LONGER[path] ?? LIMIT);
+  out++;
   const all = [timed.signal, calls.signal, ...(signal ? [signal] : [])];
   const stop = typeof AbortSignal.any === "function" ? AbortSignal.any(all) : signal || timed.signal;
   const headers: Record<string, string> = { "X-Mand-Token": callToken() };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   try {
     const r = await fetch(path, { method: body === undefined ? "GET" : "POST", headers, credentials: "same-origin",
-      body: body === undefined ? undefined : JSON.stringify(body), signal: stop });
+      body: JSON.stringify(body), signal: stop });       // undefined for none, as JSON.stringify gives it
     const data = r.ok ? await read(r) : await r.json().catch(() => ({})) as Record<string, unknown>;
     if (timed.signal.aborted) throw new Error();         // its answer cut at the limit (`api` reads that as {})
     if (r.ok) return data as T;
@@ -52,6 +57,7 @@ async function send<T>(path: string, body: unknown, signal: AbortSignal | undefi
     throw new ApiError(lostWords(), 0);
   } finally {
     clearTimeout(timer);
+    out--;
   }
 }
 

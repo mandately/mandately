@@ -29,6 +29,10 @@ A reply to an ask is taken from the people the ask asks (its `who`), and the nex
 same reply on the board does (core.asks `track` for an agent's ask, core.zoom `track` for an exception's). `widen`, a
 command since STK-3326 (core.engine `_take_widen`), is such a reply first where an open ask offers it, as on the board;
 else it is refused where no merge check's consent ask waits (core.engine `widening`), as the pass would refuse it.
+A person's word on an incident (core.incidents `said`, STK-5767): `note: ...`, `triaged`, `resolved`, `closed` or
+`fix <issue or change>` on an incident's issue, and `incident <severity>: <name>` on the control issue, is taken from a
+person who holds `prod`, and refused with why where it would change nothing; the pass records it (core.incidents
+`heard`) and echoes it on the issue, so Ops and the board read it.
 `up` and `down` on a person's own box's issue (core.personal) are taken from the box's person, a person who holds `box`
 and the owner (Agents > Runner's Stop, STK-3728), as the pass takes them on the board.
 A step's reply word (core.steps, the Inbox's Done, STK-3110) is taken from the step's own person alone, on an open step
@@ -116,6 +120,9 @@ def check(policy: PolicySet, actor: str, ref: str, text: str, ledger: Ledger,
     said_box = personal.word(text) if box is not None else None
     if said_box is not None:
         return _box_word(policy, actor, ref, said_box, box, ledger), ref
+    incident = incidents.said(text, ref, ledger, control_issue)
+    if incident is not None:
+        return _incident_word(policy, actor, ref, incident), ref
     cmd = commands.parse(text, policy.words)
     if cmd is not None and cmd.word == "widen" and ask_reply(ref, text, ledger) is not None:
         cmd = None                  # a reply an open ask offers: its answer, as asks `track` takes it on the board
@@ -200,6 +207,22 @@ def _step_reply(policy: PolicySet, actor: str, ref: str, text: str, row, ledger:
     if any(s.ref == ref for _, s in waiting(ledger)):
         raise Refused(f"You said {reply} on {ref} already. Mandately records it on its next pass.")
     return reply
+
+
+def _incident_word(policy: PolicySet, actor: str, ref: str, said: tuple[str, str | None]) -> str:
+    """A person's word on an incident (core.incidents `said`: a note, triaged, resolved, closed, a fix, or opening one
+    on the control issue), taken from a person who holds `prod`, as core.incidents `heard` takes it on the pass."""
+    word, why = said
+    who = policy.person(actor)
+    if policy.is_agent(who):
+        raise Refused(f"{who} is an agent's account. Only a person gives a word here.")
+    if not policy.has_role(who, incidents.PROD):
+        held = holders(policy, incidents.PROD)
+        raise NoRight(f"`{word}` on an incident needs `{incidents.PROD}` in people.yml, and you hold none, so nothing "
+                      f"was recorded. {and_list(held) if held else 'Nobody'} may say it.")
+    if why:
+        raise Refused(f"{why} Nothing was recorded.")
+    return word
 
 
 def _box_word(policy: PolicySet, actor: str, ref: str, said: tuple[str, int | None], box, ledger: Ledger) -> str:

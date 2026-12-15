@@ -172,7 +172,7 @@ from types import SimpleNamespace
 from typing import Sequence
 
 from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import asks, checks, doctor, engine, metrics, minter, queue
+from mandately.core import asks, checks, doctor, engine, intake, metrics, minter, queue
 from mandately.core import agents as core_agents
 from mandately.core import waits as core_waits
 from mandately.core.events import Actor, Event
@@ -431,15 +431,19 @@ def _cause(row: Row, ledger: Ledger) -> str:
 def raised(row: Row, ledger: Ledger) -> str:
     """What raised finding row `row`'s spell, as the wake of a role it goes to says it (STK-5255): the words of the
     refusal whose rule is its cause (`refused`), else that cause (a late work's state and limit), and what holds its
-    work's close (the facts' `holds`, of `machine_held` and `finished_open`); "" when none is kept. STK-4436's
-    `refused` reached the doctor without the refusal's words, so it could not see Mandately had refused its own post."""
+    work's close (the facts' `holds`, of `machine_held` and `finished_open`) and what a check found (the facts' `found`:
+    the zones and kinds of `isolation`, STK-5774); "" when none is kept. STK-4436's `refused` reached the doctor
+    without the refusal's words, so it could not see Mandately had refused its own post; STK-5774's `hook` was sorted
+    twice as a person's piece, as its wake named no zone or kind."""
     cause, subject = _cause(row, ledger), str(row.data.get("subject") or "")
     refusal = next((t.reason for t in sorted(ledger.transitions(subject), key=lambda t: t.at, reverse=True)
                     if t.verdict == "refuse" and t.rule.split("@", 1)[0] == cause and t.reason), "") \
         if cause and subject else ""
-    holds = str((row.data.get("facts") or {}).get("holds") or "").strip()
+    facts = row.data.get("facts") or {}
+    holds = str(facts.get("holds") or "").strip()
+    found = f"{facts['found']}." if facts.get("found") else ""
     said = f"`{cause}` refused it: {refusal.strip().rstrip('.')}." if refusal else f"{cause}." if cause else ""
-    return " ".join(w for w in (said, holds) if w)
+    return " ".join(w for w in (said, found, holds) if w)
 
 
 def said_on(r: Reaction, f, x=None) -> str:
@@ -533,6 +537,23 @@ def clear_wait(f, x) -> str:
     return Nothing(f"{issue}'s `{key}` mark stays, as {why}.") if why else f"Took {issue}'s `{key}` mark off: {words}"
 
 
+def after_with(row: Row | None, policy: PolicySet, keys: Sequence[str]) -> str:
+    """The work's `after` (core.checks `after_of`) with `keys` added behind what it holds, each issue once: the one value
+    every writer that puts the work's own items in its `after` sets: `after own`, a wait that names an open ask under
+    the work (`_wait`, which core.tools `note` writes through), and the `ask` tool for the ask it files under the work
+    (core.tools `_ask_posted`). What it held stays as written, a day included, which `set date` moves (STK-5801)."""
+    have = checks.after_of(row, policy).strip().rstrip(",").strip() if row is not None else ""
+    return ", ".join([*([have] if have else []), *(k for k in dict.fromkeys(k.upper() for k in keys)
+                                                    if k not in checks.ISSUE.findall(have.upper()))])
+
+
+def own_items(issue: str, words: str, ledger: Ledger) -> list[str]:
+    """The issues `words` name that are under the work `issue`, each once: what `after own` moves into its `after`, and
+    of them the open asks a wait written through core.tools puts there as it is written (`_wait`, STK-5801)."""
+    return [k for k in dict.fromkeys(checks.ISSUE.findall(words)) if (r := ledger.get(f"board:{k}")) is not None
+            and f"board:{issue}" in engine.lineage(r.id, r.data.get("parent"), ledger)[1:]]
+
+
 def after_own(f, x) -> str:
     issue = _issue(f)
     if not issue:
@@ -540,16 +561,14 @@ def after_own(f, x) -> str:
     marks = core_waits._marks(x.policy)
     key, after_key = marks["waits_on"], marks["after"]
     words = str(_md(f).get(key) or "")
-    own = [k for k in dict.fromkeys(checks.ISSUE.findall(words)) if (r := x.ledger.get(f"board:{k}")) is not None
-           and f"board:{issue}" in engine.lineage(r.id, r.data.get("parent"), x.ledger)[1:]]
+    own = own_items(issue, words, x.ledger)
     if not own:
         return Nothing(f"{issue}'s `{key}` mark names none of its own items, so nothing is moved.")
     rest = words
     for k in own:
         rest = rest.replace(k, "")
     other = checks.ISSUE.findall(rest) or checks._people(rest, x.policy) or checks._agents(rest, x.policy, x.register)
-    values = {after_key: ", ".join(dict.fromkeys([*checks.ISSUE.findall(checks.after_of(f.data["issue"], x.policy)),
-                                                  *own]))}
+    values = {after_key: after_with(f.data["issue"], x.policy, own)}
     if not other:
         values[key] = ""
     why = _set(f, x, values)
@@ -1063,6 +1082,12 @@ def hand(row: Row, how: str, act: str, did: str, by: Actor, role: Role, ledger: 
                                                              **(more or {})}))
 
 
+def triage(says: str) -> str:
+    """The word an escape line or a `defect` opens with, lower case: one of ESCAPES where the triage gave one
+    (`repeated (WX-3, WX-9) -> ...` gives `repeated`). core.metrics `upkeep` counts escape lines by it."""
+    return says.removeprefix("Escape class:").strip().split(" ", 1)[0].strip(".,:").lower()
+
+
 def real_wait(says: str, f, x) -> str:
     """What a `wait` sorted by hand waits on, when it is a real wait: "a day" (one still to come it names, as `_dated`
     reads it), "a person" (of people.yml) or "open work" (an issue it names, other than the finding's own, that is
@@ -1223,12 +1248,18 @@ def _wait(f, x, says: str) -> str:
     if core_waits._ended(words, x.policy, x.ledger, today=today):
         raise Refusal(f"every issue it names is closed, so the wait would end as it is written: "
                       f"{and_list(checks.ISSUE.findall(words.upper()))}. Name what it waits on now.")
-    why = _set(f, x, {key: words})
+    after_key, asked = core_waits._marks(x.policy)["after"], [     # the open asks it names its `after` does not hold
+        k for k in own_items(issue, words.upper(), x.ledger) if k not in checks.ISSUE.findall(
+            checks.after_of(f.data["issue"], x.policy).upper()) and (r := x.ledger.get(f"board:{k}")).closed is None
+        and intake.kind_of(r) == "ask"]
+    why = _set(f, x, {key: words, **({after_key: after_with(f.data["issue"], x.policy, asked)} if asked else {})})
     if why:
         raise Refusal(f"{issue}'s `{key}` mark stays as it was, as {why}.")
     return f"Recorded what {issue} waits on, in its `{key}` mark: {words}" + (
         f" It opens with the {'time' if (at := checks.opens_at(words)) else 'day'}, {at or words[:10]}, so the work "
-        "waits until then and goes on it." if words != says else "")
+        "waits until then and goes on it." if words != says else "") + (
+        f" It names {and_list(asked)}, {'an open ask' if len(asked) == 1 else 'open asks'} under {issue}, now in its "
+        f"`{after_key}` too: it waits for the answer." if asked else "")
 
 
 def _dated(says: str, policy: PolicySet, ledger: Ledger, today: str) -> str:
@@ -1251,7 +1282,7 @@ def _person(how: str, e: dict, says: str, role: Role, kind: str, conf) -> str:
     """A person's piece, or a defect by its escape class, which names a code or rules file with its key (`conf`:
     lifecycle.yml `repeats`, core.repeats `keyless`): said to the people it goes to, in the next digest."""
     if how == "defect":
-        first = says.removeprefix("Escape class:").strip().split(" ", 1)[0].strip(".,:").lower()
+        first = triage(says)
         if first not in ESCAPES:
             raise Refusal("a defect opens with its escape class: `one-off`, `repeated` with its two real instances, "
                           "or `design`, work for Mandately.")

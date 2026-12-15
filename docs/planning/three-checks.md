@@ -22,8 +22,9 @@ You are asked when:
   agreed. `drop` takes those items off the list. An outcome item no item of this plan served is not asked about: the
   Projects page shows it with no path. Nor is one whose items your board marked duplicates of other work, while an
   open issue of the project serves it
-- the outcome list changed after you released the work. Your board does not record who edited it. A change made on
-  your stack's Projects page is recorded as its person's word, and asks nothing
+- the outcome list changed after you released the work. Your board does not record who edited it. You are asked
+  once for the project, however many requests carry the list, and one `release` agrees the new list for all of them.
+  A change made on your stack's Projects page is recorded as its person's word, and asks nothing
 
 Standing work, such as an incident, serves without a word.
 

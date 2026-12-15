@@ -38,6 +38,18 @@ The work of a zone that may not push still reaches a pull request. Its agents le
 the Reviewer passes a commit, the runner pushes that commit and opens the pull request with your git connection's login,
 which no agent holds. Read [Work from agents that may not push](../work-and-ships/landing.md#work-from-agents-that-may-not-push).
 
+### `hooks`
+
+Git hooks your own tools write into your agents' clones, one row each. The check passes by a file of that name whose
+body is the one the row gives, and names any other. Each row gives:
+
+- `name`: what writes it, for you to read.
+- `hook`: the hook's file name, such as `prepare-commit-msg`.
+- `sha256`: the digest of its body without its blank lines. In a clone that holds the hook, run
+  `grep -v '^[[:space:]]*$' .git/hooks/<hook> | sha256sum`.
+
+Mandately already knows the Co-authored-by hook the Multica daemon writes into the clones it makes, so it needs no row.
+
 ### What the check names
 
 `mand runner check` reads each container of each zone from Docker. It names what a container should not hold, by name
@@ -53,6 +65,12 @@ and never by value:
 | `write` | a place it may write that the zone does not list under `writes` |
 | `hook` | a git hook in a workspace it can write, which a later git command there would run |
 | `hooks-path` | `core.hooksPath` pointing anywhere but the repository's own `.githooks` |
+
+A hook your own tools write is no finding once [`hooks`](#hooks) names it, and nor is the Multica daemon's
+Co-authored-by hook. A file of that name with any other body is still a `hook`, even when it copies the hook's header.
+
+`mand health` says what the last check found by zone and kind, counted, such as "1 `hook` in zone agents". The doctor's
+wake about it says the same. Neither names a container, a path or a key.
 
 It exits with 1 when it finds anything. Run it on each machine where your agents run, every 10 minutes from a
 scheduler, so a finding reaches you within minutes.

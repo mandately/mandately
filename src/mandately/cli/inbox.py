@@ -36,8 +36,9 @@ day, as the control plane's bucket() parked it (core.needs_you `off_needs`), and
 
 Every reply is a word given through the page's word path (`/api/word`, core.words), kept on the ledger as the person;
 nothing here writes. An ask the board did not take offers Try again now (`/api/ask-retry`, core.watch `retry`,
-STK-3112), and `retried` says what it did. What the system cannot do yet is named by its key in a screen's
-`not_built` (cli/page.py, cli/admin.py `NOT_BUILT`), and the page draws it switched off with its issue. The words a person reads are here, so a test reads them from one place. `shown` gives
+STK-3112), and `retried` says what it did. The words a person reads are here, so a test reads them from one place. The
+Inbox's rules are settings under How asks reach you (`FIELDS`, STK-5766): which asks reach a person and what a reply
+does (lifecycle.yml `asks`, but `quiet`, the old form `reach` replaced) and what the step tool refuses (`step`). `shown` gives
 the issues the Inbox shows a person, which the watch keeps their board Inbox in step with (core.inboxes, STK-3042 B35).
 
 As the canvas's AppInbox draws it (STK-3714): each item names the rule that puts it there with its file (`rule`, UI31:
@@ -1140,8 +1141,12 @@ def counted(call, ledger) -> dict:
     return {"area:inbox": n or None}
 
 
+FIELDS = tuple(page.Field("lifecycle.yml", k, "area:inbox") for k in (
+    ("asks", "reach"), ("asks", "no_words"), ("asks", "closed_days"), ("asks", "roles"), ("asks", "tell", "role"),
+    ("asks", "tell", "late_days"), ("asks", "tell", "quiet"), ("asks", "also", "*"), ("step", "refuse"),
+    ("step", "conditions")))
 SCREEN = page.Screen("inbox", counted=counted, paths={"area:inbox": "/inbox"},
-                     views=("area:inbox",),
+                     views=("area:inbox",), fields=FIELDS,
                      get={r: functools.partial(api_inbox, route=r) for r in ("/api/inbox", *SECTIONS)},
                      post={"/api/rerun": api_rerun, "/api/step": api_step, "/api/step-run": api_step_run,
                            "/api/ask-retry": api_ask_retry},

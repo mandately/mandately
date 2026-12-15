@@ -477,9 +477,9 @@ def test_every_key_of_playbooks_and_the_four_state_blocks_is_a_field_or_files_on
     `adoption`, which Flows > Issues reads too), is a field Flows > Issues or Projects holds, under one (a whose-word
     row's class, a plan check's when), or named Files only with why (cli/admin.py `FILES_ONLY`); and each field is
     a key the file's schema names and draws as a field, or one the screen draws as a pick or chips itself."""
-    from mandately.cli import flows, stages
+    from mandately.cli import flows, inbox, stages
     from mandately.core import schema
-    held = {(f.file, f.key) for f in (*flows.FIELDS, *stages.HELD)}
+    held = {(f.file, f.key) for f in (*flows.FIELDS, *stages.HELD, *inbox.FIELDS)}     # the step tool's on the Inbox
     only = {(n, tuple(k.split("."))) for n, k in admin.FILES_ONLY}
     for name, top in (("playbooks.yml", ()), ("lifecycle.yml", (*flows.BLOCKS, "holders", "adoption"))):
         for key in sorted(_schema_keys(name, top)):

@@ -96,7 +96,7 @@ def test_a_stop_without_the_right_is_refused_naming_who_holds_it(pol, who, name,
     ("dashboards", "Mandately's stack runs dashboards in its own service. No scheduler can end that service's runs, so "
                    "nothing was stopped."),
     ("leaks", "leaks is not running, so nothing was stopped."),             # never run
-    ("digest", "digest is not running, so nothing was stopped."),           # no command yet
+    ("digest", "digest is not running, so nothing was stopped."),           # a step of the notices pass
 ])
 def test_a_job_with_no_run_to_stop_is_refused_in_words(pol, job, says):
     led = SQLiteLedger()

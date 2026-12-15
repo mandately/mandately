@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: BUSL-1.1
 """What Reports decides (STK-5394, from cli/reports.py, which draws it): each filter's values among the requests a week
 touched, read as core.metrics `sliced` reads a request's fact (`options`); the schedule's baseline job, whose Run now
-measures again (`baseline_job`); the order Time in state lists its states in (`state_order`); and the baseline as `mand
-baseline` keeps it, which Overview and Flows > Pull requests read too (`baseline`).
+measures again (`baseline_job`); the order Time in state lists its states in (`state_order`); the baseline as `mand
+baseline` keeps it, which Overview and Flows > Pull requests read too (`baseline`); the burn-up across projects over a
+slice (`burnup`); and the rows behind a number with their columns (`rows`, STK-5767).
 """
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from mandately.core import metrics
@@ -73,3 +74,33 @@ def baseline(state: Path | None) -> dict | None:
     recorded (STK-5394, from cli/overview.py)."""
     p = state / "baseline.json" if state else None
     return json.loads(p.read_text()) if p is not None and p.is_file() else None
+
+
+BURNUP = "burnup"               # the burn-up across projects' rows, a number of Reports beside core.metrics' own
+BURNUP_COLUMNS = ("project", "week", "since", "done", "scope")
+LAST_MOMENT = timedelta(microseconds=1)     # a period's end is exclusive: its last moment is this much before it
+
+
+def burnup(policy: PolicySet, ledger: Ledger, until: datetime, by: metrics.Slice | None, register=None) -> dict:
+    """The burn-up across projects at the period's end `until` (core.projects `burnup_across`): over a project slice
+    that project's alone (None: no project, so none), and whole over any other slice, said by `sliced` False. It reads
+    at the period's last moment, a moment before `until`: a whole week's end is the next Monday, whose week
+    `burnup_across` would draw last. `until` is never after now (cli/common `_week`, cli/reports `span_of`)."""
+    from mandately.core import projects
+    if by is not None and by.fact == "project" and by.value is None:
+        return {"weeks": [], "projects": [], "rule": projects.BURNUP_RULE, "sliced": True}
+    one = by.value if by is not None and by.fact == "project" else None
+    return {**projects.burnup_across(policy, ledger, until - LAST_MOMENT, register, one),
+            "sliced": by is None or one is not None}
+
+
+def rows(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, key: str, by: metrics.Slice | None,
+         register=None) -> tuple[tuple[str, ...], list[dict]]:
+    """(its columns, its rows) for the number `key` of Reports in [since, until) over the slice `by`: core.metrics
+    `rows` for its numbers, and for the burn-up across projects (BURNUP) each project's week (`burnup`), as its sum
+    counts them. KeyError for a key no number has."""
+    if key == BURNUP:
+        b = burnup(policy, ledger, until, by, register)
+        return BURNUP_COLUMNS, [{"project": e["name"], **{c: w[c] for c in BURNUP_COLUMNS[1:]}}
+                                for e in b["projects"] for w in e["weeks"]]
+    return metrics.COLUMNS[metrics.group_of(key)], metrics.rows(policy, ledger, since, until, key, by)

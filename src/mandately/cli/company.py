@@ -66,14 +66,15 @@ from mandately.core import policy as core_policy
 from mandately.core.policy import PolicySet
 
 TEAM, PACK, OWN_DEFAULT = page.TEAM, page.PACK, page.OWN_DEFAULT
-PEOPLE, CLASSES, SENSITIVE, PRICES, ZONES, LIFECYCLE, CONNECTIONS = (
-    "people.yml", "classes.yml", "sensitive.yml", "prices.yml", "zones.yml", "lifecycle.yml", "connections.yml")
+PEOPLE, CLASSES, SENSITIVE, PRICES, ZONES, LIFECYCLE, GUIDES, CONNECTIONS = (
+    "people.yml", "classes.yml", "sensitive.yml", "prices.yml", "zones.yml", "lifecycle.yml", "guides.yml",
+    "connections.yml")
 # The sections in the canvas's order, each with its file; Connections last, the Library's fifth screen.
 SECTIONS = (("people", PEOPLE), ("classes", CLASSES), ("paths", SENSITIVE), ("prices", PRICES), ("zones", ZONES),
-            ("words", LIFECYCLE), ("connections", CONNECTIONS))
+            ("words", LIFECYCLE), ("guides", GUIDES), ("connections", CONNECTIONS))
 # The keys a section draws as its own table: every other key of the file is a field of its own.
 TABLED = {PEOPLE: ("owner", "roles", "agents", "aliases", "rights"), CLASSES: ("classes",),
-          PRICES: ("models", "caps", "subscriptions"), ZONES: ("zones",)}
+          PRICES: ("models", "caps", "subscriptions"), ZONES: ("zones",), GUIDES: ("guides",)}
 SKIP = ("format",)                  # the file's layout, `mand upgrade`'s
 # What the Library's Connections showed for each connection a file names, set or not (studio.js `lib:connections`): each
 # stays here, beside any other key the file sets.
@@ -118,11 +119,12 @@ def data(policy: PolicySet, folder: Path, now: datetime.datetime | None = None) 
            "prices": prices(policy, files[PRICES]),
            "zones": zones(files[ZONES]),
            "words": words(policy, files[LIFECYCLE]),
+           "guides": guides(files[GUIDES]),
            "rules": {"people": rule(PEOPLE, "roles"), "owner": rule(PEOPLE, "owner"), "agents": rule(PEOPLE, "agents"),
                      "aliases": rule(PEOPLE, "aliases"), "classes": rule(CLASSES, "classes"),
                      "paths": rule(SENSITIVE, "go_paths"), "models": rule(PRICES, "models"),
                      "caps": rule(PRICES, "caps"), "zones": rule(ZONES, "zones"), "words": rule(LIFECYCLE, "words"),
-                     "connections": rule(CONNECTIONS, "board"), "load": rule("core/policy.py", "load")}}
+                     "guides": rule(GUIDES, "guides"), "connections": rule(CONNECTIONS, "board"), "load": rule("core/policy.py", "load")}}
     out["fields"][CONNECTIONS] = connections(files[CONNECTIONS])
     out["choices"] = choices(policy)
     out["edits"] = {name: edits(name, files[name]) for name in EDITED}
@@ -232,6 +234,17 @@ def words(policy: PolicySet, f: dict) -> dict:
                      "right": right, "holders": policy.holders(w) if right is not None else [],
                      "rule": rule(LIFECYCLE, f"words.{w}")})
     return {"words": rows, "own": sorted(commands.COMMANDS), "from": origin(LIFECYCLE, f, "words")}
+
+
+def guides(f: dict) -> dict:
+    """guides.yml's guides, the team's file else the default pack's (cli/init.py `load_guides`), in order: each one's
+    name, title and description, and its starter files by path, never their text (STK-5766)."""
+    doc = f["team"] if f["own"] else f["pack"] or {}
+    rows = doc.get("guides") if isinstance(doc.get("guides"), list) else []
+    return {"guides": [{"name": str(g.get("name") or ""), "title": str(g.get("title") or ""),
+                        "starter": [str(p) for p in g.get("starter") or {}], "rule": rule(GUIDES, f"guides.{i}")}
+                       for i, g in enumerate(rows) if isinstance(g, dict)],
+            "from": origin(GUIDES, f, "guides")}
 
 
 def connections(f: dict) -> list[dict]:
@@ -357,7 +370,7 @@ def settings(admin, folder: Path, stored: str, name: str) -> dict:
 # each the part of the one stored read it draws (`part`): beside its file's entry and rules, its own part (`DRAWS`).
 ROUTES = {sec: "/api/company" + ("" if sec == "people" else f"-{sec}") for sec, _ in SECTIONS}
 DRAWS = {"people": ("people", "choices", "edits"), "classes": ("classes", "choices", "edits"), "prices": ("prices",),
-         "zones": ("zones",), "words": ("words",), "connections": ("fields",)}
+         "zones": ("zones",), "words": ("words",), "guides": ("guides",), "connections": ("fields",)}
 
 
 def kept(pg, policy: PolicySet):
@@ -416,7 +429,8 @@ def counted(call, _ledger=None) -> dict:
 SCREEN = page.Screen("company", counted=counted, paths={f"area:company:{s}": f"/settings/company/{s}" for s, _ in SECTIONS},
                      views=("area:company",), get={r: functools.partial(api_company, sec=s) for s, r in ROUTES.items()},
                      fields=FIELDS + tuple(page.Field(name, key, "area:company", section, part="row" if table else "")
-                                           for name, section in IN_PLACE for key, table in held(name)),
+                                           for name, section in IN_PLACE for key, table in held(name))
+                     + (page.Field(GUIDES, ("guides", "[]"), "area:company", "guides"),),     # each guide, at rest
                      kept=tuple(page.Kept(kept, r, version=lambda pg, policy, led: version(policy, pg.folder),
                                           reads=("agent", "mark:ui:word:") if s == "people" else ())
                                 for s, r in ROUTES.items()))

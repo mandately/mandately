@@ -14,7 +14,7 @@ In one place for every row: a fact on closed work never acts, and one older than
 happened before the executor first ran on this ledger (the mark FIRST, kept on its first pass with writes on: the
 earliest mark of the deciders it replaced, else then) is recorded once and never acted on, so an upgrade, or a new
 ledger that reads a team's history, wakes nobody for an old fact. A state is a standing condition, so a `state.entered`
-row also counts from its own first run (ROWS, `_row_first`): a row a team adds, a state's limit or the reminder, wakes
+row also counts from its own first run (ROWS, `row_first`): a row a team adds, a state's limit or the reminder, wakes
 nobody for work that sat in the state before it. A condition that holds now (host work that blocks, a request with no
 plan) has no time and is not held back so. A fact acts `after_min` minutes past it, at most `max` times, each repeat
 `after_min` past the one before. A hold that stands keeps the fact for a later pass.
@@ -70,7 +70,7 @@ WRITES = {"move": "dispatch", "wake": "dispatch", "assign": "dispatch", "ask": "
 TIMED = ("review.changes", "run.ended", "after.closed", "state.entered", "agents.differ",   # facts with a time
          "wait.replied", "change.waits", "hold.stands", "hold.lifted", "run.committed", "finding.open",
          "finding.escalated", *TRAIN_FACTS)
-ROWED = ("state.entered", "change.waits",   # standing conditions: each row counts from its own first run (`_row_first`)
+ROWED = ("state.entered", "change.waits",   # standing conditions: each row counts from its own first run (`row_first`)
          "hold.stands", "hold.lifted", "run.committed",     # `run.committed`: its heads are read from it (`keep_heads`)
          *TRAIN_FACTS)                      # a row a team adds acts on a train's facts from its own first run on
 RULES = {"review.changes": "review.sent_back", "run.ended": "run.woken", "host.blocks": "hosts.asked",
@@ -267,7 +267,7 @@ def run(board, policy: PolicySet, ledger: Ledger, register: list[Role], now: dat
         try:
             if r.ask:
                 _ended(r, x)
-            first = _row_first(r, x, since) if r.on in ROWED else since
+            first = row_first(r, x.ledger, x.now, since) if r.on in ROWED else since
             for f in FACTS[r.on].read(r, x):
                 _one(r, f, x, first, res)
         except _Stop as stop:
@@ -275,10 +275,6 @@ def run(board, policy: PolicySet, ledger: Ledger, register: list[Role], now: dat
             res.stopped = True
             break
     return res
-
-
-def _row_first(r: Reaction, x: _Pass, first: datetime) -> datetime:
-    return row_first(r, x.ledger, x.now, first)
 
 
 def row_first(r: Reaction, ledger: Ledger, now: datetime, first: datetime) -> datetime:
@@ -925,9 +921,10 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     "control_cancelled": lambda f, x: f.run is not None and f"{f.issue}/{f.run.data.get('job_id')}".upper()
     in x.cancelled(),
     # something came from the run's own agent on the issue since the run started: a note, an ask, a step or a move; or
-    # the run ended with a new commit, which a `run.committed` row reads (`_committed_by`): its words are that row's
-    "left_something": lambda f, x: f.run is not None and (_said(f.run, f.work, f.by, x) or _committed_by(f.run, f.work,
-                                                                                                         x)),
+    # the run ended with a new commit, which a `run.committed` row reads (`new_heads`): its words are that row's
+    "left_something": lambda f, x: f.run is not None and (_said(f.run, f.work, f.by, x) or bool(
+        f.run.data.get(HEADS)) and (any(t.rule == RULES["run.committed"] for t in x.ledger.transitions(f.run.id))
+                                    or bool(new_heads(f.run, f.work, x.runs_of(f.work))))),
     # since the run started, an agent's record on the work (the worker's, the Conductor's) or a move of it that is not
     # Mandately's own; never a person's plain comment (cp/steps/timeouts.py:1225, "it filed something (a `blocked`, an
     # ask), or the Conductor moved the row since")
@@ -1173,15 +1170,33 @@ OWN_WAITS = ("after", "date", "parked", "person")   # the waits of its own `wait
 
 def _own_wait(f: Fact, x: _Pass) -> tuple[str, str] | None:
     """`waits_elsewhere`: the work waits on what it names itself (an `after` on open work, a day to come, a park, a
-    person's wait), as lifecycle.yml's `waits.holds` rows read it (core.waits `read`, the one reading dispatch, the
-    admission and the slots read): (the wait, its words), or None. Before STK-3280 the marks were read here as written
-    (core.checks `wait_of`), so a wait the rows answer held on: STK-3237's `Waits on: STK-3236` held its time limits
-    from 2026-11-17 though STK-3236 had closed on 11-13 (`named_closed`). A person's step waits on its `after` and
-    its day alone (core.steps `waiting`), so its due time counts from when it is offered (STK-5655)."""
+    person's wait), as lifecycle.yml's `waits.holds` rows read them (core.waits `read`, the one reading dispatch, the
+    admission and the slots read), or on what only Mandately or a person outside the board ends: (the wait, its words),
+    or None. A person ends a park, a person's wait and a trial's; the clock a day, another issue an `after`, and
+    Mandately alone a repeat request's quiet days (`quiet`): core.repeats holds such a request open, its work done,
+    until its class reads zero for `repeats.quiet_days`, as the slots, `stuck` and check 2 read it (`held_quiet`). A
+    trial of an outside pull request (core.lander `_trial`) whose latest review (core.lander `latest`) asks for changes
+    is never sent back (`_review`): only the contributor's next head, merge or close ends it (`trial`).
+
+    Why: before STK-3280 the marks were read here as written (core.checks `wait_of`), so a wait the rows answer held
+    on: STK-3237's `Waits on: STK-3236` held its time limits from 2026-11-17 though STK-3236 had closed on 11-13
+    (`named_closed`). The `building` limit woke the Conductor at 240 minutes on the trial of mandately/mandately#7
+    (STK-5757, 2026-12-14), and would on a repeat request in its quiet days (STK-5794): the control plane dropped a
+    stall while a row waited on a person or the clock, or its children carried the work (cp/steps/timeouts.py:1030-1046,
+    cp/lineage.py:176-178); it had no trials. A person's step waits on its `after` and its day alone (core.steps
+    `waiting`), so its due time counts from when it is offered (STK-5655)."""
     if f.work.kind == "step":
         words = steps.waiting(f.work, x.policy, x.ledger, checks.instant(x.now))
         return ("after" if words.startswith("after") else "date", words) if words else None
-    return waits.read(x.policy.waits_holds, f.work, x.policy, x.ledger, checks.instant(x.now), OWN_WAITS)
+    from mandately.core import repeats      # it reads core.health, which reads this module: read at the call
+    got = waits.read(x.policy.waits_holds, f.work, x.policy, x.ledger, checks.instant(x.now), OWN_WAITS)
+    if got is None and _key(f.work).upper() in repeats.held_quiet(x.ledger):
+        return "quiet", (f"waits until lifecycle.yml `repeats` closes it, once its class reads zero for "
+                         f"{x.policy.repeats.get('quiet_days')} days")
+    said = [r for r, _ in lander.latest(f.work, x.ledger.marks(lander.MARK))] if got is None and (
+        pr := lander._trial(f.work, x.policy)) else []
+    return ("trial", f"waits on the contributor's next head on {pr}") if said and max(
+        said, key=lambda r: r["at"])["word"] == review.CHANGES else got
 
 
 def _waits(f: Fact, x: _Pass) -> str:
@@ -1189,11 +1204,6 @@ def _waits(f: Fact, x: _Pass) -> str:
     if f.work.kind == "step":
         return f"its person sees it {words}" if then == "after" else f"it waits: {words}"
     return {"after": f"it waits on {words.removeprefix('after ')}", "parked": f"it is {words}"}.get(then, f"it {words}")
-
-
-def _open_under(f: Fact, x: _Pass) -> str:
-    keys = x.open_under(f.work)
-    return f"{and_list(keys)} {'is' if len(keys) == 1 else 'are'} open under it"
 
 
 # What each hold says when it holds a state's time limits (core.timeouts `note`), in a few words
@@ -1209,7 +1219,7 @@ SAID: dict[str, Callable[[Fact, _Pass], str]] = {
     "reviewed_at_head": lambda f, x: "the Reviewer's review stands at its head",
     "passed_at_head": lambda f, x: "the Reviewer passed it at its head",
     "lands_again": lambda f, x: "the Lander lands it again",
-    "items_open": _open_under,
+    "items_open": lambda f, x: f"{and_list(k := x.open_under(f.work))} {'is' if len(k) == 1 else 'are'} open under it",
     "waits_slot": lambda f, x: "it waits for a free slot of its role's agent",
     "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date")),
     "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)),
@@ -1238,6 +1248,63 @@ def standing(row: Row, holds: tuple[str, ...], x: _Pass) -> str | None:
     f = Fact(row, row, "", None)
     return next((SAID[h](f, x) if h in SAID else f"`{h}` holds it" for h in holds if h in HOLDS and HOLDS[h](f, x)),
                 None)
+
+
+@dataclass(frozen=True)
+class Owed:
+    """What a `change.waits` row still owes one open change (`owed`): the row (`key`), the hold that keeps its wake
+    (`hold`, a name of HOLDS, and `held`, its words) or when its wake comes (`at`), and the words a reader names it by
+    (`says`)."""
+    key: str
+    change: str
+    hold: str | None
+    at: datetime | None
+    says: str
+    held: str = ""
+
+
+def owed(key: str, policy: PolicySet, ledger: Ledger, now: datetime) -> Owed | None:
+    """The first `change.waits` row whose wake on an open change of issue `key` is still Mandately's to make at `now`,
+    or None: a row that reads the change's reason at its head (`_change_waits`, `row_reads`) and has not acted on it,
+    whose `after_min` has not passed yet, whose wake is due on the watch's next pass, or that a hold keeps (`hold`, in
+    SAID's words). A fact from before the row first ran, which it never acts on, and a row that woke whom it reaches
+    already, owe nothing: the move is that agent's. One reading for the slot count (core.selection `change_wait`, a wake
+    a person's wait keeps) and the watch's `slots` (core.health `_named_wait`), so neither calls a change an agent's
+    while its rows keep the agent's wake back, nor a wait one a row has woken an agent for (STK-5802: STK-5401's box
+    FAIL at 16:54Z on 2026-12-13, its `reactions.box` wake held by `person_waits` on its request's open step STK-5456,
+    which `change_wait` read as the Lander's: `slots` woke the Conductor six hours on, twice). Reads only. Ported from
+    the control plane, which held a land's stall while what it judged was about to change (cp/steps/timeouts.py:950-952,
+    :698-704 `judgement_queued`)."""
+    x = reading(policy, ledger, now)
+    kept, first = json.loads(ledger.marks(ROWS).get(ROWS) or "{}"), ledger.marks(FIRST).get(FIRST)
+    for r in policy.reactions:
+        if r.on != "change.waits" or r.key not in kept:     # a row that never ran acts on nothing older than its run
+            continue
+        start = max(datetime.fromisoformat(s) for s in (kept[r.key], first) if s)
+        for f in _change_waits(r, x):
+            if f.issue.upper() != key.upper() or f.at is None or f.at < start or not row_reads(r, f, x):
+                continue
+            hist = list(ledger.transitions(f.row.id))
+            if any(t.rule == RULES[r.on] and act_of(t, f.event) for t in hist):
+                continue                                    # it woke whom it reaches: their move now
+            ref, rule = f.row.id.removeprefix("git:"), f"lifecycle.yml `{r.key}`"
+            try:
+                got = selection.Facts(_facts(r, f, x, []))
+                held = next((n for n, want in map(selection.term, r.rows[-1]["when"]) if not want and got[n]), None) \
+                    if selection.decide([*r.rows, CATCH], got)[1] is CATCH else None
+            except Exception:  # noqa: BLE001 - a hold that reads the board (`run_since`): the pass's wake to make
+                held = None
+            if held is not None:
+                try:
+                    why = SAID[held](f, x) if held in SAID else f"`{held}` holds it"
+                except Exception:  # noqa: BLE001 - its words could not be read: the hold's name says it
+                    why = f"`{held}` holds it"
+                return Owed(r.key, ref, held, None,
+                            f"{ref} waits on `{f.data['why']}`, and {rule} keeps its wake: {why}", why)
+            at = max(f.at + timedelta(minutes=_wait_min(r, f, x, hist)), now)
+            does = "notes it on its issue" if r.wake == NOTE else f"wakes {r.wake}" if r.wake else "acts on it"
+            return Owed(r.key, ref, None, at, f"{ref} waits on `{f.data['why']}`, and {rule} {does} at {at:%H:%M} UTC")
+    return None
 
 
 def spent(policy: PolicySet, ledger: Ledger) -> list[tuple[Row, datetime, float]]:
@@ -1318,11 +1385,17 @@ def _review(r: Reaction, x: _Pass) -> Iterator[Fact]:
     answers the findings") is handed on too, once, from the time of that word (core.engine `released_since`), so a run
     before it does not drop the wake; `go` and `hold` hand nothing on. Before, such a round was never counted, and the
     builder was never told (STK-4197, STK-4213). The control plane mentioned the worker on every send-back
-    (cp/steps/dispatch.py:793-821), its cap a Conductor's instruction alone (agents/conductor.md:113)."""
+    (cp/steps/dispatch.py:793-821), its cap a Conductor's instruction alone (agents/conductor.md:113).
+
+    A trial of an outside pull request (its `public_pr` mark, core.lander `_trial`) is never sent back: it carries
+    the contributor's head and nothing else, and its findings reach the contributor through the public mirror, so a
+    builder's fix on top would be reviewed as theirs (STK-5786: on STK-5758 the Runner put a private commit on the
+    contributor's head). New: the control plane had no trials."""
     marks, counted = x.ledger.marks(lander.MARK), f"{review.RULE}.{review.CHANGES}"
     for kind in r.kinds:
         for row in x.ledger.rows(kind=kind):
-            for rv, _ in lander.latest(row, marks) if row.closed is None else ():
+            sends = row.closed is None and not lander._trial(row, x.policy)     # a trial is never sent back
+            for rv, _ in lander.latest(row, marks) if sends else ():
                 if rv["word"] != review.CHANGES or not rv.get("event"):
                     continue
                 ts = list(x.ledger.transitions(row.id))
@@ -1340,11 +1413,6 @@ def _review(r: Reaction, x: _Pass) -> Iterator[Fact]:
 def _asked_at(f: Fact) -> str:
     """Which `changes` review a line on the issue is about: its commit and its comment."""
     return f"at `{f.data['sha'][:12]}` (review comment {f.data['comment']})"
-
-
-def _held_text(r: Reaction, f: Fact, why: str, t: Target | str | None, x: _Pass) -> str:
-    who = _whom(t, x) if isinstance(t, Target) and t.kind == "agent" else "Its builder"
-    return f"The changes asked for {_asked_at(f)} wait: {why}. {who} is woken once that lifts."
 
 
 def _review_text(issue: str, rv: dict) -> str:
@@ -1413,12 +1481,6 @@ def new_heads(run: Row, work: Row, runs: list[Row]) -> list[tuple[str, str, str]
     return out
 
 
-def _committed_by(run: Row, work: Row, x: _Pass) -> bool:
-    """Did the run end with a commit a `run.committed` row reads (`new_heads`), or did one act on it already?"""
-    return bool(run.data.get(HEADS)) and (any(t.rule == RULES["run.committed"] for t in x.ledger.transitions(run.id))
-                                          or bool(new_heads(run, work, x.runs_of(work))))
-
-
 def _committed(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`run.committed`: a worker's run that ended with a commit on its agent's branch of the issue that no review saw
     (`new_heads`, read from the zones' clones when it ended: `keep_heads`) and with nothing from its agent on the issue
@@ -1440,12 +1502,6 @@ def _committed(r: Reaction, x: _Pass) -> Iterator[Fact]:
         for repo, branch, sha in new_heads(run, work, x.runs_of(work)):
             yield Fact(run, work, f"{run.id}#{r.name}@{repo}:{sha}", run.closed, agent, run,
                        data={"repo": repo, "branch": branch, "sha": sha}, carries={REACTION: r.name})
-
-
-def _committed_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
-    d = f.data
-    return (f"{x.name(f.by)}'s run {_task(f)} on {f.issue} ended `{f.run.state}` with commit `{d['sha'][:12]}` on "
-            f"`{d['branch']}` in {d['repo']}, and no note: review it, or start the run again.")
 
 
 def keep_heads(clones, repos: list[str], board, policy: PolicySet, ledger: Ledger, now: datetime) -> list[str]:
@@ -1751,11 +1807,6 @@ def _host_over(r: Reaction, row: Row, x: _Pass) -> str | None:
     return f"{_key(row)} was {how}, so it needs no session now."
 
 
-def _step_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x: _Pass) -> str:
-    whom = (steps.owner(x.policy, f.row) if r.ask == "person" else None) or "the owner"
-    return f"Asked {whom} for {f.issue} at once: {f.data['waits']}."
-
-
 def _agents(r: Reaction, x: _Pass) -> Iterator[Fact]:
     """`agents.differ`: agents on the board differ from their files as the watch reads the rules now, each file changed
     since the version last pushed to its agent (`_differs`), so a merged change is behind it, never an edit on the board
@@ -1853,9 +1904,24 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
             closes = [waits.code_met(k, x.ledger) if code else c.closed or waits.live_at(k, x.ledger)
                       for k, c in zip(deps, rows)]
             live = tuple(k for k, c in zip(deps, rows) if (waits.merged(k, x.ledger) if code else c.closed is None))
-        if deps and None not in closes:         # an open issue, or one the ledger does not hold: it waits
+        if deps and None not in closes and not _reply_woke([k for k, c in zip(deps, closes) if c == max(closes)],
+                                                           row, x.ledger):
             yield Fact(row, row, f"after:{_key(row)}:{','.join(deps)}", max(closes),
                        data={"deps": deps, "own": own, "lineage": lineage, "live": live})
+
+
+def _reply_woke(keys: list[str], row: Row, ledger: Ledger) -> bool:
+    """Are the issues `keys` (those that closed last of what the work waited for) each the own issue of an agent's ask on
+    the work that a person answered, asked by the agent that holds it? That reply woke it (core.asks `woken`, or the
+    board's own run on a reply on the work), so the lift that follows wakes nobody again: the `ask` tool puts its ask in
+    the work's `after` (core.tools `_ask_posted`, STK-5801), and the reply, the ask's `after` and a wait naming it each
+    woke the agent, three wakes for one answer. An ask that closed some other way woke nobody: moved, or its issue
+    closed on the board, which answers it as `closed` and wakes nobody (core.asks `closed_on_board`); its close lifts
+    the work as any issue's."""
+    return bool(keys) and set(keys) <= {str(a.data.get("child") or "").upper() for a in asks.asked(_key(row), ledger)
+                                        if a.state == "answered" and a.outcome != "closed" and a.data.get("by")
+                                        and row.data.get("assignee")
+                                        and a.data.get("asker_id") == str(row.data["assignee"])}
 
 
 def _wait_answered(row: Row, x: _Pass) -> Fact | None:
@@ -1867,10 +1933,11 @@ def _wait_answered(row: Row, x: _Pass) -> Fact | None:
     said = waits.answered(row, x.policy, x.ledger, frozenset(waits.lineage(row, x.ledger)))
     if not said or waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
         return None
-    return Fact(row, row, f"after:{_key(row)}:wait:{','.join(said)}",
-                max(x.ledger.get(f"board:{k}").closed for k in said),
-                data={"deps": said, "own": (), "lineage": engine.lineage(row.id, row.data.get("parent"), x.ledger),
-                      "live": (), "wait": words})
+    last = max(x.ledger.get(f"board:{k}").closed for k in said)
+    return None if _reply_woke([k for k in said if x.ledger.get(f"board:{k}").closed == last], row, x.ledger) else \
+        Fact(row, row, f"after:{_key(row)}:wait:{','.join(said)}", last,       # else the answer's own wake was it
+             data={"deps": said, "own": (), "lineage": engine.lineage(row.id, row.data.get("parent"), x.ledger),
+                   "live": (), "wait": words})
 
 
 def _after_ended(f: Fact) -> str:
@@ -2767,9 +2834,13 @@ FACTS: dict[str, _Kind] = {
                                                           "so it sends nothing back.",
                             nobody=lambda r, f, t, x: f"Nobody is woken to make the changes asked for {_asked_at(f)}: "
                                                       f"{t.why}.",
-                            held=_held_text),
+                            held=lambda r, f, why, t, x: f"The changes asked for {_asked_at(f)} wait: {why}. "
+                            f"{_whom(t, x) if isinstance(t, Target) and t.kind == 'agent' else 'Its builder'} is woken "
+                            "once that lifts."),
     "run.ended": _Kind(_run_ended, _run_text, before=_before(lambda f, x: f"{x.name(f.by)}'s run {_task(f)} ended")),
-    "run.committed": _Kind(_committed, _committed_text,
+    "run.committed": _Kind(_committed, lambda r, f, t, x: f"{x.name(f.by)}'s run {_task(f)} on {f.issue} ended "
+                           f"`{f.run.state}` with commit `{f.data['sha'][:12]}` on `{f.data['branch']}` in "
+                           f"{f.data['repo']}, and no note: review it, or start the run again.",
                            before=_before(lambda f, x: f"{x.name(f.by)}'s run {_task(f)} ended with commit "
                                                        f"`{f.data['sha'][:12]}`")),
     "host.blocks": _Kind(_host, lambda r, f, t, x: f"{f.issue} is host-session work that {f.data['request']} waits on, "
@@ -2778,7 +2849,9 @@ FACTS: dict[str, _Kind] = {
                                                          f" for a host session: {f.data['request']} waits on it.",
                          over=_host_over),
     "step.blocks": _Kind(_steps, lambda r, f, t, x: str(f.row.data.get("what") or f.row.data.get("title") or f.issue),
-                         _step_did),
+                         lambda r, f, t, moved, said, x: "Asked " + (
+                             (steps.owner(x.policy, f.row) if r.ask == "person" else None) or "the owner")
+                         + f" for {f.issue} at once: {f.data['waits']}."),
     "agents.differ": _Kind(_agents, lambda r, f, t, x: "Push the agent files merged on main to the board.",
                            lambda r, f, t, moved, said, x: "Asked the owner to push the agent files merged on main: "
                            f"{f.data['names']} {'differs from its file' if f.data['one'] else 'differ from theirs'} on "

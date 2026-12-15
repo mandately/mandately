@@ -43,7 +43,7 @@ BOARD_PIECE = "multica"        # the setup check's board piece (cli/ready.py): `
 # What broke, drawn red: a run, a job or a check that failed, a budget past its cap, the watch or the runner's check
 # not answering. Late work and a seat at its limit are amber, as everything else is (the canvas's OffCard board).
 BROKE = ("failed_runs", "failed_jobs", "untriaged", "over_cap", "watch", "failing_passes", "unconnected", "slow_pass",
-         "isolation", "main", "steward_canary")
+         "broken_chain", "isolation", "main", "steward_canary")
 
 CLEARS = "Clears when a pass of the watch no longer finds it."
 OFF_ONE, OFF_MANY = "1 thing is off", "{n:,} things are off"
@@ -304,7 +304,7 @@ ACTIONS = {
     "over_cap": ("view", "area:spend", "Spend"), "unpushed_notices": ("view", "area:integrations", "Integrations"),
     "proposals": ("view", "area:inbox", "Inbox"), "watch": ("job", "watch", "Loops"),
     "failing_passes": ("job", "watch", "Loops"), "unconnected": ("view", "area:integrations", "Integrations"),
-    "slow_pass": ("job", "watch", "Loops"), "push_missed": ("view", "area:integrations", "Integrations"),
+    "slow_pass": ("job", "watch", "Loops"), "broken_chain": ("job", "watch", "Loops"), "push_missed": ("view", "area:integrations", "Integrations"),
     "isolation": ("view", "area:runner", "Runner"),
     "boxes": ("view", "area:runner", "Runner"), "main": ("view", "area:pull-requests", "Pull requests"),
     "steward_canary": ("view", "area:flows-pull-requests?setting=sensitive.yml steward.canary.issue", "Steward"),

@@ -6,14 +6,16 @@ STK-2684, STK-2685, STK-3053, STK-4543, STK-4843).
     bounds   whether each of some paths may change: inside the issue's consent, outside it, or the owner's go
     ask      a person's decision, asked on the issue in the one ask shape, refused unless it is clear (core.asks); one
              the rows of lifecycle.yml `asks.reach` keep on the page waits on the stack's Inbox, where the server
-             holds the stack's ledger; `to` asks a role `asks.roles` names instead, agent work that no person is asked
+             holds the stack's ledger; `to` asks a role `asks.roles` names instead, agent work that no person is asked;
+             an ask filed as the work's own sub-issue goes into the work's `after` in the same call (STK-5801)
     step     a piece only a person can do, filed as a step for them (core.steps), never with a secret in it: an
              unassigned sub-issue that names its person, so it shows on their Inbox and runner and never in their
              board Inbox, which holds asks only (STK-3435); with `blocks`, what waits on it, a rule may ask them at
              once (core.reactions `step.blocks`)
     note     the agent's end note on its issue: what it did, what it checked, what is still unchecked; and, with
              `waits_on`, what the work waits on, in its waits_on mark as the doctor's `wait` records it (core.heals
-             `_wait`): the answer to a time limit's wake, which the `stalled` table reads (core.timeouts, STK-5309)
+             `_wait`): the answer to a time limit's wake, which the `stalled` table reads (core.timeouts, STK-5309);
+             an open ask under the work that it names goes into the work's `after` with it (STK-5801)
     propose  a change to a skill or a doc (a file under skills/ or docs/), as a pull request naming the issue
     inbox    what waits on a person (the owner unless one is named): their open asks, each exception's marked with
              its kind (core.zoom), their open steps, the issues waiting for their release, and the issues in their
@@ -91,7 +93,9 @@ from mandately.core import selection, spend, steward, zoom
 from mandately.core import playbooks as core_playbooks
 from mandately.core import roles as core_roles
 from mandately.core import steps as core_steps
+from mandately.core import waits as core_waits
 from mandately.core.events import Actor, Event
+from mandately.core.ledger import Transition
 from mandately.core.lines import and_list, or_list
 from mandately.core.mcp import Result, Tool
 from mandately.core.policy import ALONE, RULES, PolicySet, lifts_hold
@@ -310,21 +314,34 @@ def _ask_posted(ctx: Context, key: str, row, ledger, ask: asks.Ask, role: str | 
         posted = asks.on_child(ctx.board, ctx.policy, key, person, ids[0], title or ask.what,
                                replace(ask, about=key).text(), deputy is not None)
         comment, on, nobody = posted.comment, posted.child, posted.unassigned
+        # the ask in the work's `after` in the same call (core.heals `after_with`, as `after own` writes it): a wait the
+        # agent writes naming it is context, no `own_item_waits` finding (core.health `_own_items`). Before, only that
+        # heal put it there, after the finding: 11 times in the 14 days to 2026-12-14 (STK-5801). A write the board
+        # refused is said in the answer and the ask stays posted, never lost or posted twice; the heal is its net
+        try:
+            ctx.board.set_metadata(key, {(mark := core_waits._marks(ctx.policy)["after"]):
+                                         (value := heals.after_with(row, ctx.policy, [on]))})
+            after = Result(f" {on} is in {key}'s `{mark}` now ({value}): {key} waits for its answer.", {"after": value})
+        except Exception as err:  # noqa: BLE001 - NotImplementedError included: a board that cannot set metadata
+            after = Result(f" The board did not take {on} into {key}'s `{mark}` ("
+                           f"{(why := str(err) or 'this board cannot set metadata')}); Mandately's heal puts it "
+                           "there once a wait names it.", {"after_unset": why})
         if comment is None:
             raise Refused(f"Filed {on} for {person}, but the board did not take the ask on it"
                           f"{' or the assignment' if nobody else ''}. Tell the person you work with; do not call ask "
-                          "again.")
+                          "again." + after.text)
     posted = (f" Your rules keep this ask off the board ({asks.note(decided)}), but this server holds no stack's "
               "ledger to keep it on, so it was posted on the board.") if unkept else ""
     given = "unassigned, as the board refused to assign it to them, so its comment names them" \
         if on != key and nobody else "assigned to them"
     return Result(f"Asked {person} on {on}, a sub-issue of {key} {given}. The reply comes as a comment "
                   f"there, and brief shows it; Mandately wakes you on {key} when it comes. End your run, or go on "
-                  "with work that does not depend on the answer." + posted if on != key else
+                  "with work that does not depend on the answer." + after.text + posted if on != key else
                   f"Asked {person} on {key}. The reply comes as a comment on the issue, and brief shows it. "
                   "End your run, or go on with work that does not depend on the answer." + posted,
                   {"issue": key, "posted": comment, "who": [person], "on": on,
-                   **({"unassigned": True} if on != key and nobody else {}), "replies": [r for r, _ in ask.options]})
+                   **({"unassigned": True} if on != key and nobody else {}), "replies": [r for r, _ in ask.options],
+                   **(after.data if on != key else {})})
 
 
 def _ask_quiet(ctx: Context, key: str, ask: asks.Ask, who: list[str], person: str | None, why: str) -> Result:
@@ -1648,6 +1665,12 @@ def _rerun(ctx: Context, args: dict) -> Result:
         raise Refused(f"Refused, nothing asked: the ledger holds no commit of {ref} yet. Try again after the next pass.")
     mark = json.loads(ctx.ledger.marks(integrator.FRESH).get(integrator.FRESH + ref) or "{}")
     done, cap = integrator.reruns_at(mark, sha), ctx.policy.reruns
+    # a required check its builder was told is red at this head (core.integrator `_red`), with re-runs left: the
+    # Integrator honours an ask only then, so a box FAIL beside it asks for both
+    red = ctx.ledger.marks(integrator.RED).get(integrator.RED + ref) == sha and done < cap
+    box = _box_again(ctx, key, agent, row, ref, sha, red)
+    if box is not None and not red:
+        return box
     if done >= cap:
         raise Refused(f"Refused, nothing asked: {ref}'s failed jobs at {sha[:7]} ran again {done} time(s), and your "
                       f"rules allow {cap} a commit (lifecycle.yml `change.reruns`). Fix the red, or push a new commit, "
@@ -1655,10 +1678,51 @@ def _rerun(ctx: Context, args: dict) -> Result:
     by = ctx.policy.person(agent.id) if agent else "a session"
     now = ctx.now or datetime.now(timezone.utc)
     ctx.ledger.set_mark(integrator.RERUN_ASK + ref, json.dumps({"sha": sha, "by": by, "at": now.isoformat()}))
+    if box is not None:
+        return Result(f"Asked: the box check of {ref} failed at {sha[:7]}, so its test box runs it again once on the "
+                      "next pass, as a new `recheck`, and the Integrator runs the failed jobs of its red required "
+                      f"checks there again ({done + 1} of {cap} for this commit). Both verdicts come on your issue as "
+                      "before. End your run, or go on with other work.",
+                      {**box.data, "rerun": done + 1, "of": cap})
     return Result(f"Asked: the Integrator runs the failed jobs of {ref} at {sha[:7]} again on its next pass, if a "
                   f"required check is red there ({done + 1} of {cap} for this commit). The land row records it, and a "
                   "red that comes back goes to you as before. End your run, or go on with other work.",
                   {"issue": key, "change": ref, "sha": sha, "rerun": done + 1, "of": cap})
+
+
+def _box_again(ctx: Context, key: str, agent: Actor | None, row, ref: str, sha: str, red: bool) -> Result | None:
+    """`rerun` on a change whose box check failed at its head (core.minter `verdict_for`), or whose box check runs again
+    there already: the check runs again once at that head, as the Minter's own run after a fix does (core.minter `again`,
+    its mark AGAIN, a `recheck` of Mandately's own that `wanted` reads). None for any other change: the Integrator's
+    failed jobs, as before. `red`: a required GitHub check is red there too, with re-runs left, so `_rerun` asks the
+    Integrator as well, and once the box ran again its later calls go to the Integrator alone. A box FAIL holds no red job at the head, so the Integrator's re-run ran nothing: STK-5165's
+    #1936 on 2026-12-07, STK-5390 on 12-12 and STK-5403's #2045 on 12-14 each waited until the Conductor set `recheck`
+    by hand. The control plane re-ran a box check only on its own reasons (tools/boxminter.py:1237 `rerun_owed`) and an
+    agent asked a person for a `recheck`; it had no agent's re-run of a box check."""
+    from mandately.core import minter
+    want = minter.wanted(minter.at_row(row), ctx.ledger, ctx.policy)
+    mark = json.loads(ctx.ledger.marks(minter.AGAIN).get(minter.AGAIN + ref) or "{}")
+    got = minter.verdict_for(want, ctx.ledger) if want is not None else None
+    again = mark.get("sha") == sha and bool(mark.get("fix"))
+    if want is None or got is True or got is None and not again:
+        return None
+    if again and red:
+        return None
+    if again:
+        raise Refused(f"Refused, nothing asked: the box check of {ref} at {sha[:7]} ran again once already, or runs "
+                      "again now. Its verdict comes on your issue. A FAIL there is your change's to fix, or push a new "
+                      "commit.")
+    by = ctx.policy.person(agent.id) if agent else "a session"
+    now = ctx.now or datetime.now(timezone.utc)
+    ctx.ledger.set_mark(minter.AGAIN + ref, json.dumps({"sha": sha, "fix": "rerun", "by": by, "at": now.isoformat()}))
+    ctx.ledger.record(Transition(row.id, now, row.state, agent.id if agent else by, "agent" if agent else "person",
+                                 from_state=row.state, event=f"box:{want.key}#again", verdict="record",
+                                 rule="minter.again", reason=f"{by} asked through `rerun`: the box check of {ref} at "
+                                 f"{sha[:7]} runs again once.", data={"sha": sha, "fix": "rerun", "tests": []}))
+    return Result(f"Asked: the box check of {ref} failed at {sha[:7]}, so its test box runs it again once on the next "
+                  "pass, as a new `recheck`. No GitHub job is red there to run again. Its verdict comes on your issue "
+                  "as before. End your run, or go on with other work.",
+                  {"issue": key, "change": ref, "sha": sha, "box": "again"})
 
 
 # --- sent: a call the watch records, from a run with no ledger ---------------------------------------------------------
@@ -2128,7 +2192,8 @@ TOOLS = [
          "Ask the Integrator to run the failed jobs of your change's red checks again at its head, when you read the "
          "red as flaky, not your code's: it does so on its next pass, while that commit has re-runs left (your rules' "
          "change.reruns, 2 by default; the Integrator's own re-runs count). Refused once they are spent: fix the red or "
-         "push a new commit. Never file a step for a person to re-run CI.",
+         "push a new commit. When its box check failed at that head, the box check runs again too, once a head. "
+         "Never file a step for a person to re-run CI.",
          _obj({"issue": _issue_arg(),
                "change": {"type": "string", "minLength": 3, "maxLength": 200, "pattern": r"^[^\s#]+#[0-9]+$",
                           "description": "the pull request, like owner/repo#12, when your issue has more than one"}},

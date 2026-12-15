@@ -239,7 +239,7 @@ def test_an_unposted_ask_is_retried_then_withdrawn_once_the_work_moves(pol):
     ask = led.get(ask.id)
     assert (ask.state, ask.outcome) == ("withdrawn", "withdrawn") and board.posted == []
     last = list(led.transitions(ask.id))[-1]
-    assert (last.rule, last.event) == ("ask.withdrawn", "g3")
+    assert (last.rule, last.event) == ("ask.withdrawn", "g3#withdrawn")
 
 
 def test_an_unposted_ask_is_posted_on_a_later_pass_with_its_hours_as_they_stand(pol):

@@ -1,12 +1,12 @@
 // Flows > Pull requests and Flows > Incidents on the kit (STK-3723; edited in place, STK-4068): today's flowrules.js
 // is the spec, its words, hooks and rules kept. One file: what the two share, then Pull requests, then Incidents.
 import * as React from "react";
-import { Advanced, ColHead, ValueFrom, type From, Layer } from "@/kit/advanced";
+import { Advanced, ColHead, Fold, ValueFrom, type From, Layer } from "@/kit/advanced";
 import { Button, NativeSelect, Input } from "@/kit/controls";
 import { BarList } from "@/kit/figures";
 import { AppLink, OutLink, useGo } from "@/kit/link";
 import { type Kept, ReadScreen } from "@/kit/page";
-import { AsOf, Badge, Card, Hint, IssueRef, Label, NotBuiltSays, NotRead, Row, RuleRef, Said, Says, Status, Table, type Tone } from "@/kit/parts";
+import { AsOf, Badge, Card, Hint, IssueRef, Label, NotRead, Row, RuleRef, Said, Says, Status, Table, type Tone } from "@/kit/parts";
 import { type Step, PathView } from "@/kit/path";
 import { WhoLine } from "@/kit/people";
 import type { Opened } from "@/kit/pull-request";
@@ -17,7 +17,6 @@ import { holderText, useWhoOf, waitSays, klassName, OWN, stageTitle } from "@/li
 import { useKept } from "@/lib/kept";
 import { useRead } from "@/lib/reads";
 import { useRights } from "@/lib/rights";
-import { useSession } from "@/lib/session";
 import { andList, clockOrDay } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
@@ -201,7 +200,8 @@ function PullsRead({ d }: { d: Change }) {
     <Stages label="The states of a change" notRead={d.read ? undefined : { "data-fr-local": "" }}
       paths={[{ label: "The states of a change", steps: main.map(step) }, ...(others.length ? [{ label: "The other states", mini: true, steps: others.map(step) }] : [])]}
       stages={[...stages, { value: CHECK, label: "Merge check", more: <><Holds d={{ ...d, part: CHECK }} /><ChangeCore d={d} /></> },
-        { value: CHECKS, label: "Checks and reviews", more: <><Stalls d={{ ...d, part: CHECKS }} /><Review d={d} /></> }]} />
+        { value: CHECKS, label: "Checks and reviews", more: <><Stalls d={{ ...d, part: CHECKS }} /><MainRules d={{ ...d, part: CHECKS }} />
+          <Landing d={{ ...d, part: CHECKS }} /><Review d={d} /></> }]} />
   );
 }
 
@@ -337,8 +337,35 @@ function Stalls({ d }: { d: Change }) {
       <Grid>
         <FrSet d={d} file={LC} at={["change", "unstarted_after_min"]} says={(v) => (v === null ? "Never moved." : `Moved after ${v} minutes with no check started.`)} />
         <FrSet d={d} file={LC} at={["change", "red_retry"]} />
+        <FrSet d={d} file={LC} at={["change", "reruns"]} />
+        <FrSet d={d} file={LC} at={["test_command"]} />
       </Grid>
       <Row><RuleRef rule={{ file: "core/integrator.py", key: "change.unstarted_after_min" }} /><RuleRef rule={{ file: "core/integrator.py", key: "change.red_retry" }} /></Row>
+    </Section>
+  );
+}
+
+// How the default branch's checks are read, and when work closes once its change merged (STK-5766): lifecycle.yml
+// `main` and `landing`, each value a setting; a red main's own states are written in Files.
+const MAIN = [["red"], ["rerun"], ["holds"], ["wake", "role"], ["incident"], ["flaky"], ["flaky_days"], ["test_line"]];
+const LANDING = [["holds"], ["leaves"], ["keeps_open"], ["refused", "role"], ["quiet_min"]];
+function MainRules({ d }: { d: Change }) {
+  return (
+    <Section heading="When main is red" data-main-rules="">
+      <Hint>How the checks on your default branch are read as they end, what a red main holds, and who is told.</Hint>
+      <Fold id="fr-main" title="Its settings" sub="Each a setting, read from lifecycle.yml main." hooks={{ "data-fr-fold": "main" }}>
+        {() => <div className="grid min-w-0 gap-card">{MAIN.map((k) => <FrSet key={k.join(".")} d={d} file={LC} at={["main", ...k]} />)}</div>}
+      </Fold>
+    </Section>
+  );
+}
+function Landing({ d }: { d: Change }) {
+  return (
+    <Section heading="When work closes on landing" data-landing="">
+      <Hint>Once a change for an item merged, the item moves to done when nothing these rows name is open under it.</Hint>
+      <Fold id="fr-landing" title="Its settings" sub="Each a setting, read from lifecycle.yml landing." hooks={{ "data-fr-fold": "landing" }}>
+        {() => <div className="grid min-w-0 gap-card">{LANDING.map((k) => <FrSet key={k.join(".")} d={d} file={LC} at={["landing", ...k]} />)}</div>}
+      </Fold>
     </Section>
   );
 }
@@ -489,7 +516,6 @@ function incidentCard(d: Incident, st: St): StageCard {
 // How a fix is marked, so the change fail rate and the time to recover count it (core.metrics `dora`).
 function Fix({ d }: { d: Incident }) {
   const x = d.fixes;
-  const nb = useSession().session?.not_built?.["fix-trailer"];
   return (
     <Section heading="How a fix is marked" data-fix="">
       <Hint>A fix for what a deploy broke, so the change fail rate and the time to recover count it. Any one match counts.</Hint>
@@ -501,7 +527,7 @@ function Fix({ d }: { d: Incident }) {
           <Hint as="span">Metadata <code>{x.mark}</code> names the incident it fixes</Hint>
         </FrField>
         <FrField k="trailer" label="Commit trailer">
-          <span className="stack-s grid justify-items-start gap-inline"><code>{x.trailer}</code><NotBuiltSays what={nb?.what} issue={nb?.issue} /></span>
+          <Hint as="span">A merged commit&apos;s line <code>{x.trailer}</code> names the incident it fixes</Hint>
         </FrField>
       </Grid>
       <Row><RuleRef rule={d.rules.marks} /><RuleRef rule={d.rules.fix} /><RuleRef rule={d.rules.trailer} /><RuleRef rule={d.rules.counts} /></Row>

@@ -447,11 +447,19 @@ JOB_KEYS = ("title", "does", "every", "at", "day", "run", "later", "with", "unle
 LIMIT_KEYS = ("silent", "failing", "slow", "watch", "watch_failing")
 REACTION_KEYS = ("title", "does", "when", "then", "why", "after_min", "within_h", "max")
 STATE_KEYS = {"spend": ("owner", "timeout_h", "repeat_h", "escalate_to", "ask"), "rotation": ("owner",)}
+# When quiet work is a crack, when a finding that keeps coming back files its request, and the line under what Mandately
+# posts (STK-5766): lifecycle.yml's keys every loop's work shares, each a setting under its Advanced.
+QUIET = (("cracks", "after_min"), ("cracks", "session_min"), *(("repeats", *k) for k in (
+    ("times",), ("days",), ("update_h",), ("min_open_min",), ("quiet_days",), ("hold_h",), ("targets",), ("normal",),
+    ("skip",), ("keyed",), ("engine",), *(("sources", s) for s in ("findings", "hand_fixes", "answers", "escapes", "learnings")),
+    ("sections", "class"), ("sections", "done_when"), ("project",), ("playbook",), ("class",), ("serves",),
+    ("consent",))), ("signature",))
 FIELDS = (                                                             # a job's and a reaction's on its loop's own page
     *(page.Field(SCHEDULE, ("jobs", ROW, k), "area:loops", part="item") for k in JOB_KEYS),
     *(page.Field(SCHEDULE, ("limits", k), "area:loops") for k in LIMIT_KEYS),
     *(page.Field(LIFECYCLE, ("reactions", ROW, k), "area:loops", part="item") for k in REACTION_KEYS),
     page.Field(LIFECYCLE, ("writes",), "area:loops"),                # one rule table, as selection.yml's (STK-4156)
+    *(page.Field(LIFECYCLE, k, "area:loops") for k in QUIET),
     *(page.Field(LIFECYCLE, (b, "states", ROW, k), "area:loops") for b, keys in STATE_KEYS.items() for k in keys),
 )
 WRITE_STAYS = "It stays as it is, and no row goes above it."
@@ -520,6 +528,7 @@ def shared(folder: Path) -> dict:
                                  "why": r.get("why"), "must": loops_reads.write_must(r)}
                                 for i, r in enumerate(writes) if isinstance(r, dict)]},
             "limits": {"rule": rule(SCHEDULE, "limits"), "keys": list(LIMIT_KEYS)},
+            "quiet": {"rule": rule(LIFECYCLE, "repeats"), "keys": [list(k) for k in QUIET]},
             "states": {b: {"rule": rule(LIFECYCLE, f"{b}.states"), "keys": list(STATE_KEYS[b]),
                            "names": [str(n) for n in ((loops_reads.block(folder, b) or {}).get("states") or {})]}
                        for b in STATE_KEYS}}

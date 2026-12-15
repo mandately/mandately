@@ -117,7 +117,7 @@ def sync(root: Path, rules: Path, action: str, names: list[str], connect, open_l
     from mandately.cli import local, mcp
     from mandately.cli import skills as skills_cli
     from mandately.cli.local import CliError
-    from mandately.core import agents, skills
+    from mandately.core import agents, deputies, skills
     from mandately.core.events import Actor
     from mandately.core.policy import PolicyError
     from mandately.runner import zones
@@ -132,6 +132,8 @@ def sync(root: Path, rules: Path, action: str, names: list[str], connect, open_l
     for d in defs:
         if d.zone and d.zone not in named:
             raise CliError(f"{d.file}: `zone` is {d.zone}, which zones.yml does not name. Fix it by pull request.")
+    by_hand = {str(r.get("zone")) for r in (_people(rules).get(deputies.DEPUTY_KEY) or {}).values()
+               if isinstance(r, dict)}         # people.yml `deputy` rows' zones: each file there is made by hand
     if names:
         want = {n.lower() for n in names}
         unknown = sorted(want - {d.name.lower() for d in defs})
@@ -167,7 +169,8 @@ def sync(root: Path, rules: Path, action: str, names: list[str], connect, open_l
     server = mcp.library_server(board)
     stale = []                              # the team's skills to send after the agents (`fresh`)
     if pushing:
-        new = [d for d in defs if d.name.lower() not in live and d.name.lower() not in elsewhere]
+        new = [d for d in defs if d.name.lower() not in live and d.name.lower() not in elsewhere
+               and d.zone not in by_hand]      # a deputy is made by hand (BY_HAND), never on a runtime picked here
         writes_off = refusal(board, "board")     # the board contract's one refusal (adapters/base.py, STK-3622)
         register(board, local.load_connections(rules).get("git") or {}, writes_off, say)   # before a run can start
         if new and writes_off:
@@ -231,8 +234,9 @@ def sync(root: Path, rules: Path, action: str, names: list[str], connect, open_l
             problems += 1
             continue
         if a is None:
-            say(f"{d.name}: no agent of that name on the board. Run mand agents push to make it.")
-            problems += 1
+            say(f"{d.name}: no agent of that name on the board. "
+                + (BY_HAND if d.zone in by_hand else "Run mand agents push to make it."))
+            problems += not (pushing and d.zone in by_hand)   # a push did all it may: a deputy waits for a person
             continue
         differs, want = agents.differences(d, a, team, ours)
         tools = server is None or (server["id"] is not None and server["id"] in board.agent_mcp_servers(a["id"]))
@@ -289,15 +293,24 @@ def sync(root: Path, rules: Path, action: str, names: list[str], connect, open_l
     return 1 if problems else 0
 
 
-def _aliases(rules: Path) -> dict[str, str]:
-    """people.yml's `aliases` in `rules`, read as core.policy reads the file: {an id seen on a source: the person or agent
-    it is}; {} when it does not read."""
+# A push that made a deputy would make it under the pushing login, on whatever runtime it picked, without its person's
+# seat (STK-5865: the `--runtime` a push asked for would have done that), so it never does.
+BY_HAND = ("A person's deputy is made by hand, under its own board account on its person's seat (people.yml `deputy`), "
+           "never by a push. Once it is on the board, mand agents push gives it its instructions.")
+
+
+def _people(rules: Path) -> dict:
+    """people.yml in `rules`, read as core.policy reads the file; {} when it does not read."""
     from mandately.core import policy as core_policy
     try:
-        doc = core_policy.document("people.yml", (Path(rules) / "people.yml").read_text())
+        return core_policy.document("people.yml", (Path(rules) / "people.yml").read_text()) or {}
     except (OSError, core_policy.PolicyError):
         return {}
-    return {str(k): str(v) for k, v in (doc.get("aliases") or {}).items() if v is not None}
+
+
+def _aliases(rules: Path) -> dict[str, str]:
+    """people.yml's `aliases` in `rules`: {an id seen on a source: the person or agent it is}."""
+    return {str(k): str(v) for k, v in (_people(rules).get("aliases") or {}).items() if v is not None}
 
 
 # --- the Agents screen on the stack's page (STK-3077) ------------------------------------------------------------------

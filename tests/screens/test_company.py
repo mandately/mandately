@@ -9,13 +9,14 @@ import pytest
 
 from mandately.core import policy
 from stack_page import (BARE_AGENT, address, NAMED_AGENT, _Frames, _listed, _slug, _until, frame,  # noqa: F401 - fixtures
-                        made_weeks, menu_item, named_team, on_laptop, scenario, scenario_files, snap)
+                        made_weeks, menu_item, named_team, on_laptop, repo, scenario, scenario_files, snap)
 from test_signin import call, current, multica, sign_in  # noqa: F401 - fixtures
 
-# Its seven sections, each a place in the menu under Company, an area of the settings menu of its own, no longer a group
-# inside Settings (STK-5188; shell.js `menu`, a screen's list of places).
+# Its eight sections, each a place in the menu under Company, an area of the settings menu of its own, no longer a group
+# inside Settings (STK-5188; shell.js `menu`, a screen's list of places); Guides since STK-5766.
 SECTIONS = {"people": "People and rights", "classes": "Impact classes", "paths": "The owner's paths and keys",
-            "prices": "Prices and budgets", "zones": "Zones", "words": "Words", "connections": "Connections"}
+            "prices": "Prices and budgets", "zones": "Zones", "words": "Words", "guides": "Guides",
+            "connections": "Connections"}
 PLACES = {f"area:company:{k}": ("Company", label, 10 * (i + 1)) for i, (k, label) in enumerate(SECTIONS.items())}
 FRAMED = {"area:company": ("Settings", _listed("Settings"))}
 FRAMED_AT = {"area:company": 285}
@@ -977,3 +978,46 @@ def test_a_rows_unset_column_is_mandatelys_own_default_as_the_loader_reads_it(tm
             assert read[name][col] == value, at
         else:
             assert says, at
+
+
+# --- Guides (guides.yml, STK-5766): each guide listed, changed, added and taken off as Settings > Files would -----------
+def test_guides_reads_each_guide_and_each_change_writes_its_file_as_files_would(repo):
+    """Company > Guides reads the team's guides.yml, else the default pack's, each guide with its starter files by path;
+    each change is the setting's one change (cli/admin.py `Admin.setting`): a guide's title its one line, Remove the
+    guide's lines, and Add a guide the list's next row with one starter file, a line of its own after the last guide,
+    in the shape a pack's list takes (cli/init.py `load_guides`, given the folder as a pack: `mand init` reads only its
+    pack's list, never the team's file yet). A new guide with no name is refused by the check."""
+    import yaml
+    from mandately.cli import admin, company, init
+    root, folder = repo, repo / ".mandately"
+    pack = yaml.safe_load((policy.DEFAULT_PACK / "guides.yml").read_text())["guides"]
+    d = company.data(policy.load(folder), folder)["guides"]
+    assert [(g["name"], g["title"], g["starter"]) for g in d["guides"]] == [
+        (g["name"], g["title"], list(g["starter"])) for g in pack]
+    assert d["guides"][1]["rule"] == {"file": "guides.yml", "key": "guides.1"}
+    assert [x["counts"] for x in d["from"]["layers"]] == [True] and d["from"]["layers"][0]["layer"] == "default pack"
+    a = admin.Admin(root)
+    w = a.where("guides.yml", ["guides", "1"])
+    assert w["control"]["kind"] == "row" and [c["key"] for c in w["control"]["columns"]] == ["name", "title", "description"]
+    retitled = a.setting({"file": "guides.yml", "key": w["key"], "value": {**w["value"], "title": "voice guide"},
+                          "hash": w["hash"]})
+    assert retitled["entry"]["ops"] == [{"op": "set", "key": ["guides", "1", "title"], "value": "voice guide"}]
+    assert retitled["lines"] == [f"-    title: {pack[1]['title']}", "+    title: voice guide"] and retitled["ok"]
+    assert retitled["missing"] == "Your folder has no guides.yml: this writes the default pack's with your change."
+    gone = a.setting({"file": "guides.yml", "key": w["key"], "value": None, "hash": w["hash"]})
+    assert gone["entry"]["ops"] == [{"op": "remove", "key": ["guides", "1"]}] and gone["ok"]
+    assert gone["lines"][0] == f"-  - name: {pack[1]['name']}" and {x[0] for x in gone["lines"]} == {"-"}
+    new = {"name": "release-notes", "title": "release notes guide", "description": "Load before you write release notes.",
+           "starter": {"guides/release-notes.md": "_Fill in: what this guide says._"}}
+    at = ["guides", str(len(pack))]
+    assert a.where("guides.yml", at)["value"] is None
+    added = a.setting({"file": "guides.yml", "ops": [{"op": "put", "key": at, "value": new}], "hash": w["hash"]})
+    assert added["ok"] and [x[0] for x in added["lines"]] == ["+"] and "name: release-notes" in added["lines"][0]
+    (folder / "guides.yml").write_text(admin.edited("guides.yml", (policy.DEFAULT_PACK / "guides.yml").read_text(),
+                                                    added["entry"]["ops"]))
+    offered = init.load_guides(folder)
+    assert [g.name for g in offered] == [*(g["name"] for g in pack), "release-notes"]
+    assert offered[-1].starter == new["starter"]
+    unnamed = a.setting({"file": "guides.yml", "hash": admin.digest((folder / "guides.yml").read_text()),
+                         "ops": [{"op": "put", "key": ["guides", str(len(pack) + 1)], "value": {**new, "name": ""}}]})
+    assert unnamed["ok"] is False and "name" in unnamed["problem"], unnamed["problem"]

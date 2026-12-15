@@ -80,6 +80,19 @@ The states are lifecycle.yml's `incident:` block (open, triaging, waiting, resol
 and a `timeout_h`, which core.timeouts reads like the other blocks. This module decides and records; core.watch runs it
 and lends it its way of posting an ask. It imports no vendor: the source and the board come in by contract.
 
+A person's words on an incident (STK-5767): said on the board or given on the stack's page (core.words), each kept as
+that person's word on the incident's row (the rule `incident.word.<word>`, WORD), by a person who holds `prod` (the owner always), the board's echo of a page
+word telling Ops and the board the same (core.echo). On an incident's issue (`of_issue`): `note: <words>` keeps a note
+(`incident.word.note`); `triaged` marks it triaged by a person, so it is untriaged no more, moving it to `triaging` from
+`open` or `waiting`; `resolved` moves it to `resolved`; `closed` closes its issue on the board as done, with the
+board's writes on (the mark `CLOSE`, `closes`), which closes the incident as an issue closing on the board does; and
+`fix <issue or change>` names its fix (`data.fixes`, read beside each change and issue that names it, `fixed_on`). On
+the control issue, `incident <severity>: <name>` opens an incident (source `person`, `PERSON`), whose issue is filed
+for Ops with its triage note as an alert's is, the owner asked when nobody triages it (`people`). A red main's incident
+takes a note alone: it closes when its main is green; an issue a person filed under the `incident` playbook takes a
+note and `closed`. Anything else, an agent's or an edited comment's, or a word from someone without `prod`, is
+recorded as refused on the issue's row and changes nothing (`heard`).
+
 The fix: Ops files the fix as its own issue and names the incident on it, metadata `fixes_incident` set to the
 incident's issue (the triage note says so). A change for that issue, or a change whose land row carries
 `fixes_incident` itself (a git event that names it), is the incident's fix: core.metrics `dora` reads the deploy that
@@ -89,6 +102,7 @@ that shipped its fix (`named`, `find`).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Callable
@@ -238,7 +252,7 @@ def find(rows: list[Row], name: str) -> Row | None:
 
 def untriaged(ledger: Ledger) -> list[Row]:
     """Open incidents with no triage note on the board yet (writes off, or the board refused it): for core.health."""
-    return [r for r in incidents(ledger) if r.closed is None and not r.data.get("note")]
+    return [r for r in incidents(ledger) if r.closed is None and not r.data.get("note") and not r.data.get("triaged")]
 
 
 def _firing_id(a: Alert, row: Row | None = None) -> str:
@@ -787,7 +801,8 @@ def _file(row: Row, conf: Settings, roles: list[Role], board, policy: PolicySet,
     title = f"Incident: {name}" + (f" ({labels['environment']})" if labels.get("environment") else "")
     lines = [row.data.get("summary") or f"{name} fired.", "",
              f"Filed by Mandately from the {row.data['source']} alert `{row.data['key']}`. The triage note below says "
-             "what to do."]
+             "what to do."] if row.data["source"] != PERSON else \
+        [f"{row.data.get('by')} opened this incident.", "", "The triage note below says what to do."]
     if row.data.get("previous"):
         lines.append(f"It fired before: {row.data['previous']}.")
     try:
@@ -1083,7 +1098,7 @@ def triage_note(row: Row, conf: Settings) -> str:
     d = row.data
     started = datetime.fromisoformat(d["started"]) if d.get("started") else None
     labels = ", ".join(f"{k}={v}" for k, v in sorted((d.get("labels") or {}).items())) or "none"
-    lines = [f"Triage note: {d['name']} fired.", "",
+    lines = [f"Triage note: {d['name']}" + (f", opened by {d.get('by')}." if d.get("source") == PERSON else " fired."), "",
              f"- Severity: {d.get('severity') or 'not given'}",
              f"- Since: {_when(started)}"]
     if d.get("cleared"):
@@ -1138,3 +1153,221 @@ def resolved_note(row: Row) -> str:
     return (f"{row.data['name']} stopped firing: {row.data['source']} answered without it for "
             f"{row.data.get('quiet')} passes in a row. This issue stays open until someone writes the outcome and "
             "closes it.")
+
+
+# --- a person's words on an incident (STK-5767) ------------------------------------------------------------------------
+PERSON = "person"           # the source of an incident a person opened: `incident <severity>: <name>`
+ACTS = ("note", "triaged", "resolved", "closed", "fix")   # a person's words on an incident's issue, in the page's order
+OPENS = "incident"          # on the control issue: `incident sev2: checkout fails` opens one
+CLOSE = "incidents:close:"  # a mark per issue a person's `closed` closes on the board, until the board took it
+FIXES = "fixes"             # on an incident's row: the issues and changes a person named as its fix, by key or ref
+WORD = "incident.word."     # the rule of a person's word on an incident, `incident.word.<word>`, apart from Mandately's
+_OPEN = re.compile(r"^\s*[*_`]*incident[*_`]*(?:\s+(?P<sev>[\w-]+(?: \d)?))?\s*:\s*(?P<name>\S.{0,199})$", re.I)
+_FIX = re.compile(rf"^(?P<ref>{commands.CHANGE}|[A-Za-z][A-Za-z0-9_]*-\d+)[.!]*$")
+
+
+def act(text: str) -> tuple[str, str] | None:
+    """(the word, what follows it) a comment says on an incident's issue: `note: <words>` (its words, the lines below
+    too), `triaged`, `resolved` or `closed`, alone or with a note after a colon or a spaced hyphen, and `fix <issue or
+    change>` (`fix WX-59`, `fix acme/api#12`, its key in capitals); else None, as "Note to self" is a sentence."""
+    lines = [ln for ln in str(text or "").strip().splitlines() if ln.strip()]
+    m = commands._FIRST.match(lines[0].strip()) if lines else None
+    if m is None or m.group("word").lower() not in ACTS:
+        return None
+    word, rest = m.group("word").lower(), commands._STRIP.sub("", m.group("rest") or "").strip()
+    if word == "fix":
+        found = _FIX.match(rest)
+        ref = found.group("ref") if found else None
+        return None if ref is None else (word, ref if "#" in ref or "@" in ref else ref.upper())
+    if rest and not (rest.startswith(":") or rest.startswith("- ")):
+        return None
+    said = "\n".join([rest.lstrip(":-").strip(), *lines[1:]]).strip()
+    return None if word == "note" and not said else (word, said)
+
+
+def opening(text: str) -> tuple[str, str] | None:
+    """(its severity, its name) for `incident <severity>: <name>` on a comment's first line (`incident: <name>` gives
+    no severity), else None."""
+    first = str(text or "").strip().splitlines()[0] if str(text or "").strip() else ""
+    m = _OPEN.match(first)
+    return None if m is None else ((m.group("sev") or "").strip().lower(), m.group("name").strip())
+
+
+def of_issue(ledger: Ledger, ref: str) -> tuple[str, Row] | None:
+    """(its kind, its row) for the incident whose issue is `ref`: `alert` for one Mandately opened from an alert or a
+    person's word (the newest, the open one first), `main` for a red main's (core.mainline), `filed` for an issue a
+    person filed under the `incident` playbook; None for an issue that is no incident's."""
+    from mandately.core import mainline, playbooks
+    key = str(ref or "").upper()
+    mine = sorted((r for r in incidents(ledger) if str(r.data.get("issue") or "").upper() == key),
+                  key=lambda r: (r.closed is None, r.opened))
+    if mine:
+        return "alert", mine[-1]
+    red = [r for r in mainline.incidents(ledger) if str(r.data.get("issue") or "").upper() == key]
+    if red:
+        return "main", red[-1]
+    row = ledger.get(f"board:{key}")
+    if row is not None and row.kind == "request" and playbooks.named(row.data.get("playbook")) == "incident":
+        return "filed", row
+    return None
+
+
+def said(text: str, ref: str, ledger: Ledger, control: str | None) -> tuple[str, str | None] | None:
+    """(the word, why it changes nothing, else None) for a person's word on an incident (`act`) said on its issue
+    `ref`, or `incident <severity>: <name>` (`opening`) on the control issue `control`; None for text that is neither.
+    Who may say it is the caller's to check: a person who holds `prod`. core.words checks it before it keeps a page
+    word, and `heard` again as the pass records it."""
+    if control and str(ref).upper() == str(control).upper() and opening(text) is not None:
+        return OPENS, None
+    said_ = act(text)
+    found = of_issue(ledger, ref) if said_ is not None else None
+    if found is None:
+        return None
+    (word, arg), (kind, row) = said_, found
+    if word == "note":
+        return word, None
+    if row.closed is not None:
+        return word, f"The incident on {ref} is closed already, so `{word}` changes nothing."
+    if kind == "main":
+        return word, f"{ref} is a red main's incident: it closes when main is green again. Say `note: ...` on it."
+    if kind == "filed" and word != "closed":
+        return word, (f"{ref} is an issue filed under the incident playbook: it takes `note` and `closed`. Its fix names "
+                      f"it with `{MARK}` on the fix's own issue.")
+    if word == "triaged" and row.data.get("triaged"):
+        return word, f"The incident on {ref} is marked triaged already, by {row.data['triaged']['by']}."
+    if word == "resolved" and row.state == "resolved":
+        return word, f"The incident on {ref} is resolved already."
+    if word == "closed" and ledger.marks(f"{CLOSE}{ref.upper()}"):
+        return word, f"{ref} closes on the next pass: `closed` was said on it already."
+    if word == "fix":
+        unit = _unit(ledger, arg)
+        if unit is None:
+            return word, f"Mandately has not read {arg} yet. Name an issue or a change on your ledger, such as WX-59."
+        names = [n.upper() for n in named(unit.data)]
+        if arg in (row.data.get(FIXES) or []) or {row.id.upper(), str(row.data.get("issue") or "").upper()} & set(names):
+            return word, f"{arg} is named as the fix of the incident on {ref} already."
+    return word, None
+
+
+SEVERITIES_OPENED = ("sev1", "sev2", "sev3")   # what the page offers a person who opens one, most severe first
+
+
+def offered(kind: str, row: Row) -> list[str]:
+    """The words the page offers on an open incident of `kind` (`of_issue`), in ACTS' order, each one `said` takes: a
+    note on any; on one Mandately opened, triaged while nobody has (no triage note on its issue and no person's
+    `triaged`, or it waits for someone), resolved until it is, closed and a fix; on one a person filed under the
+    playbook, closed; on a red main's, a note alone."""
+    if row.closed is not None:
+        return []
+    if kind == "main":
+        return ["note"]
+    if kind == "filed":
+        return ["note", "closed"]
+    untriaged = not row.data.get("triaged") and (not row.data.get("note") or row.state in ("open", "waiting"))
+    return [w for w in ACTS if not (w == "triaged" and not untriaged or w == "resolved" and row.state == "resolved")]
+
+
+def _unit(ledger: Ledger, ref: str) -> Row | None:
+    """The issue (`WX-59`) or the change (`acme/api#12`, `acme/api@0123456789ab`) a `fix` names, on the ledger."""
+    return ledger.get(f"git:{ref}") if "#" in ref or "@" in ref else ledger.get(f"board:{ref.upper()}")
+
+
+def fixed_on(row: Row, ledger: Ledger) -> list[Row]:
+    """The issues and changes a person named as the incident `row`'s fix (`fix`, `data.fixes`), as read beside those
+    that name it themselves (`named`): core.metrics `dora` and the Incidents screen read both."""
+    return [u for ref in row.data.get(FIXES) or [] if (u := _unit(ledger, ref)) is not None]
+
+
+def heard(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, control: str | None) -> Transition | None:
+    """Record a person's word on an incident (`said`), once (`t`, the comment's own transition; None when it was
+    recorded already), and act on it: a note kept, triaged, resolved, its issue to close (`CLOSE`), a fix named, or an
+    incident opened (`PERSON`). From an agent, in an edited comment, from someone without `prod`, or one `said` says
+    changes nothing: recorded as refused on the issue's row, with why. Returns the transition it recorded."""
+    if t is None or event.kind != "issue.comment":
+        return None
+    text = str(event.data.get("text") or "")
+    found = said(text, event.ref, ledger, control)
+    if found is None:
+        return None
+    word, why = found
+    who = policy.person(event.actor.id)
+    if event.data.get("edited"):
+        why = f"`{word}` is in an edited comment, so it changes nothing. Say it in a new one."
+    elif event.actor.type != "person" or policy.is_agent(who):
+        why = f"{who} is not a person; only a person who holds `{PROD}` may say `{word}`, so it changes nothing."
+    elif not policy.has_role(who, PROD):
+        why = f"{who} said `{word}` without holding `{PROD}`, so it changes nothing."
+    if why is not None:
+        out = Transition(row_id=t.row_id, at=t.at, to_state=t.to_state, from_state=t.to_state, actor=t.actor,
+                         actor_type=t.actor_type, event=f"{t.event}#incident:{word}", verdict="refuse",
+                         rule=f"{WORD}{word}", reason=why)
+        return out if ledger.record(out) else None
+    if word == OPENS:
+        return _opened(event, who, policy, ledger)
+    kind, row = of_issue(ledger, event.ref)
+    arg = act(text)[1]
+    if word == "triaged":
+        row.data["triaged"] = {"by": who, "at": event.at.isoformat()}
+    elif word == "fix":
+        row.data.setdefault(FIXES, []).append(arg)
+    elif word == "closed":
+        ledger.set_mark(f"{CLOSE}{event.ref.upper()}", json.dumps({"by": who, "at": event.at.isoformat()}))
+    to = {"triaged": "triaging" if row.state in ("open", "waiting") else row.state,
+          "resolved": "resolved"}.get(word, row.state) if kind == "alert" else row.state
+    frm, row.state, row.updated = row.state, to, max(row.updated, event.at)
+    ledger.put(row)
+    out = Transition(row.id, event.at, to, who, "person", from_state=frm, event=f"{event.id}#incident:{word}",
+                     verdict="proceed", rule=f"{WORD}{word}", reason=arg or f"{who} said `{word}`.",
+                     data=given_in(event))
+    if not ledger.record(out):
+        return None
+    if kind == "alert" and word in ("triaged", "resolved"):
+        _end_ask(row, f"{who} said `{word}`.", event.at, ledger, server=False)
+    return out
+
+
+def _opened(event: Event, who: str, policy: PolicySet, ledger: Ledger) -> Transition | None:
+    """The incident a person's `incident <severity>: <name>` opens: a row of the source PERSON, filed for Ops on the
+    pass's board part (`people`) as an alert's is."""
+    sev, name = opening(str(event.data.get("text") or ""))
+    key = str(event.id)
+    rid = f"incident:{PERSON}:{key}@{event.at.isoformat()}"
+    if ledger.get(rid) is not None:
+        return None
+    ledger.put(Row(id=rid, kind="incident", state="open", opened=event.at, updated=event.at, owner="owner",
+                   data={"key": key, "source": PERSON, "name": name, "severity": sev, "summary": "", "by": who,
+                         "labels": {}, "links": [], "started": event.at.isoformat(), "cleared": None,
+                         "firings": [event.at.isoformat()], "seen_firing": None, "quiet": 0, "last_read": None,
+                         "issue": None, "note": None, "ops": None, "smoke": False, "previous": None}))
+    out = Transition(rid, event.at, "open", who, "person", event=f"{event.id}#incident:{OPENS}", verdict="proceed",
+                     rule=f"{WORD}{OPENS}", reason=f"{who} opened the incident {name}"
+                     + (f" ({sev})." if sev else "."), data=given_in(event))
+    return out if ledger.record(out) else None
+
+
+def people(roles: list[Role], board, policy: PolicySet, ledger: Ledger, now: datetime, post: Post,
+           writes: bool, alerts: Settings | None = None) -> Result:
+    """One pass over the incidents people opened (PERSON) and the issues a person's `closed` closes (`CLOSE`): each
+    incident closes when its issue closed on the board (`_closed`); with writes on, its issue is filed for Ops with its
+    triage note, the owner asked when nobody triages it (`_post_all`), as an alert's: in the board project, with the
+    metadata and naming the triage guide of `alerts`, the first alerts source's settings (None: none connected, so the
+    board's own project, no metadata and no guide); and each issue a person said `closed` on is closed on the board as
+    done, once (a board that refuses is tried again on the next pass). The server stays the alert's: a person's
+    incident asks nobody to reset it."""
+    res = Result()
+    conf = Settings(PERSON, project=alerts.project, triage=alerts.triage, metadata=dict(alerts.metadata)) \
+        if alerts is not None else Settings(PERSON)
+    for row in [r for r in incidents(ledger, source=PERSON) if r.closed is None]:
+        _closed(row, policy, ledger, now, res)
+    if not writes or not offers(board, "issues"):
+        return res
+    for row in [r for r in incidents(ledger, source=PERSON) if r.closed is None]:
+        _post_all(row, conf, roles, board, policy, ledger, now, post, res)
+    for mark in ledger.marks(CLOSE):
+        try:
+            board.close_issue(mark.removeprefix(CLOSE))
+        except Exception as err:  # noqa: BLE001 - a write the board refused is tried again on the next pass
+            res.failed.append(f"closing {mark.removeprefix(CLOSE)}: {err}")
+            continue
+        ledger.set_mark(mark, None)
+    return res

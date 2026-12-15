@@ -48,3 +48,13 @@ def test_an_entry_over_more_lines_is_written_on_one_line_without_a_comment_from_
 def test_the_end_comment_of_a_line_is_found_past_quotes_and_apostrophes(line, comment):
     col, text = yamledit._comment(line)
     assert text == comment and (not comment or line[col:].rstrip("\n") == comment)
+
+
+def test_a_block_lists_next_place_is_a_new_last_item_on_one_line_and_any_other_is_refused():
+    """`guides.2` of a list of 2 is a new last item, a line of its own after the last one, every other line kept
+    (Settings > Company's Add a guide, STK-5766); a place past that is refused, naming the key."""
+    text = "guides:\n  - name: a\n    title: A  # the first\n  - name: b\n    title: B\nformat: 2\n"
+    out = yamledit.put(text, ("guides", "2"), {"name": "c", "title": "C"})
+    assert out == text.replace("    title: B\n", "    title: B\n  - {name: c, title: C}\n")
+    with pytest.raises(yamledit.EditError, match="guides.4"):
+        yamledit.put(text, ("guides", "4"), {"name": "e"})

@@ -1,6 +1,7 @@
-"""The code report (scripts/ceiling.py, ceilings.yml, STK-3758): each area of src/mandately against its target in
-statements, every file in exactly one area. A report, never a gate: only a broken ceilings.yml fails. Against a
-repository made in a temporary folder; both files are private (.publish-exclude), so these skip in the published tree."""
+"""The code gate (scripts/ceiling.py, ceilings.yml, STK-3758, STK-5845): each area of src/mandately against its target
+in statements, every file in exactly one area, and the tests' functions against theirs. An area or the tests over
+target fails, as does a broken ceilings.yml; the app on the kit stays a report. Against a repository made in a
+temporary folder; both files are private (.publish-exclude), so these skip in the published tree."""
 from __future__ import annotations
 
 import os
@@ -23,6 +24,19 @@ RULES = """areas:
     target: 10
     paths: [src/mandately/cli/*.py]
 """
+TESTS = "tests:\n  target: {tests}\n"
+TEST_FILE = '''def test_a():
+    pass
+
+
+class TestB:
+    async def test_c(self):
+        return "def test_d(): a string counts nothing"
+
+
+def helper():
+    pass
+'''
 CODE = '''"""A module docstring counts nothing."""
 import os
 
@@ -65,26 +79,39 @@ def test_statements_leave_out_docstrings_comments_and_line_breaks(tmp_path):
     assert "WARNING" not in got.stdout
 
 
-def test_an_area_over_its_target_is_a_warning_never_a_failure(tmp_path):
+def test_an_area_or_the_tests_over_its_target_fails_and_names_it(tmp_path):
+    d = repo(tmp_path, core=3, extra={"tests/test_a.py": TEST_FILE})
+    (d / "ceilings.yml").write_text(RULES.format(core=3) + TESTS.format(tests=2))
+    got = run(d)
+    assert got.returncode == 0 and "tests          2 of      2 test functions" in got.stdout
+    assert "FAIL" not in got.stdout
     summary = tmp_path / "summary.md"
-    got = run(repo(tmp_path, core=2), summary=summary)
-    assert got.returncode == 0
-    assert "WARNING: core is 1 over its target: 3 statements of 2" in got.stdout
+    (d / "ceilings.yml").write_text(RULES.format(core=2) + TESTS.format(tests=1))
+    got = run(d, summary=summary)
+    assert got.returncode == 1
+    assert "FAIL: core is 1 over its target: 3 statements of 2" in got.stdout
+    assert "FAIL: tests is 1 over its target: 2 test functions of 1" in got.stdout
     table = summary.read_text()
-    assert "| core (over) | 3 | 2 |" in table and "**WARNING:** core is 1 over its target" in table
+    assert "| core (over) | 3 | 2 |" in table and "| tests (functions) (over) | 2 | 1 |" in table
+    assert "**FAIL:** core is 1 over its target" in table and "A gate:" in table
 
 
 def test_the_change_against_a_base_is_reported(tmp_path):
-    d = repo(tmp_path, core=3)
+    d = repo(tmp_path, core=3, extra={"tests/test_a.py": TEST_FILE})
+    (d / "ceilings.yml").write_text(RULES.format(core=3) + TESTS.format(tests=2))
     for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm",
                                                  "base"]):
         subprocess.run(["git", "-C", str(d), *args], check=True)
     (d / "src/mandately/core/b.py").write_text("a = 1\nb = 2\n")
+    (d / "tests/test_b.py").write_text("def test_e():\n    pass\n")
     summary = tmp_path / "summary.md"
     got = run(d, "--base", "HEAD", summary=summary)
-    assert got.returncode == 0
+    assert got.returncode == 1
     assert got.stdout.splitlines()[0].startswith("core           5 of      3, +2 on ")
+    assert next(x for x in got.stdout.splitlines() if x.startswith("tests ")).startswith(
+        "tests          3 of      2 test functions, +1 on ")
     assert "| core (over) | 5 | 3 | +2 |" in summary.read_text()
+    assert run(d, "--at", "HEAD").stdout.splitlines()[-1] == "tests (functions)\t2"
 
 
 def test_a_broken_ceilings_file_fails_a_file_in_no_area_or_in_two(tmp_path):
@@ -106,6 +133,7 @@ def test_every_file_of_this_tree_is_in_one_area():
         sys.path.pop(0)
     counts, problems = ceiling.count(ceiling.tree(None), ceiling.areas())
     assert problems == [] and all(counts.values())
+    assert ceiling.tests_target() is not None and ceiling.tests_count(None) > 0
 
 
 KIT = """kit:

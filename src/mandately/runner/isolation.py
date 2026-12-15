@@ -15,6 +15,10 @@ For every container of a zone it reads `docker inspect` and reports, by name and
 And in each workspace it can write (a bind mount, read from the host as plain files; no git command runs there):
     hook                a git hook that is not a sample, which a later git command in that clone would run
     hooks-path          `core.hooksPath` pointing anywhere but the repository's own `.githooks` or nowhere
+A hook your team's own tooling writes is no finding: a file of a known hook's name whose body is that hook's, its
+blank lines left out (`digest`). Mandately knows the Multica daemon's Co-authored-by hook (KNOWN), and a team adds its
+own under zones.yml `hooks` (runner.zones `hooks`). A file that copies such a hook's header and runs anything else is
+still a `hook`.
 Values never leave `docker inspect`'s output in memory: an environment entry is split at its first `=` and only the
 name is kept, and a container's command line is never read.
 """
@@ -26,12 +30,13 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Sequence
 
 from mandately.evidence.redact import SECRET_KEY
 from mandately.runner import keys as key_files
-from mandately.runner.zones import Zone
+from mandately.runner.zones import KnownHook, Zone
 
 CREDENTIAL_FOLDERS = (".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config/gh", ".config/gcloud",
                       ".netrc", ".git-credentials", ".multica", ".config/mandately")
@@ -120,6 +125,42 @@ def findings(inspect: dict, zone: Zone) -> list[Finding]:
     return out
 
 
+# --- hooks your own tools write (zones.yml `hooks`) -------------------------------------------------------------------
+HOOK_LIMIT = 64_000                     # how much of a hook the check reads; a longer one is never a known hook
+BLANK = re.compile(rb"[ \t\v\f\r]*")     # a line `grep '^[[:space:]]*$'` reads as blank: the shell runs nothing on it
+PATH = re.compile(rb"'[^'\n]*'|\"[^\"$`\\\n]*\"|[\w./@+:-]+")    # a path quoted or plain, which expands to nothing else
+# The Multica daemon's Co-authored-by hook (`# multica:prepare-commit-msg:co-authored-by`), which it writes into the
+# clones it makes (Mandately sets the daemon up, STK-2804): its body as the daemon's own strings hold it (multica of
+# 2026-11-22, read for STK-5774), its STATE_FILE the one line that differs by machine.
+KNOWN = (KnownHook("the Multica daemon's Co-authored-by trailer", "prepare-commit-msg",
+                   "fbbe21eff1d3a43db09e242f26a104b28b2f9d64833ae81e683c2b4b73559d7a", vary="STATE_FILE="),)
+
+
+def digest(body: bytes, vary: str = "") -> str:
+    """A hook's sha256 without its blank lines, as `grep -v '^[[:space:]]*$' <hook> | sha256sum` gives it, so the line
+    breaks between its parts change nothing. A line that starts with `vary` and names a path (PATH) counts as `vary`
+    alone, so a machine's own path changes nothing either; any other line counts as it is."""
+    want = vary.encode()
+    lines = [want if want and line.startswith(want) and PATH.fullmatch(line[len(want):]) else line
+             for line in body.split(b"\n") if not BLANK.fullmatch(line)]
+    return sha256(b"".join(line + b"\n" for line in lines)).hexdigest()
+
+
+def known(f: Finding, rows: Sequence[KnownHook]) -> bool:
+    """Is `f` a hook a row of `rows` knows: a file in a clone's hooks folder, of the row's name, whose `digest` is the
+    row's. A file the check cannot read, or longer than HOOK_LIMIT, is no known hook."""
+    path = PurePosixPath(f.what)
+    mine = [r for r in rows if r.hook == path.name]
+    if f.kind != "hook" or path.parent.name != "hooks" or not mine:
+        return False
+    try:
+        with open(f.what, "rb") as fh:
+            body = fh.read(HOOK_LIMIT + 1)
+    except OSError:
+        return False
+    return len(body) <= HOOK_LIMIT and any(digest(body, r.vary) == r.sha256 for r in mine)
+
+
 def _clones(root: str) -> Iterable[str]:
     """Every `.git` folder under `root`, a few levels down, without following a link."""
     stack, seen = [(root, 0)], 0
@@ -192,8 +233,9 @@ class Result:
     findings: list[Finding]
 
 
-def check(zones: list[Zone], docker: Docker = docker_cli) -> list[Result]:
-    """Every zone's containers, what each holds that it should not, and the hooks in what it can write."""
+def check(zones: list[Zone], docker: Docker = docker_cli, hooks: Sequence[KnownHook] = KNOWN) -> list[Result]:
+    """Every zone's containers, what each holds that it should not, and the hooks in what it can write, but those
+    `hooks` knows (`known`)."""
     out = []
     for zone in zones:
         found, names = [], []
@@ -203,6 +245,6 @@ def check(zones: list[Zone], docker: Docker = docker_cli) -> list[Result]:
             found += findings(c, zone)
             for m in c.get("Mounts") or []:
                 if m.get("Type") == "bind" and m.get("RW") and m.get("Source"):
-                    found += planted(name, str(m["Source"]))
+                    found += [f for f in planted(name, str(m["Source"])) if not known(f, hooks)]
         out.append(Result(zone.name, names, found))
     return out

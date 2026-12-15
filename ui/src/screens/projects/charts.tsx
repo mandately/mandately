@@ -4,6 +4,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { dayOf } from "@/lib/words";
+import { WeekBars } from "@/kit/figures";
 import { Cut } from "@/kit/parts";
 import { kindOf, NOTCH, shownKinds, type BurnWeek as Week, type Health, type Phase, type Shape } from "./model";
 
@@ -45,6 +46,16 @@ const weekSays = (w: Week) => `${weekDay(w)}: ${w.done} of ${w.scope} done`;
 const drawn = (weeks: readonly Week[]) => (weeks.length ? weeks : [{ week: "", done: 0, scope: 0 }]);
 /** The most items on the list in any week, the top of a chart (at least 1). */
 export const topOf = (weeks: readonly Week[]) => Math.max(1, ...weeks.map((w) => w.scope));
+/** Outcome items over time as bars, a week each, this week last: the items on the list, the part done filled. A
+ *  project's (Projects' Progress) and the sum across projects (Reports), one picture (STK-5767). */
+export function BurnupBars({ weeks }: { weeks: readonly Week[] }) {
+  const top = topOf(weeks);
+  return (
+    <WeekBars label="Outcome items over time" bars={weeks.map((w) => ({ key: w.week, label: w.week, value: `${w.done}/${w.scope}`,
+      share: w.scope / top, done: w.scope ? w.done / w.scope : 0, aria: `${w.week}: ${w.done} of ${w.scope} done`, hooks: { "data-week": w.week } }))} />
+  );
+}
+
 /** A line through each week's done or listed, at the chart's `x` and `y`. */
 const line = (wk: readonly Week[], x: (i: number) => number, y: (v: number) => number, k: "done" | "scope") =>
   wk.map((w, i) => `${x(i)},${y(w[k])}`).join(" ");

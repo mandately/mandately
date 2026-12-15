@@ -56,10 +56,11 @@ What becomes an event (kind, data), the default branch only:
     a comment on the conversation      pr.comment  repo, number, text, edited (changed after it was posted)
     merged                             pr.merged   repo, number, title, paths, merged_by, sha (the merge commit), head
                                                    (the last commit of the pull request), issue, issue_from, author,
-                                                   author_type
+                                                   author_type, fixes_incident (below)
     closed without merging             pr.closed   repo, number
     a commit no pull request brought   push.main   repo, sha, title, paths, issue, issue_from, author, author_type,
-                                                   pushed_by (the login GitHub says pushed it, when it can say)
+                                                   pushed_by (the login GitHub says pushed it, when it can say),
+                                                   fixes_incident (below)
     a deploy that finished             deploy.finished  repo, environment, sha, state (success, failure, error), via
                                                    (deployment, release, workflow), tag, workflow, previous_sha,
                                                    direction, commits, commits_truncated, run
@@ -68,8 +69,11 @@ Every event also carries `opened`, when its pull request (or direct commit, depl
 pull request is `<owner>/<name>#<number>`; a direct commit `<owner>/<name>@<sha, 12>`; a deploy
 `<owner>/<name>/deployments/<id>`, `<owner>/<name>/releases/<tag>` or `<owner>/<name>/actions/runs/<id>`. `paths` holds
 a renamed file's old path too, so a sensitive path cannot leave by a rename. `labels` on pr.opened and pr.merged are the
-pull request's label names. `issue_from` says where the issue key was found (title, branch, run or body): a key only in
-the body carries no class or approval in the core. `run` is an agent's branch in Multica's shape, `agent/<agent>/<the
+pull request's label names. `fixes_incident` names the incidents a `Fixes-Incident: <incident>` trailer names
+(`FIXES_INCIDENT`): in a merged pull request's commits' messages or its description (a squash's message is made of one
+of them), or in a direct commit's message; the change it is on is that incident's fix (core.incidents `named`).
+`issue_from` says where the issue key was found (title, branch, run or body): a key only in the body carries no class or
+approval in the core. `run` is an agent's branch in Multica's shape, `agent/<agent>/<the
 last 12 characters of its run id>`, whose issue the board's runs name (`run_issue`, STK-3065): whoever connects both
 sets it to the board's `run_issue`, so the owner's `go` on that issue counts though the pull request's title names no
 key. An approval holds for the commit it reviewed (`commit_id`); the merge check compares it with the head the change
@@ -271,7 +275,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import BinaryIO, Callable, Collection, Iterator, Sequence
+from typing import BinaryIO, Callable, Collection, Iterable, Iterator, Sequence
 
 from mandately.adapters.base import (FORGE_CAPABILITIES, RUN_GOING, Conflict, Forge, NotStarted, Refused, Unpermitted,
                                      refuse)
@@ -317,6 +321,11 @@ REVERTS_SHA = re.compile(r"(?i)\bThis reverts commit ([0-9a-f]{7,40})\b")
 # a revert written by hand, a line that opens `Reverts <sha>`: "Reverts f277a74a6 (#1780, STK-4462)." matched neither
 # form above, so #1780 stayed merged on the ledger and its train asked for a `ship` of it (STK-5251)
 REVERTS_LINE = re.compile(r"(?im)^\s*Reverts\s+(?:commit\s+)?([0-9a-f]{7,40})\b")
+# A commit's trailer naming the incident a change fixes (core.incidents MARK), as `git interpret-trailers` writes it:
+# `Fixes-Incident: WX-58` on a line of its own, the incident's issue key or its row id, several split as core.incidents
+# `named` splits them.
+FIXES_INCIDENT = re.compile(r"(?im)^\s*Fixes-Incident:[ \t]*(\S[^\n]*?)\s*$")
+MARK = "fixes_incident"         # its key on pr.merged and push.main (core/events.py), kept on the change's row
 CHECK_STATES = ("success", "pending", "failure")       # a core.gate.Check conclusion; GitHub's own status words
 CHECK_SUMMARY = 65535                                     # the most a check run's summary may hold
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -2465,9 +2474,10 @@ class GitHubForge(Forge):
             merger = facts["merged_by"] if "merged_by" in facts else \
                 (self.http.get(f"/repos/{repo}/pulls/{n}") or {}).get("merged_by")
             by = _user(merger)
+            fixes = fixes_incident([pr.get("body") or "", *self._messages(repo, pr, facts)])
             out.append(Event("git", "pr.merged", merged, ref, by,
                              {**common, **made, "merged_by": by.id, "sha": pr.get("merge_commit_sha"),
-                              "head": (pr.get("head") or {}).get("sha")},
+                              "head": (pr.get("head") or {}).get("sha"), **({MARK: fixes} if fixes else {})},
                              id=f"github:{ref}:merged"))
             texts = self._revert_texts(repo, pr, facts)
             if texts:
@@ -2761,7 +2771,8 @@ class GitHubForge(Forge):
         return [Event("git", "push.main", at, f"{repo}@{sha[:12]}", who,
                       {"repo": repo, "sha": sha, "title": title, "opened": _iso(at), "paths": paths, "author": who.id,
                        "author_type": kind, **({"issue": issue, "issue_from": where} if issue else {}),
-                       **({"pushed_by": pushed_by} if pushed_by else {})},
+                       **({"pushed_by": pushed_by} if pushed_by else {}),
+                       **({MARK: fixes} if (fixes := fixes_incident([message])) else {})},
                       id=f"github:{repo}@{sha}:push"),
                 *self._reverts(repo, f"{repo}@{sha[:12]}", sha, at, who, [message], _iso(at))]
 
@@ -2971,9 +2982,14 @@ class GitHubForge(Forge):
         body = pr.get("body") or ""
         if not (re.match(r"(?i)\s*revert", pr.get("title") or "") or "revert" in body.lower()):
             return []
-        return [body, *(facts["messages"] if facts.get("messages") is not None else
-                        [(c.get("commit") or {}).get("message") or ""
-                         for c in self.http.pages(f"/repos/{repo}/pulls/{pr['number']}/commits", {"per_page": 100})])]
+        return [body, *self._messages(repo, pr, facts)]
+
+    def _messages(self, repo: str, pr: dict, facts: dict) -> list[str]:
+        """A pull request's commits' messages: the query's (`facts`), else read over REST once and kept in `facts`."""
+        if facts.get("messages") is None:
+            facts["messages"] = [(c.get("commit") or {}).get("message") or "" for c in
+                                 self.http.pages(f"/repos/{repo}/pulls/{pr['number']}/commits", {"per_page": 100})]
+        return facts["messages"]
 
     def _reverts(self, repo: str, by: str, by_sha: str | None, at: datetime, actor: Actor, texts: list[str],
                  opened: str) -> list[Event]:
@@ -3094,6 +3110,16 @@ query($owner: String!, $name: String!, $first: Int!, $after: String) {
   }
 }
 """
+
+
+def fixes_incident(texts: Iterable[str]) -> str | None:
+    """The incidents a change's commit messages and description name in a `Fixes-Incident:` trailer (FIXES_INCIDENT),
+    each once, in the order found, joined by a space as core.incidents `named` splits them; None for none."""
+    found: list[str] = []
+    for text in texts:
+        for m in FIXES_INCIDENT.finditer(text or ""):
+            found += [n for n in m.group(1).replace(",", " ").split() if n not in found]
+    return " ".join(found) or None
 
 
 def log_tail(log: str, lines: int = TAIL_LINES, chars: int = TAIL_CHARS) -> str:

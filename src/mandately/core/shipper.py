@@ -364,16 +364,11 @@ def heard(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, for
         due = _ready_at(e.at, policy, ledger, forge, pins, units=units)
         engine._forward(e, t, [r["row"] for r in due], ledger)
         named = [r["key"] for r in due] or [issue]
-    ledger.set_mark(name, json.dumps({"issue": issue, "requests": named or _for_issue(e.ref, policy, ledger),
+    ledger.set_mark(name, json.dumps({"issue": issue, "requests": named or [_work_issue(e.ref, policy, ledger)],
                                       "by": t.actor, "at": e.at.isoformat(), "event": e.id, "repos": {}, **only,
                                       **({"every": True} if cmd is not None and cmd.every else {}),
                                       **({"pin": pins} if pins else {}),
                                       **({"on": e.ref} if e.ref != issue else {})}))
-
-
-def _for_issue(ref: str, policy: PolicySet, ledger: Ledger) -> list[str]:
-    """The request a word that names none is for: its issue, or an ask issue's parent."""
-    return [_work_issue(ref, policy, ledger)]
 
 
 def _work_issue(ref: str, policy: PolicySet, ledger: Ledger) -> str:

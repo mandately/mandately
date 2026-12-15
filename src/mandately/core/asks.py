@@ -142,7 +142,7 @@ from mandately.adapters.base import NotAllowed, PartlyFiled, WritesOff, offers
 from mandately.core import commands, deputies, engine, plans, selection, steps
 from mandately.core.engine import Verdict
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import Ledger, Row, Transition, base_of, carried, given_in
+from mandately.core.ledger import BASE, Ledger, Row, Transition, base_of, carried, given_in
 from mandately.core.policy import ANSWERED as ANSWERER, CATCH_ALL, FILER, NEEDS_FACT, WAITED_FACT, PolicySet
 from mandately.core.reads import mine, peek
 
@@ -785,11 +785,15 @@ def posted(row: Row, comment: str | None, at: datetime, ledger: Ledger) -> None:
 
 
 def withdrawn(row: Row, why: str, at: datetime, event: str, ledger: Ledger) -> None:
-    """Close the unposted ask `row` at `at`: nobody needs asking any more (`why`, a sentence), as `event` showed."""
+    """Close the unposted ask `row` at `at`: nobody needs asking any more (`why`, a sentence), as `event` showed. Its
+    record has an id of its own, `event` and `#withdrawn`, with `event` as its `base` (ledger `made_from`), so the
+    chain's check reads it as recorded: under `event` itself with no data, a word's own id read as given on the stack's
+    page (a bare `ui:<id>`, core.migrations `fill`), and the check refused it (STK-5810: ten such records)."""
     row.state, row.closed, row.outcome, row.updated = "withdrawn", at, "withdrawn", max(row.updated, at)
     ledger.put(row)
-    ledger.record(Transition(row.id, at, "withdrawn", ASKER.id, ASKER.type, from_state="unposted", event=event,
-                             verdict="record", rule="ask.withdrawn", reason=f"Not posted: {why}"))
+    ledger.record(Transition(row.id, at, "withdrawn", ASKER.id, ASKER.type, from_state="unposted",
+                             event=f"{event}#withdrawn", data={BASE: event}, verdict="record", rule="ask.withdrawn",
+                             reason=f"Not posted: {why}"))
 
 
 def post(ask: Ask, event: Event, rule: str, at: datetime, poster, ledger: Ledger,

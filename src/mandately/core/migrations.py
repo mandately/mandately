@@ -17,7 +17,8 @@ Each step:
 
 Around each step `run` checks what must not change: the count of rows, transitions and erased entries, the last seq
 and its hash, the `meta` keys and values but `schema`, and what `evidence.chain.verify` says. Any difference undoes
-the step.
+the step, but one: a step may mend the chain, which broke before it and holds after (the step to 6), never break it or
+move where it breaks. Filled data is outside the hash, so only data that reads as its event id says can mend it.
 """
 from __future__ import annotations
 
@@ -260,16 +261,21 @@ def _to_4(store: str, placeholder: str) -> Callable[[Callable], None]:
                 execute(stmt)
         # every entry without data, and one recorded with none that its id says holds some: a step run again reads
         # what an old writer slipped in before the column was held
-        for r in execute(f"SELECT {ledger.BASE_COLUMNS}, data FROM transitions WHERE data IS NULL OR data = '{{}}' "
-                         "ORDER BY seq").fetchall():
-            d = fill(ledger.SQLiteLedger._transition(r[1:13]))
-            if d or r[13] is None:
-                execute(f"UPDATE transitions SET data = {placeholder} WHERE seq = {placeholder}",
-                        (ledger.data_text(d), r[0]))
+        fill_empty(execute, placeholder, "data IS NULL OR data = '{}'")
         if store == "postgres":
             execute("ALTER TABLE transitions ALTER COLUMN data SET NOT NULL")
         fill_rows(execute, placeholder)
     return step
+
+
+def fill_empty(execute: Callable, placeholder: str, where: str = "data = '{}'") -> None:
+    """Fill each entry `where` selects that its id says holds data (`fill`), marked FILLED, and give one with no data
+    column value (NULL) an empty one: the step to 4, and the step to 6 for entries recorded with none since."""
+    for r in execute(f"SELECT {ledger.BASE_COLUMNS}, data FROM transitions WHERE {where} ORDER BY seq").fetchall():
+        d = fill(ledger.SQLiteLedger._transition(r[1:13]))
+        if d or r[13] is None:
+            execute(f"UPDATE transitions SET data = {placeholder} WHERE seq = {placeholder}",
+                    (ledger.data_text(d), r[0]))
 
 
 def fill_rows(execute: Callable, placeholder: str) -> None:
@@ -302,8 +308,20 @@ def _to_5(ddl: str) -> Callable[[Callable], None]:
     return step
 
 
+# --- 5 to 6: the entries recorded at schema 4 or 5 with no data whose event id says they hold some (STK-5810) --------
+# `ask.withdrawn` recorded a bare `ui:<id>`, a word given on the stack's page, as its own id with no data until
+# STK-5810, so `evidence.chain.verify` with the fill named the first of them and the signed export refused the ledger
+# (10 entries on one team's stack, 2026-12-11 to 12-13). The step fills them from their ids as the step to 4 did: no
+# link moves, and the chain holds again (`run` lets a step mend it). Nothing else is written.
+def _to_6(placeholder: str) -> Callable[[Callable], None]:
+    def step(execute: Callable) -> None:
+        fill_empty(execute, placeholder)
+    return step
+
+
 STEPS: list[Step] = [Step(4, sqlite=_to_4("sqlite", "?"), postgres=_to_4("postgres", "%s")),
-                     Step(5, sqlite=_to_5(ledger.PREFS), postgres=_to_5(POSTGRES_PREFS))]
+                     Step(5, sqlite=_to_5(ledger.PREFS), postgres=_to_5(POSTGRES_PREFS)),
+                     Step(6, sqlite=_to_6("?"), postgres=_to_6("%s"))]
 
 
 class MigrationError(RuntimeError):
@@ -359,7 +377,7 @@ def _differences(before: dict, after: dict) -> list[str]:
         out.append(f"the last entry went from {before['last']} to {after['last']}")
     if before["meta"] != after["meta"]:
         out.append("the cursors or marks changed")
-    if before["chain"] != after["chain"]:
+    if before["chain"] != after["chain"] and after["chain"]:      # mended is kept: it broke before and holds now
         out.append(f"the chain check went from {before['chain'] or 'holds'} to {after['chain'] or 'holds'}")
     return out
 

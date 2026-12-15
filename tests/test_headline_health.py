@@ -397,7 +397,9 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
     passes.keep_unconnected(led, {"alerts[0].server": "HCLOUD_TOKEN is not set on this machine."},
                             NOW - timedelta(minutes=10))
     reads.set_aside(led, passes.LAST, {"at": NOW.isoformat(), "seconds": 88.2, "every": 60,
-                                       "steps": {"proposals": 31.04, "merge-check": 14.2, "dispatch": 9.0, "read": 2.0}})
+                                       "steps": {"proposals": 31.04, "merge-check": 14.2, "dispatch": 9.0, "read": 2.0},
+                                       "chain": {"holds": False, "broke": 412, "why": "the chain breaks at seq 412: "
+                                                 "the entry, or the one before it, changed after it was recorded"}})
     # a comment the board's stream never pushed, which the poll read (STK-4776)
     led.set_mark(push.MARK, json.dumps({"missed": [{"ref": "WX-2", "kind": "issue.comment",
                                                     "at": (NOW - timedelta(minutes=12)).isoformat()}]}))
@@ -627,6 +629,9 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
         "The watch's passes take too long: longer than their cadence of 60 seconds since 08:40 UTC on 18 November "
         "2026, the last 88 seconds. Its slowest steps: proposals 31 s, merge-check 14.2 s, dispatch 9 s. Give a slow "
         "step a cadence of its own in schedule.yml, or lengthen the watch's.",
+        "The ledger's chain breaks: as the pass at 09:00 UTC on 18 November 2026 found, the chain breaks at seq 412: "
+        "the entry, or the one before it, changed after it was recorded. Until it holds, `mand export` refuses the "
+        "ledger, and each pass checks it again. Find what changed the entry, or report it as a defect of Mandately.",
         "Changes the board's stream did not push: 1 in the last day (WX-2 at 08:48 UTC on 18 November 2026), the "
         "first at 08:48 UTC on 18 November 2026. The watch read each one on its next pass.",
         "Stack services gone quiet: 2 (the scheduler since 08:00 UTC on 18 November 2026; the dashboards since "
@@ -686,7 +691,8 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
                                                        ("after_failed", 1), ("unverdicted", 1),
                                                        ("over_cap", 1), ("unpushed_notices", 1),
                                                        ("proposals", 1), ("watch", 1), ("failing_passes", 4),
-                                                       ("unconnected", 1), ("slow_pass", 1), ("push_missed", 1),
+                                                       ("unconnected", 1), ("slow_pass", 1), ("broken_chain", 1),
+                                                       ("push_missed", 1),
                                                        ("stack", 2),
                                                        ("isolation", 2), ("runner", 1), ("boxes", 1),
                                                        ("box_setup", 1), ("orphan_boxes", 2),
@@ -817,6 +823,24 @@ def test_a_watch_that_never_ran_and_a_check_gone_quiet_are_said(pol):
     led.set_mark(health.ISOLATION, "not json")
     found = {f.kind: f for f in health.check(pol, led, NOW, NOW - timedelta(hours=24))}
     assert "cannot read" in core_lines.health_line(found["isolation"], NOW, 24)
+
+
+def test_an_isolation_finding_names_its_zones_and_kinds_in_its_line_and_its_wake(pol):
+    """STK-5774: the doctor sorted a deputy's `hook` twice as a person's piece, as its wake named no zone or kind. The
+    line and the facts its wake says name each zone with findings and each kind, counted, from the mark's `seen`, and
+    never a container, a path or a credential, which the mark never holds."""
+    from mandately.core import heals
+    led = SQLiteLedger()
+    seen = {"deputy-ann": {"containers": 1, "found": {"hook": 1}}, "agents": {"containers": 2, "found": {}},
+            "review": {"containers": 1, "found": {"secret": 2, "push": 1}}}
+    led.set_mark(health.ISOLATION, health.isolation_mark(NOW - timedelta(minutes=5), 3, 4, 4, seen))
+    found = {f.kind: f for f in health.check(pol, led, NOW, NOW - timedelta(hours=24))}["isolation"]
+    named = "1 `hook` in zone deputy-ann; 1 `push` and 2 `secret` in zone review"
+    line = core_lines.health_line(found, NOW, 24)
+    assert line.startswith(f"The last isolation check found 4 things to fix ({named}), at ") and "agents" not in line
+    health.keep(pol, led, NOW)
+    row = next(r for r in led.rows(kind="finding") if r.data["kind"] == "isolation")
+    assert heals.raised(row, led) == f"{named}."
 
 
 def test_the_health_lines_follow_the_copy_rules(pol):

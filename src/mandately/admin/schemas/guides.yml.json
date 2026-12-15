@@ -2,15 +2,15 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "title": "Guides",
-  "description": "The guides your agents follow besides the rules. For example, a design system or a testing guide, as `mand init` offers them.",
+  "description": "Guides for your agents, such as a design system or a testing guide. A pack's guides.yml is what `mand init` offers. Your folder's is kept, and nothing reads it yet.",
   "x-files-only": {
-    "guides": "the guides `mand init` offers: their form is Settings > Files' own (STK-4074)"
+    "guides.[].starter": "a starter file's text runs over many lines, which a field of one line would cut: Company > Guides lists each file by its path"
   },
   "properties": {
     "guides": {
       "type": "array",
       "title": "Guides",
-      "description": "Each guide on offer. Each one your team picks is written to skills/, pointing at your own guide or at a starter to fill in.",
+      "description": "Each guide in the list. From a pack's list, `mand init` writes each guide your team picks to skills/, pointing at your own guide or at a starter to fill in.",
       "items": {
         "type": "object",
         "title": "Guide",
