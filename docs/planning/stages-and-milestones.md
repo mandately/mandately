@@ -1,10 +1,10 @@
 # Stages and milestones
 
 A project moves along a path of stages your rules name, from the first to the last, and each stage ends on a person's
-word. A milestone is a named point in a project's outcome list, and it is not built yet. The rules this page reads:
+word. A milestone is a named point in a project's outcome list. The rules this page reads:
 the stages, `projects.stages` in [`playbooks.yml`](../reference/rules/playbooks.md#projects), each with its `exit`, `who`,
-`turns_on` and `stay`; a move, the ledger's `projects.moved` (`core/projects.py`); and a playbook that runs at any stage
-without a release, `standing` in [`playbooks.yml`](../reference/rules/playbooks.md#playbooks).
+`turns_on`, `stay` and `milestones`; a move, the ledger's `projects.moved` (`core/projects.py`); a milestone reached,
+read from its requests (`milestones` in `core/projects.py`); and a playbook that runs at any stage without a release, `standing` in [`playbooks.yml`](../reference/rules/playbooks.md#playbooks).
 
 ## The stages
 
@@ -60,10 +60,40 @@ nothing after the start: your board does not record who edits a project, so only
 
 ## Milestones
 
-A milestone is a named point in a project's outcome list: the requests that reach it, and when it is done. Milestones
-are not built yet, and no part of Mandately keeps them. The Projects screen shows Add a milestone switched off, and
-Flows · Projects shows the milestones a stage offers the same way. Until then, a project's stages and its outcome list
-say where it stands.
+A milestone is a named point in a project's outcome list: the requests that reach it, and when it is done. You write
+each one under `milestone:` in the project's `## Outcomes` block, one a line: its name, a colon, its requests by key,
+then `; done when` and the test, in words.
+
+```text title="a project's block with a milestone"
+## Outcomes
+stage: new development
+outcome:
+- Staff can refund part of an order
+milestone:
+- Partial refunds for staff: WX-12, WX-13, WX-14; done when support uses it on 10 orders
+```
+
+The watch keeps the milestones on each pass. Projects shows each one with its requests and where each stands, such as
+"2 of 3 requests done". Once every request it names is closed and one of them is done, Projects shows the milestone
+reached, as of the last request's close. The done-when stays your test: reached says the requests closed, and you judge
+the rest. A milestone never moves the stage.
+
+If you hold `release`, Add a milestone on the project's Progress tab adds, rewords or removes them, one a line as the
+block writes it. The change is recorded as your word, and the watch's next pass writes it in the block on your board, as a change to the outcome list
+is written.
+
+A stage can offer milestones a project starts from: `milestones` under the stage in `playbooks.yml`, each a `name` and a
+`done_when`. Add a milestone then offers each one, and Flows · Projects lists them under the stage.
+
+```yaml title="a stage that offers a milestone"
+projects:
+  stages:
+    - name: new_development
+      exit: [live]
+      who: {"*": owner}
+      milestones:
+        - {name: First customers, done_when: three teams use it for a week}
+```
 
 <!-- screens: app -->
 

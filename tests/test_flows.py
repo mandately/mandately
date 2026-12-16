@@ -336,13 +336,6 @@ def test_flows_reads_each_phase_for_a_signed_in_person(stack):
 
 
 # --- the screen: every control fired --------------------------------------------------------------------------------
-def nb(page, key):
-    """A switched-off element's words and its issue's link, as the page draws them."""
-    el = page.locator(f".nb:has([data-issue])").filter(has_text=admin.NOT_BUILT[key]["what"]).first
-    assert el.inner_text() == f"Not built yet: {admin.NOT_BUILT[key]['what']}, {admin.NOT_BUILT[key]['issue']}"
-    return el.locator("a[data-issue]").get_attribute("href")
-
-
 # --- every phase the ledger attributes through the core's phase definition (STK-3113) ------------------------------
 def seeded(tmp_path) -> tuple[policy.PolicySet, SQLiteLedger]:
     """One item of each playbook, each phase ended by what the ledger records: an answer said on the board (change's

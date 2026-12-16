@@ -18,8 +18,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from mandately import cli
-from mandately.cli import admin, inbox, overview
-from mandately.core import asks, engine, health, metrics, passes, policy, reads, shipper, watch, words
+from mandately.cli import admin, overview
+from mandately.core import asks, engine, health, metrics, needs_you, passes, policy, reads, shipper, watch, words
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core import lines as core_lines
@@ -127,7 +127,7 @@ def test_the_four_words_count_what_waits_for_each(team):
     assert (words["hold"]["n"], words["hold"]["count"]) == (1, "1 on hold")    # WX-9
     pol, led = policy.load(team.rules), ledger(team)
     try:
-        released = inbox.releases(pol, led, OWNER, now(), CONTROL)
+        released = needs_you.listed_releases(pol, led, OWNER, now(), CONTROL)    # the Inbox's own list
         waiting = shipper.waiting(pol, led)
     finally:
         led.db.close()
@@ -392,7 +392,6 @@ def test_how_you_ship_says_what_your_rules_count_a_workflow_run_among_them():
 
 
 # --- the page in a browser: every control fired -------------------------------------------------------------------------
-NOT_BUILT = {}
 
 
 def say(box, label: str, issue: str, does: str | None = None) -> None:
@@ -488,12 +487,6 @@ def test_overview_fires_every_control_and_names_the_issue_of_each_switched_off_o
             "heals.yml heals.refused", "core/health.py health.refused"]   # its own row (STK-5255), then its kind
         assert "core/health.py" not in ov.locator("[data-off=refused]").inner_text()   # no rule path printed
         assert "The schedule measures your history on its next run" in ov.locator("[data-baseline]").inner_text()
-        for key, label in NOT_BUILT.items():                         # switched off, each naming its issue
-            nb = ov.locator(f"[data-not-built={key}]").first if label else None
-            says = page.locator("[data-overview] .nb", has_text=admin.NOT_BUILT[key]["what"]).first
-            assert admin.NOT_BUILT[key]["issue"] in says.inner_text(), key
-            if nb is not None:
-                assert nb.locator("button").inner_text() == label and nb.locator("button").is_disabled()
         record = ov.locator("a[data-record]")                        # the record's row opens Record, which exports it
         assert record.get_attribute("href") == "/record" and record.get_by_role("button").count() == 0
         assert ov.get_by_role("button", name="Export the signed record").count() == 0
@@ -894,7 +887,6 @@ def test_the_owner_exports_the_signed_record_as_one_download_and_the_ledger_says
     assert (t.actor, t.actor_type, t.rule, t.to_state) == (OWNER, "person", "export.signed", "exported")
     assert re.fullmatch(rf"Ann Smith exported the signed record: \d+ rows and \d+ transitions, signed by {SIGNER}\.",
                         t.reason)
-    assert "record" not in admin.NOT_BUILT
 
 
 def test_the_export_is_the_owners_and_needs_the_stacks_key_each_refusal_saying_why(signed, team):

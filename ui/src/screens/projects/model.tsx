@@ -16,7 +16,13 @@ export type Item = { text: string; state: string; no_path?: string | null; serve
   phases?: { playbook: string; phases: Phase[] } | null };
 export type Move = { from: string; to: string; may: boolean; why?: string | null; words: string[]; who?: string | null;
   holders?: string[]; class?: string | null };
-export type Waiting = { name: string; at: string; word?: string | null; move?: string[]; outcomes?: unknown; zoom?: unknown };
+export type Waiting = { name: string; at: string; word?: string | null; move?: string[]; outcomes?: unknown; zoom?: unknown; milestones?: unknown };
+/** A milestone as the project's block says it (core.projects `milestones`): its requests and where each stands, how
+ *  many are done, its done-when and when it was reached. */
+export type Milestone = { name: string; done_when: string; done: number; reached?: string | null; requests: { key: string; state: string }[] };
+/** A request or an item of its plan in the project graph (cli/projects.py `graph`). */
+export type GraphNode = { key: string; title: string; state: string; after: string[]; level?: number };
+export type GraphRequest = GraphNode & { items: GraphNode[]; serves?: number | null; outcome?: string | null };
 export type Matrix = { request: string; title: string; outcome?: string | null; full: boolean; gaps: string[]; columns: string[];
   rows: { row: string; from?: string | null; cells: Record<string, string | null> }[]; rule: Rule; by?: string | null; at?: string | null };
 /** A project's week so far (cli/projects.py `this_week`): its priced agent runs, their cost and the cost on its outcome
@@ -28,17 +34,19 @@ export type Project = {
   name: string; stage?: string | null; stage_name?: string | null; items: Item[]; listed: string[]; flagged: number;
   open: number; requests: string[]; stuck?: string | null; move?: Move | null; waiting?: Waiting[]; unwritten?: string | null;
   moves: { rule: string; verdict: string; by: string; to: string; at: string; reason?: string }[];
-  burnup?: { weeks: BurnWeek[]; rule: Rule } | null; matrices?: Matrix[];
+  burnup?: { weeks: BurnWeek[]; rule: Rule } | null; matrices?: Matrix[]; milestones?: Milestone[]; graph?: GraphRequest[];
   asks: { id: string; what: string; found: string; if_no_answer: string; issue: string; options: [string, string][] }[];
   findings: Record<string, string[]>; zoom: string[];
   block?: { stage?: string | null; stage_name?: string | null; old: boolean; rule: Rule } | null;
   changes: { rule: string; by?: string | null; reason?: string | null; request: string; at: string }[];
   week?: Week | null;
 };
-export type Stage = { name: string; exit?: string | string[]; who?: string | Obj; turns_on?: string[] };
+export type Stage = { name: string; exit?: string | string[]; who?: string | Obj; turns_on?: string[];
+  milestones?: { name: string; done_when: string }[] };
 /** What every read of Projects carries beside its projects: the stages, the person's right to change, the rules. */
 export type Common = Kept & { stages: Stage[]; change?: { may: boolean; why: string }; currency?: string | null;
-  rules?: { stages?: Rule; change?: Rule; moved?: Rule; item?: Rule; matrix?: Rule; zoom?: Rule;
+  rules?: { stages?: Rule; change?: Rule; moved?: Rule; item?: Rule; matrix?: Rule; zoom?: Rule; milestone?: Rule;
+    after?: Rule; serves?: Rule; plan?: Rule;
     checks?: Record<string, Rule> } };
 /** The list (/api/projects): each project but its matrices and changes. */
 export type Data = Common & { projects: Project[];
@@ -158,7 +166,7 @@ export const FLUSH = "gap-0 p-0 wide:p-0";
 
 // --- a change to the list or the zoom, as the person's word (STK-3106): its button, then the change and its
 // confirmation in place, then the recorded state; off for a person without `release`, naming who may. --------------------
-export function EditButton({ what, label, d, onOpen }: { what: "outcomes" | "zoom"; label: string; d: Common; onOpen: () => void }) {
+export function EditButton({ what, label, d, onOpen }: { what: keyof typeof CHANGED; label: string; d: Common; onOpen: () => void }) {
   const off = !d.change?.may;
   return (
     <Row>
@@ -168,7 +176,8 @@ export function EditButton({ what, label, d, onOpen }: { what: "outcomes" | "zoo
   );
 }
 
-export function WaitingSays({ p, what }: { p: Project; what: "outcomes" | "zoom" }) {
+const CHANGED = { outcomes: "changed the outcome list", zoom: "set the zoom", milestones: "changed the milestones" };
+export function WaitingSays({ p, what }: { p: Project; what: keyof typeof CHANGED }) {
   const mine = (p.waiting || []).filter((w) => w[what] != null);
-  return <>{mine.map((w, i) => <Hint key={i} data-change-waits={what}>{w.name} {what === "zoom" ? "set the zoom" : "changed the outcome list"} at {clockOf(w.at)}. {NEXT_PASS}</Hint>)}</>;
+  return <>{mine.map((w, i) => <Hint key={i} data-change-waits={what}>{w.name} {CHANGED[what]} at {clockOf(w.at)}. {NEXT_PASS}</Hint>)}</>;
 }

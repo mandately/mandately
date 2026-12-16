@@ -122,6 +122,10 @@
    "kb": 0.1,
    "ms": 3
   },
+  "/api/heals": {
+   "kb": 4.5,
+   "ms": 33
+  },
   "/api/inbox": {
    "kb": 11.9,
    "ms": 72
@@ -204,12 +208,16 @@
    "kb": 0.3,
    "ms": 56
   },
+  "/api/overview-upkeep": {
+   "kb": 0.5,
+   "ms": 25
+  },
   "/api/project-changes?name=Launch": {
    "kb": 0.6,
    "ms": 3
   },
   "/api/project-progress?name=Launch": {
-   "kb": 0.8,
+   "kb": 2.9,
    "ms": 3
   },
   "/api/project?name=Launch": {

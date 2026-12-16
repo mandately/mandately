@@ -2,7 +2,8 @@
 rule row, and engine code only for a new kind, an adapter, a reply binding or a verifier (AGENTS.md, "Keeping the
 engine general and lean", item 2; the control plane's docs/clean-sweep/review-2026-10-29/design.md:539-547). The
 `review` tool refuses a pass of one that adds engine code (lifecycle.yml `repeats.engine`) until its builder's end note
-says which, in a line `Class fix:`, and refuses `rule row` beside engine code; tests and docs alone need no line. Of the
+says which, in a line `Class fix:`, and refuses `rule row` beside engine code; tests and docs alone need no line, nor
+does a change that leaves the engine shorter, read net (STK-5854: STK-5800 was refused at +10 and -37). Of the
 39 repeat requests not cancelled from 3 to 12 December 2026, 29 were fixed with engine code and nothing checked which
 fix each was. Every name here is made up for the test."""
 from __future__ import annotations
@@ -32,14 +33,16 @@ def git(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> dict[str, Path | str]:
-    """A repository whose main holds one engine file, and two commits on a branch: one adds 3 lines of engine code
-    with a test and a doc, the other a test and a doc alone."""
+    """A repository whose main holds two engine files, and two commits on a branch: one adds 3 lines of engine code
+    with a test and a doc, the other a test and a doc alone; and two more on branches of the second: one takes 4 lines
+    out of the engine and edits one (+1, -5: `shorter`), one edits a line and adds one (+2, -1: `longer`)."""
     r = tmp_path / "mandately"
     (r / "src" / "mandately" / "core").mkdir(parents=True)
     git(tmp_path, "init", "-q", "-b", "main", str(r))
     git(r, "config", "user.email", "t@wexby.example")
     git(r, "config", "user.name", "T")
     (r / "src" / "mandately" / "core" / "asks.py").write_text("A = 1\n")
+    (r / "src" / "mandately" / "core" / "gives.py").write_text("".join(f"G{i} = {i}\n" for i in range(6)))
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "main")
     git(r, "checkout", "-q", "-b", "agent/claude/wx-7")
@@ -52,7 +55,15 @@ def repo(tmp_path: Path) -> dict[str, Path | str]:
     plain = git(r, "rev-parse", "HEAD")
     (r / "src" / "mandately" / "core" / "asks.py").write_text("A = 1\nB = 2\nC = 3\nD = 4\n")
     git(r, "commit", "-q", "-am", "engine")
-    return {"path": r, "plain": plain, "engine": git(r, "rev-parse", "HEAD")}
+    engine = git(r, "rev-parse", "HEAD")
+    out = {"path": r, "plain": plain, "engine": engine}
+    for name, text in (("shorter", "G0 = 0\nG5 = 'five'\n"), ("longer", "G0 = 'zero'\n" + "".join(
+            f"G{i} = {i}\n" for i in range(1, 7)))):
+        git(r, "checkout", "-q", "-b", f"agent/claude/wx-7-{name}", plain)
+        (r / "src" / "mandately" / "core" / "gives.py").write_text(text)
+        git(r, "commit", "-q", "-am", name)
+        out[name] = git(r, "rev-parse", "HEAD")
+    return out
 
 
 def server(pol, repo, said: str = "", metadata: dict | None = SIGNATURE, folders=None, by: str = "a-bob",
@@ -86,23 +97,42 @@ def test_the_line_reads_back_its_fix_and_what_it_covers():
     assert review.fix_of("Class fix: adapter: Sentry\n\nClass fix: new kind: `waits`") == ("new kind", "waits")
 
 
-def test_engine_lines_counts_what_a_commit_adds_to_engine_code_against_its_base(repo):
+def test_engine_lines_counts_what_a_commit_adds_to_engine_code_against_its_base_net(repo):
+    """Net since STK-5854: STK-5800 took `give_work` out of the engine at f2546065 and edited the lines around it, +10
+    and -37, and the gate read its 10 alone."""
     engine = ["src/mandately/*.py"]
     assert review.engine_lines([repo["path"]], repo["engine"], engine) == 3
     assert review.engine_lines([repo["path"]], repo["plain"], engine) == 0
     assert review.engine_lines([repo["path"].parent / "elsewhere", repo["path"]], repo["engine"], engine) == 3
     assert review.engine_lines([repo["path"].parent], repo["engine"], engine) is None     # no folder holds it
+    assert review.engine_lines([repo["path"]], repo["shorter"], engine) == -4
+    assert review.engine_lines([repo["path"]], repo["longer"], engine) == 1
+    assert review.class_fix("WX-7", "WX-7", repo["shorter"], -4, ("rule row", "")) == ""
+    assert review.class_fix("WX-7", "WX-7", repo["shorter"], -4, None) == ""
+    assert "it adds 1 line of engine code, net of what it deletes there" in review.class_fix(
+        "WX-7", "WX-7", repo["longer"], 1, ("rule row", ""))
 
 
 def test_a_repeat_fix_with_engine_code_and_no_class_fix_line_is_refused(claude_reviews, repo):
     s, fake = server(claude_reviews, repo, said="Note from claude: done.")
     out = call(s, "review", {"issue": "WX-7", "sha": repo["engine"], "verdict": "pass"})
     assert out["isError"] and said(out).startswith(
-        "Refused, nothing posted: WX-7 is work for the repeat request WX-7, it adds 3 lines of engine code, and no "
-        "line of its builder names its class fix. Its builder adds one line to its end note: `Class fix:")
+        "Refused, nothing posted: WX-7 is work for the repeat request WX-7, it adds 3 lines of engine code, net of "
+        "what it deletes there, and no line of its builder names its class fix. Its builder adds one line to its end note: `Class fix:")
     assert posts(fake, "/api/issues/WX-7/comments") == []
     out = call(s, "review", {"issue": "WX-7", "sha": repo["engine"], "verdict": "changes", "findings": ["Name it."]})
     assert not out.get("isError")                                       # only a pass is held
+    s, _ = server(claude_reviews, repo, said="Note from bob: done.")    # one that leaves the engine shorter needs none
+    assert not call(s, "review", {"issue": "WX-7", "sha": repo["shorter"], "verdict": "pass"}).get("isError")
+    s, fake = server(claude_reviews, repo, said="Note from bob: done.\n\nClass fix: rule row: the gives' rows")
+    assert not call(s, "review", {"issue": "WX-7", "sha": repo["shorter"], "verdict": "pass"}).get("isError")
+    assert posts(fake, "/api/issues/WX-7/comments")[-1]["content"] == f"Review passed at `{repo['shorter']}`."
+    s, fake = server(claude_reviews, repo, said="Class fix: rule row: the gives' rows")     # net +1 is still refused
+    out = call(s, "review", {"issue": "WX-7", "sha": repo["longer"], "verdict": "pass"})
+    assert out["isError"] and said(out).startswith(
+        "Refused, nothing posted: WX-7 is work for the repeat request WX-7, it adds 1 line of engine code, net of what "
+        "it deletes there, and its line says `rule row`, and a rule row adds no engine code.")
+    assert posts(fake, "/api/issues/WX-7/comments") == []
 
 
 def test_it_passes_with_a_class_fix_line_and_refuses_rule_row_beside_engine_code(claude_reviews, repo):

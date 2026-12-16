@@ -47,29 +47,21 @@ change to either is a pull request here, then a new version.
 
 ### Data handling
 
-**Does the plugin read or store personal data?**
+Four questions, each a choice to select, with no text to type (the form as read on 15 December 2026).
 
-```text
-The plugin itself does not: it is one skill, text the model reads. Where the team has installed `mand`, the skill runs `mand brief`, which reads the team's issues and comments through the connections they set up, such as their board and GitHub, and these hold the team's names. Mandately records each decision in its ledger, on the team's own machine or in their stack's own Postgres.
-```
+**Does the plugin read or store personal data (names, emails, addresses)?** Select **Reads only**. The plugin is one
+skill, text the model reads. Where the team has installed `mand`, the skill runs `mand brief`, which reads the team's
+issues and comments through the connections they set up, such as their board and GitHub, and these hold the team's
+names. The brief writes nothing (`src/mandately/cli/check.py` `brief`).
 
-**Does it send data to services other than its declared connectors?**
+**Does any skill send data to a service other than the declared connectors?** Select **No**. `mand` reaches only the
+connections the team set up, with their own access. Nothing goes to Mandately the company: no telemetry, no copy of the
+team's code or ledger.
 
-```text
-No. The plugin runs nothing of its own: where the team has installed `mand`, the skill runs it on the team's machine. `mand` reaches only the connections the team set up, such as their board and GitHub, with their own access. Nothing goes to Mandately the company: no telemetry, no copy of the team's code or ledger.
-```
+**How long does your service retain data received from Claude?** Select **Not retained**. No service of ours receives
+anything, and the plugin keeps nothing.
 
-**How long does it keep data?**
-
-```text
-The plugin keeps nothing. The ledger stays on the team's machine for as long as their rules say: each kind of row can have its own retention period, and until the team sets one, nothing is removed.
-```
-
-**Is it intended for people under 18?**
-
-```text
-No.
-```
+**Is the plugin intended for users under 18?** Select **No**.
 
 ### Compliance
 
@@ -89,6 +81,8 @@ access to the repository on GitHub.
 **Auto-publish passing versions**: on, so a version that passes every check goes live with no further step.
 
 ## OpenAI's plugin directory, for Codex and ChatGPT
+
+Closed to this plugin for now: on 15 December 2026, once the organisation was verified, the portal answered "Skills-only plugins are not accepted. We are not accepting more skills-only submissions at this time." The portal takes neither the hook nor a server that runs on the team's machine, so Mandately has nothing else to submit there until it takes skills again. The fields below stay for that day.
 
 Page: `platform.openai.com/plugins`. First, once: the organisation's individual or business verification, at
 Settings, Organization, General, and the role Apps Management write, at Settings, People, Roles. Select **Create

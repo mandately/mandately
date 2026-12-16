@@ -70,8 +70,10 @@ the rules the page reads.
 
 Progress shows its outcome items over time week by week, and:
 
-- milestones, named checkpoints in the outcome list, drawn switched off: no part of Mandately keeps them yet, and
-  STK-3822 builds them (a follow-up of the app's plan);
+- its milestones, named checkpoints in the outcome list, as its block names them: each with its requests and where
+  each stands, such as "2 of 3 requests done", and when it is done. One whose requests are all closed, one of them
+  done, says Reached with the day the last of them closed
+  ([milestones](../planning/stages-and-milestones.md#milestones));
 - the checks on its plan, from the watch's last pass: work that serves no outcome, whether every item has a path, and
   building that waits on a ship or an outside party, each saying whether it holds;
 - the matrix of each epic as a grid, where the project's block names an inventory: a row for each inventory line of
@@ -79,7 +81,9 @@ Progress shows its outcome items over time week by week, and:
   block's own), and in each cell the item that does it, `n/a` with its reason, or blank. A matrix with a gap says
   "Not full:" and its first gap, such as a blank cell, and lists the rest
   ([the matrix of a breakdown](../reference/rules/playbooks.md#the-matrix-of-a-breakdown));
-- the project graph, its requests as one picture with what waits on what, drawn switched off: STK-3823 builds it.
+- the project graph: each of its requests with the outcome item it serves and the items of its plan, each with where
+  it stands. An item that waits on another stands in the column after it and says "Waits on" with its key, from each
+  item's `after` and its plan line's.
 
 Changes lists the changes to its list and its moves in the last 90 days, with whose word each was, and Settings its
 zoom.
@@ -90,9 +94,10 @@ Each part names the rules that decide it and the files they are read from, on on
 screen says so at the top.
 
 If you hold `release`, Change the outcome list lets you add, reword, reorder or remove items. Set the zoom sets one
-class, phases or no zoom. Each is recorded on the ledger as your word. The watch's next pass writes it in the project's
-`## Outcomes` block on your board, with every write of the board on, and the checks read the new list on that pass.
-Without `release`, both buttons are switched off and name who holds it.
+class, phases or no zoom. Add a milestone, or Change the milestones once it has some, takes one milestone a line as the
+block writes it, its name, its requests by key and when it is done, and offers the milestones its stage offers. Each is recorded on the ledger as your word. The
+watch's next pass writes it in the project's `## Outcomes` block on your board, with every write of the board on, and
+the checks read the new list on that pass. Without `release`, these buttons are switched off and name who holds it.
 
 The button that names the next stage, such as Move to Business as usual, moves the project on: say the stage's exit
 word, such as `live`, and confirm. Only
@@ -120,7 +125,8 @@ Choose a stage:
 - Board: where a project's stage lives, the `## Outcomes` block in the project's description on your board, and how
   many of the projects the watch read have an outcome list. A project at a stage your `playbooks.yml` does not name is
   counted with that stage: "2 projects are at `build`, a stage your playbooks.yml does not name."
-- Milestones this stage offers: switched off, Not built yet.
+- Milestones this stage offers: each a name and when it is done, from the stage's `milestones` in `playbooks.yml`.
+  Add a milestone on a project at the stage offers each one. With Edit rules on, they are one setting.
 - How this stage goes · last 90 days: the projects at the stage and the median days in it of the stays that ended,
   beside each stage's median. [How reports are derived](../insights/how-reports-are-derived.md#by-project-stage) gives each number's definition.
 - Advanced: your stages as one table, with Edit rules and Open playbooks.yml in Files.

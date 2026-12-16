@@ -48,7 +48,7 @@ def test_each_case_kind_has_a_row_of_the_default_pack_that_heals_it_or_sends_it_
     assert set(rows) == set(EIGHT)
     assert {k: r.heal for k, r in rows.items()} == {
         "own_item_waits": "after own", "stale_waits": "clear wait", "finished_open": "wake", "idle_wakes": "escalate",
-        "ask_issues": "close ask", "held_admissions": "escalate", "asked_again": "escalate", "freed_waits": "give work"}
+        "ask_issues": "close ask", "held_admissions": "escalate", "asked_again": "escalate", "freed_waits": "escalate"}
     assert all(r.escalate == ("doctor", "owner") and r.rows[0]["why"] for r in rows.values())
     assert rows["finished_open"].wake == "Conductor"
 
@@ -72,7 +72,7 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
             "idle_wakes": found(led, "idle_wakes", "board:WX-6"),
             "held_admissions": found(led, "held_admissions", "board:WX-7"),
             "asked_again": found(led, "asked_again", "board:WX-8")}
-    assert run(pol, reg, led, board, 1) == {"finding.open": 5}              # the five with an action of their own
+    assert run(pol, reg, led, board, 1) == {"finding.open": 4}              # the four with an action of their own
     assert sorted(board.meta) == [("WX-1", {"waiting_on": ""}), ("WX-2", {"after": "WX-3", "waiting_on": ""})]
     assert board.closed == [("WX-40", None)]
     assert board.woken == [("WX-4", CONDUCTOR.id, "WX-4's items are all closed, and the watch has found its close held "
@@ -80,11 +80,11 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
                                                   "exit. Do what it names, or record what it waits on with your "
                                                   "`note`'s `waits_on`.")]
     assert {k: led.get(r).state for k, r in rids.items()} == {
-        **dict.fromkeys(("stale_waits", "own_item_waits", "finished_open", "ask_issues", "freed_waits"), "verifying"),
-        **dict.fromkeys(("idle_wakes", "held_admissions", "asked_again"), "open")}
-    assert run(pol, reg, led, board, 31) == {"finding.open": 1, "finding.escalated": 1}     # idle_wakes, half an hour on
-    assert heals.verify(pol, led, reg, mins(32)) == (4, 4)                  # the 30-minute heals did not hold
-    assert run(pol, reg, led, board, 61) == {"finding.open": 2, "finding.escalated": 6}
+        **dict.fromkeys(("stale_waits", "own_item_waits", "finished_open", "ask_issues"), "verifying"),
+        **dict.fromkeys(("freed_waits", "idle_wakes", "held_admissions", "asked_again"), "open")}
+    assert run(pol, reg, led, board, 31) == {"finding.open": 2, "finding.escalated": 2}     # half an hour on: freed_waits
+    assert heals.verify(pol, led, reg, mins(32)) == (3, 3)                  # and idle_wakes; the 30-minute heals did not hold
+    assert run(pol, reg, led, board, 61) == {"finding.open": 2, "finding.escalated": 5}
     assert heals.verify(pol, led, reg, mins(62)) == (1, 1)                  # finished_open's wake did not hold
     run(pol, reg, led, board, 63)
     assert {k: led.get(r).state for k, r in rids.items()} == dict.fromkeys(EIGHT, "escalated")

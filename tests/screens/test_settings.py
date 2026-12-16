@@ -780,7 +780,7 @@ def test_you_lists_the_persons_own_sessions_signs_one_out_and_names_what_reaches
     own = d["own"]                                                    # her own settings, kept on the stack (STK-3904)
     assert (own["kept"], own["problem"], own["prefs"]["theme"], own["prefs"]["updated"]) == ("stack", "", "system", None)
     assert own["from"]["theme"] == {"layer": "you", "file": "your stack", "key": "theme", "set": False}
-    assert d["rules"]["own"] == {"file": "core/prefs.py", "key": "Prefs"} and "you-store" not in admin.NOT_BUILT
+    assert d["rules"]["own"] == {"file": "core/prefs.py", "key": "Prefs"}
     # what each holds back (STK-3956): her quiet hours the team-chat asks that wait for her, asks only nothing yet
     assert own["holds"] == {"quiet": "asks", "asks_only": None}
     assert d["rules"]["holds"] == {"file": "core/notify.py", "key": "own_quiet"}

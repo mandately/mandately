@@ -20,7 +20,7 @@ import { FirstRows } from "@/kit/first-rows";
 import { Groups, OpenRow, Summary, type Figure, type Group, type GroupTone } from "@/kit/groups";
 import { AppLink, OutLink } from "@/kit/link";
 import { ReadScreen, type Kept } from "@/kit/page";
-import { Badge, Banner, Card, Chip, Cut, Hint, IssueRef, Label, Row, RuleRef, Said, type Rule } from "@/kit/parts";
+import { Badge, Banner, Card, Chip, Cut, Hint, IssueRef, Label, Row, RuleRef, Said, TONE_TEXT, type Rule } from "@/kit/parts";
 import { Who } from "@/kit/people";
 import { ClassLetter, ColumnHeads, Fact, NoneHere, Opened, personFigure, since, useWaits } from "@/kit/waits";
 import { Word } from "@/kit/word";
@@ -62,7 +62,6 @@ const RECORDS: Record<string, [string, GroupTone | null]> = {
   red: ["Red", "warn"], fresh: ["Re-run", null], again: ["Run again", null], no_run: ["No run started", "warn"],
   main_red: ["Waits for main", "warn"], land_with: ["Lands together", null],
 };
-const TONE: Record<GroupTone, string> = { ok: "text-accent", warn: "text-warning", bad: "text-danger" };
 const MERGED_BY = { alone: "on its merge check alone", go: "on a go", steward: "on the Steward's pass" } as const;
 const FEW = 10;
 
@@ -348,7 +347,7 @@ function RecordRow({ x, link }: { x: Rec; link?: string | null }) {
     <OpenRow id={`${x.ref}@${x.at}`} label={`${name} on ${short(x.ref)}`} className="pl-rec" data-record={x.kind} data-ref={x.ref} data-by={x.by || undefined}
       lead={<>
         <span className="shrink-0 text-small tabular-nums text-muted wide:w-number">{clockOrDay(x.at, { month: "short" }, " ")}</span>
-        <Cut className={cn("shrink-0 text-small font-semibold wide:w-number", tone ? TONE[tone] : "text-text")}>{name}</Cut>
+        <Cut className={cn("shrink-0 text-small font-semibold wide:w-number", tone ? TONE_TEXT[tone] : "text-text")}>{name}</Cut>
         <Cut className="hidden w-tile-small shrink-0 text-small tabular-nums text-muted wide:inline">{short(x.ref)}</Cut>
         <Cut lines={2} className="text-small" title={x.says.replace(/`/g, "")}><Said text={x.says} /></Cut>
       </>}>

@@ -217,7 +217,7 @@ month.
 
 ### `projects`
 
-A project's stages, in `stages`: a path, in order, from the first to the last. Each stage has up to 5 keys:
+A project's stages, in `stages`: a path, in order, from the first to the last. Each stage has up to 6 keys:
 
 | key | what it holds |
 |---|---|
@@ -226,6 +226,7 @@ A project's stages, in `stages`: a path, in order, from the first to the last. E
 | `who` | who says them, by impact class, as a phase's `who`: `alone`, `owner`, a right in `people.yml` or a role. `*` is every other class |
 | `turns_on` | the optional phases the stage turns on in every piece of work of a project at it |
 | `stay` | optional: how many whole days a project may stay at the stage before it asks, such as `21`. The last stage has none |
+| `milestones` | optional: the milestones the stage offers a project, each a `name` and a `done_when`, such as `{name: First customers, done_when: three teams use it for a week}`. Add a milestone on Projects offers each one ([milestones](../../planning/stages-and-milestones.md#milestones)) |
 
 ```yaml
 projects:
@@ -463,9 +464,10 @@ by their asks instead, as [impact classes](classes.md) say.
 
 ## Projects on your board
 
-A project's stage and outcome list are written in its description on your board, under `## Outcomes`. Read
+A project's stage and outcome list are written in its description on your board, under `## Outcomes`, and so are its
+milestones, under `milestone:`, each `<name>: <request>, <request>; done when <test>`. Read
 [Projects and outcome lists](../../planning/projects-and-outcome-lists.md) and, for how a project moves from stage to
-stage, [Stages and milestones](../../planning/stages-and-milestones.md).
+stage and how a milestone is reached, [Stages and milestones](../../planning/stages-and-milestones.md).
 
 ### How a project moves
 

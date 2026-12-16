@@ -6,8 +6,8 @@ import { BarList, Metric, Metrics } from "./figures";
 import { LinksOut } from "./links-out";
 import { SAMPLE_SAID } from "./links-out.stories";
 import { ItemPageSample } from "./page.stories";
-import { Badge, Card, Chip, NotBuiltSays, RuleRef, Table } from "./parts";
-import { IssueRef, Who } from "./people";
+import { Badge, Card, Chip, IssueRef, RuleRef, Table } from "./parts";
+import { Who } from "./people";
 import { Prose } from "./prose";
 import { PrOpened } from "./pull-request";
 import { SaidRow } from "./said";
@@ -34,7 +34,6 @@ export const LONG_ROWS: Sample[] = [
     ["issue", <IssueRef issue="PAYMENTS-104857" />],
     ["dotted rule key", <RuleRef rule={{ file: "lifecycle.yml", key: "params.filing.needs.change.request.before.its.first.review" }} as="p" />],
     ["rule and value from", <div className="grid min-w-0 gap-inline"><RuleRef rule={{ file: LONG_PATH, key: LONG }} as="p" /><ValueFrom from={{ layer: "team", file: LONG_PATH, key: LONG, set: false }} /></div>],
-    ["not built", <NotBuiltSays what={LONG} issue="WX-58" />],
     ["metric", <Metrics><Metric label={LONG} value={LONG} sub={LONG} /></Metrics>],
     ["bars", <BarList label="Sample long labels" bars={[{ key: "a", label: LONG, value: "18 h", share: 1 }, { key: "b", label: "short", value: "2 h", share: 0.1 }]} />],
     ["bars in a narrow card", <Card><BarList label="Sample cost per agent" bars={[{ key: "p", label: "planner@wexby.test", value: "0.42 USD", share: 1 },

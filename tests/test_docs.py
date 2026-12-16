@@ -186,7 +186,7 @@ KINDS = ("move", "split", "merge", "new", "gated")
 # docs/screens/<name>-<scheme>.png and names the app build in docs/screens/manifest.json; a page shows one with
 # `<!-- figure: <name> | <caption> -->` on its own line (scripts/build_web.py). Nothing here is drawn by hand: a new
 # figure is a row, then `REFRESH` below, which ends with `scripts/build_web.py` for the frames the site shows. At 400 px
-# only for a figure the DocsPhone board names (none yet).
+# only for a figure the DocsPhone board names (none yet), or one framed for the owner's look that no page shows.
 FIGURES = [
     # the canvas's Docs boards: Start from nothing ends on day 1, the how-to's Inbox, the rules page's one setting and
     # its one line, and The three numbers on Overview; Loops is also the Agents and automation landing's
@@ -245,6 +245,14 @@ FIGURES = [
     ("record-training", "area:record", "Watch week", 1280, (
         ("click", "[data-tab='training']"), ("wait", "[data-training]"))),
     ("upgrade", "area:upgrade", "Watch week", 1280, ()),
+    # Loops > Advanced, when work is quiet and a finding comes back, at Hours a heal holds and Upkeep targets (STK-5766),
+    # framed for the owner's look on them (STK-5883); the phone's frame is for that look, and no page shows it
+    ("loops-advanced", "area:loops", "Watch week", 1280, (
+        ("click", "[data-core='loops-quiet'] .adv-h"), ("wait", "[data-setting='lifecycle.yml repeats.hold_h']"),
+        ("show", "[data-setting='lifecycle.yml repeats.hold_h']"))),
+    ("loops-advanced-phone", "area:loops", "Watch week", 400, (
+        ("click", "[data-core='loops-quiet'] .adv-h"), ("wait", "[data-setting='lifecycle.yml repeats.targets']"),
+        ("show", "[data-setting='lifecycle.yml repeats.targets'] > :first-child"))),
 ]
 SCREENS = DOCS / "screens"
 APP_MANIFEST = ROOT / "src/mandately/admin/app/manifest.json"    # the app build a figure is framed from

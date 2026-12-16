@@ -10,7 +10,7 @@ item runs, the plan that files the items, the checks every plan change runs, and
 A project's stage and outcome list, written in its description, and the Projects screen that reads them.
 :::
 ::: card [Stages and milestones](stages-and-milestones.md)
-The path of stages a project moves along, each ending on a person's word. Milestones are not built yet.
+The path of stages a project moves along, each ending on a person's word, and the milestones in its outcome list.
 :::
 ::: card [Playbooks](playbooks.md)
 The phases each item runs, what each produces and the words that end it.

@@ -1110,7 +1110,6 @@ def test_the_header_reads_one_of_its_four_states_and_each_banner_names_its_rule(
 
 def test_every_place_in_the_menu_is_in_one_of_its_areas():
     """Every view of the menu has its place in one of the menu's areas, as its test file says (`PLACES`)."""
-    assert "goto" not in admin.NOT_BUILT                                                   # Go to is built (STK-3710)
     assert all(r[0] in stack_page.AREAS for r in stack_page.places().values())
 
 
@@ -2020,8 +2019,8 @@ def test_a_key_the_schema_does_not_name_is_refused_naming_the_file_and_the_path(
         a.where("../secret.yml", "a")
 
 
-# Each key STK-5766 put on a screen, with a value a person may give there: a screen draws it as a field, and its change
-# is the setting's one change on the file, as Settings > Files would write it, which the check passes.
+# Each key STK-5766 and STK-5768 put on a screen, with a value a person may give there: a screen draws it as a field,
+# and its change is the setting's one change on the file, as Settings > Files would write it, which the check passes.
 PLACED = [
     ("lifecycle.yml", ["asks", "closed_days"], 3),
     ("lifecycle.yml", ["asks", "no_words"], ["no", "not", "hold"]),
@@ -2049,6 +2048,8 @@ PLACED = [
     ("lifecycle.yml", ["cracks", "after_min"], 30),
     ("lifecycle.yml", ["repeats", "times"], 3),
     ("lifecycle.yml", ["signature"], "Posted by Mandately for Wexby."),
+    ("heals.yml", ["heals", "slots", "off"], True),                     # a heal switched off on Flows > Heals (STK-5768)
+    ("heals.yml", ["digest_at"], "08:30"),
 ]
 
 
@@ -3418,8 +3419,7 @@ def api_@N@(call) -> dict:
 
 
 SCREEN = page.Screen("@N@", paths={"area:@N@": "/work/@N@"}, views=("area:@N@",), get={"/api/@N@": api_@N@},
-                     kept=(page.Kept(kept, "/api/@N@"),),
-                     not_built={"@N@-more": {"what": "more of it", "issue": "STK-3927"}})
+                     kept=(page.Kept(kept, "/api/@N@"),))
 ''',
     "tests/screens/test_@N@.py": '''"""A made-up screen's tests: its place in the menu, its rows of the headless check, and that it is found, served,
 read, kept, in the menu and in the docs."""
@@ -3439,8 +3439,8 @@ FRAMED_AT = {"area:@N@": 85}
 
 def test_it_is_found_served_read_kept_in_the_menu_and_in_the_docs(frame):
     import sys
-    from mandately.cli import admin, page
-    assert "@N@" in [s.name for s in page.found()] and admin.NOT_BUILT["@N@-more"]["issue"] == "STK-3927"
+    from mandately.cli import page
+    assert "@N@" in [s.name for s in page.found()]
     assert page.view_at("/work/@N@") == "area:@N@" and page.app_route("/work/@N@")
     port = frame.server_address[1]
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)

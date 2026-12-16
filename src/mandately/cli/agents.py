@@ -390,7 +390,6 @@ def data(root: Path, folder: Path, policy, ledger, register: list, board: dict |
     capacity word the control issue `control` holds, and where each value comes from) and routing.yml's lanes, routes,
     seats and lends (`routing`). Reads; counts nothing itself."""
     from datetime import timedelta
-    import json
     from mandately.cli import local
     from mandately.cli import skills as skills_cli
     from mandately.cli.local import CliError
@@ -588,7 +587,6 @@ def routing_rows(policy, ledger, now: datetime) -> dict | None:
     """routing.yml for Agents > Roles, as the file says it (`lane`, `routes`, `seats`, `other_seat`, `no_seat`, `lend`),
     each row with its key; each seat with its state now (core.seats: at its usage limit until a reset, lent to or from
     another seat, or free). None when the team has no routing.yml: each item goes to its role's agent."""
-    import yaml
     from mandately.core import routing, seats
     if policy.routing is None:
         return None

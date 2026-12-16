@@ -45,7 +45,9 @@ def test_flows_projects_says_where_each_value_comes_from_and_edits_nothing(scena
         assert {"core/checks.py projects.started", "core/projects.py projects.moved"} <= set(
             main.locator("[data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)"))
         assert main.locator("input, select, textarea").count() == 0
-        assert main.locator("[data-milestones] [data-not-built=milestones] button").is_disabled()
+        offers = main.locator("[data-milestones=new_development]")          # the default pack offers none
+        assert offers.locator("[data-offers-none]").inner_text() == "None: a person names each milestone on Projects."
+        assert offers.locator("[data-rule='playbooks.yml projects.stages[].milestones']").count() == 1
         off = main.locator("[data-elsewhere]")                  # the made week's projects are at `build` (STK-3975)
         if scenario.name not in ("First run", "Nothing needs you"):    # a laptop draws its stack's (UI35)
             assert off.get_attribute("data-elsewhere").split() == ["build"]

@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
 import { holdWhileSeeking, useSeeking } from "@/lib/reveal";
 import { byWeek } from "@/lib/weeks";
 import { Chevron } from "./controls";
-import { Cut, type Hooks } from "./parts";
+import { Cut, TONE_TEXT, type Hooks } from "./parts";
 
 const STORE = "mand-groups";
 type Folded = Record<string, boolean>;
@@ -42,7 +42,6 @@ export type Group = {
   children: React.ReactNode;
 };
 
-const TONE: Record<GroupTone, string> = { warn: "text-warning", bad: "text-danger", ok: "text-accent" };
 
 /** A body hidden until found (find in page opens it), or shown; the attribute set on the element itself, since React
  *  draws `hidden` as a yes or no. */
@@ -80,7 +79,7 @@ function GroupPart({ scope, group, folded, onFold }: { scope: string; group: Gro
           <span className="-ml-inline inline-grid w-control shrink-0 place-items-center">
             <Chevron className={cn("text-muted transition-transform", folded && "-rotate-90")} />
           </span>
-          <span className={cn("font-semibold", group.tone && TONE[group.tone])}>{group.name}</span>
+          <span className={cn("font-semibold", group.tone && TONE_TEXT[group.tone])}>{group.name}</span>
           <span className="grp-n inline-grid place-items-center rounded-full border border-solid border-border bg-card px-gap py-nudge text-small leading-none text-muted tabular-nums" data-group-count={group.count}>{group.count}</span>
           {group.says ? <Cut className="grp-s ml-auto text-small text-muted">{group.says}</Cut> : null}
         </button>
@@ -202,7 +201,7 @@ export function Summary({ figures, value, onFilter, className, ...rest }: Hooks 
   return (
     <p className={cn("summary m-0 flex flex-wrap items-center gap-x-card gap-y-inline", className)} data-summary="" {...rest}>
       {figures.map((f, i) => {
-        const body = <><span className={cn("text-subheading font-semibold tabular-nums text-text", f.tone && TONE[f.tone])}>{f.n}</span> <span className="text-muted">{f.words}</span></>;
+        const body = <><span className={cn("text-subheading font-semibold tabular-nums text-text", f.tone && TONE_TEXT[f.tone])}>{f.n}</span> <span className="text-muted">{f.words}</span></>;
         return f.filter && onFilter ? (
           <button key={i} type="button" className={cn("fig inline-flex min-h-control cursor-pointer items-center gap-inline rounded-control border-0 bg-transparent px-inline font-text text-body hovered:bg-card",
             value === f.filter && "bg-card ring-1 ring-border")} aria-pressed={value === f.filter} data-filter={f.filter}

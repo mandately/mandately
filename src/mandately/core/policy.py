@@ -876,9 +876,6 @@ class PolicySet:
         """The agents who give the review of `rs`: with one review state, the policy's `reviewers`, which are its."""
         return self.reviewers if len(self.review_states(kind)) == 1 else rs.reviewers
 
-    def no_reviewer_of(self, kind: str | None, rs: ReviewState) -> str:
-        return self.no_reviewer if len(self.review_states(kind)) == 1 else rs.no_reviewer
-
     def review_through(self, kind: str | None, reach: str = "") -> tuple[ReviewState, ...]:
         """The review states a change of work of `kind` passes before it merges, in order: every one for `merge: review`
         (`reach` "") or the kind's `passed` state, else those lifecycle.yml lists before the state `reach` names."""
@@ -1092,9 +1089,6 @@ class PolicySet:
         """The state a forge event moves a change to (`pr.approved` is a review that approves)."""
         return self.change_events.get(event)
 
-    def change_terminal(self, state: str) -> bool:
-        return bool(self.change_states.get(state, {}).get("terminal"))
-
     def run_state(self, event: str, outcome: str | None = None) -> str | None:
         """The state a run event moves an agent's run to; for an event mapped by outcome, the outcome's."""
         to = self.run_events.get(event)
@@ -1111,9 +1105,6 @@ class PolicySet:
         if isinstance(to, dict):
             return to.get(str(result)) if result is not None else None
         return to
-
-    def step_terminal(self, state: str) -> bool:
-        return bool(self.step_states.get(state, {}).get("terminal"))
 
     def cost_of(self, usage: list[dict]) -> float | None:
         """What a run's token usage cost, in `currency`: None when there is no usage or a model has no price."""
@@ -2030,7 +2021,6 @@ def _levels(raw: dict | None, classes: dict) -> dict[str, tuple[str, ...]]:
     return {str(w): tuple(dict.fromkeys(str(k) for k in ks or ())) for w, ks in raw.items()}
 
 
-REPEAT_SOURCES = ("findings", "hand_fixes", "answers", "escapes", "learnings")   # lifecycle.yml `repeats.sources`
 REPEAT_FILES = {"request": "a request to make a tool for it, a heal row or a fix", "drain": "a request to write back "
                 "what is open", "rule": "a one-line rule change, as a pull request"}     # a source's `files`
 
@@ -2688,7 +2678,7 @@ def _run_wakes(block: dict, of_kind: dict[str, dict], means: set[str]) -> tuple[
 # and the names its `text` may give
 HEAL_FACT = "finding.open"
 HEAL_ACTIONS = ("clear wait", "after own", "set date", "close ask", "cancel step", "look again", "rerun check",
-                "give work", "put back", "drop above", "escalate")
+                "put back", "drop above", "escalate")
 ESCALATED_FACT = "finding.escalated"    # the fact a role a finding goes to is woken on (`_escalations`)
 HEAL_TEXT = ("issue", "kind", "subject", "since", "attempt", "max")   # and the facts of the kinds read (TEXT_FACTS)
 HEAL_OTHER = "other"            # `finding is other`: every finding no other row reads, but those of a kind a person hears

@@ -65,17 +65,19 @@ watch's `machine_held` found them, and STK-4075, STK-3725 and STK-3720 closed on
 A change for a repeat request (core.repeats: its work, or an ancestor's, carries the `signature` mark `repeat:<class>`,
 `repeat_of`) fixes its class, not the times its request listed. A repeated class becomes a rule row, and engine code
 is only for a new kind, an adapter, a reply binding or a verifier (AGENTS.md, "Keeping the engine general and lean",
-item 2). So a pass of one that adds lines to the files lifecycle.yml `repeats.engine` names (`engine_lines`, read with
-git where the commit is) is refused until its builder's end note says which in one line, `Class fix: <rule row |
-new kind | adapter | reply binding | verifier>`, with what it covers beyond the times listed (`fix_of`, the `note`
-tool's `class_fix`); a line that says `rule row` is refused beside engine code, and a change of tests, docs and rules
-alone needs none (`class_fix`). Any pass of such work is refused, too, until the request's plan has filled its two
-sections, its class and a done-when that names more than the issues it lists (core.repeats `unplanned`, STK-5744).
-Where the commit is in no repository the server reads, a line that names a fix other than `rule row` stands. STK-5622:
-of the 39 repeat requests not cancelled from 3 to 12 December 2026, 29 were fixed with engine code (2,068 lines), 5
-with rule rows alone, and nothing checked which a fix was. FIXES is the control plane's list of what stays code, beside
-the rule rows a repeated escape becomes (its docs/clean-sweep/review-2026-10-29/design.md:539-547, "What a repeated
-escape becomes"); it triaged each fix by hand and had no check of one, so the check is new.
+item 2). So a pass of one that adds lines to the files lifecycle.yml `repeats.engine` names, net of the lines it
+deletes there (`engine_lines`, read with git where the commit is), is refused until its builder's end note says which
+in one line, `Class fix: <rule row | new kind | adapter | reply binding | verifier>`, with what it covers beyond the
+times listed (`fix_of`, the `note` tool's `class_fix`); a line that says `rule row` is refused beside engine code, and
+a change of tests, docs and rules alone, or one that leaves the engine as long or shorter, needs none (`class_fix`;
+net since STK-5854: STK-5800 took 37 engine lines out and edited 10 around them, and was refused for its 10). Any
+pass of such work is refused, too, until the request's plan has filled its two sections, its class and a done-when
+that names more than the issues it lists (core.repeats `unplanned`, STK-5744). Where the commit is in no repository
+the server reads, a line that names a fix other than `rule row` stands. STK-5622: of the 39 repeat requests not
+cancelled from 3 to 12 December 2026, 29 were fixed with engine code (2,068 lines), 5 with rule rows alone, and nothing
+checked which a fix was. FIXES is the control plane's list of what stays code, beside the rule rows a repeated escape
+becomes (its docs/clean-sweep/review-2026-10-29/design.md:539-547, "What a repeated escape becomes"); it triaged
+each fix by hand and had no check of one, so the check is new.
 """
 from __future__ import annotations
 
@@ -171,9 +173,12 @@ def repeat_of(row: Row, policy, ledger) -> str | None:
 
 
 def engine_lines(folders, sha: str, engine: list[str]) -> int | None:
-    """The lines commit `sha` adds to the files `engine` names (lifecycle.yml `repeats.engine`) against its base, the
-    newest commit it shares with a main branch (MAINS), read with git in the first of `folders` that holds it; None
-    when none does, or none has a main branch."""
+    """The net lines commit `sha` adds to the files `engine` names (lifecycle.yml `repeats.engine`) against its base,
+    the newest commit it shares with a main branch (MAINS): the lines it adds there less those it deletes, below 0 when
+    it leaves the engine shorter, read with git in the first of `folders` that holds it; None when none does, or none
+    has a main branch. Net (STK-5854): a rule-row fix that takes engine code out still edits a line or two around it
+    (STK-5800 at f2546065, +10 and -37), and the control plane's code ceiling counted its engine the same way, a change
+    that adds code naming what it deletes (its README.md:3021-3024)."""
     for f in folders:
         def git(*args: str) -> str | None:
             try:
@@ -189,27 +194,30 @@ def engine_lines(folders, sha: str, engine: list[str]) -> int | None:
         stat = git("diff", "--numstat", "--no-renames", base.strip(), sha) if base else None
         if stat is None:
             return None
-        return sum(int(n) for n, _, path in (ln.split("\t", 2) for ln in stat.splitlines() if ln.count("\t") >= 2)
-                   if n.isdigit() and any(fnmatchcase(path, p) for p in engine))
+        return sum(int(n) - int(d) for n, d, path in (ln.split("\t", 2) for ln in stat.splitlines()
+                                                      if ln.count("\t") >= 2)
+                   if n.isdigit() and d.isdigit() and any(fnmatchcase(path, p) for p in engine))
     return None
 
 
 def class_fix(key: str, request: str, sha: str, lines: int | None, fix: tuple[str, str] | None) -> str:
     """Why a pass of `key`, work for the repeat request `request`, is refused at `sha`, in words; "" when it stands. A
     repeated class becomes a rule row; engine code only for a new kind, an adapter, a reply binding or a verifier
-    (AGENTS.md, "Keeping the engine general and lean", item 2), so a change that adds `lines` of engine code (None:
-    unread) names which in its builder's line `Class fix:` (`fix`, `fix_of`), and what it covers beyond the times
-    listed (STK-5622: 29 of 39 such fixes added engine code, and nothing checked which one each was)."""
+    (AGENTS.md, "Keeping the engine general and lean", item 2), so a change that adds `lines` of engine code, net
+    (`engine_lines`; None: unread), names which in its builder's line `Class fix:` (`fix`, `fix_of`), and what it
+    covers beyond the times listed (STK-5622: 29 of 39 such fixes added engine code, and nothing checked which one
+    each was). One that leaves the engine as long or shorter needs no line (STK-5854)."""
     kind, covers = fix or ("", "")
-    why = "" if lines == 0 else "no line of its builder names its class fix" if not kind else \
+    why = "" if lines is not None and lines <= 0 else "no line of its builder names its class fix" if not kind else \
         "its line says `rule row`, and a rule row adds no engine code" if kind == "rule row" else \
         f"its line says `{kind}` and not what it covers beyond the times {request} listed" if not covers else ""
     how = (f"its engine code is unread here: {sha[:7]} is in no repository this server reads, so fetch it into one"
-           if lines is None else f"it adds {lines} lines of engine code")
+           if lines is None else f"it adds {lines} {'line' if lines == 1 else 'lines'} of engine code, net of what it "
+           "deletes there")
     return why and (f"Refused, nothing posted: {key} is work for the repeat request {request}, {how}, and {why}. Its "
                     "builder adds one line to its end note: `Class fix: <new kind | adapter | reply binding | "
                     "verifier>: <what it covers beyond the times listed>` (`note`'s `class_fix`), or makes it a rule "
-                    "row with no engine code. Then call review again.")
+                    "row that adds no engine code, net. Then call review again.")
 
 
 def rounds_ask(ref: str, v, who: list[str]):

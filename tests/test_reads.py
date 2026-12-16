@@ -1494,9 +1494,13 @@ def make_runner(folder: Path, led, upto: str = RUNNER_STEPS[0], start: datetime 
 # full, and outcome items over time rising as the builds close.
 MATRIX_ITEMS = ["Partial refunds reach the card", "Refunds show on the order", "Support refunds alone",
                 "Refund emails go out", "Refund reasons are counted"]
+# App's milestones (UI25, STK-3822): the first two of its three builds done, the second waiting on its request and its
+# last build
+MATRIX_MILESTONES = ("milestone:\n- Refunds on both screens: WX-702, WX-703, WX-704; done when support uses it on 10 orders\n"
+                     "- Refunds for everyone: WX-701, WX-705; done when every team can refund without a person\n")
 MATRIX_BLOCK = ("## Outcomes\nstage: new development\noutcome:\n" + "".join(f"- {i}\n" for i in MATRIX_ITEMS)
                 + "inventory:\n- screen Overview, serves 1, from ui.md#overview\n- screen Inbox, serves 1, from ui.md#inbox\n"
-                "- docs page Start, serves 2, from docs.md#start\n")
+                "- docs page Start, serves 2, from docs.md#start\n" + MATRIX_MILESTONES)
 MATRIX_CELLS = {"screen Overview": {"tests": "WX-702", "docs": "n/a: the page is its own guide", "check": "WX-703",
                                     "watch": "WX-704"},
                 "screen Inbox": {"tests": "WX-705", "docs": "", "check": "WX-702", "watch": "WX-703"}}
@@ -2537,6 +2541,19 @@ def test_projects_reads_each_epics_matrix_as_a_grid_with_what_keeps_it_from_bein
     assert weeks[-1] == (2, 5) and weeks[0][0] == 0 and [d for d, _ in weeks] == sorted(d for d, _ in weeks)
     people = ["ann@wexby.test", "bo@wexby.test", "cara@wexby.test"]
     assert same_numbers(pol, tmp_path / ".mandately", path, now, people, []) == {}
+    # its milestones (UI25, STK-3822), each with where its requests stand; the graph, its request with the outcome item
+    # it serves and its plan's four items, WX-705 a column after WX-704, which it waits on
+    assert [(m["name"], m["done"], [r["state"] for r in m["requests"]], m["reached"]) for m in app["milestones"]] == [
+        ("Refunds on both screens", 2, ["done", "done", "open"], None), ("Refunds for everyone", 0, ["open", "open"], None)]
+    (req,) = app["graph"]
+    assert (req["key"], req["title"], req["state"], req["serves"], req["outcome"]) == (
+        "WX-701", "refunds", "open", 1, MATRIX_ITEMS[0])
+    assert [(i["key"], i["state"], i["after"], i["level"]) for i in req["items"]] == [
+        ("WX-702", "done", [], 0), ("WX-703", "done", [], 0), ("WX-704", "open", [], 0), ("WX-705", "open", ["WX-704"], 1)]
+    row = led.get("board:WX-704")                       # reached once its requests are closed, one done: the last close
+    row.state, row.closed = pol.done_state, now
+    led.put(row)
+    assert [m["reached"] for m in projects.milestones("App", pol, led)] == [now.isoformat(), None]
 
 
 def test_reports_burnup_across_projects_ends_on_the_week_shown(tmp_path):

@@ -1,6 +1,7 @@
 // The stack's sign-in: one panel in the middle of the page (admin.js `signInPage`, STK-3177), its words and hooks kept.
-// Each scenario says its own line (cli/signin.py SCENARIOS); down, signed out and too many are no mistake of the
-// person's, so they read as a warning, the rest as an error. The address stays: the screen asked for opens after.
+// Each scenario the stack answers says its own line (a refused sign-in's `SignInRefused.scenario`, or signed out);
+// down, signed out and too many are no mistake of the person's, so they read as a warning, the rest as an error. The
+// address stays: the screen asked for opens after.
 import * as React from "react";
 import { Button } from "@/kit/controls";
 import { FIELD } from "@/kit/controls";

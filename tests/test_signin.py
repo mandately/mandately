@@ -594,7 +594,7 @@ def test_mand_local_admin_stays_without_a_sign_in(repo):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         status, _, data = call(srv, "GET", "/api/session")
-        assert (status, data) == (200, {"mode": "local", "not_built": admin.NOT_BUILT, "issue_link": None,
+        assert (status, data) == (200, {"mode": "local", "issue_link": None,
                                         "rules_docs": admin.rules_docs(), "rule_words": admin.rule_words(),
                                         "paths": page.paths()})      # each view's address in the app (the UI kit's plan, STK-4284)
         assert call(srv, "POST", "/api/sign-in", {"token": "tok-ann"}, headers={"X-Mand-Token": "t0ken"})[0] == 404
@@ -748,22 +748,11 @@ def _view(page, view):
     open_view(page, f"{u.scheme}://{u.netloc}", view, token=_own_token(page.url))
 
 
-def test_the_session_names_what_is_not_built_and_where_its_issue_is(stack, repo, tmp_path, multica):
+def test_the_session_names_where_an_issue_and_a_token_are(stack, repo, tmp_path, multica):
     _, _, data = call(stack, "POST", "/api/sign-in", {"token": "tok-ann"})
     assert data["issue_link"] == "https://multica.example/wexby/issues/{ref}"      # notify.link's shape
     assert data["tokens_link"] == "https://multica.example/wexby/settings"         # where a person makes a token
     assert data["multica"] == urlsplit(multica.url).netloc                          # where the token goes
-    from mandately.cli import page
-    screens = {k for s in page.found() for k in s.not_built}               # each screen's own (cli/page.py)
-    assert set(data["not_built"]) == screens == set(admin.NOT_BUILT)
-    assert "save" not in data["not_built"]                                      # built: STK-3078
-    assert "rules_pr" not in data["not_built"]                                  # built: STK-2976
-    assert "word" not in data["not_built"]                                      # built: STK-3069
-    assert "record" not in data["not_built"]                                    # built: STK-3103
-    assert {"overview", "watch"} & set(data["not_built"]) == set()              # built: STK-3072
-    assert "inbox" not in data["not_built"]                                     # built: STK-2971
-    assert "agents" not in data["not_built"]                                    # built: STK-3077
-    assert all(nb["issue"].startswith("STK-") and nb["what"] for nb in data["not_built"].values())
     bare = admin.serve_team(repo, tmp_path / "bare", "127.0.0.1:0", {"MULTICA_SERVER_URL": multica.url},
                             announce=lambda _: None)                            # no MULTICA_APP_URL: a key, no link
     threading.Thread(target=bare.serve_forever, daemon=True).start()

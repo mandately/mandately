@@ -123,7 +123,7 @@ def test_propose_below_three_for_no_rule_or_with_writes_off_opens_nothing(stack)
     assert call(stack, "POST", "/api/propose", {"rule": "classes.C.start"}, headers=h)[0] == 200
 
 
-def test_the_page_takes_a_propose_only_signed_in_from_itself_and_the_session_names_what_is_not_built(stack, repo):
+def test_the_page_takes_a_propose_only_signed_in_from_itself(stack, repo):
     put(stack, ISSUES)
     body = {"rule": "classes.C.start"}
     assert call(stack, "GET", "/api/forming")[0] == 401 and call(stack, "POST", "/api/propose", body)[0] == 401
@@ -131,8 +131,6 @@ def test_the_page_takes_a_propose_only_signed_in_from_itself_and_the_session_nam
     assert call(stack, "POST", "/api/propose", body, headers={"Cookie": h["Cookie"]})[0] == 403
     assert call(stack, "POST", "/api/propose", body, headers={**h, "Origin": "https://evil.example"})[0] == 403
     assert stack.forge.opened == []
-    _, _, data = call(stack, "POST", "/api/sign-in", {"token": "tok-ann"})
-    assert not {"forming_defer", "forming_never"} & set(data["not_built"])            # built: STK-3102
     laptop = admin.serve(repo, 0, token="t0ken", announce=lambda _: None)             # mand admin: no ledger, no git
     threading.Thread(target=laptop.serve_forever, daemon=True).start()
     try:

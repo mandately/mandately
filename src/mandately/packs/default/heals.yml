@@ -32,8 +32,6 @@
 #   cancel step   cancel a person's step whose reason ended
 #   look again    drop a read Mandately keeps that found nothing, so the next pass reads it again
 #   rerun check   run the box check of the finding's change again at its head
-#   give work     free the places in progress held by work that waits on no agent and admit the next requests; the
-#                 same pass then gives out their items
 #   put back      put host-session work a session took and left back on the owner's Inbox, to take again
 #   drop above    take the work above an issue out of its `after`: that work stays open while it is, so it holds nothing
 #   run <command> run a command of your own from `commands` on the finding's subject, as a job of your stack
@@ -210,26 +208,16 @@ heals:
     does: Sends a question asked again on one issue to the doctor, then the owner's daily digest.
   idle_with_work:
     when: [finding_open, finding is idle_with_work, not paused]
-    then: give work
-    why: an agent with a free slot has no run while work waits that nothing a person set holds
+    then: wake Conductor
+    why: an agent with a free slot has had no run for 10 minutes while work waits that nothing a person set holds
+    text: "{subject} is idle with work waiting, as the watch has found since {since}. Give it the work, or record what the work waits on."
+    after_min: 10
     verify_min: 30
     escalate: [doctor, owner]
     by_hand: [wake Conductor]
     clears_by: [wake Conductor]
     title: Idle with work waiting
-    does: Frees the places in progress held by work that waits on no agent and admits the next requests, so the pass gives out their items.
-  idle_wake:
-    when: [finding_open, finding is idle_with_work, not paused]
-    then: wake Conductor
-    why: the agent is still idle with work waiting after the places in progress were freed and the next requests admitted
-    text: "{subject} is idle with work waiting, as the watch has found since {since}. Freeing places in progress and admitting the next requests gave it none. Give it the work, or record what the work waits on."
-    after_min: 30
-    verify_min: 60
-    escalate: [doctor, owner]
-    by_hand: [wake Conductor]
-    clears_by: [wake Conductor]
-    title: Agent still idle with work
-    does: Wakes the Conductor about an agent still idle with work half an hour after the first heal.
+    does: Wakes the Conductor about an agent still idle with work 10 minutes on. Each pass's dispatch frees the places in progress held by work that waits on no agent, and admits the next requests. A shorter spell is a place changing hands.
   own_item_waits:
     when: [finding_open, finding is own_item_waits, not paused, not on_hold]
     then: after own
@@ -335,14 +323,15 @@ heals:
     does: Sends a question a person answered before on to the doctor an hour on, then the owner's daily digest.
   freed_waits:
     when: [finding_open, finding is freed_waits, not paused, not on_hold]
-    then: give work
+    then: escalate
     why: a request gave its place in progress up, its wait ended, and it has no place back
+    after_min: 30
     verify_min: 30
     escalate: [doctor, owner]
     by_hand: []
     clears_by: []
     title: Wait ended, no place back
-    does: Admits the next requests, so a request whose wait ended takes a place in progress back.
+    does: Sends a request whose wait ended with no place in progress back on to the doctor half an hour on, then the owner's daily digest. Each pass's admission gives it a place back when the rules let it.
   agents_differ:
     when: [finding_open, finding is agents_differ, not paused]
     then: run agents_push

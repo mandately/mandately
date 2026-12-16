@@ -11,8 +11,10 @@ import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import yaml
+
 from mandately import cli
-from mandately.core import heals, health, metrics, reactions, repeats, schema
+from mandately.core import heals, health, loops_reads, metrics, policy, reactions, repeats, schema
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core.policy import Reaction
@@ -97,8 +99,11 @@ def week_of_upkeep(pol, monkeypatch):
     return led
 
 
-def test_each_number_is_counted_as_its_source_counts_it_and_read_against_its_target(pol, monkeypatch):
-    u = metrics.upkeep(pol, week_of_upkeep(pol, monkeypatch), UNTIL)
+def test_each_number_is_counted_as_its_source_counts_it_and_read_against_its_target(rules, pol, monkeypatch):
+    """Each number as its source counts it, and Flows > Heals (STK-5768) reads it as it is: every row of heals.yml, the
+    pack's then the team's, a row the team turns off keeping the pack's words, beside this same read."""
+    led = week_of_upkeep(pol, monkeypatch)
+    u = metrics.upkeep(pol, led, UNTIL)
     assert (u["since"], u["until"], len(u["days"]), u["hold_h"]) == (
         "2026-11-10T00:00:00+00:00", "2026-12-01T00:00:00+00:00", 21, 24)
     w = u["week"]
@@ -121,6 +126,15 @@ def test_each_number_is_counted_as_its_source_counts_it_and_read_against_its_tar
     assert days["2026-11-25"]["escapes"] == {"one-off": 3, "repeated": 0, "design": 0, "other": 0}
     assert days["2026-11-27"]["person_fixes"] == 1 and days["2026-11-28"]["person_fixes"] == 0
     assert [d["met"] for d in u["days"]][5:17] == [None] + [True] * 10 + [False]   # 26 November's heal came back
+    (rules / "heals.yml").write_text("heals:\n  slots: {off: true}\n  ours:\n    when: [finding_open, finding is late]\n"
+                                     "    then: escalate\n    why: our own\n")
+    pack = yaml.safe_load((policy.DEFAULT_PACK / "heals.yml").read_text())
+    h = loops_reads.heals(pol, rules, led, UNTIL)
+    rows = {r["name"]: r for r in h["rows"]}
+    assert [*rows] == [*pack["heals"], "ours"] and h["commands"] == [*pack["commands"]] and h["upkeep"] == u
+    assert (rows["slots"]["off"], rows["slots"]["title"], rows["slots"]["from"]) == (True, pack["heals"]["slots"]["title"], "team")
+    assert (rows["ours"]["from"], rows["stuck"]["from"], rows["ours"]["then"]) == ("team", "default pack", "escalate")
+    assert loops_reads.heals(pol, rules, None, UNTIL)["upkeep"] is None          # mand admin with no stack: the rows
 
 
 def test_a_team_s_targets_and_hold_hours_are_read_in_place_of_the_pack_s(pol, monkeypatch):

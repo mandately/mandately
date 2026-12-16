@@ -12,6 +12,15 @@
   "area:loops:<loop>": {
    "path": "/flows/loops/<loop>",
    "under": "area:loops"
+  },
+  "area:heals": {
+   "path": "/flows/heals",
+   "menu": {
+    "area": "Flows",
+    "label": "Heals",
+    "at": 70
+   },
+   "fills": "Each heal shows from your rules now. Its heals and how many held fill as the watch finds and fixes things, from its first pass."
   }
  }
 }

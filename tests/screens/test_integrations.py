@@ -403,7 +403,7 @@ def test_integrations_draws_each_board_scenario_at_400_and_1280_px_light_and_dar
                     lines = ig.locator("[data-setup] p:not([data-rule])").all_inner_texts()
                     assert lines and not [x for x in lines if x[:1].islower()], lines     # no line starts lowercase
                     assert panel.locator("[data-error-words]").count() == 0    # the words are kept nowhere
-                    assert panel.locator("[data-unread] .nb").count() == 0 and "alerts-error" not in admin.NOT_BUILT
+                    assert panel.locator("[data-unread] .nb").count() == 0
                 assert "Secrets stay on your server; you never enter one here." in panel.locator(".ig-foot").inner_text()
                 frames.save("area-integrations")
                 found = frames.check("area:integrations")

@@ -24,7 +24,7 @@ from mandately.cli import admin
 from mandately.core import checks, metrics, outcomes, plans, policy, projects, watch, words, zoom
 from mandately.core.events import Event
 from mandately.core.ledger import Row, SQLiteLedger
-from mandately.core.playbooks import Block, block_text
+from mandately.core.playbooks import Block, BlockError, block_text
 from mandately.core.playbooks import block as read_block
 from stack_page import open_view, word_said
 from test_admin import server  # noqa: F401 - mand admin on a laptop, over test_signin's repo
@@ -266,14 +266,22 @@ def _changes(led) -> dict:
 
 @pytest.mark.parametrize("items", [["One"], LIST, ["A: with a colon", "1. numbered", "- with a dash", "Café, 2 to 10"]])
 def test_the_block_written_reads_back_as_the_same_list_and_zoom(items):
+    marks = (("Refunds for staff", ("APP-1", "APP-2"), "support uses it on 10 orders"),
+             ("Store live", (), "the listing is approved"))         # milestones (UI25), one with no request yet
     for found in (Block("business_as_usual", tuple(items)), Block("retire", tuple(items), ("C",)),
-                  Block("new_development", tuple(items), ("plan", "build"))):
+                  Block("new_development", tuple(items), ("plan", "build")),
+                  Block("new_development", tuple(items), milestones=marks)):
         assert read_block(block_text(found)) == found
+    assert read_block(block(items) + "milestone:\n- Refunds: app-1; done when it works\n").milestones == (
+        ("Refunds", ("APP-1",), "it works"),)                           # a key reads in capitals
+    for wrong in ("- Refunds for staff: APP-1", "- Refunds: not a key; done when it works"):
+        with pytest.raises(BlockError, match="is not a milestone"):
+            read_block(block(items) + "milestone:\n" + wrong + "\n")
 
 
 def test_a_change_to_the_list_is_kept_as_the_person_and_the_next_pass_writes_it_and_the_checks_read_it(pol, board):
     led, b = board
-    project, items, zoomed = projects.check(pol, led, ANN, APP, NEW, None)
+    project, items, zoomed, _ = projects.check(pol, led, ANN, APP, NEW, None)
     assert (project, items, zoomed) == (APP, tuple(NEW), None)
     c = projects.say(led, ANN, "Ann", project, items, zoomed, at=at(31.5))
     (app, *_) = projects.read(pol, led, at(31.6))
@@ -318,6 +326,23 @@ def test_the_zoom_set_on_the_page_is_written_and_recorded_as_the_person(pol, boa
     assert [t.reason for t in led.transitions("board:APP-1") if t.rule == "zoom.set"][1:] == [
         "Ann set the zoom of App on the page: plan, build.", "Ann set the zoom of App on the page: no zoom."]
 
+    # the milestones (UI25, STK-3822) the same way: kept as Ann's word, written in the block on the next pass, read with
+    # where each request stands; a wrong one, or one the same as now, refused in words
+    given = ["Sign in: app-2, APP-3; done when ten people sign in"]
+    for bad, says in ((["Sign in: nope; done when it works"], "Write each milestone as"), (["Sign in"], "Write each"),
+                      (["A; done when b", "A; done when c"], "Name each once"), ("Sign in", "Send at most 30 milestones"),
+                      (["A; done when b\nstage: retire"], "each on one line")):
+        with pytest.raises(words.Refused, match=says):
+            projects.check(pol, led, ANN, APP, None, None, bad)
+    projects.say(led, ANN, "Ann", *projects.check(pol, led, ANN, APP, None, None, given), at=at(33.5))
+    watch.run_once(pol, led, b, now=at(34))
+    assert b.blocks[APP].endswith("\nmilestone:\n- Sign in: APP-2, APP-3; done when ten people sign in")
+    (m,) = projects.read(pol, led, at(34.1))[0]["milestones"]
+    assert ([(r["key"], r["state"]) for r in m["requests"]], m["done"], m["reached"]) == (
+        [("APP-2", "done"), ("APP-3", "open")], 1, None)
+    with pytest.raises(words.Refused, match="That is what App has now"):
+        projects.check(pol, led, ANN, APP, None, None, given)
+
 
 @pytest.mark.parametrize("zoom_, written", [("c", "C"), (["plan", "build"], "plan, build")])
 def test_the_zoom_set_on_the_page_reads_as_the_same_zoom_written_on_the_board(pol, zoom_, written):
@@ -351,7 +376,7 @@ def test_the_zoom_set_on_the_page_reads_as_the_same_zoom_written_on_the_board(po
     (ANN, "Lab", NEW, None, "Mandately has not read a project named Lab on your board. Choose one from the list."),
     (ANN, OPS, NEW, None, "Ops has no outcome list yet. Write its `## Outcomes` block on your board, and the watch "
                           "reads it on its next pass."),
-    (ANN, APP, None, None, "Send the new outcome list, the new zoom, or both."),
+    (ANN, APP, None, None, "Send the new outcome list, the new zoom, the milestones, or more than one."),
     (ANN, APP, [], None, "An outcome list needs at least one item. Remove the project's block on your board to drop its "
                          "list."),
     (ANN, APP, ["One", " "], None, "An outcome item is empty. Write what must be true, or remove the item."),
@@ -806,7 +831,7 @@ def stack(repo, tmp_path, multica, pol):  # noqa: F811 - the stack the page test
     srv.server_close()
 
 
-def test_the_page_reads_the_projects_signed_in_and_names_what_is_not_built(stack, repo):  # noqa: F811
+def test_the_page_reads_the_projects_signed_in(stack, repo):  # noqa: F811
     assert call(stack, "GET", "/api/projects")[0] == 401
     h, _ = sign_in(stack, "tok-cara")                                     # read-only people read them too
     status, _, data = call(stack, "GET", "/api/projects", headers=h)
@@ -814,7 +839,7 @@ def test_the_page_reads_the_projects_signed_in_and_names_what_is_not_built(stack
     assert [p["name"] for p in data["projects"]] == [APP, SITE, OPS]
     assert [s["name"] for s in data["stages"]] == ["new_development", "business_as_usual", "retire"]
     assert data["stages"][0] == {"name": "new_development", "exit": ["live"], "who": dict.fromkeys("ABCDE", "owner"),
-                                 "turns_on": [], "stay": None, "next": "business_as_usual"}
+                                 "turns_on": [], "stay": None, "milestones": [], "next": "business_as_usual"}
     assert data["stages"][2]["exit"] == [] and data["stages"][2]["next"] is None
     assert data["at_stage"] == {"new_development": 1, "business_as_usual": 1, "retire": 0}
     assert {k: (e["projects"], e["median_days"], e["back"]) for k, e in data["evidence"].items()} == {
@@ -825,9 +850,6 @@ def test_the_page_reads_the_projects_signed_in_and_names_what_is_not_built(stack
                            "who": "owner", "may": False, "holders": ["ann@wexby.test"],
                            "why": "For class D work, business as usual ends on the word of the owner, and you are "
                                   "not. ann@wexby.test may say it."}
-    _, _, me = call(stack, "POST", "/api/sign-in", {"token": "tok-ann"})
-    assert not {"projects", "flows_projects", "outcome_edit", "zoom_edit", "item_phase", "project_stages",
-                "stage_exit", "stage_stay", "stage_evidence"} & set(me["not_built"])  # built
     laptop = admin.serve(repo, 0, token="t0ken", announce=lambda _: None)    # mand admin: no ledger
     threading.Thread(target=laptop.serve_forever, daemon=True).start()
     try:
@@ -847,14 +869,15 @@ def test_a_project_and_each_of_its_sections_is_its_own_read_of_the_one_kept(stac
     from the list's row), and its Progress and Changes each a read of their own; a name no project has is refused."""
     h, _ = sign_in(stack, "tok-ann")
     whole = call(stack, "GET", "/api/projects", headers=h)[2]
-    assert not {"matrices", "changes"} & {k for p in whole["projects"] for k in p}
+    assert not {"matrices", "changes", "graph"} & {k for p in whole["projects"] for k in p}
     status, _, app = call(stack, "GET", "/api/project?name=" + APP.replace(" ", "+"), headers=h)
     listed = next(p for p in whole["projects"] if p["name"] == APP)
-    assert status == 200 and "matrices" not in app and app["changes"] is not None and app["as_of"] == whole["as_of"]
+    assert status == 200 and not {"matrices", "graph"} & set(app) and app["changes"] is not None and app["as_of"] == whole["as_of"]
     assert {k: app[k] for k in listed} == listed and app["change"] == whole["change"] and app["stages"] == whole["stages"]
     progress = call(stack, "GET", "/api/project-progress?name=" + APP.replace(" ", "+"), headers=h)[2]
     assert set(progress) - {"read", "at_stage", "evidence", "stages", "change", "rules", "currency", "as_of",
-                            "reading"} == {"name", "burnup", "findings", "items", "flagged", "matrices", "listed"}
+                            "reading"} == {"name", "burnup", "findings", "items", "flagged", "matrices", "listed",
+                                           "milestones", "graph", "stage", "stage_name"}
     changes = call(stack, "GET", "/api/project-changes?name=" + APP.replace(" ", "+"), headers=h)[2]
     assert changes["changes"] == app["changes"] and "items" not in changes
     status, _, none = call(stack, "GET", "/api/project?name=Nowhere", headers=h)
@@ -923,15 +946,6 @@ def _tab(page, tab: str) -> None:
     at, _, own = page.url.partition("#")                                 # mand admin's token stays in the fragment
     page.goto(at.split("?")[0] + f"?tab={tab}" + (f"#{own}" if own else ""))
     page.wait_for_selector(f"[data-panel='{tab}'] [data-shown-project]")
-
-
-def _not_built(scope, key, issue, label=None):
-    box = scope.locator(f"[data-not-built={key}]") if label else scope
-    if label:
-        assert box.get_by_role("button", name=label, exact=True).is_disabled(), label
-    says = (box if label else scope).locator(".nb").filter(has_text=admin.NOT_BUILT[key]["what"]).first
-    assert says.inner_text() == f"Not built yet: {admin.NOT_BUILT[key]['what']}, {issue}"
-    assert says.locator(f"a[data-issue={issue}]").get_attribute("href") == ISSUES + issue
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -1307,7 +1321,7 @@ def test_flows_projects_shows_each_stage_read_only_and_opens_its_file_to_change_
         assert detail.locator("[data-turns-on=business_as_usual]").inner_text().startswith("epic.check and epic.switch_on")
         assert "default pack · playbooks.yml · projects.stages[1].turns_on" in detail.locator("[data-from]").all_inner_texts()
         assert page.locator("[data-main] input, [data-main] select, [data-main] textarea").count() == 0
-        _not_built(page.locator("[data-milestones]"), "milestones", "STK-3822", "Add a milestone")
+        assert page.locator("[data-milestones=business_as_usual] [data-offers-none]").count() == 1   # the pack offers none
 
         # the way to Flows · Issues; then Core: your stages, read-only here, and Edit rules opens the file in Files
         page.locator("[data-go='flow:request']").click()

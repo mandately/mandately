@@ -182,10 +182,6 @@ def fact_words(fact: str) -> str:
     return FACTS["holder_self"] if o is not None and o["holder"] else FACTS.get(fact) or fact.replace("_", " ")
 
 
-def _row_of(sel: dict | None, table: str, why: str | None) -> dict:
-    return next((r for r in (sel or {}).get(table) or [] if _same(r.get("why"), why)), {})
-
-
 FILTERS = ("all", "person", "agent", "rule", "date", "live", "outside", "quiet", "none")
 
 
@@ -282,7 +278,7 @@ def place(req: Row, policy: PolicySet, ledger: Ledger, register: list[Role], sel
     taker = {"name": role.name, "kind": "agent"} if role else None
     if adm and sel is not None:
         verdict, why = adm.get("verdict"), adm.get("why")
-        row = _row_of(sel, adm.get("table") or "admit", why)
+        row = next((r for r in (sel or {}).get(adm.get("table") or "admit") or [] if _same(r.get("why"), why)), {})
         when = [str(w).removeprefix(selection.NOT) for w in row.get("when") or []]
         if verdict == "not_compared":
             unknown = list(dict.fromkeys(fact_words(f) for f in adm.get("unknown") or []))

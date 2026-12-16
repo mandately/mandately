@@ -756,17 +756,6 @@ def test_with_no_token_waiting_nothing_is_chosen(stack, monkeypatch):
 
 
 # --- the page in a browser: every control fired -------------------------------------------------------------------------
-def nb(page, key: str, label: str | None = None) -> None:
-    """A switched-off control: its button off (when it has one), and the issue that builds it named beside it."""
-    box = page.locator(f"[data-panel] [data-not-built={key}]").first if label else None
-    says = page.locator("[data-panel] .nb", has_text=admin.NOT_BUILT[key]["what"]).first
-    issue = admin.NOT_BUILT[key]["issue"]
-    assert issue in says.inner_text(), key
-    assert says.locator(f"a[data-issue={issue}]").get_attribute("href") == f"https://multica.example/wexby/issues/{issue}"
-    if box is not None:
-        assert box.locator("button").inner_text() == label and box.locator("button").is_disabled()
-
-
 def pick(page, key: str, name: str):
     """A card's connection in its drawer (the click rule): a drawer open over the gallery is closed first."""
     if page.locator("[data-drawer]").count():

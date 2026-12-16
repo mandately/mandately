@@ -763,7 +763,7 @@ def test_the_box_checks_asked_together_fit_in_one_limit_stk_4567(pol):
     about 54,000 seconds: its box ran out of time twice. Counted across the checks one pass asks, in the order their box
     rows were opened: its own 3,600 s part and two other checks of 3,600 s each fit the 10,800 s (core.minter
     MAX_CANDIDATE_TIMEOUT); a third is not asked, with the minutes all of them would run; a check whose parts are all
-    there already adds nothing and is still asked."""
+    there already (WX-94's, WX-91's part, on the file WX-91's change touched) adds nothing and is still asked."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
     from mandately.core.ledger import Row
     block = "scope: renderer:pictures/*\nkeys: none"
@@ -779,7 +779,7 @@ def test_the_box_checks_asked_together_fit_in_one_limit_stk_4567(pol):
         led.put(Row(id=f"board:{k}", kind="request", state="done", opened=T0, updated=T0, closed=T0, outcome="done",
                     data={"metadata": meta}))
         led.put(Row(id=f"git:acme/renderer#{n}", kind="land", state="merged", opened=T0, updated=T0,
-                    data={"repo": "acme/renderer", "paths": [f"pictures/{n}.py"], "issue": k}))
+                    data={"repo": "acme/renderer", "paths": [f"pictures/{n % 4 or 1}.py"], "issue": k}))
         led.put(Row(id=f"box:acme/renderer#{n}/1", kind="box", state="deleted", opened=mins(n), updated=mins(n),
                     refs=[f"git:acme/renderer#{n}", f"board:{k}"], data={"issue": k}))
     run(pol, led, board, 10)
@@ -947,11 +947,11 @@ def test_stk_5737_shots_are_read_as_pages_and_the_lack_names_only_those_missing(
     assert got == ([lack] if lack else [])
 
 
-def test_stk_5228_an_item_whose_brief_has_no_scope_lines_is_told_so_and_asked_no_check(pol):
-    """STK-5227, an item of STK-4524 whose brief named its four files only in prose, was asked five web box checks
-    through the `## Consent` block the `plan` tool copied from its request. Before its change is open, an item with no
-    brief `scope:` line is asked no check: its filing lacks `check` for those lines, and the comment says how to add
-    them, with no `verify_with`. Its version holds while more checks come, so it is told once."""
+def test_stk_5844_an_item_with_no_path_of_its_own_is_asked_no_check_and_nothing_more(pol):
+    """STK-5010, a read-only item, was asked four box checks through the `## Consent` block the `plan` tool copied
+    from its request, and STK-5227 five web checks the same way. Before its change is open, an item with no brief
+    `scope:` line has no path of its own: it is asked no check, and nothing more (until STK-5844 its filing lacked
+    `check` for those lines, STK-5228). Its request's block never counts for it, as more checks come."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
     block = "scope: renderer:pictures/*\nkeys: none"
     board = Board([work("WX-1", 1, "a1", block=block), ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
@@ -959,24 +959,13 @@ def test_stk_5228_an_item_whose_brief_has_no_scope_lines_is_told_so_and_asked_no
     led = start(pol, board)
     _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
     run(pol, led, board, 10)
-    assert route(led, "WX-2")["kind"] == "item" and parts(led, "WX-2") == ["check"]
+    assert route(led, "WX-2")["kind"] == "item" and parts(led, "WX-2") == []
     f = intake.filing(led.get("board:WX-2"), pol, led)
-    assert f.unscoped and f.checks == () and f.unasked == ()
-    assert led.get("board:WX-2").data[intake.CHECKED]["unscoped"] is True
-    text = intake.filing_text("WX-2", f, pol, led)
-    assert ("- Its brief's `scope:` lines: it has none, and its `## Consent` block is its request's, so it says "
-            "nothing of the files this item changes. Add one `scope: <repo>:<path>` line for each file it will "
-            "change, in its brief, outside `## Consent`. Its box checks are then read from them.") in text
-    assert "verify_with" not in text and "shots" not in text and "WX-91" not in text
-    assert intake.lacking(f, "D") == "the `scope:` lines of its brief, which its box checks are read from"
-    (t,) = rules_of(led, "WX-2", intake.INCOMPLETE)
-    assert t.reason.startswith("It lacks the `scope:` lines of its brief, which its box checks are read from")
-    version = led.get("board:WX-2").data[intake.CHECKED]["version"]
+    assert f.checks == () and f.unasked == () and f.missing == ()
     _other_check(led, 2, "WX-92", {"verify": "bash tests/box/b.sh"}, "pictures/y.py")
     board.held.append(ev("issue.comment", 11, "WX-2", "a4", AGENT, text="Working on it."))
     run(pol, led, board, 20)
-    assert led.get("board:WX-2").data[intake.CHECKED]["version"] == version
-    assert len(rules_of(led, "WX-2", intake.INCOMPLETE)) == 1                  # told once
+    assert parts(led, "WX-2") == [] and rules_of(led, "WX-2", intake.INCOMPLETE) == []
 
 
 def test_stk_5228_an_item_with_a_brief_scope_line_is_asked_the_check_it_reaches(pol):
@@ -989,14 +978,13 @@ def test_stk_5228_an_item_with_a_brief_scope_line_is_asked_the_check_it_reaches(
     _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
     run(pol, led, board, 10)
     f = intake.filing(led.get("board:WX-2"), pol, led)
-    assert parts(led, "WX-2") == ["check"] and not f.unscoped
+    assert parts(led, "WX-2") == ["check"]
     assert f.checks == (("WX-91", "`verify_with: WX-91`", "pictures/x.py"),)
-    assert "unscoped" not in led.get("board:WX-2").data[intake.CHECKED]
 
 
 def test_stk_5228_a_request_with_no_brief_scope_line_still_reads_its_consent(pol):
     """A request's `## Consent` block is its own: with no brief `scope:` line, it is asked the check its block reaches,
-    as before, its wildcard lines only for a path its brief names (STK-5306)."""
+    as before, its wildcard lines only for a path its brief names (STK-5306). A parent's never counts (STK-5844)."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
     for named, asked in (([], []), (["pictures/x.py"], ["WX-91"])):
         board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none", brief_paths=named)])
@@ -1004,7 +992,7 @@ def test_stk_5228_a_request_with_no_brief_scope_line_still_reads_its_consent(pol
         _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
         run(pol, led, board, 10)
         f = intake.filing(led.get("board:WX-1"), pol, led)
-        assert route(led, "WX-1")["kind"] == "request" and not f.unscoped
+        assert route(led, "WX-1")["kind"] == "request"
         assert parts(led, "WX-1") == (["check"] if asked else []) and [c[0] for c in f.checks] == asked
 
 
@@ -1034,7 +1022,7 @@ def test_stk_5306_a_wildcard_brief_line_asks_a_check_only_for_a_path_the_brief_n
         run(pol, led, board, 10)
         assert led.get("board:WX-2").data.get(intake.NAMED) == (named or None)
         f = intake.filing(led.get("board:WX-2"), pol, led)
-        assert [c[0] for c in f.checks] == asked and not f.unscoped, (brief, named, opened)
+        assert [c[0] for c in f.checks] == asked, (brief, named, opened)
         assert parts(led, "WX-2") == (["check"] if asked else []), (brief, named, opened)
 
 
@@ -1051,7 +1039,7 @@ def test_stk_5228_an_item_with_an_open_change_is_asked_what_its_files_reach(pol)
                 data={"repo": "acme/renderer", "paths": ["pictures/x.py"], "issue": "WX-2"}))
     run(pol, led, board, 10)
     f = intake.filing(led.get("board:WX-2"), pol, led)
-    assert parts(led, "WX-2") == ["check"] and not f.unscoped
+    assert parts(led, "WX-2") == ["check"]
     assert [c[0] for c in f.checks] == ["WX-91"]
 
 
@@ -1065,11 +1053,12 @@ RENDERER_ONLY = ("docker run --rm -w /app renderer-test pytest renderer/tests/un
     ("bash tools/testbox/standard-check.sh app --affected", None, False, True),  # names `app`: asked, as now
     ("cd app && npm test", None, False, True),
     ("npm test", None, False, True),                                            # names no folder of its change
-    ("bash renderer/tests/a.sh", "cd 'app' && npm test", False, True),          # `app` named by its `verify_with`
+    ("bash renderer/tests/a.sh", "cd 'app' && npm test", False, False),         # STK-5844: a borrowed part reads
+    #                                                                             only its own issue's paths, none here
     ("bash renderer/tests/a.sh", "curl https://x.test/app/ok", False, False),   # a URL names no folder
     (RENDERER_ONLY, None, True, False),                                         # an open change: the same rule
     ("npm --prefix app/ test", None, True, True),
-], ids=["stk-5476-renderer-only", "standard-check-app", "cd-app", "bare-npm-test", "verify-with-names-app",
+], ids=["stk-5476-renderer-only", "standard-check-app", "cd-app", "bare-npm-test", "verify-with-borrowed",
         "url", "open-change-renderer-only", "open-change-names-app"])
 def test_stk_5486_another_issues_check_is_asked_only_where_its_commands_name_the_folder(pol, verify, also, opened,
                                                                                        asked):
@@ -1078,7 +1067,8 @@ def test_stk_5486_another_issues_check_is_asked_only_where_its_commands_name_the
     script, its `-w /app` a folder inside its image: up to an hour of other suites at every head. A path of the other
     check's change counts only in a folder a part of that check names in its command (its own `verify` or one its
     `verify_with` names), read against the first segments of that change's paths; where they name none, every path
-    counts, as before. Not asked is not listed as unasked either."""
+    counts, as before. A part its `verify_with` borrows reads only what its own issue's change touched (STK-5844):
+    WX-93 has none on record. Not asked is not listed as unasked either."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
     from mandately.core.ledger import Row
     block = f"scope: renderer:{CHAT}\nkeys: none"
@@ -1109,6 +1099,7 @@ def test_stk_5486_the_folders_a_checks_commands_name():
     assert read("rendering app-tests --cwd=/app https://h/app") == set()
     assert read('sh -c "cd app;make"', "cat ./README.md>out") == {"app", "README.md"}
     assert read("ls $(echo renderer/x)", None) == {"renderer"}
+    assert read('echo "=== app tests rc=$a"; bash renderer/t.sh') == {"renderer"}   # an echo's text (STK-5844)
     assert read("for d in {app,renderer}; do ls $d; done") == {"app", "renderer"}
 
 

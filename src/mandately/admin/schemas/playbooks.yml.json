@@ -717,7 +717,7 @@
             "additionalProperties": false,
             "x-says": {
               "type": "{at} is a mapping, such as {name: new_development, exit: [live], who: owner}",
-              "additionalProperties": "{at}: `{key}` is not a key here (name, exit, who, turns_on, stay)",
+              "additionalProperties": "{at}: `{key}` is not a key here (name, exit, who, turns_on, stay, milestones)",
               "required": "{at}.name: each stage has a name, one word in lower case letters, such as business_as_usual"
             },
             "properties": {
@@ -810,6 +810,46 @@
                 "x-unset": "Nobody is asked to move the project on, however long it stays.",
                 "minimum": 1,
                 "x-says": "{path} is a whole number of days, 1 or more, such as 21: how long a project may stay before it asks"
+              },
+              "milestones": {
+                "type": "array",
+                "title": "Milestones it offers",
+                "description": "Optional: the milestones this stage offers a project, each a name and when it is done. A person adding a milestone on Projects starts from one; a milestone never moves the stage.",
+                "x-unset": "This stage offers no milestone: a person writes each one whole.",
+                "format": "table",
+                "x-says": "{path} lists the milestones a stage offers, such as [{name: First customers, done_when: three teams use it for a week}]",
+                "items": {
+                  "type": "object",
+                  "title": "Milestone",
+                  "description": "One milestone a project may take: its name and when it is done.",
+                  "additionalProperties": false,
+                  "x-says": {
+                    "type": "{at} is a mapping, such as {name: First customers, done_when: three teams use it for a week}",
+                    "additionalProperties": "{at}: `{key}` is not a key here (name, done_when)",
+                    "required": "{at}: each milestone has a name and a done_when"
+                  },
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "title": "Name",
+                      "description": "The milestone's name, in a few words, such as First customers.",
+                      "minLength": 1,
+                      "pattern": "^[^:;]+$",
+                      "x-says": "{path}: a name in a few words, with no colon or semicolon"
+                    },
+                    "done_when": {
+                      "type": "string",
+                      "title": "Done when",
+                      "description": "When it is done, in words, such as three teams use it for a week.",
+                      "minLength": 1,
+                      "x-says": "{path}: say when it is done"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "done_when"
+                  ]
+                }
               }
             },
             "required": [

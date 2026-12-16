@@ -27,8 +27,9 @@ item, first match:
   `slot`; its request waits for a slot while one is free, `admit`; or it may be given now, `give`.
 
 An agent with work of the second kind is idle with work: core.health names it, `facts.why` saying what holds the work,
-a reason a person set on its other work included, and `facts.slots` the requests whose slots its heal frees (core.heals
-`give_work`). An agent whose work is all of the first kind is named by its reasons only. Nothing waiting is nothing.
+a reason a person set on its other work included, and `facts.slots` the requests that hold a slot while their work
+waits on no agent, which each pass's admission frees (core.dispatch `admit`, the A6 row). An agent whose work is all of
+the first kind is named by its reasons only. Nothing waiting is nothing.
 
 `record` keeps the measure on each pass (core.health `keep`): the minutes since the pass before, at most STEP (a watch
 that stopped is the `watch` finding's, not idle time), split at midnight UTC, added to the day's mark `idle:<day>`,

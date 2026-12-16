@@ -1792,11 +1792,12 @@ def _cued(row: Row, word: str, trigger: str, actor: Actor, policy: PolicySet, le
 
 def _terminal(kind: str, state: str, event: Event, policy: PolicySet) -> bool:
     if kind == "land":
-        return policy.change_terminal(state)
+        return bool(policy.change_states.get(state, {}).get("terminal"))
     if kind == "run":                           # without a `run:` block, a finished or refused run is over
         return policy.run_terminal(state) if policy.run_states else event.kind in ("run.finished", "run.refused")
     if kind == "step":
-        return policy.step_terminal(state) if policy.step_states else event.kind == "step.closed"
+        return bool(policy.step_states.get(state, {}).get("terminal")) if policy.step_states else \
+            event.kind == "step.closed"
     return policy.terminal(state)
 
 

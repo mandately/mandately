@@ -136,6 +136,12 @@ from ui.md#overview`); `done:`, the columns it adds to its playbook's, each `<wo
 playbook's columns it leaves out, each `<word>: n/a, <why>`. A part an inventory line or a drop does not name stays
 None, for the matrix check to name (core.phases `matrix_gaps`); a line listed twice is a mistake.
 
+A block may name its milestones (UI25, STK-3822): `milestone:`, one line each, a named checkpoint in the outcome list,
+the requests it groups by key and its done-when, `Partial refunds for staff: WX-12, WX-13; done when support uses it on
+10 orders` (`MILESTONE`). A stage may offer some as templates (`projects.stages[].milestones`, each a `name` and a
+`done_when`), which the Projects page offers when a person adds one; a milestone never moves the stage. One is reached
+once every request it names is closed and one of them done (core.projects `milestones`).
+
 The stage it names is where the project starts: after that it moves on a person's exit word (core.projects). The
 block was headed `## Initiative` before STK-3055, and that heading still reads the same (`Block.old`, which `mand
 ready` names). `block` reads it; a stage is any name in words, and whether the pack names it is core.health's to say.
@@ -168,7 +174,7 @@ STAGES = ("new_development", "business_as_usual", "retire")     # the default pa
 # The default pack's path (packs/default/playbooks.yml `projects`): what an old `stages` mapping loads as, by stage.
 PATH = {"new_development": {"exit": ["live"], "who": {"*": "owner"}},
         "business_as_usual": {"exit": ["retire"], "who": {"*": "owner"}}, "retire": {}}
-STAGE_KEYS = ("name", "exit", "who", "turns_on", "stay")
+STAGE_KEYS = ("name", "exit", "who", "turns_on", "stay", "milestones")
 MARKS = {"kind": "kind", "playbook": "playbook", "serves": "serves",  # the board metadata keys, unless the pack
          "due": "due",                                                   # names others, each on its own; `due`: a
 #                                                                        due date when the board's own has none
@@ -258,6 +264,7 @@ class Stage:
     who: dict[str, str] | None = None   # class -> who says them, every class of classes.yml; None: no exit
     turns_on: tuple[tuple[str, str], ...] = ()  # (playbook, phase) of each optional phase it turns on
     stay: int | None = None         # the whole days a project may stay before `who` is asked; None: never asked
+    milestones: tuple[tuple[str, str], ...] = ()    # the milestones it offers a project: (name, done when)
 
 
 @dataclass(frozen=True)
@@ -686,7 +693,7 @@ def _stage(spec: dict, at: str, playbooks: dict[str, Playbook], who: _Who, last:
         on += found
     return Stage(name=name, exit=tuple(dict.fromkeys(exit_)),
                  who=who.check(spec["who"], exit_, f"{at}.who") if exit_ else None, turns_on=tuple(dict.fromkeys(on)),
-                 stay=stay)
+                 stay=stay, milestones=tuple((m["name"], m["done_when"]) for m in spec.get("milestones") or ()))
 
 
 # --- recording ------------------------------------------------------------------------------------------------------
@@ -724,8 +731,8 @@ HEADING = re.compile(r"^\s{0,3}#{2,3}\s*\**\s*(?:outcomes|initiative)\b.*$", re.
 OLD_HEADING = re.compile(r"^\s{0,3}#{2,3}\s*\**\s*initiative\b", re.I)     # the heading before STK-3055
 LINE = re.compile(r"^\s*\**\s*(?P<key>[A-Za-z][\w -]*?)\s*\**\s*:\s*(?P<value>.*?)\s*$")
 ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?P<item>.+?)\s*$")
-BLOCK_KEYS = ("stage", "outcome", "zoom", "inventory", "done", "dropped")
-LISTS = ("outcome", "inventory", "done", "dropped")     # the block's keys that list one entry a line under them
+BLOCK_KEYS = ("stage", "outcome", "zoom", "inventory", "done", "dropped", "milestone")
+LISTS = ("outcome", "inventory", "done", "dropped", "milestone")    # the block's keys that list one entry a line under
 CLASS = re.compile(r"^[A-Za-z]$")                       # a zoom's class: one letter, as classes.yml names it
 # An inventory line (STK-3605): what it names, the outcome item it serves and the file and heading it was copied from,
 # `screen Overview, serves 1, from 11_ui_gaps.md#overview`, so a script beside the project can read the source again
@@ -733,6 +740,9 @@ ENTRY = re.compile(r"^(?P<name>.+?)(?:,\s*serves\s+(?P<serves>[1-9][0-9]*))?(?:,
 SOURCE = re.compile(r"^[^\s#]+#[^\s#]+$")              # `<file>#<heading>`
 COLUMN = re.compile(r"^(?P<id>[a-z][a-z_]*)\s*:\s*(?P<text>\S.*?)\s*$")     # a column of the definition of done
 DROP = re.compile(r"^(?P<id>[a-z][a-z_]*)\s*(?::\s*n/a\s*(?:,\s*(?P<reason>\S.*?))?)?\s*$", re.I)   # `watch: n/a, why`
+# A milestone (UI25): `<name>: <key>, <key>; done when <test>`, its keys left out while no request carries it yet
+MILESTONE = re.compile(r"^(?P<name>[^:;]*?[^:;\s])\s*(?::\s*(?P<keys>[a-z][a-z0-9]*-[0-9]+(?:\s*,\s*[a-z][a-z0-9]*-[0-9]+)*)?)?"
+                       r"\s*;\s*done when\s+(?P<when>\S.*?)\s*$", re.I)
 
 
 class BlockError(ValueError):
@@ -762,6 +772,8 @@ class Block:
     inventory: tuple[Entry, ...] = ()   # the rows of its matrix, as copied from what the project names (STK-3605)
     done: tuple[tuple[str, str], ...] = ()  # the columns it adds to its playbook's `done`: (id, done when)
     dropped: tuple[tuple[str, str | None], ...] = ()    # the playbook's columns it leaves out: (id, why; None: no why)
+    milestones: tuple[tuple[str, tuple[str, ...], str], ...] = ()  # its named checkpoints, in the order written:
+    #                                       (name, the keys of its requests, done when), UI25
 
 
 def zoom_of(text: object) -> tuple[str, ...]:
@@ -794,7 +806,7 @@ def block(description: str | None, where: str = "the project") -> Block | None:
     old = bool(OLD_HEADING.match(lines[start]))
     at = f"{where}: {'## Initiative' if old else '## Outcomes'}"
     stage, outcomes, zoom, key = None, [], None, None
-    lists: dict[str, list] = {"outcome": outcomes, "inventory": [], "done": [], "dropped": []}
+    lists: dict[str, list] = {"outcome": outcomes, "inventory": [], "done": [], "dropped": [], "milestone": []}
     for line in lines[start + 1:]:
         if NEXT_HEADING.match(line):
             break
@@ -807,7 +819,7 @@ def block(description: str | None, where: str = "the project") -> Block | None:
         m = LINE.match(line)
         if not m:
             raise BlockError(f"{at}: `{line.strip()}` is neither `stage:`, `outcome:`, `zoom:`, `inventory:`, "
-                             "`done:` nor an entry under one")
+                             "`done:`, `milestone:` nor an entry under one")
         key = m["key"].strip().lower()
         if key not in BLOCK_KEYS:
             raise BlockError(f"{at}: `{key}` is not a key here ({', '.join(BLOCK_KEYS)})")
@@ -833,12 +845,12 @@ def block(description: str | None, where: str = "the project") -> Block | None:
     if not outcomes:
         raise BlockError(f"{at}: `outcome` is missing. List what must be true at its end, one item a line")
     for name, got in (("inventory", [e.name for e in lists["inventory"]]), ("done", [c[0] for c in lists["done"]]),
-                      ("dropped", [c[0] for c in lists["dropped"]])):
+                      ("dropped", [c[0] for c in lists["dropped"]]), ("milestone", [m[0] for m in lists["milestone"]])):
         twice = next((x for i, x in enumerate(got) if x in got[:i]), None)
         if twice is not None:
             raise BlockError(f"{at}: `{twice}` is listed twice under `{name}`. Keep one")
     return Block(stage=stage, outcomes=tuple(outcomes), zoom=zoom or (), old=old, inventory=tuple(lists["inventory"]),
-                 done=tuple(lists["done"]), dropped=tuple(lists["dropped"]))
+                 done=tuple(lists["done"]), dropped=tuple(lists["dropped"]), milestones=tuple(lists["milestone"]))
 
 
 def _listed(key: str, text: str, at: str):
@@ -852,6 +864,12 @@ def _listed(key: str, text: str, at: str):
             raise BlockError(f"{at}: dropped `{text}` is not a column left out. Write each as one word, then `: n/a,` "
                              "and why, such as `watch: n/a, nothing runs after it ships`")
         return m["id"].lower(), m["reason"]
+    if key == "milestone" and (m := MILESTONE.match(text)):
+        return m["name"], tuple(dict.fromkeys(k.strip().upper() for k in (m["keys"] or "").split(",") if k.strip())), m["when"]
+    if key == "milestone":
+        raise BlockError(f"{at}: milestone `{text}` is not a milestone. Write its name, a colon, the requests it "
+                             "groups by key and when it is done, such as `Refunds for staff: WX-12, WX-13; done when "
+                             "support uses it on 10 orders`")
     if key == "inventory":
         m = ENTRY.match(text)
         source = m["source"] if m["source"] and SOURCE.match(m["source"]) else None
@@ -873,4 +891,6 @@ def block_text(found: Block) -> str:
     lines += ["done:", *(f"- {k}: {v}" for k, v in found.done)] if found.done else []
     lines += ["dropped:", *(f"- {k}: n/a" + (f", {why}" if why else "") for k, why in found.dropped)] \
         if found.dropped else []
+    lines += ["milestone:", *(f"- {n}" + (f": {', '.join(keys)}" if keys else "") + f"; done when {when}"
+                              for n, keys, when in found.milestones)] if found.milestones else []
     return "\n".join(lines + ([f"zoom: {', '.join(found.zoom)}"] if found.zoom else []))

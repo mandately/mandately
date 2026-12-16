@@ -263,9 +263,6 @@ class Levers:
         """How many items the role takes at once: its capacity word's, else its file's."""
         return self.capacity.get(file_name(role.name), (role.slots,))[0]
 
-    def set_for(self, role: Role) -> bool:
-        return file_name(role.name) in self.capacity
-
     def go_covers(self, klass: str, policy: PolicySet, accepted: bool = False) -> bool:
         """Does class `klass` merge as classes.yml says? Yes with no `autogo` standing; else only a class its level
         covers (classes.yml `levels`), a class with `autogo_on_check` only on its automated acceptance (`accepted`: its
@@ -808,7 +805,7 @@ def effects(lv: Levers, register: list[Role], writes: bool, tz: tzinfo | None = 
         out.append(f"Paused: {lv.stopped.actor} said `pause` on {lv.issue}, so only expedite work starts until "
                    f"{end}`resume` there.")
     for role in register:
-        if lv.set_for(role) and lv.slots(role) != role.slots:
+        if file_name(role.name) in lv.capacity and lv.slots(role) != role.slots:
             out.append(f"{role.name} takes {_items(lv.slots(role))} at once, set on {lv.issue}; its role file says "
                        f"{role.slots}.")
     if lv.shift:

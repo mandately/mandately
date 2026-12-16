@@ -616,9 +616,10 @@ cracks:
 # `playbook`, `class`, the outcome it `serves` and its `consent` lines, as your filing check asks of a request.
 # `keyed` lists the code and rules files a class names with its key (patterns; `*` takes any folders): a whole file
 # groups defects that share nothing, so an escape line on one with no key counts nothing, and the doctor's sort names
-# its key too. `engine` lists the engine code: a change for one of these requests that adds lines to it says which
-# class fix it is, in a line `Class fix: <rule row | new kind | adapter | reply binding | verifier>` with what it
-# covers beyond the times listed, and the review refuses a pass without one, or with `rule row`.
+# its key too. `engine` lists the engine code: a change for one of these requests that adds lines to it, net of the
+# lines it deletes there, says which class fix it is, in a line `Class fix: <rule row | new kind | adapter | reply
+# binding | verifier>` with what it covers beyond the times listed, and the review refuses a pass without one, or with
+# `rule row`.
 # `sections` are the two sections each request carries for its plan to fill before any build, each its `heading` and
 # the words it `asks` there: `class`, what its times share beyond themselves, and `done_when`, a check that fails on a
 # new time of the class. The review refuses a pass of its work while either holds only those words, or while each line

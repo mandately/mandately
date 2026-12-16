@@ -3,16 +3,18 @@
 selection.yml's are core.selection `LOCKED`: each `writes` row that keeps a person's lever or the watch week
 (`WRITE_MUST`, `write_must`) and each reaction's holds on a person's word (`PERSON_HOLDS`, `locked_terms`), and what a
 change to the file must keep of them (`keeps_lifecycle`, read from the file as the loader reads it, `block`); the
-reaction row a record belongs to (`owner`); and whether a job runs the watch's pass (`runs_watch`).
+reaction row a record belongs to (`owner`); whether a job runs the watch's pass (`runs_watch`); and what Flows > Heals
+reads (`heals`).
 """
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
-from mandately.core import origins, reactions, selection
+from mandately.core import metrics, origins, reactions, selection
 from mandately.core import schedule as core_schedule
 from mandately.core.ledger import Ledger, Transition
-from mandately.core.policy import DEFAULT_PACK, Reaction
+from mandately.core.policy import DEFAULT_PACK, PolicySet, Reaction
 
 LIFECYCLE = "lifecycle.yml"
 
@@ -34,6 +36,23 @@ def runs_watch(run: str) -> bool:
     """Whether a job's command is the watch's pass (`mand watch --once`), whose record core.passes keeps."""
     words = [w for w in run.split()[1:] if not w.startswith("-")]
     return core_schedule.is_mand(run) and words[:1] == ["watch"]
+
+
+def heals(policy: PolicySet, folder: Path, ledger: Ledger | None, now: datetime) -> dict:
+    """Flows > Heals (STK-5768): heals.yml's rows as core.policy `_heals` reads them, the default pack's and then the
+    team's, one of the same name in place of the pack's, each with where it comes from (`from`); a bare `off`, which YAML
+    1.1 reads as false, is `off`, as the schema holds it when the rules load. A team's row that only turns the pack's off
+    (`off: true`) keeps the pack's words, so the screen still says what it would do. `commands` names each command a
+    heal may run, the pack's and the team's. With the ledger, outcome 8's numbers as core.metrics `upkeep` reads them,
+    each row's heals and how many held among them; None with no ledger (mand admin on a laptop)."""
+    f = origins.layers(folder, "heals.yml")
+    team, pack = f["team"].get("heals") or {}, (f["pack"] or {}).get("heals") or {}
+    rows = [{**(pack.get(n) or {} if spec.get("off", spec.get(False)) is True else {}),
+             **{"off" if k is False else k: v for k, v in spec.items()}, "name": n,
+             "from": origins.TEAM if n in team else origins.PACK} for n, spec in {**pack, **team}.items()]
+    return {"rows": rows, "rule": {"file": "heals.yml", "key": "heals"},
+            "commands": [*{**((f["pack"] or {}).get("commands") or {}), **(f["team"].get("commands") or {})}],
+            "upkeep": None if ledger is None else metrics.upkeep(policy, ledger, now)}
 
 
 # A reaction's holds that wait for a person's word: a row that names one keeps it (`KEEPS`).

@@ -8,7 +8,6 @@ import { orList } from "@/lib/words";
 import { Button } from "./controls";
 import { Cut, Hint, Row, Said, type Hooks } from "./parts";
 
-export { IssueRef } from "./parts";
 
 
 /** "AS" for Ann Smith, "AW" for ann@wexby.test: the first letters of the first two parts (shell.js `initialsOf`). */

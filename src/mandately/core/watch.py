@@ -1570,7 +1570,8 @@ def _timeouts(board: Board, policy: PolicySet, ledger: Ledger, now: datetime, re
 def _limit_replies(board: Board, policy: PolicySet, ledger: Ledger, register: list[Role], now: datetime,
                    res: PassResult) -> None:
     """Do, once, what a reply that took one of a time limit's ask's own words asks (core.timeouts `replied`), on the
-    work's issue: `continue` wakes the agent of the role the state's first limit names; `park` writes the issue's
+    work's issue: `hold`, the one reply of a kind nothing on the board moves (core.timeouts `UNMOVED`), only ends the
+    wait's rounds; `continue` wakes the agent of the role the state's first limit names; `park` writes the issue's
     `parked` mark (playbooks.yml `marks`) with the rest of the reply as its words, which core.waits then holds it by;
     `cancel` moves the issue to the board status that means its kind's cancelled state. The control plane's
     (cp/steps/timeouts.py:550-558: "`continue` (the Conductor carries it on), `park` (it waits; say until when),
@@ -1584,7 +1585,10 @@ def _limit_replies(board: Board, policy: PolicySet, ledger: Ledger, register: li
             timeouts.acted(ask, f"{issue} left `{t['state']}` first, so `{word}` did nothing.", policy, now, ledger)
             continue
         try:
-            if word == "continue":
+            if word == "hold":                  # a kind nothing on the board moves (timeouts `UNMOVED`): its rounds end
+                why = f"{by} replied `hold`: nobody is asked again about {timeouts.subject(work)} while it stays in " \
+                    f"`{t['state']}`."
+            elif word == "continue":
                 role = timeouts.first_wake(work, policy)
                 agent = core_roles.agent_id(board, register, role) if offers(board, "runs") else None
                 if agent is None:

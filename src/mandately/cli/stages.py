@@ -10,7 +10,8 @@ of its own:
 
 - stages: playbooks.yml `projects.stages` in order (core.projects `stages`): each stage's exit words, whose word they
   are for each class of classes.yml (`who`, read for every class, as core.playbooks reads it), the optional phases it
-  turns on, the days a project may stay and the stage it moves on to. Each of those fields says where its value comes
+  turns on, the days a project may stay, the milestones it offers a project (UI25: each a name and when it is done,
+  which Now > Projects offers when a person adds one) and the stage it moves on to. Each of those fields says where its value comes
   from (`from`, UI30): its layer (`team`, the team's own playbooks.yml; `default pack`, the default pack's file, read
   when the team has none; Mandately's own default, the path core/playbooks.py `PATH` gives a file without `projects`),
   its file and its key, and whether that key is set there;
@@ -51,7 +52,7 @@ from mandately.core.policy import PolicySet
 from mandately.core.yamlio import yaml_load
 
 FILE = core_playbooks.FILE
-FIELDS = ("exit", "who", "turns_on", "stay")
+FIELDS = ("exit", "who", "turns_on", "stay", "milestones")
 TEAM, PACK, OWN_DEFAULT = page.TEAM, page.PACK, page.OWN_DEFAULT
 ENGINE = "core/playbooks.py"     # a team file without `projects`: the path is the engine's `PATH`, turning nothing on
 
@@ -66,7 +67,8 @@ def data(policy: PolicySet, ledger: Ledger | None, now: datetime) -> dict:
     out = {"read": ledger is not None, "classes": [{"key": k, "name": c.name} for k, c in policy.classes.items()],
            "stages": [{**s, "who": projects.who_ends(policy, s), "from": where[s["name"]]} for s in path],
            "rules": {"stages": rule(FILE, "projects.stages"), "moved": rule("core/projects.py", projects.MOVED),
-                     "stay": rule("core/projects.py", "projects.stay"), "block": rule("core/checks.py", checks.STARTED),
+                     "stay": rule("core/projects.py", "projects.stay"),
+                     "milestones": rule(FILE, "projects.stages[].milestones"), "block": rule("core/checks.py", checks.STARTED),
                      "evidence": rule("core/metrics.py", "stages"), "classes": rule("classes.yml", "classes")}}
     if ledger is None:
         return out
@@ -120,7 +122,7 @@ _at = page.layer_at
 # Each stage's settings (STK-4066), a row of the list as `[]`, drawn for the stage chosen while Edit rules is on; its name
 # is Files only (cli/flows.py `FILES_ONLY`).
 HELD = tuple(page.Field(FILE, ("projects", "stages", "[]", *k), "area:flows-projects", part="stage")
-             for k in (("exit",), ("who", "[]"), ("turns_on",), ("stay",)))
+             for k in (("exit",), ("who", "[]"), ("turns_on",), ("stay",), ("milestones",)))
 
 # /api/flows-projects: Flows > Projects (`data`), the stages read-only with where each value comes from, and on the
 # stack the projects at each and its last 90 days, with the rules' version alone. `mand admin` on a laptop reads the
@@ -128,5 +130,4 @@ HELD = tuple(page.Field(FILE, ("projects", "stages", "[]", *k), "area:flows-proj
 SCREEN = page.Screen("stages", paths={"area:flows-projects": "/flows/projects"}, views=("area:flows-projects",),
                      kept=(page.Kept(route="/api/flows-projects", key="flows-projects",
                                      compute=lambda pg, policy, snap, now: data(policy, snap, now),
-                                     reads=("project", "mark:initiative:", "mark:project:stage:")),), fields=HELD,
-                     not_built={"milestones": {"what": "milestones, a follow-up of the plan", "issue": "STK-3822"}})
+                                     reads=("project", "mark:initiative:", "mark:project:stage:")),), fields=HELD)

@@ -504,10 +504,17 @@ def test_a_heal_that_holds_counts_nothing(pol, monkeypatch):
         "a heal cleared it", "it cleared on its own after 10 min, under the 30 that count"}
 
 
-def test_a_heal_whose_finding_comes_back_counts_against_its_row_each_time_and_files_the_row_s_class(pol, monkeypatch):
+def test_a_heal_whose_finding_comes_back_counts_against_its_row_each_time_and_files_the_row_s_class(pol, monkeypatch,
+                                                                                                 tmp_path):
     """STK-5764: in the 7 days to 2026-12-14 `idle_with_work`'s heal ran 23 times and its finding came back after 20,
     each counted as a heal working. Each heal that did not hold is a time of its row's class, `heals.yml: <row>`, one
-    subject's included, and the row's one request is filed; the finding's own class takes none of them."""
+    subject's included, and the row's one request is filed; the finding's own class takes none of them.
+
+    STK-5800: most of `idle_with_work`'s 21 times were spells of a minute or two while a place changed hands,
+    which each pass's own dispatch ended; the row's act ran in each and its clear read as a heal. The default
+    pack's row waits its `after_min` (10 minutes, core.reactions `_wait_min`) before it acts, so a spell that ends
+    sooner gets no heal and its coming back is no time of `heals.yml: idle_with_work`; one that outlasts it is
+    woken on, and its coming back counts. A made subject and made times, run through the pack's own row."""
     led, board = SQLiteLedger(), Filing()
     cleared_by(pol, led, monkeypatch, NOW, RUN_A, back_min=60)
     rid = health.finding_id(KIND, RUN_A)
@@ -531,6 +538,47 @@ def test_a_heal_whose_finding_comes_back_counts_against_its_row_each_time_and_fi
     assert repeats.run(board, pol, led, later, True) == [] and len(board.filed) == 1
     [(ref, text)] = board.comments                                                  # a later time: on its request
     assert ref == "WX-101" and RUN_B in text
+
+    from test_afterlift import CONDUCTOR
+    from test_escalate import WITH_DOCTOR, Doctoring
+    from test_escalate import team as doctor_team
+    from test_heals import CONTROL, issue
+    from test_heals import ledger as heal_ledger
+    from test_intake import mins
+    pol, led, board = doctor_team(tmp_path, None), heal_ledger(), Doctoring()      # STK-5800, on the default pack
+    issue(led, CONTROL)
+    (row,) = [r for r in pol.heals if "idle_with_work" in r.kinds and not policy.catches(r)]
+    assert (row.name, row.heal, row.wake, row.after_min) == ("idle_with_work", "wake", "Conductor", 10)
+    unit = "agent:multica-agent:5e1f-made-up"
+    rid = health.finding_id("idle_with_work", unit)
+
+    def spell(start: int, minutes: float) -> None:
+        """The agent found idle with work at minute `start`, the heal rows run each minute, found no more after
+        `minutes`."""
+        idle = health.Finding("idle_with_work", 1, [unit], data={health.FACTS: {unit: {
+            "role": "Builder", "why": "WX-61 can be given now", "slots": []}}})
+        monkeypatch.setattr(health, "check", lambda *a, **k: [idle])
+        health.keep(pol, led, mins(start))
+        for n in range(start, start + int(minutes)):
+            reactions.run(board, pol, led, WITH_DOCTOR, mins(n), "wake", control_issue=CONTROL)
+        monkeypatch.setattr(health, "check", lambda *a, **k: [])
+        health.keep(pol, led, mins(start + minutes))
+
+    spell(0, row.after_min - 1)                             # 9 minutes: no heal ran
+    assert board.woken == []
+    spell(60, row.after_min + 1)                            # 11 minutes: the Conductor woken at minute 70
+    assert [(ref, who) for ref, who, _ in board.woken] == [(CONTROL, CONDUCTOR.id)]
+    assert board.woken[0][2] == (f"{unit} is idle with work waiting, as the watch has found since 10:00 UTC on 16 "
+                                 "November. Give it the work, or record what the work waits on.")
+    spell(120, 5)                                           # back within 24 hours of each
+    end = mins(24 * 60 + 200)
+    every = repeats.spells(led, mins(-1))
+    short, long_, back = every[("idle_with_work", "")]
+    assert (short.minutes(end), long_.minutes(end), short.heals, len(long_.heals)) == (9, 11, (), 1)
+    held = repeats._held(every, pol.repeats, end)
+    assert list(held) == [(rid, long_.seen)] and held[rid, long_.seen].cls == "heals.yml: idle_with_work"
+    assert held[rid, long_.seen].out(pol.repeats, None, end) == ""      # it counts: the row held 0 of 1
+    assert short.out(pol.repeats, None, end) == "it cleared on its own after 9 min, under the 30 that count"
 
 
 @pytest.mark.parametrize("held, files", [(18, False), (17, True), (0, None)])

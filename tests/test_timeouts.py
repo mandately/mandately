@@ -15,9 +15,9 @@ import pytest
 
 from conftest import FakeBoard, FakeForge, aged, private_pack, format_4
 from mandately.adapters.base import WritesOff
-from mandately.core import adoption, health, migrations, policy, timeouts, watch
+from mandately.core import adoption, asks, health, migrations, policy, timeouts, watch
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import Row, SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.evidence import chain
 
 PACKS = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs"
@@ -120,6 +120,51 @@ def timeout_asks(led) -> list:
     return [r for r in led.rows(kind="ask") if r.data.get("timeout")]
 
 
+
+# --- an ask offers only what a reply can carry out (STK-5602) ----------------------------------------------------------
+# Each kind a time limit asks about: its row, the state given a `timeout_h` here and the line that gives it one. A red
+# main and a budget's month have no move a person makes on the board; every other kind has one.
+LATE = {
+    "request": ("board:WX-7", "in_review", {}, None),
+    "build": ("board:WX-8", "in_review", {}, None),
+    "land": ("git:wx/api#4", "open", {"issue": "WX-7"}, None),
+    "run": ("run:t-1", "started", {}, None),
+    "step": ("step:WX-9", "opened", {}, ("    opened: {owner: owner, category: unstarted}",
+                                         "    opened: {owner: owner, timeout_h: 2}")),
+    "ship": ("ship:t-1", "failed", {}, ("    failed: {owner: ship, category: started}",
+                                        "    failed: {owner: ship, timeout_h: 2}")),
+    "incident": ("incident:alerts:api@1", "triaging", {"name": "api 500s"},
+                 ("    triaging: {owner: owner, category: started}", "    triaging: {owner: owner, timeout_h: 2}")),
+    "main": ("main:wx/api/check@222222222222", "red", {"repo": "wx/api", "check": "check"},
+             ("    red: {owner: owner, category: started}", "    red: {owner: owner, timeout_h: 2}")),
+    "spend": ("spend:llm@2026-11", "past_cap", {"budget": "llm", "ask_issue": "WX-5"},
+              ("    past_cap: {owner: owner, category: started}", "    past_cap: {owner: owner, timeout_h: 2}")),
+}
+
+
+@pytest.fixture
+def every(pol, tmp_path: Path) -> policy.PolicySet:
+    """`pol` with a `timeout_h` on a state of each kind LATE names."""
+    f = tmp_path / ".mandately" / "lifecycle.yml"
+    life = f.read_text()
+    for *_, line in LATE.values():
+        if line is not None:
+            assert line[0] in life, line[0]
+            life = life.replace(line[0], line[1])
+    f.write_text(life)
+    return policy.load(f.parent)
+
+
+def late_row(kind: str) -> tuple[SQLiteLedger, Row]:
+    """A ledger with one row of `kind` that entered its LATE state at T0, refs its issue WX-7 where it has no own."""
+    rid, state, data, _ = LATE[kind]
+    led = SQLiteLedger()
+    row = Row(rid, kind, state, T0, T0, refs=[] if kind in ("request", "build") else ["board:WX-7"], data=dict(data))
+    led.put(row)
+    led.record(Transition(rid, T0, state, "x", "bot", from_state="", event=f"{rid}#in", verdict="record", rule="r"))
+    return led, row
+
+
 def test_a_late_review_gets_one_ask_and_none_again_for_the_same_wait(pol):
     board = Board(filed())
     led = SQLiteLedger()
@@ -192,7 +237,7 @@ def test_closing_the_work_closes_the_ask(pol):
     assert (ask.state, ask.closed) == ("moved", mins(85))
 
 
-def test_a_hold_from_someone_asked_closes_it_and_one_from_anyone_else_does_not(pol):
+def test_a_hold_from_someone_asked_closes_it_and_one_from_anyone_else_does_not(pol, every, tmp_path):
     tl = filed()
     board = Board(tl)
     led = SQLiteLedger()
@@ -207,6 +252,35 @@ def test_a_hold_from_someone_asked_closes_it_and_one_from_anyone_else_does_not(p
     assert r.answered == 1 and (ask.state, ask.outcome, ask.data["by"]) == ("held", "hold", REV)
     run(pol, led, board, 200)
     assert len(board.posted) == 1
+    # STK-5602: the `hold` of a red main's or a budget's ask is kept on its row (`mark`), so core.asks `_limit_reply`
+    # takes it where the ask was posted, on its own ask issue too, which carries a word nowhere when it is under the
+    # control issue; the ask closes answered with it, and the wait gets no second round.
+    f = tmp_path / ".mandately" / "lifecycle.yml"
+    life = f.read_text()
+    for kind in timeouts.UNMOVED:
+        life = life.replace(LATE[kind][3][1], LATE[kind][3][1].replace("}", ", repeat_h: 1}"))
+    f.write_text(life)
+    pol_ = policy.load(f.parent)
+    for kind in sorted(timeouts.UNMOVED):
+        led, row = late_row(kind)
+        (w,) = timeouts.late(pol_, led, mins(121))
+        ask = asks.opened(timeouts.ask_for(w, *timeouts.owners(row, pol_, led), pol_, mins(121), led),
+                          timeouts.raised_by(w), "r", "c1", mins(121), led, asks.raised_from(w.event, row.id, led))
+        ask.data["child"] = "WX-90"             # its own ask issue (core.asks `own_issue`)
+        timeouts.mark(ask, w, led)
+        timeouts.record(w, *timeouts.owners(row, pol_, led), pol_, mins(121), led)
+        assert ask.data["timeout"]["replies"] == ["hold"], kind
+        assert [x.round for x in timeouts.late(pol_, led, mins(200))] == [timeouts.AGAIN], kind   # before a hold
+        said = Event("board", "issue.comment", mins(130), "WX-90", Actor(ANN, "Ann", "person"), {"text": "hold"},
+                     id="h1")
+        rows = list(led.rows(kind="ask"))
+        assert asks._limit_reply(dataclasses.replace(said, ref="WX-7"), "hold", ANN, pol_, rows, led) is None, kind
+        got = asks._limit_reply(said, "hold", ANN, pol_, rows, led)
+        assert got is not None and (got.state, got.outcome, got.data["took"]) == ("answered", "hold", "hold"), kind
+        assert [t.rule for t in led.transitions(got.id)][-1] == "ask.hold", kind
+        assert [r.id for r in timeouts.replied(led)] == [got.id], kind
+        (later,) = timeouts.late(pol_, led, mins(200))
+        assert later.round == timeouts.FIRST, kind  # a `hold` ends the rounds: no second ask
 
 
 def test_a_hold_said_before_the_limit_means_nobody_is_chased(pol):
@@ -313,7 +387,12 @@ class Forge(FakeForge):
         return [e for e in self.held if since <= e.at < until]
 
 
-def test_a_late_change_asks_on_its_issue(pol):
+def test_a_late_change_asks_on_its_issue_and_each_kinds_ask_offers_a_move_only_where_one_is_made_on_the_board(
+        pol, every):
+    """STK-5602: STK-5600, 2026-12-12: main's check `compiler` passed its `red` limit, and its ask recommended moving
+    the check out of `red`; the owner clicked it in the Inbox and nothing reached the ledger, as only a green run moves
+    a red main. A red main's and a budget's ask say what moves them, recommend no reply and offer `hold` alone, which
+    their row keeps as its reply; every other kind's ask keeps its move, recommended, and `hold`."""
     board = Board(filed()[:1])
     led = SQLiteLedger()
     watch.run_once(pol, led, board, Forge(change("WX-7")), start=T0 - timedelta(minutes=5), now=mins(25 * 60))
@@ -321,6 +400,19 @@ def test_a_late_change_asks_on_its_issue(pol):
     assert ref == "WX-7" and mention == [ANN]
     assert text.startswith("ASK (owner): wexby/api#41 has waited 24.8 hours in `open`. Its limit is 24 hours.")
     assert led.get("board:WX-7/asks/gh:41:opened#timeout").data["timeout"]["row"] == "git:wexby/api#41"
+    assert set(timeouts.UNMOVED) == {"main", "spend"} <= set(timeouts.NAMED)
+    for kind in sorted(LATE):
+        led, row = late_row(kind)
+        w = timeouts.wait(row, every, led)
+        assert w is not None and w.late(mins(25 * 60)), kind      # past each limit: a change's is 24 hours
+        ask = timeouts.ask_for(w, *timeouts.owners(row, every, led), every, mins(25 * 60), led)
+        if kind in timeouts.UNMOVED:
+            assert (ask.move, ask.replies, ask.recommended, w.replies) == (None, ["hold"], "none", ("hold",)), kind
+            assert "Nothing on the board moves it: " in ask.what and "Recommended: none (" in ask.text(), kind
+            assert "move " not in ask.text().lower(), kind
+        else:
+            assert ask.move is not None and ask.recommended == ask.move[0] and ask.replies == ["hold"], kind
+            assert ask.move[0].startswith("move ") and w.replies == (), kind
 
 
 def test_a_late_run_asks_on_the_issue_it_works_on(pol):
@@ -1046,3 +1138,4 @@ def test_a_state_only_close_to_reaches_is_no_mistake_and_the_private_pack_ends_a
     own = policy.load(d)                    # the control plane's `running` after 240 min, fire `dead`
     assert own.run_states["started"] == {"timeout_h": 4, "close_to": "dead", "category": "started"}
     assert own.run_terminal("dead")
+

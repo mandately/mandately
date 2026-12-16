@@ -20,9 +20,9 @@ from stack_page import SCHEMES, WIDTHS, _Frames, _history_pass, _listed, _shots,
 from stack_page import repo  # noqa: F401 - a fixture
 from test_signin import ENV, call, current, multica, sh, sign_in  # noqa: F401 - fixtures
 
-PLACES = {"area:loops": ("Flows", "Loops", 60)}
-FRAMED = {"area:loops": ("Loops", _listed("Loops"))}
-FRAMED_AT = {"area:loops": 140}
+PLACES = {"area:loops": ("Flows", "Loops", 60), "area:heals": ("Flows", "Heals", 70)}
+FRAMED = {"area:loops": ("Loops", _listed("Loops")), "area:heals": ("Loops", _listed("Loops"))}
+FRAMED_AT = {"area:loops": 140, "area:heals": 141}
 # Run it now refused in the stack's words, by design, with no scheduler that keeps running (STK-4499); Stop this run on a
 # run that ended before the person said it (STK-4763)
 ALERTS = {("Run it now", "area:loops"): ("No scheduler keeps running here to take it",),
@@ -420,7 +420,6 @@ def test_a_wrong_day_is_refused_in_its_own_words(tmp_path, text, said):
 def test_run_it_now_is_built_and_the_map_puts_mand_schedule_list_on_loops():
     """Run it now is no longer Not built yet (STK-4499, on STK-4491's word), and the map of guards 5.7 and 5.8 holds
     `mand schedule --list` on Loops, while `mand schedule`, the scheduler itself, stays terminal-only."""
-    assert "run-job" not in loops.SCREEN.not_built and "run-job" not in admin.NOT_BUILT
     assert loops.SCREEN.verbs == {"schedule --list": "area:loops"}
     assert admin.VERB_SCREENS["schedule --list"] == "loops"
     assert admin.VERB_SCREENS["schedule"].startswith(f"{admin.TERMINAL_ONLY} it is the scheduler")
@@ -502,13 +501,14 @@ def _schema_keys(file: str, path: tuple[str, ...]) -> set[str]:
 
 def test_every_key_loops_holds_is_a_field_here_or_named_files_only():
     """Every key of schedule.yml's jobs and limits, and of lifecycle.yml's reactions, writes, spend and rotation
-    blocks, and its cracks, repeats and signature (STK-5766): a field Loops draws, or a Files-only key with why. A key a
-    schema gains fails here by name."""
+    blocks, and its cracks, repeats and signature (STK-5766), and every key of heals.yml (Flows > Heals, STK-5768): a
+    field Loops draws, or a Files-only key with why. A key a schema gains fails here by name."""
     keys = {("schedule.yml", k) for k in _schema_keys("schedule.yml", ("jobs",)) | _schema_keys("schedule.yml", ("limits",))}
     keys |= {("lifecycle.yml", k) for b in (("reactions",), ("writes",), ("spend", "states"), ("rotation", "states"))
              for k in _schema_keys("lifecycle.yml", b)}
     keys |= {("lifecycle.yml", ".".join((b, *k))) for b in ("cracks", "repeats") for k in page.keys_at("lifecycle.yml", (b,))}
-    keys |= {("lifecycle.yml", "signature")}
+    keys |= {("lifecycle.yml", "signature"), ("heals.yml", "digest_at")}
+    keys |= {("heals.yml", k) for b in ("heals", "commands", "consents") for k in _schema_keys("heals.yml", (b,))}
     held = {(f.file, ".".join(f.key)) for f in loops.FIELDS}
     # a table drawn whole as one field (`writes`, the kit's rule table, STK-4156) holds every key of its rows
     whole = lambda k: any(k[0] == f and k[1].startswith(f"{h}.") for f, h in held)  # noqa: E731
@@ -1207,3 +1207,4 @@ def test_a_stopped_run_after_failed_runs_draws_each_failed_run_before_its_open_s
         assert [m.get_attribute("data-mark") for m in marks.all()] == ["failed", "failed", "stopped"]
     finally:
         p.close()
+

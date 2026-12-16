@@ -60,8 +60,8 @@ holds, each schema's `x-files-only`.
 Each screen of the page is its own files (cli/page.py): its calls, what they read and what they keep are its module's,
 each named in that module's docstring, and this one finds them (`page.found`), routes them with its own calls, each
 declared the same way (`GETS`, `POSTS`, the handler's `routes`, a `<name>` part of a path given in the query), serves
-the app that draws them at each one's address (`page.app_route`), names what they draw not built yet (`NOT_BUILT`) and keeps their
-reads, each read when a page asks for it (`handler`, STK-4782). No list here names a screen.
+the app that draws them at each one's address (`page.app_route`) and keeps their reads, each read when a page asks for
+it (`handler`, STK-4782). No list here names a screen.
 """
 from __future__ import annotations
 
@@ -171,14 +171,6 @@ LOCAL = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?")      # a Host
 MAX_VERSIONS = 50
 DOCS = "https://mandately.dev"
 MAY_MAKE_CONTROL = "Only an owner, or a person who holds `release` in people.yml, makes the control issue."
-# What the page draws switched off, with the issue that builds it (STK-3067's rule: every element is drawn): each
-# screen's own rows (`page.Screen.not_built`). The page names the
-# issue, and links it where the stack knows the board's address (`issue_link`, below).
-NOT_BUILT: dict[str, dict[str, str]] = {}
-for _screen in page.found():
-    for _key, _row in _screen.not_built.items():
-        if NOT_BUILT.setdefault(_key, _row) != _row:
-            raise RuntimeError(f"{_screen.module} names {_key} not built with another row than another screen's")
 # Each rules file's docs page (row 2.118), its page under Reference > Rules files: Settings > Files, a setting, and
 # every RuleRef and FileLink that names the file link it (/api/session `rules_docs`). A role's, an agent's and a
 # skill's file by its pattern, `<...>` standing for any name (`docs`); a skill in either folder core.skills reads.
@@ -2513,7 +2505,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             return False
 
         def _whoami(self, person: signin.Person | None, session=None) -> dict:
-            out = {"mode": "team", "workspace": team.workspace, "links": team.links, "not_built": NOT_BUILT,
+            out = {"mode": "team", "workspace": team.workspace, "links": team.links,
                    "rules_docs": rules_docs(), "rule_words": rule_words(),
                    "issue_link": issue_link(team), "tokens_link": tokens_link(team),
                    "multica": signin.host_of(team.server) if team.server else None, "signed_in": person is not None,
@@ -2549,7 +2541,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
             if team is None and stack is not None and self._token_ok():
                 return self._stack_session()
             if team is None:
-                return self._json(HTTPStatus.OK, {"mode": "local", "not_built": NOT_BUILT, "issue_link": None,
+                return self._json(HTTPStatus.OK, {"mode": "local", "issue_link": None,
                                                   "rules_docs": rules_docs(), "rule_words": rule_words(),
                                                   "paths": page.paths()})
             found = team.session(self._sid())
@@ -2566,7 +2558,7 @@ def handler(admin: Admin, token: str, team: signin.Team | None = None, refresh=N
         def _stack_session(self) -> None:
             status, data = stack.session()
             if data is None:
-                return self._json(HTTPStatus.OK, {"mode": "local", "not_built": NOT_BUILT, "issue_link": None,
+                return self._json(HTTPStatus.OK, {"mode": "local", "issue_link": None,
                                                   "rules_docs": rules_docs(), "rule_words": rule_words(),
                                                   "laptop": stack.down(),
                                                   "paths": page.paths()})

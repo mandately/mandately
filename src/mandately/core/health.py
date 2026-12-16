@@ -75,8 +75,8 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   nothing a person set holds (core.idle `read`): an item that may be given now, or whose request waits for a place in
   progress, while one is free or while another request holds one with work that waits on no agent; never one dispatch
   holds back from every agent, read from dispatch's own rules (core.dispatch `held_back`, STK-5745). One unit per agent
-  (`agent:<id>`), each with its work and the places to free (`facts.slots`, which core.heals `give_work` frees) and why,
-  in words (`facts.why`, the digest's). Work a `hold`, `pause` or `stop`, a seat's limit, the admission windows, a quiet
+  (`agent:<id>`), each with its work, the places held by work that waits on no agent (`facts.slots`, which each pass's
+  admission frees by its A6 row, core.dispatch `admit`) and why, in words (`facts.why`, the digest's). Work a `hold`, `pause` or `stop`, a seat's limit, the admission windows, a quiet
   time, a spend cap, a park or a full WIP of agents' work holds is named by `mand health` from core.idle's measure, never
   here. Read only with the team's `register`: without it, nothing is said (2026-12-02: six of six places held while
   every agent was idle, STK-4628).
@@ -425,8 +425,6 @@ DASHBOARDS_AFTER = timedelta(minutes=45)    # three of `mand dashboards`' 15-min
 ISOLATION = "runner:isolation"          # the mark: {"at", "zones", "containers", "findings", "seen"}, as JSON
 WATCH_AFTER = timedelta(minutes=15)     # the stack's healthcheck's floor (core/stack_reads.py WATCH_PASSED)
 ISOLATION_AFTER = timedelta(minutes=30)     # three runs of the default schedule's isolation job (every 10 minutes)
-JOB_AFTER = timedelta(seconds=schedule.LIMITS["silent"])    # a due time this long past with no run is a missed run:
-                                        # schedule.yml `limits.silent`, where the schedule is not known
 FAILED_OUTCOMES = metrics.FAILED_OUTCOMES
 # A run woken by a word that the wake hook ended spends one short answer. Above this many output tokens it read its
 # brief instead (STK-2833: the Planner's run on STK-2506's one-word reply spent 13,624).
@@ -1195,7 +1193,7 @@ def _freed_waits(work: list[Row], now: datetime) -> Finding | None:
     `_keep_freed`), so the finding and the slot read the same thing and no lineage is read again here (STK-4745). Not
     while the admission's last word on it is a row that holds it back (HELD_BACK): STK-4844 on 2026-12-04 and STK-5032
     on 12-06 each asked for a slot back while every slot was held by work going, which is the WIP doing its job, and
-    `give work` could free none, so each went on to the doctor and the two filed STK-5037 (lifecycle.yml `repeats`).
+    the heal of then could free none, so each went on to the doctor and the two filed STK-5037 (lifecycle.yml `repeats`).
     Its `why` is the admission's last word on it."""
     return _found("freed_waits", [
         {"row": r.id, "since": f["back"], "why": (r.data.get("admission") or {}).get("why")} for r in work

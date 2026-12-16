@@ -112,8 +112,9 @@ went ahead without a person, needed a person's word, or recorded only, as in the
 
 Last, each class with a [repeat request](../reference/rules/lifecycle.md#repeats), whether its fixes hold: the changes
 merged for its request or the work under it, the times its class came back after the first of them merged, and the
-lines they added to your engine code (`repeats.engine`). The lines are read from each change as the merge check last
-read it. "Engine lines unread" stands where a change was read before Mandately kept them. The monthly escapes review
+lines they added to your engine code (`repeats.engine`), net: the lines added less the lines deleted, as the review
+counts them. A number below 0 means the fixes left the engine shorter. The lines are read from each change as the
+merge check last read it. "Engine lines unread" stands where a change was read before Mandately kept both counts. The monthly escapes review
 reads it from `mand report`.
 
 ## Learning

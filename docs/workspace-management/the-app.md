@@ -238,9 +238,8 @@ screens say.
 A rules file's form reads whole there: each row of a table wraps, its fields over its buttons, and a long text shows in
 a box that grows with it.
 
-`mand admin` on your machine with no stack that answers opens on Issues. An area that is not built yet says what it will show and names the
-issue that builds it. Any control that is not built yet is drawn switched off, with the words "Not built yet" and its
-issue beside it. The issue's key links to your board when the stack has your board's address in `MULTICA_APP_URL`:
+`mand admin` on your machine with no stack that answers opens on Issues. An issue's key on the page links to your board
+when the stack has your board's address in `MULTICA_APP_URL`:
 `MULTICA_APP_URL`, your workspace, then `issues/` and the key, the same shape as `notify.link`.
 
 A word you give on the page, such as `hold` or `release`, follows one pattern: its button, then a question that says

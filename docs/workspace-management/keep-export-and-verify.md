@@ -78,7 +78,11 @@ runs its own code over its own copy. For each record where the two differ, it pr
 with the facts it read. Then it counts the records: the same and different. It exits 1 when one differs.
 
 Run it in a checkout of Mandately's repository, or name one with `--code`. It reads your rules from `.mandately/`, or
-from the folder `--rules` names; `--old-rules` gives the old side rules of its own. `--allowed-signers` checks the
+from the folder `--rules` names; `--old-rules` gives the old side rules of its own, and without it the old side reads
+today's rules too. When `--at` names an older commit, that code may not be able to read today's rules, and the replay
+is refused. Pass `--old-rules` with the rules of that period. A replay of 1,340 `ship_ask` records at a commit of
+3 December 2026 was refused on a key added on 9 December, and read them all once `--old-rules` held the rules of that
+period. `--allowed-signers` checks the
 export's signature first. It reads the [`loop` table](../work-and-ships/who-starts-first.md#loops); `ship`, the ship.yml rows each
 deploy on the ledger reads ([Which deploys read a row](../work-and-ships/ships-and-the-daily-departure.md#which-deploys-read-a-row)); `shift`, `notify` and
 `plan_checks`; and three that read values a transition carries: `levers`, what the control issue's words leave

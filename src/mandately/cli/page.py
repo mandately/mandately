@@ -6,8 +6,8 @@ A screen is its own files, and no list elsewhere names it, so a new screen edits
 
 - the module of cli/ that reads it declares `SCREEN = Screen(...)` at its top level: the screen's name (its files'),
   its views and their addresses (`paths`), its calls (`get`, `post`), the reads the page keeps for it (`kept`, which
-  this module serves where it is all the call does: `Kept`, `serve`), what
-  it draws not built yet (`not_built`) and the `mand` verbs and board words it does or gives (`verbs`, `words`). Its
+  this module serves where it is all the call does: `Kept`, `serve`) and
+  the `mand` verbs and board words it does or gives (`verbs`, `words`). Its
   notes, what a person changing it must know, open that module's docstring.
 - its folder of ui/src/screens/ draws it in the app on the kit: `screen.json` declares each view's address (the same as
   `paths`), its place in the menu and how its count reads, and `index.tsx` is the screen.
@@ -253,8 +253,7 @@ class Screen:
     ui/src/screens/, its part of the docs `admin/<name>.md`);
     `views` the page's views it registers; `get` and `post` its calls, {path: function(call)} and {path:
     function(call, body)}; `kept` the reads the page keeps for it, each served at its route (`serve`) where `get` does
-    not answer it; `not_built` what it draws switched off, {key: {what,
-    issue}} (the app's `NotBuilt`); `counts(folder)` the count beside a view in the menu from the rules alone, {view: n},
+    not answer it; `counts(folder)` the count beside a view in the menu from the rules alone, {view: n},
     where it has one before its own read (cli/admin.py `counts`, /api/counts); `fields` the settings it draws with the
     setting pattern (`Field`), a key of a file it holds that it draws as no field named in that file's schema,
     `x-files-only`, with why (cli/admin.py `FILES_ONLY`); `checks` the page's own checks of a file it holds, {file or pattern: check(folder, paths)}, each a mistake in words
@@ -282,7 +281,6 @@ class Screen:
     get: dict[str, Callable] = field(default_factory=dict)
     post: dict[str, Callable] = field(default_factory=dict)
     kept: tuple[Kept, ...] = ()
-    not_built: dict[str, dict[str, str]] = field(default_factory=dict)
     counts: Callable[[Path], dict[str, int]] | None = None
     fields: tuple[Field, ...] = ()
     checks: dict[str, Callable[[Path, list[str]], str | None]] = field(default_factory=dict)

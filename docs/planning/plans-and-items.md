@@ -33,7 +33,7 @@ its description and every block a person who may release added, such as a confir
 past its request. An item's consent is its request's, so a brief that names its own is refused. The files an item
 changes are the `scope:` lines of its brief instead, one `scope: <repo>:<path>` line for each, outside any consent
 heading. Its box checks are read from them: before its change is open, an item with none is asked no other issue's
-check, and its filing lacks them where its block reaches one. A line with a wildcard, such as `tests/*`, reaches another
+check, and nothing more, as its request's block names none of its files. A line with a wildcard, such as `tests/*`, reaches another
 issue's check only through a file its brief names in code, such as `tests/a.py` (read
 [What a filing names](../work-and-ships/who-starts-first.md#what-a-filing-names)).
 Then one comment on the request lists the plan:

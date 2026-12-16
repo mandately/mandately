@@ -1,4 +1,5 @@
 <!-- area: 1160 Flows Loops (every automation your rules run) -->
+<!-- area: 1170 Flows Heals (what Mandately fixes by itself, and how often each fix holds) -->
 <!-- counted: 90 Loops -->
 <!-- in docs/workspace-management/the-app.md: flows 30 -->
 ### Loops
@@ -47,3 +48,25 @@ in `people.yml`, Edit the rule, Turn it off, Add a job, Run it now and Stop this
 Loops says why once, at its top. The ledger keeps
 what a loop on an event did; a write the board refused is said in the watch's pass and tried again on the next. A job
 keeps its last run only.
+
+<!-- in docs/workspace-management/the-app.md: flows 35 -->
+### Heals
+
+Heals, under Flows at `/flows/heals`, shows what Mandately fixes by itself when the watch finds something wrong: each
+row of `heals.yml`, yours beside the default pack's, one card each. On your stack it reads your ledger, says when it
+was read, and shows how often each heal held. `mand admin` with no stack that answers shows the rows alone.
+
+| part | what it shows and changes | the rule |
+|---|---|---|
+| Heals, last 7 days | how many heals ran over the last 7 days, how many are still inside the hours a heal must last, and the heals that hold: how many held of those that held or came back, against the target each heal is held to | `lifecycle.yml` `repeats.hold_h`, `repeats.targets.heals_held` |
+| A heal | its name with its rule and where it comes from (your rules or the default pack); the finding it reads, by its kind as `mand health` names it; what it does, its `does` line or its action; when it checks: how long it waits, how long after each heal the finding must be gone, and how many heals at most; and who a finding still there goes to next | `heals.yml` `heals.<name>` |
+| Its heals | over the last 7 days, its heals, how many held and how many came back on the same subject within the hours a heal must last, the share that held, amber under its target, and the day of its last heal. These are the numbers `mand report` and Overview's Running without a person read. | `core/metrics.py` `upkeep` |
+| Off | a switch: on, the heal stops, and a finding it read goes on as the heal for other findings sends it. Its change writes `off: true` on the row in your `heals.yml`, as Files would, and opens as a pull request. | `heals.yml` `heals.<name>.off` |
+| Change this heal | the whole row, folded at rest: its finding, its action, the text a wake says, how long it waits and checks, how many heals, who it goes to next and what a role may do by hand | `heals.yml` `heals.<name>` |
+| The daily digest | when the one digest a day of the findings no heal fixed goes to the people their rows name | `heals.yml` `digest_at` |
+| Commands a heal may run | folded at rest: each command, the pack's and yours, with what it acts on, whether it can be undone and who may run it | `heals.yml` `commands` |
+| Standing consents | folded at rest: the commands a person agreed may run unasked, each on one kind of finding | `heals.yml` `consents` |
+
+Each change opens as a pull request; nothing changes until it merges. A row of the default pack your file does not
+have is written into your file with your change, as Files writes it. With no right in `people.yml`, every field is read
+only, and Heals says why once, at its top.

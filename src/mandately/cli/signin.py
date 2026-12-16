@@ -51,13 +51,10 @@ HANDLE = 12                 # a session's handle on Settings > You: the start of
 RETRY = 60                  # seconds a session waits to ask Multica again, after a recheck it did not answer
 
 
-SCENARIOS = ("wrong_token", "not_in_workspace", "agent", "down", "signed_out", "empty", "too_many")
-
-
 class SignInRefused(ValueError):
-    """A sign-in Multica or the rules refused, with the words the page shows and its scenario (the canvas's AppSignIn,
-    one of SCENARIOS), which the page draws as its own line: a wrong token, an account not in the workspace, an
-    agent's account, a Multica that did not answer, or no token."""
+    """A sign-in Multica or the rules refused, with the words the page shows and its scenario (one of the canvas's
+    AppSignIn), which the page draws as its own line: a wrong token, an account not in the workspace, an agent's
+    account, a Multica that did not answer, or no token."""
 
     def __init__(self, message: str, scenario: str = "wrong_token"):
         super().__init__(message)

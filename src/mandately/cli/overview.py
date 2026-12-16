@@ -37,6 +37,9 @@ counts nothing another way (core.metrics: callers format, never recount):
   state, each opening its page (cli/finding.py); the heals of the last week and how many held, the time to heal, the
   escalations and the repeats filed (core.heals, core.repeats). `idle`: today's minutes idle with work waiting, and
   held by each reason a person set, by agent (core.idle `minutes`, core.overview_reads `idle_day`).
+- upkeep: Running without a person (STK-5768, its own read `/api/overview-upkeep`): outcome 8's five numbers over the
+  last 7 days as core.metrics `upkeep` reads them, each against its target in lifecycle.yml `repeats.targets`, and the
+  days in a row every target was met; Flows > Heals draws the same read by heals.yml row.
 - asked: in the watch week, what the rules would have asked since it began and how much agreed (core.metrics
   `verdicts`).
 - path: where open work sits, by request state (lifecycle.yml's order), each state with its late work and the median
@@ -72,7 +75,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -711,6 +713,10 @@ NUMBERS = page.Kept(route="/api/overview-numbers", key="overview-numbers", refus
                     reads=("*", "mark:"))
 SITS = page.Kept(route="/api/overview-sits", key="overview-sits", control=True, refused=page.on_stack("Overview"),
                  compute=lambda pg, policy, snap, now: sits(policy, snap, pg.control(snap), now), reads=("*", "mark:"))
+# Running without a person (STK-5768): outcome 8's five numbers as core.metrics `upkeep` reads them, each against its
+# target, and the days in a row every target was met.
+UPKEEP = page.Kept(route="/api/overview-upkeep", key="overview-upkeep", refused=page.on_stack("Overview"),
+                   compute=lambda pg, policy, snap, now: metrics.upkeep(policy, snap, now), reads=("*",))
 CONTROLS = page.Kept(route="/api/overview-controls", key="overview-controls", control=True,
                      refused=page.on_stack("Overview"), reads=("*", "mark:"),
                      compute=lambda pg, policy, snap, now: {"levers": levers(
@@ -803,7 +809,7 @@ def api_adoption(call) -> dict:
 SCREEN = page.Screen("overview", paths={"area:overview": "/overview"},
                      views=("area:overview",),
                      get={"/api/overview": api_overview, "/api/overview-off": api_off, "/api/adoption": api_adoption},
-                     kept=(KEPT, OFF, NUMBERS, SITS, CONTROLS),
+                     kept=(KEPT, OFF, NUMBERS, SITS, CONTROLS, UPKEEP),
                      verbs={v: "area:overview" for v in ("headline", "health", "adopt")},
                      words={w: "area:overview" for w in ("release", "go", "hold", "ship", "rollback", "rollforward",
                                                          "watch", "rules on", "shift", "shift end", "pause",

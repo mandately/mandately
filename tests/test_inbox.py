@@ -993,14 +993,6 @@ def test_a_run_its_runner_took_says_running_until_its_reply_lands_and_one_its_ru
     assert steps.runs_taken(led, OWNER, at + timedelta(minutes=32)) == {}
 
 
-def test_the_inbox_is_built_so_the_session_names_its_switched_off_controls_instead(team):
-    _, _, data = call(team, "POST", "/api/sign-in", {"token": "tok-ann"})
-    assert "inbox" not in data["not_built"] and "step_answer" not in data["not_built"]     # a step's answer: built
-    assert "release_edit" not in data["not_built"]                           # built (STK-3073)
-    assert "rerun" not in data["not_built"]                                  # built (STK-3111)
-    assert "ask_retry" not in data["not_built"]                               # Try again now is built (STK-3112)
-
-
 def retry(srv, h, ask=RETRY) -> tuple[int, dict]:
     status, _, data = call(srv, "POST", "/api/ask-retry", {"ask": ask}, headers=h)
     return status, data

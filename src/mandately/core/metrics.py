@@ -1297,8 +1297,10 @@ def _fixes_hold(policy: PolicySet, ledger: Ledger, rows: dict[str, Row], fixes: 
     December 2026, 5 came back after their fix), by its class: {class: {issue, fixes: the changes merged before `until`
     for its request or any work under it, back: the times its class came back after the first of them merged and
     counted, as core.repeats counts them on the finding rows its request lists (None before a fix merged),
-    engine_lines: the lines those changes add to lifecycle.yml `repeats.engine`'s files, as the merge check last read
-    each (core.minter `keep_seen`'s `added`; None where one was read before it kept them)}}. The monthly escapes review
+    engine_lines: the net lines those changes add to lifecycle.yml `repeats.engine`'s files, the lines added less those
+    deleted, below 0 where they left the engine shorter, as the merge check last read each (core.minter `keep_seen`'s
+    `added` and `deleted`; None where one was read before it kept both), the number the review's repeat gate reads
+    (core.review `engine_lines`, STK-5854)}}. The monthly escapes review
     reads it from `mand report`."""
     from mandately.core import engine, minter, repeats     # each reads this module
     filed = [r for r in ledger.rows(kind=repeats.KIND) if r.data.get("issue") and r.opened < until]
@@ -1314,15 +1316,17 @@ def _fixes_hold(policy: PolicySet, ledger: Ledger, rows: dict[str, Row], fixes: 
     for r in filed:
         key = str(r.data["issue"]).upper()
         mine = sorted((at, c) for at, c in fixes if key in under[c.id])
-        added = [(c.data.get(minter.SEEN) or {}).get("added") for _, c in mine]
+        net = [None if s.get("added") is None or s.get("deleted") is None else
+               {p: s["added"].get(p, 0) - s["deleted"].get(p, 0) for p in {*s["added"], *s["deleted"]}}
+               for s in (c.data.get(minter.SEEN) or {} for _, c in mine)]
         cls, back = repeats.row_class(r), None
         if mine:
             found = [s for got in repeats.spells(ledger, mine[0][0], ops=True, ids=list(r.data.get("rows") or ()))
                      .values() for s in got if s.cls == cls and mine[0][0] < s.seen < until and
                      not s.out(conf, repeats.normal_of(ledger, s.kind, s.cause, kept), until, hands)]
             back = repeats.times(found)
-        out[cls] = {"issue": key, "fixes": len(mine), "back": back, "engine_lines": None if None in added else sum(
-            n for a in added for p, n in a.items() if any(fnmatchcase(p, g) for g in conf.get("engine") or ()))}
+        out[cls] = {"issue": key, "fixes": len(mine), "back": back, "engine_lines": None if None in net else sum(
+            n for a in net for p, n in a.items() if any(fnmatchcase(p, g) for g in conf.get("engine") or ()))}
     return dict(sorted(out.items()))
 
 

@@ -122,7 +122,6 @@ def test_a_save_on_the_stack_writes_nothing_and_says_save_opens_a_pull_request(l
                           sign_in(library, "tok-cara")[0])
     assert status == 403 and "read-only for you" in got["error"]
     assert (repo / ".mandately" / "people.yml").read_text() == DEPLOY and library.forge.opened == []
-    assert "save" not in admin.NOT_BUILT and "ship_answer" not in admin.NOT_BUILT
 
 
 def test_every_rules_file_of_the_pack_links_its_page_in_the_docs():

@@ -55,6 +55,19 @@ This layout is kept across versions. A version that changes it names the change 
 this promise. The list never names where your ledger is, so a Postgres address stays off it. `mand ledger` on its own
 still says where the ledger is and how much it holds.
 
+## Reading a change's row
+
+A change on your repository is one `land` row. Two of its fields can be missing when your script reads them from
+`mand ledger --kind land --json`:
+
+- **When it merged.** A change merged before about 4 December 2026 has no `data.merged_at`. Its merge time is only on
+  the row's `integrator.merged` transition. Read `data.merged_at`, and take the transition's time where it is missing.
+  A window read from `data.merged_at` alone leaves out every earlier merge: one export, of 10 December 2026,
+  gave 0 merges for 26 November to 3 December that way, and 82 with the transition's time.
+- **Which files it changes.** An open change can have no `data.paths` while `data.seen.paths` holds the file listing
+  your forge gave. Read `data.paths`, and fall back to `data.seen.paths` where it is missing. The same export held an open
+  change like that.
+
 ## A red main
 
 A `main` row is one red of a check your main branch requires, as it ended on main itself: the repository, the check,

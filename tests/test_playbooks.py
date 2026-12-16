@@ -169,7 +169,7 @@ def _stage(doc: dict, i: int = 0) -> dict:
     (_with(lambda d: _stage(d, 2).update(turns_on=["change.build"])),
      "projects.stages[2].turns_on: `change.build` always runs"),
     (_with(lambda d: _stage(d, 2).update({True: []})),
-     "projects.stages[2]: `True` is not a key here (name, exit, who, turns_on, stay). `on` reads as true in YAML"),
+     "projects.stages[2]: `True` is not a key here (name, exit, who, turns_on, stay, milestones). `on` reads as true in YAML"),
     (_with(lambda d: _stage(d, 2).update(exit=["reopen"], who="owner")),
      "projects.stages[2].exit: `retire` is the last stage, where a project ends"),
     (_with(lambda d: _stage(d).pop("who")), "projects.stages[0].who: no one says live"),

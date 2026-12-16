@@ -322,13 +322,6 @@ def _release(row: Row, key: str, policy: PolicySet) -> dict:
     return item
 
 
-def releases(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control_issue: str | None) -> list[dict]:
-    """The releases on this person's Needs you as the Inbox draws them (core.needs_you `listed_releases`, which
-    Overview's `release` counts)."""
-    make = items(policy, ledger, person, now, control_issue)
-    return [make(n) for n in needs_you.listed_releases(policy, ledger, person, now, control_issue)]
-
-
 def batch(items: list[dict]) -> dict | None:
     """One `release` for every release item whose consent passes, said on the first of them, when there are 2 or
     more (core.commands: a word that names issues is said for each); "each confirmed by the Planner's draft" when the

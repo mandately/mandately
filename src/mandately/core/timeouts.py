@@ -53,6 +53,18 @@ round's ask closes the one before it (`repeated`, or `withdrawn` if it was never
 The ask closes when the row leaves the state or closes (`withdrawn` if it was never posted, else `moved`), or on a
 `hold` from anyone asked in any round of the wait, which also ends its rounds.
 
+An ask offers only what a reply can carry out. A request's, a build's, a change's, a run's, a step's, a train's or an
+incident's ask offers its move: the person makes it on the board (a status, a merge, a step's reply, an issue's close,
+a train's word). A red main and a budget's month have no such move (`UNMOVED`): only a green run on main moves the one,
+and the spend Mandately reads the other. Their ask says so, recommends no reply and offers `hold` alone, kept on its row
+as its reply (`mark`), so core.asks `_limit_reply` takes it where the ask was posted, on an ask issue under the control
+issue too, where the word is carried nowhere else (core.engine `_change_alone`), and the watch records what it did
+(core.watch `_limit_replies`); like a `hold` on the work, it ends the wait's rounds (`_next`). Before (STK-5600,
+2026-12-12), a late main red's ask recommended moving the check out of `red`, and the owner's click on it in the Inbox
+wrote nothing. The control plane had no ask for a red main: it was an urgent hygiene finding with no reply
+(tools/hygiene.py:407 `assess_ci`), and its time limits asked about requests and land changes only
+(cp/steps/timeouts.py:537-558).
+
 Work a wake did not move (STK-3605). Where a state's own ask does not read the work (no `timeout_h`, or `ask_routes`
 or `ask_held` leave it out) and one of its `limits` does, selection.yml's `stalled` table (core.selection OWN, the
 default pack's where the team's lacks it) says whether a person is asked once (`stalled`). Its fact `wake_spent` holds
@@ -134,6 +146,9 @@ NAMED = ("ship", "spend", "incident", "main")    # the kinds whose states Mandat
 #                                                  `ask_replies` in their schema (core.policy `_waits`)
 STALLED = ("continue", "park", "cancel")    # the replies of the `stalled` table's ask where its state names none: the
 #                                             request asks' (cp/steps/timeouts.py:550-558 `ASK (decide)`)
+UNMOVED = {"main": "it leaves `{state}` once the check is green on main",     # the kinds whose state nobody moves
+           "spend": "it moves as Mandately reads the budget's spend"}       # on the board, and what moves it: their
+#                                         time limit's ask offers `hold` alone, kept on its row as its reply (STK-5602)
 
 
 @dataclass(frozen=True)
@@ -218,7 +233,7 @@ def wait(row: Row, policy: PolicySet, ledger: Ledger, now: datetime | None = Non
     w = Wait(row, BLOCKS[row.kind], since, event, float(limit),
              None if repeat is None else float(repeat), spec.get("escalate_to") if repeat is not None else None,
              close_after=float(after) if closes else None, close_to=str(spec["close_to"]) if closes else None,
-             replies=replies, entered=entered)
+             replies=("hold",) if row.kind in UNMOVED else replies, entered=entered)
     done = marks(w, ledger)
     return replace(w, round=max(done)) if done else w
 
@@ -506,9 +521,9 @@ def _next(w: Wait, policy: PolicySet, ledger: Ledger, now: datetime) -> Wait:
     done = marks(w, ledger)
     if not done or w.round + 1 >= w.rounds or now - done[w.round] <= timedelta(hours=w.repeat or 0):
         return w
-    issue = issue_of(w.row)
-    if issue is not None and held(issue, asked(w, policy, ledger), w.since, policy, ledger) is not None:
-        return w                                # a `hold` ends the rounds
+    if (issue := issue_of(w.row)) is not None and held(issue, asked(w, policy, ledger), w.since, policy, ledger) \
+            is not None or any(r.data.get("took") == "hold" for r in _asks_of(w, ledger)):
+        return w                                # a `hold` ends the rounds, or one its ask took (`UNMOVED`)
     return replace(w, round=w.round + 1)
 
 
@@ -661,6 +676,13 @@ def ask_for(w: Wait, needs: str, who: list[str], policy: PolicySet, now: datetim
         then = f"In {said_hours(w.repeat or 0)}, the people who hold `{w.escalate_to}` are asked."
     else:
         then = f"You are asked again in {said_hours(w.repeat or 0)}."
+    if w.row.kind in UNMOVED:                   # nothing on the board moves it, so no move is offered (STK-5602)
+        return asks.Ask(ref=issue_of(w.row) or "", needs=needs, who=who,
+                        what=f"{what_} Nothing on the board moves it: {UNMOVED[w.row.kind].format(state=state)}.",
+                        why=why, options=[("hold", f"nobody is asked about it again while it stays in `{state}`, and "
+                                                   "this ask closes")],
+                        recommended="none", none_because="no reply moves it; `hold` only ends these asks",
+                        if_no_answer=f"it stays in `{state}`. {then}")
     if w.replies:                               # the state's own replies (`ask_replies`): the control plane's
         means = _means(w, policy)               # ask_text (cp/steps/timeouts.py:550-558)
         woken = woke(w, policy, ledger) if ledger is not None else None
@@ -811,12 +833,14 @@ def mark(row: Row, w: Wait, ledger: Ledger) -> None:
 def asked(w: Wait, policy: PolicySet, ledger: Ledger) -> list[str]:
     """Everyone asked in any round of the wait so far: the state's owners, and those of the asks on the ledger. Each
     ask's `who`, those who may answer it, not whose it is (core.asks `whom`): a `hold` from any of them ends the wait."""
-    who = set(_owners(w.row, policy, ledger)[1])
-    for r in ledger.rows(kind="ask"):
-        t = r.data.get("timeout") or {}
-        if t.get("row") == w.row.id and t.get(ENTERED) == w.event:
-            who.update(r.data.get("who") or [])
-    return sorted(who)
+    return sorted({*_owners(w.row, policy, ledger)[1],
+                   *(p for r in _asks_of(w, ledger) for p in r.data.get("who") or [])})
+
+
+def _asks_of(w: Wait, ledger: Ledger) -> list[Row]:
+    """The asks of every round of the wait, open or closed."""
+    return [r for r in ledger.rows(kind="ask") if (r.data.get("timeout") or {}).get("row") == w.row.id
+            and r.data["timeout"].get(ENTERED) == w.event]
 
 
 def pending(ledger: Ledger) -> list[Row]:

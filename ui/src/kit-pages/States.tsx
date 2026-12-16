@@ -39,7 +39,7 @@ import { RULE_REF_ROWS } from "@/kit/rule-ref.stories";
 import { RULES_TABLE_ROWS } from "@/kit/rules-table.stories";
 import { SELECT_ROWS } from "@/kit/select.stories";
 import { CHANGE_ROWS, KIND_OFF_ROWS, KIND_ROWS, SETTING_ROWS } from "@/kit/setting.stories";
-import { NOT_BUILT_ROWS } from "@/kit/states.stories";
+import { NOT_READ_ROWS } from "@/kit/states.stories";
 import { SWITCH_ROWS } from "@/kit/switch.stories";
 import { TABLE_ROWS } from "@/kit/table.stories";
 import { TABS_ROWS } from "@/kit/tabs.stories";
@@ -58,7 +58,7 @@ const SECTIONS: [string, Sample[]][] = [
   ["A setting's change", [...CHANGE_ROWS, ...FILE_PR_ROWS]],
   ["Who does the work", AGENT_ROWS],
   ["A path, its layers and the chosen step", [...PATH_ROWS, ...ADVANCED_ROWS]],
-  ["Parts", [...TABS_ROWS, ...BADGE_ROWS, ...BANNER_ROWS, ...INLINE_CONFIRM_ROWS, ...NOT_BUILT_ROWS, ...RULE_REF_ROWS, ...PROSE_ROWS, ...DIFF_ROWS]],
+  ["Parts", [...TABS_ROWS, ...BADGE_ROWS, ...BANNER_ROWS, ...INLINE_CONFIRM_ROWS, ...NOT_READ_ROWS, ...RULE_REF_ROWS, ...PROSE_ROWS, ...DIFF_ROWS]],
   ["Frames", FRAME_ROWS],
   ["Numbers and bars", FIGURE_ROWS],
   ["People and words", [...WORD_ROWS, ...FEED_CARD_ROWS, ...LAYOUT_ROWS, ...WHO_ROWS, ...FIRST_RUN_ROWS, ...CONTROL_ROWS, ...RIGHTS_ROWS]],

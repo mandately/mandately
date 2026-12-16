@@ -17,6 +17,10 @@ ledger it writes, never counted here.
   - matrices: the matrix of each epic as a grid (`matrices`): rows its project's inventory lines for its outcome item,
     columns its playbook's definition of done with its project's own (core.phases `columns`), each cell as the `plan`
     tool posted it (core.plans `mapped`, `data.matrix`), and what keeps it from being full (core.phases `matrix_gaps`);
+  - milestones: its named checkpoints as its block last said, each with its requests and where each stands, and when
+    it was reached (core.projects `milestones`, UI25);
+  - graph: the project as one picture (`graph`): each request with the outcome item it serves, its plan's items and
+    where each stands, and what waits on what (the pack's `after` mark, and each plan item's own);
   - week: this week so far, from Monday 00:00 UTC to now (`this_week`): the agent runs that finished on its work
     and their cost, the cost on its outcome items, and its asks answered and its rework as the By outcome report says
     them (core.outcomes `serves`, `ask_lines` and `rework`, said by cli/dashboards' one formatter), for the list's row;
@@ -52,7 +56,7 @@ from http import HTTPStatus
 
 from mandately.cli import dashboards, page
 from mandately.cli.common import agent_roles, renamed_in
-from mandately.core import checks, outcomes, phases
+from mandately.core import checks, intake, outcomes, phases, plans
 from mandately.core import metrics as core_metrics
 from mandately.core import projects as core_projects
 from mandately.core.ledger import Ledger
@@ -72,7 +76,10 @@ RULES = {"block": rule("core/playbooks.py", "block"), "stages": rule("playbooks.
          "burnup": core_projects.BURNUP_RULE,
          "change": rule("people.yml", f"roles.{core_projects.RIGHT}"),
          "list": rule("core/projects.py", "outcomes.changed"), "zoom": rule("core/projects.py", "zoom.set"),
-         "week": rule("core/outcomes.py", "serves")}
+         "week": rule("core/outcomes.py", "serves"),
+         "milestone": rule("core/playbooks.py", "block.milestone"),
+         "after": rule("playbooks.yml", "marks.after"), "serves": rule("playbooks.yml", "marks.serves"),
+         "plan": rule("core/plans.py", "items")}
 
 
 def monday(now: datetime) -> datetime:
@@ -111,6 +118,35 @@ def week(policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
             "rule": RULES["week"]}
 
 
+def graph(project: dict, policy: PolicySet, ledger: Ledger) -> list[dict]:
+    """The project as one picture: each of its requests, in key order, with the outcome item it serves (the pack's
+    `serves` mark, read against its list), where it stands, what it waits on (the pack's `after` mark) and its plan's
+    items (core.plans `items`), each with where it stands, what it waits on (its plan line's `after` and its own mark)
+    and its column (`level`: 0 for one that waits on no item of the same plan, else one more than the latest it waits
+    on). A key the ledger has no row for yet stands as `planned`."""
+    serves = intake._serves_mark(policy)
+
+    def node(key: str, title: str, after: tuple = ()) -> dict:
+        row = ledger.get(f"board:{key}")
+        own = checks.ISSUE.findall(checks.after_of(row, policy)) if row is not None else []
+        return {"key": key, "title": title.removeprefix(f"{key}:").strip() or key,
+                "state": "planned" if row is None else "open" if row.closed is None else
+                "done" if row.state == policy.done_state else "cancelled",
+                "after": list(dict.fromkeys(k.upper() for k in (*after, *own) if k.upper() != key))}
+    out = []
+    for req in sorted((r for r in ledger.rows(kind="request")
+                       if r.data.get("project") == project["name"] and not intake.sub_issue(r)),
+                      key=lambda r: (len(r.id), r.id)):     # WX-9 before WX-10
+        key, n = req.id.removeprefix("board:"), str((req.data.get("metadata") or {}).get(serves) or "")
+        items = [node(i.key, i.title, i.after) for i in plans.items(req) if i.key]
+        for i, it in enumerate(items):          # in plan order: an item waits on items before it
+            it["level"] = 1 + max((x["level"] for x in items[:i] if x["key"] in it["after"]), default=-1)
+        out.append({**node(key, str(req.data.get("title") or key)), "items": items,
+                    "serves": int(n) if n.isdigit() else None, "outcome": project["listed"][int(n) - 1]
+                    if n.isdigit() and 0 < int(n) <= len(project["listed"]) else None})
+    return out
+
+
 def data(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None, actor: str) -> dict:
     """Everything Projects shows (above), from the snapshot `ledger`, for `actor` (their id on the board): everyone's
     part once for every person on a snapshot (cli/page.py `team`), with what moves each project on and whether they may
@@ -140,6 +176,7 @@ def _everyones(policy: PolicySet, ledger: Ledger, now: datetime, register: list[
         p["matrices"] = [{**m, "by": roles.get(policy.person(str(m["by"]))) or m["by"]} if m["by"] else m
                          for m in core_projects.matrices(p["name"], policy, ledger, s)]
         p["week"] = this_week(policy, ledger, now, p, register)
+        p["graph"] = graph(p, policy, ledger)
     return {"read": True, "projects": found, "week": week(policy, ledger, now),
             "at_stage": core_projects.at_stage(found, policy),
             "evidence": core_metrics.stages(policy, ledger, now - core_projects.WINDOW, now),
@@ -166,7 +203,8 @@ KEPT = page.Kept(route="/api/projects", key="projects", people=True,
 # matrices and changes (one project's matrices were 1,721 KB of 1,818 on the stack), a project's own page
 # (`/api/project?name=`, its fields at the top, so the page fills from the list's row at once) without its matrices, and
 # each section's part of it.
-SECTIONS = {"/api/project-progress": ("burnup", "findings", "items", "flagged", "matrices", "listed"),
+SECTIONS = {"/api/project-progress": ("burnup", "findings", "items", "flagged", "matrices", "listed", "milestones",
+                                      "graph", "stage", "stage_name"),
             "/api/project-changes": ("changes", "listed")}
 
 
@@ -174,13 +212,13 @@ def _part(found: dict, route: str, name: str) -> dict:
     """The part of Projects' read `route` serves: the list, or the project `name`'s page or one of its sections; for a
     name no project has (a link from before the ledger read it), only why there is none (`missing`)."""
     if route == "/api/projects":
-        return {**found, "projects": [{k: v for k, v in p.items() if k not in ("matrices", "changes")}
+        return {**found, "projects": [{k: v for k, v in p.items() if k not in ("matrices", "changes", "graph")}
                                       for p in found["projects"]]}
     p = next((p for p in found["projects"] if p["name"] == name), None) or {
         "missing": f"Mandately reads no project named {name or 'that'} on your board yet. Open Projects to choose one."}
     return {**{k: v for k, v in found.items() if k not in ("projects", "week")}, "name": name,
             "currency": (found.get("week") or {}).get("currency"),
-            **{k: v for k, v in p.items() if (k in SECTIONS[route] if route in SECTIONS else k != "matrices")}}
+            **{k: v for k, v in p.items() if (k in SECTIONS[route] if route in SECTIONS else k not in ("matrices", "graph"))}}
 
 
 def api_projects(call, route: str = "/api/projects") -> dict:
@@ -215,8 +253,9 @@ def api_projects(call, route: str = "/api/projects") -> dict:
 
 
 def api_project(call, body: dict) -> dict:
-    """POST /api/project {project, outcomes, zoom}: the signed-in person's change to a project's outcome list (the items
-    in order), its zoom (one class, or phases; "" for none), or both, kept on the ledger as them; the watch's next pass
+    """POST /api/project {project, outcomes, zoom, milestones}: the signed-in person's change to a project's outcome list
+    (the items in order), its zoom (one class, or phases; "" for none), its milestones (each a line as the
+    block writes it, in order), or more than one, kept on the ledger as them; the watch's next pass
     writes it in the project's block on the board (core.projects). {project, word}: their exit word, which moves the
     project on to its next stage, kept the same way and recorded on the next pass (STK-3055). The right is checked
     first, and a refusal names who holds it."""
@@ -231,13 +270,14 @@ def api_project(call, body: dict) -> dict:
                                                                body.get("word"))
                 c = core_projects.say(led, actor, call.session.name, project, None, None, word=word, move=move)
                 return {"project": c.project, **c.view()}
-            project, items, zoomed = core_projects.check(pg.team.rules(), led, actor, body.get("project"),
-                                                         body.get("outcomes"), body.get("zoom"))
+            project, items, zoomed, marked = core_projects.check(pg.team.rules(), led, actor, body.get("project"),
+                                                                 body.get("outcomes"), body.get("zoom"),
+                                                                 body.get("milestones"))
         except core_words.NoRight as e:
             raise page.Refused(str(e), HTTPStatus.FORBIDDEN) from e
         except core_words.Refused as e:
             raise page.Refused(str(e)) from e
-        c = core_projects.say(led, actor, call.session.name, project, items, zoomed)
+        c = core_projects.say(led, actor, call.session.name, project, items, zoomed, marked=marked)
     return {"project": c.project, **c.view()}
 
 
@@ -258,10 +298,4 @@ SCREEN = page.Screen("projects", counted=counted, paths={"area:projects": "/proj
                           for r in ("/api/projects", "/api/project", *SECTIONS)},
                      reads={r: KEPT.reads for r in ("/api/project", *SECTIONS)},
                      post={"/api/project": api_project},
-                     kept=(KEPT,),
-                     not_built={
-                         # milestones (UI25): no engine holds them; a follow-up the plan names, STK-3822
-                         "milestones": {"what": "milestones, a follow-up of the plan", "issue": "STK-3822"},
-                         # the project graph: no engine holds it; a follow-up the plan names, STK-3823
-                         "project-graph": {"what": "projects and their requests as one picture, a follow-up of the "
-                                                   "plan", "issue": "STK-3823"}})
+                     kept=(KEPT,))

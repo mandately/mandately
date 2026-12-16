@@ -44,7 +44,7 @@ export function when(iso: string): string {
     : d.toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-const minutesSince = (iso: string) => Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+export const minutesSince = (iso: string) => Math.round((Date.now() - new Date(iso).getTime()) / 60000);
 
 /** A span of minutes, short: "5 min", up to 48 hours "30 h", then "3 d". */
 export const minutesShort = (min: number) => (min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);

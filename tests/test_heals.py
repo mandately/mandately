@@ -200,7 +200,7 @@ def test_a_team_row_replaces_the_default_packs_of_its_name_and_off_takes_it_out(
     assert [r.key for r in pack.heals] == ["heals.dated_after", "heals.slots", "heals.blocked_unasked", "heals.late",
                                            "heals.cracks", "heals.stuck", "heals.machine_held", "heals.unclear", "heals.unclear_host",
                                            "heals.failed_steps", "heals.unstarted", "heals.repeated_asks",
-                                           "heals.idle_with_work", "heals.idle_wake", "heals.own_item_waits", "heals.stale_waits",
+                                           "heals.idle_with_work", "heals.own_item_waits", "heals.stale_waits",
                                            "heals.dated_waits", "heals.dated_wait_days", "heals.finished_open", "heals.idle_wakes", "heals.ask_issues",
                                            "heals.stale_asks", "heals.held_admissions", "heals.asked_again",
                                            "heals.freed_waits", "heals.agents_differ", "heals.unpushed_lands",

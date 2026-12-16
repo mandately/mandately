@@ -8,16 +8,16 @@
 // state, this week beside last), Controls (unfolded, in four groups, each row opening to its words), Said, 2 weeks and
 // Adoption; with no section named it opens on What is off while something is off, else on Where work sits, and a link
 // shows a count only above 0. Beside them, wrapping under them on a narrow screen, a short column: your words (what each
-// means in its tooltip), healing in the last 7 days (only what is above 0), agents today and where the detail lives (a
-// row per link). Each control says what it changes before you change it, and is a person's word kept on the ledger
+// means in its tooltip), healing in the last 7 days (only what is above 0), running without a person (outcome 8's five
+// numbers, each against its target), agents today and where the detail lives (a row per link). Each control says what it changes before you change it, and is a person's word kept on the ledger
 // (kit/word.tsx).
 //
 // Each part reads on its own (STK-5472, cli/overview.py): the page's own read /api/overview (the first week, the column,
 // the header's "As of"), the status card with What is off /api/overview-off (built behind the page, the slowest: its
 // shaped skeleton until it is kept, then the last one under "Updating" while it is read again), the numbers
-// /api/overview-numbers, Where work sits /api/overview-sits, Controls /api/overview-controls, Said /api/words and
-// Adoption /api/adoption; each draws its own skeleton, and none blanks the page. mand admin with no stack says it is not
-// read.
+// /api/overview-numbers, running without a person /api/overview-upkeep, Where work sits /api/overview-sits, Controls
+// /api/overview-controls, Said /api/words and Adoption /api/adoption; each draws its own skeleton, and none blanks the
+// page. mand admin with no stack says it is not read.
 import * as React from "react";
 import { Fold } from "@/kit/advanced";
 import { Button, Input, NativeSelect } from "@/kit/controls";
@@ -83,6 +83,9 @@ type Off = Kept & {
 type Numbers = Kept & { numbers: { key: string; label: string; value: number | null; text: string; line?: string; last?: string | null;
   change?: string | null; base?: string | null; rule?: Rule }[] };
 type Sits = Kept & { path: PathStep[]; builds?: PathStep[] | null };
+/** Running without a person (/api/overview-upkeep, core.metrics `upkeep`): outcome 8's five numbers over the last 7 days. */
+type Upkeep = Kept & { met: string; days_met: number; targets: Record<string, { at_most?: number; at_least?: number; met: string }>;
+  week: { escapes: number; filed: number; reopened: number; heals: { held: number; back: number }; person_fixes: number; owner_answers: number } };
 type Levers = Kept & { levers: { issue?: string | null; missing?: string; rows: Lever[]; own_words?: string | null } };
 
 const FILLS = [["Inbox", "Empty all week: nothing is asked while your rules only watch."],
@@ -114,6 +117,7 @@ export default function Overview(_: ScreenProps) {
   const on = useTeam();
   const off = useRead<Off>("/api/overview-off", {}, on);            // read beside the page's own, not after it
   const numbers = useRead<Numbers>("/api/overview-numbers", {}, on);
+  const upkeep = useRead<Upkeep>("/api/overview-upkeep", {}, on);
   return (
     <ReadScreen<Data> route="/api/overview" kicker="Overview" title="Is everything all right?"
       notRead={<><NotRead card /><LinksOut /></>} hook="overview" className="ov" again="ov-read" head shape={<TilesSkeleton n={4} />}>
@@ -132,6 +136,7 @@ export default function Overview(_: ScreenProps) {
           <aside className="ov-side grid min-w-0 flex-[1_1_var(--container-tile)] gap-card" aria-label="At a glance">
             <YourWords d={d} />
             {d.system ? <Healing s={d.system} /> : null}
+            <Part name="upkeep" read={upkeep} shape={<RowsSkeleton n={5} />}>{(u) => <RunsAlone u={u} />}</Part>
             <AgentsToday idle={d.idle} />
             <LinksOut detail={d.links} />
           </aside>
@@ -788,6 +793,39 @@ function Healing({ s }: { s: NonNullable<Data["system"]> }) {
           </FirstRows>
         ) : null}
       </Rows>
+    </Titled>
+  );
+}
+
+// Running without a person, last 7 days (STK-5768, outcome 8): the five numbers as `mand report` names them, each with
+// its target in lifecycle.yml `repeats.targets` and whether the 7 days met it (a share as how many of how many, as the
+// report says it), then the days in a row every target was met. Flows > Heals has each heal's own.
+const UPKEEP = [["escapes", "Escape lines a day"], ["reopened", "Repeat requests opened again"], ["heals_held", "Heals that hold"],
+  ["person_fixes", "Fixes by hand by a person"], ["owner_answers", "The owner's answers a day"]] as const;
+function RunsAlone({ u }: { u: Upkeep }) {
+  const w = u.week;
+  const value: Record<string, string> = { escapes: String(w.escapes), reopened: `${w.reopened} of ${w.filed}`,
+    heals_held: `${w.heals.held} of ${w.heals.held + w.heals.back}`, person_fixes: String(w.person_fixes), owner_answers: String(w.owner_answers) };
+  const bound = (k: string, t: Upkeep["targets"][string]) => {
+    const v = t.at_most ?? t.at_least ?? 0;
+    return `${t.at_most !== undefined ? "at most" : "at least"} ${k === "reopened" || k === "heals_held" ? `${Math.round(v * 100)}%` : v}`;
+  };
+  return (
+    <Titled title="Running without a person, last 7 days" data-upkeep="">
+      <Rows className="health">
+        {UPKEEP.map(([k, label]) => {
+          const t = u.targets[k];
+          return (
+            <div key={k} className={ROW} data-upkeep-n={k}>
+              <span className="grid min-w-0 flex-1 text-small">{label}
+                <Hint as="span" data-upkeep-target="">{t ? `Target ${bound(k, t)}${k === "heals_held" ? " for each heal" : ""}, ${t.met}` : "No target"}</Hint></span>
+              <span className={cn("shrink-0 whitespace-nowrap text-small font-semibold", t && t.met !== "met" && "text-warning")}>{value[k]}</span>
+            </div>
+          );
+        })}
+      </Rows>
+      <Hint data-upkeep-met="">{u.met === "met" ? `Every target met ${pluralOf(u.days_met, "day", "days")} in a row.` : "Not every target is met over the last 7 days."}</Hint>
+      <AppLink to="/flows/heals" className="text-small" data-upkeep-heals="">Each heal and how often it held</AppLink>
     </Titled>
   );
 }

@@ -4,8 +4,8 @@
 // its progress over the weeks, last week's three numbers for its requests, its outcome items by where each stands, what
 // happened to it, and its facts in a side column: its stage with Move to the next and whose word ends its stage, its
 // health, requests, week so far and next named event), Progress (outcome items over time, the checks on its plan, the
-// matrix of each epic as a grid with its gaps, and milestones and the project graph drawn off), Changes (the changes to
-// its list) and Settings (its zoom). A person who holds `release` changes the outcome list and the zoom there, the person
+// matrix of each epic as a grid with its gaps, its milestones and the project graph), Changes (the changes to its list)
+// and Settings (its zoom). A person who holds `release` changes the outcome list, the milestones and the zoom there, the person
 // a stage names moves the project on with that word: each kept on the ledger as them (POST /api/project) and recorded
 // on the watch's next pass. Every row names the rule that decides it, with its file. Everything comes from /api/projects
 // (cli/projects.py), the stages from playbooks.yml and last week's three numbers from /api/reports-numbers sliced to the
@@ -14,22 +14,22 @@ import * as React from "react";
 import { Checkbox, Field, NativeSelect } from "@/kit/controls";
 import { OutLink } from "@/kit/link";
 import { RowItem } from "@/kit/page";
-import { AsOf, Badge, Bone, Card, Hint, IssueRef, Label, NotBuilt, NotBuiltSays, Row, RuleRef, RuleRefs, Table, InlineConfirm } from "@/kit/parts";
+import { AsOf, Badge, Bone, Card, Cut, Hint, IssueRef, Label, Row, RuleRef, RuleRefs, Table, InlineConfirm } from "@/kit/parts";
 import { Part, sectionsAt } from "@/kit/section";
 import { ChartSkeleton, FactsSkeleton, FeedSkeleton, RowsSkeleton } from "@/kit/shapes";
 import { isObj, type Obj } from "@/lib/obj";
 import { useRead, useRow } from "@/lib/reads";
 import { docOf, useRulesFile } from "@/lib/rules";
 import { useSearchParam } from "@/lib/search";
-import { useSession, useTeam } from "@/lib/session";
-import { andList, pluralOf, when } from "@/lib/words";
+import { useTeam } from "@/lib/session";
+import { andList, dayOf, pluralOf, when } from "@/lib/words";
 import { stageTitle } from "@/lib/flows";
 import type { ScreenProps } from "@/shell/screens";
 import { LOCAL, ProjectList, OnBoard } from "./list";
 import { BurnupBars } from "./charts";
 import { changeTitle, doneSays, EditButton, FLUSH, keys, NO_LIST_YET, pageOf, PLAYBOOKS_DOCS, shapeOf, useProjectChange, WaitingSays, NEXT_PASS,
-  type Data, type Matrix, type Project, type ProjectRead } from "./model";
-import { Overview } from "./overview";
+  type Data, type GraphNode, type GraphRequest, type Matrix, type Milestone, type Project, type ProjectRead } from "./model";
+import { ListEditor, Overview } from "./overview";
 
 const PROJECT = "area:projects:";      // a project's own page, `area:projects:<name>` at /projects/<name>
 
@@ -100,18 +100,18 @@ function ChangesPart({ name }: { name: string }) {
     {(p) => <Listed p={p}><Changes p={p} /></Listed>}</Part>;
 }
 
-// Progress: outcome items over time, the checks on its plan, the matrix of each epic as a grid with its gaps (the
-// largest part of a project, so a read of its own), and milestones and the project graph drawn off.
+// Progress: outcome items over time, its milestones, the checks on its plan, the matrix of each epic as a grid with its
+// gaps (the largest part of a project, so a read of its own), and the project graph.
 function ProgressPart({ name }: { name: string }) {
   const read = useRead<ProjectRead>("/api/project-progress", { name });
   return (
     <Part name="progress" read={read} shape={<><ChartSkeleton /><Card className={FLUSH}><RowsSkeleton n={4} /></Card></>}>
       {(p) => (
         <Listed p={p}>
-          <div className="pj-two grid min-w-0 gap-card roomy:grid-cols-2 roomy:items-start"><Burnup p={p} /><Milestones /></div>
+          <div className="pj-two grid min-w-0 gap-card roomy:grid-cols-2 roomy:items-start"><Burnup p={p} /><Milestones p={p} /></div>
           <Checks p={p} />
           <Matrices p={p} />
-          <Graph />
+          <Graph p={p} />
         </Listed>
       )}
     </Part>
@@ -132,25 +132,81 @@ function Burnup({ p }: { p: ProjectRead }) {
   );
 }
 
-// Milestones (UI25): named checkpoints in a project, drawn off until an engine holds them.
-function Milestones() {
+// Milestones (UI25): named checkpoints in the outcome list as its block says them, each with its requests, where each
+// stands and when it is done; reached once its requests are closed, one done. A person who holds `release` adds,
+// rewords or removes them, as their word, written in the block on the next pass.
+function Milestones({ p }: { p: ProjectRead }) {
+  const ms = p.milestones || [];
   return (
     <Card className="pj-card" data-milestones="" aria-label="Milestones">
       <Label>Milestones</Label>
-      <Hint>Named checkpoints in the outcome list, each done when its own test passes.</Hint>
-      <NotBuilt label="Add a milestone" keyName="milestones" tone="quiet" />
+      {ms.length ? <ul className="m-0 grid list-none gap-stack p-0">{ms.map((m) => <MilestoneRow key={m.name} m={m} />)}</ul>
+        : <Hint data-no-milestone="">No milestone yet. Each names the requests that reach it and when it is done.</Hint>}
+      <WaitingSays p={p} what="milestones" />
+      <ListEditor p={p} what="milestones" lines={ms.map((m) => `${m.name}${m.requests.length ? `: ${m.requests.map((r) => r.key).join(", ")}` : ""}; done when ${m.done_when}`)}
+        more={(p.stages.find((s) => s.name === p.stage)?.milestones || []).map((o) => [`Add ${o.name}`, `${o.name}; done when ${o.done_when}`])} />
+      <Row><RuleRef rule={p.rules?.milestone} />{p.as_of ? <AsOf iso={p.as_of} /> : null}</Row>
     </Card>
   );
 }
 
-function Graph() {
-  const nb = useSession().session?.not_built?.["project-graph"];
+const STANDS: Record<string, string> = { unknown: "not on the ledger", planned: "not filed yet" };
+
+// "Refunds for staff · 2 of 3 requests done · done when support uses it on 10 orders", then each request.
+function MilestoneRow({ m }: { m: Milestone }) {
+  const n = m.requests.length;
   return (
-    <div className="grid gap-gap" data-graph="">
+    <li className="grid min-w-0 gap-inline" data-milestone={m.name} data-reached={m.reached ? "yes" : "no"}>
+      <Row>
+        <span className="font-semibold">{m.name}</span>
+        {m.reached ? <Badge tone="ok">Reached {dayOf(m.reached, { month: "short" })}</Badge> : null}
+      </Row>
+      <Hint data-milestone-says="">{n ? `${m.done} of ${pluralOf(n, "request", "requests")} done` : "No request yet"} · done when {m.done_when}</Hint>
+      <Row>{m.requests.map((r) => <span key={r.key} data-request={r.key} data-state={r.state}><IssueRef issue={r.key} /> {STANDS[r.state] || r.state}</span>)}</Row>
+    </li>
+  );
+}
+
+// The project graph: each request with the outcome item it serves and its plan's items, an item in the column after
+// the items it waits on, each with where it stands. Read with the project, as of its time.
+function Graph({ p }: { p: ProjectRead }) {
+  const g = p.graph || [];
+  return (
+    <section className="grid min-w-0 gap-gap" data-graph="" aria-label="The project graph">
       <Label>The project graph</Label>
-      <Hint>Projects and their requests as one picture, with what waits on what.</Hint>
-      <Row><NotBuiltSays what={nb?.what} issue={nb?.issue} /></Row>
-    </div>
+      <Hint>Its requests, the outcome item each serves and the items of each plan, each after what it waits on.</Hint>
+      {g.length ? g.map((r) => <Lane key={r.key} r={r} />) : <Hint data-no-graph="">No request of this project is on the ledger yet.</Hint>}
+      <Row><RuleRefs rules={[p.rules?.serves, p.rules?.plan, p.rules?.after]} />{p.as_of ? <AsOf iso={p.as_of} /> : null}</Row>
+    </section>
+  );
+}
+
+const Stands = ({ n }: { n: GraphNode }) => <Badge tone={n.state === "done" ? "ok" : n.state === "cancelled" ? "warn" : "neutral"}>{STANDS[n.state] || n.state}</Badge>;
+
+function Lane({ r }: { r: GraphRequest }) {
+  const cols: GraphNode[][] = [];
+  for (const it of r.items) (cols[it.level || 0] ||= []).push(it);
+  return (
+    <Card className="pj-lane gap-gap" data-graph-request={r.key} data-state={r.state}>
+      <Row><IssueRef issue={r.key} /><Cut className="font-semibold">{r.title}</Cut><Stands n={r} /></Row>
+      <Hint data-graph-serves="">{r.outcome ? `Serves outcome item ${r.serves}: ${r.outcome}` : "Serves no item of the outcome list."}</Hint>
+      {r.after.length ? <Hint>Waits on {keys(r.after)}.</Hint> : null}
+      {cols.length ? (
+        <ol className="pj-cols m-0 grid list-none gap-gap p-0 roomy:auto-cols-fr roomy:grid-flow-col" aria-label={`The plan of ${r.key}`}>
+          {cols.map((col, i) => (
+            <li key={i} className="grid min-w-0 content-start gap-gap" data-graph-col={String(i)}>
+              {col.map((it) => (
+                <div key={it.key} className="pj-node grid min-w-0 gap-inline rounded-control border border-solid border-border p-gap" data-graph-item={it.key} data-state={it.state}>
+                  <Row><IssueRef issue={it.key} /><Stands n={it} /></Row>
+                  <Cut className="text-small">{it.title}</Cut>
+                  {it.after.length ? <Hint>Waits on {keys(it.after)}.</Hint> : null}
+                </div>
+              ))}
+            </li>
+          ))}
+        </ol>
+      ) : <Hint>No plan yet.</Hint>}
+    </Card>
   );
 }
 

@@ -3,12 +3,6 @@
   "type": "object",
   "title": "Heals",
   "description": "What Mandately fixes by itself when the watch finds something wrong. Each row reads one kind of finding and takes one action, at most a number of times while the finding stands. A file of your own adds its rows to the default pack's, a row of the same name replacing it, and may name commands of its own a row runs.",
-  "x-files-only": {
-    "commands": "the commands of a team's own a heal may run, which no screen holds yet: each run is on its finding's record (STK-4665)",
-    "consents": "what a person agreed to once, a held rules file's change no screen makes (STK-4665)",
-    "digest_at": "when the daily digest of the findings no heal fixed goes, which no screen holds yet (STK-4538 item 7)",
-    "heals": "what Mandately fixes by itself about a finding, which no screen holds yet: the Overview's system-health line shows the heals (STK-4538 item 7)"
-  },
   "properties": {
     "format": {
       "type": "integer",
@@ -56,9 +50,9 @@
           "then": {
             "type": "string",
             "title": "Then",
-            "description": "The one action it takes. It is `wake <whom>` (a role of your register, `holder`, `assignee` or `filer`, the agent that filed the finding's issue, told the row's text), `run <command>` (a command of `commands`), `clear wait`, `after own`, `set date`, `close ask`, `cancel step`, `look again`, `rerun check`, `give work`, `put back` (host-session work a session took and left, back on the Inbox of the person its host ask goes to, else the owner's, to take again), `drop above` (the work above it taken out of its after), or `escalate`: no heal of its own, the finding goes straight to who `escalate` names.",
-            "pattern": "^(?:wake \\S.*|run [A-Za-z0-9_\\-]+|clear wait|after own|set date|close ask|cancel step|look again|rerun check|give work|put back|drop above|escalate)$",
-            "x-says": "{path}: `{value}` is no heal: wake <whom>, run <command>, clear wait, after own, set date, close ask, cancel step, look again, rerun check, give work, put back, drop above or escalate"
+            "description": "The one action it takes. It is `wake <whom>` (a role of your register, `holder`, `assignee` or `filer`, the agent that filed the finding's issue, told the row's text), `run <command>` (a command of `commands`), `clear wait`, `after own`, `set date`, `close ask`, `cancel step`, `look again`, `rerun check`, `put back` (host-session work a session took and left, back on the Inbox of the person its host ask goes to, else the owner's, to take again), `drop above` (the work above it taken out of its after), or `escalate`: no heal of its own, the finding goes straight to who `escalate` names.",
+            "pattern": "^(?:wake \\S.*|run [A-Za-z0-9_\\-]+|clear wait|after own|set date|close ask|cancel step|look again|rerun check|put back|drop above|escalate)$",
+            "x-says": "{path}: `{value}` is no heal: wake <whom>, run <command>, clear wait, after own, set date, close ask, cancel step, look again, rerun check, put back, drop above or escalate"
           },
           "why": {
             "type": "string",
@@ -326,7 +320,8 @@
         "additionalProperties": false,
         "x-says": "{at} takes `command` and `object`, and `why`"
       },
-      "x-says": "`consents` is a list of rows, each with a `command` and an `object`"
+      "x-says": "`consents` is a list of rows, each with a `command` and an `object`",
+      "x-unset": "None: a command that cannot be undone asks once before it runs."
     }
   },
   "required": [

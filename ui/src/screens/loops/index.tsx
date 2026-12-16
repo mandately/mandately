@@ -36,6 +36,7 @@ import { useSearchParam } from "@/lib/search";
 import { ruleWords, useTeam } from "@/lib/session";
 import { andList, capital, clockOf, clockOrDay } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
+import Heals from "./heals";
 
 type Words = { title: { text: string; rule: Rule }; does?: { text: string; rule: Rule } | null };
 type Edit = { file: string; key: string[]; fields: string[]; locked: Record<string, string>; kept?: string[]; off: { may: boolean; why?: string }; pack?: unknown };
@@ -145,6 +146,7 @@ const LOOP = "area:loops:";      // a loop's own page, `area:loops:<loop>` at /f
 const loopPath = (id: string) => `/flows/loops/${encodeURIComponent(id)}`;
 
 export default function LoopsScreen({ view }: ScreenProps) {
+  if (view === "area:heals") return <Heals />;                 // Flows > Heals (heals.tsx, STK-5768)
   return view.startsWith(LOOP) ? <LoopPage id={view.slice(LOOP.length)} /> : <LoopsList />;
 }
 

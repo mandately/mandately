@@ -35,6 +35,12 @@ has left, is dropped with why. The block on the board then takes the new stage, 
 board's writes are on (`projects:write:<project>`, kept until then); after its start, a project's stage on the board
 is Mandately's to write, and a hand edit of it moves nothing.
 
+Milestones (UI25, STK-3822): named checkpoints in the outcome list, each the requests it groups and its done-when, as
+its block last said (core.checks `matrix_of`). `milestones` gives each with where its requests stand, and reached once
+every request it names is closed and one of them done, as of the last close: read from the requests' own rows, so no
+record of its own. A person who holds `release` adds, rewords or removes them on the page, as a change to the list
+(`check`, `say`, `write`), written in the block on the next pass.
+
 How long a project may stay (STK-3108): a stage's `stay` (playbooks.yml) is the whole days a project may be at it,
 counted from its start or its last move (`entered`). Each pass (`stays`, in core.watch) finds a project past it, and
 records it once on the project's row, whatever the board's writes: `projects.stay`, verdict `ask`, Mandately's own. With
@@ -186,10 +192,11 @@ def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] 
                                    "phases": None} for t in listed], requests=[], changes=[])
         last = said(name, ledger)
         if last and datetime.fromisoformat(last["at"]) >= now - WINDOW and (last["state"] == "dropped" or (
-                last.get("list") and not last.get("requests"))):     # else its requests' records show it
+                (last.get("list") or last.get("marked")) and not last.get("requests"))):  # else its requests' records
             project["changes"] = sorted([*project["changes"], {
                 "request": None, "at": last["at"], "rule": "outcomes.changed" if last["state"] == "written"
                 else "projects.dropped", "by": last["by"], "reason": _said_reason(last, policy)}], key=lambda c: c["at"])
+        project["milestones"] = milestones(name, policy, ledger)
         project["waiting"] = [c.view() for _, c in pending if c.project == name]
         project["true"] = sum(1 for i in project["items"] if i["state"] == "true")
         project["flagged"] = sum(1 for i in project["items"] if i["no_path"])
@@ -222,6 +229,7 @@ def stages(policy: PolicySet) -> list[dict]:
     path = _path(policy)
     return [{"name": st.name, "exit": list(st.exit), "who": dict(st.who or {}),
              "turns_on": [f"{pb}.{ph}" for pb, ph in st.turns_on], "stay": st.stay,
+             "milestones": [{"name": n, "done_when": w} for n, w in st.milestones],
              "next": path[i + 1].name if i + 1 < len(path) else None} for i, st in enumerate(path)]
 
 
@@ -295,23 +303,25 @@ class Change:
     at: datetime
     word: str | None = None             # a move: the exit word said; None for a change to the list or the zoom
     move: tuple[str, str] | None = None     # a move: (the stage it leaves, the stage it moves to)
+    milestones: tuple | None = None     # the new milestones, (name, keys, done when) in order; None leaves them
 
     def json(self) -> str:
         return json.dumps({"id": self.id, "project": self.project, "outcomes": self.outcomes, "zoom": self.zoom,
                            "actor": self.actor, "name": self.name, "at": self.at.isoformat(), "word": self.word,
-                           "move": list(self.move) if self.move else None})
+                           "move": list(self.move) if self.move else None, "milestones": self.milestones})
 
     @classmethod
     def read(cls, raw: str) -> "Change":
         d = json.loads(raw)
         return cls(d["id"], d["project"], None if d["outcomes"] is None else tuple(d["outcomes"]),
                    None if d["zoom"] is None else tuple(d["zoom"]), d["actor"], d["name"],
-                   datetime.fromisoformat(d["at"]), d.get("word"), tuple(d["move"]) if d.get("move") else None)
+                   datetime.fromisoformat(d["at"]), d.get("word"), tuple(d["move"]) if d.get("move") else None,
+                   None if d.get("milestones") is None else tuple((n, tuple(k), w) for n, k, w in d["milestones"]))
 
     def view(self) -> dict:
         return {"id": f"{EVENT}{self.id}", "outcomes": self.outcomes, "zoom": self.zoom, "by": self.actor,
                 "name": self.name, "at": self.at.isoformat(), "word": self.word,
-                "move": list(self.move) if self.move else None}
+                "move": list(self.move) if self.move else None, "milestones": self.milestones}
 
 
 def holders(policy: PolicySet) -> list[str]:
@@ -370,19 +380,29 @@ def _zoom(given: object, policy: PolicySet) -> tuple[str, ...]:
 
 
 def check(policy: PolicySet, ledger: Ledger, actor: str, project: object, outcomes_: object = None,
-          zoom_: object = None) -> tuple[str, tuple[str, ...] | None, tuple[str, ...] | None]:
-    """(the project, the new list or None, the new zoom or None) for a change `actor` (their id on the board) gives on
-    the page, or words.Refused in the words the page shows (words.NoRight for a missing right). Nothing is kept here."""
+          zoom_: object = None, milestones_: object = None) -> tuple[str, tuple | None, tuple | None, tuple | None]:
+    """(the project, the new list, zoom and milestones, each None where it is left as it is) for a change `actor` (their
+    id on the board) gives on the page, or words.Refused in the words the page shows (words.NoRight for a missing
+    right). Nothing is kept here."""
     if not isinstance(project, str) or project not in names(ledger):
         raise words.Refused(f"Mandately has not read a project named {project or 'that'} on your board. Choose one "
                             "from the list.")
     if checks.stage(project, ledger) is None:
         raise words.Refused(f"{project} has no outcome list yet. Write its `## Outcomes` block on your board, and "
                             "the watch reads it on its next pass.")
-    if outcomes_ is None and zoom_ is None:
-        raise words.Refused("Send the new outcome list, the new zoom, or both.")
+    if outcomes_ is None and zoom_ is None and milestones_ is None:
+        raise words.Refused("Send the new outcome list, the new zoom, the milestones, or more than one.")
     items = None if outcomes_ is None else _items(outcomes_)
     zoomed = None if zoom_ is None else _zoom(zoom_, policy)
+    if milestones_ is not None and not (isinstance(milestones_, list) and len(milestones_) <= MAX_ITEMS and all(
+            isinstance(m, str) and "\n" not in m for m in milestones_)):
+        raise words.Refused(f"Send at most {MAX_ITEMS} milestones, each on one line.")
+    try:        # each a line as the block writes it (`<name>: <keys>; done when <test>`), read back as the block reads it
+        marked = None if milestones_ is None else block(block_text(Block("new_development", ("-",))) + "\nmilestone:\n"
+                                                         + "".join(f"- {m}\n" for m in milestones_)).milestones
+    except BlockError as e:
+        raise words.Refused("Write each milestone as its name, a colon, its requests by key and when it is done, such as "
+                            "`Refunds: WX-12, WX-13; done when support uses it on 10 orders`. Name each once.") from e
     if items is not None:
         back = block(block_text(Block("new_development", items)))
         odd = next((i for i, b in zip(items, back.outcomes) if i != b), None) if back else None
@@ -392,12 +412,14 @@ def check(policy: PolicySet, ledger: Ledger, actor: str, project: object, outcom
     now_zoom = tuple(z for z in (ledger.marks(f"{zoom.PROJECT_ZOOM}{project}").get(f"{zoom.PROJECT_ZOOM}{project}") or "")
                      .split(",") if z)
     same_list = items is None or list(items) == checks.outcome_list(project, ledger)
-    if same_list and (zoomed is None or zoomed == now_zoom):
+    if same_list and (zoomed is None or zoomed == now_zoom) and (marked is None or [
+            {"name": n, "requests": list(k), "done_when": w} for n, k, w in marked]
+            == (checks.matrix_of(project, ledger) or {}).get("milestones", [])):
         raise words.Refused(f"That is what {project} has now, so nothing was recorded.")
     why = no_right(policy, actor)
     if why:
         raise words.NoRight(f"{why} Nothing was recorded.")
-    return project, items, zoomed
+    return project, items, zoomed, marked
 
 
 def check_move(policy: PolicySet, ledger: Ledger, actor: str, project: object,
@@ -435,12 +457,12 @@ def _or(items: list[str]) -> str:
 
 
 def say(ledger: Ledger, actor: str, name: str, project: str, items: tuple[str, ...] | None,
-        zoomed: tuple[str, ...] | None, at: datetime | None = None, word: str | None = None,
-        move: tuple[str, str] | None = None) -> Change:
-    """Keep a change given on the page, as the person, until the watch's next pass writes it: a list, a zoom, or a
-    move between stages (`word` and `move`). Call `check`, or `check_move`, first."""
+        zoomed: tuple[str, ...] | None, marked: tuple | None = None, at: datetime | None = None,
+        word: str | None = None, move: tuple[str, str] | None = None) -> Change:
+    """Keep a change given on the page, as the person, until the watch's next pass writes it: a list, a zoom, the
+    milestones, or a move between stages (`word` and `move`). Call `check`, or `check_move`, first."""
     at = (at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    c = Change(secrets.token_hex(8), project, items, zoomed, actor, name or actor, at, word, move)
+    c = Change(secrets.token_hex(8), project, items, zoomed, actor, name or actor, at, word, move, marked)
     ledger.set_mark(f"{CHANGE}{at.isoformat()}:{c.id}", c.json())
     return c
 
@@ -536,7 +558,8 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, writing: bool
         new = Block(stage, c.outcomes if c.outcomes is not None else (now_block.outcomes if now_block else listed),
                     c.zoom if c.zoom is not None else (now_block.zoom if now_block else ()),
                     inventory=now_block.inventory if now_block else (), done=now_block.done if now_block else (),
-                    dropped=now_block.dropped if now_block else ())
+                    dropped=now_block.dropped if now_block else (), milestones=c.milestones
+                    if c.milestones is not None else now_block.milestones if now_block else ())
         text = block_text(new)
         try:
             board.set_project_block(c.project, text)
@@ -558,7 +581,7 @@ def write(board, policy: PolicySet, ledger: Ledger, now: datetime, writing: bool
             ledger.set_mark(name, None)
             continue
         new = Block(to, now_block.outcomes, now_block.zoom, inventory=now_block.inventory, done=now_block.done,
-                    dropped=now_block.dropped)
+                    dropped=now_block.dropped, milestones=now_block.milestones)
         try:
             board.set_project_block(project, block_text(new))
         except Exception as err:  # noqa: BLE001 - WritesOff, a refusal or a server error: it waits for the next pass
@@ -667,7 +690,8 @@ def _keep(c: Change, new: Block, text: str, listed: tuple[str, ...], policy: Pol
                                             f"{_zoom_says(new.zoom, policy)}."))
     ledger.set_mark(f"{SAID}{c.project}", json.dumps({**c.view(), "state": "written", "requests": reqs,
                                                       "outcomes": list(new.outcomes), "zoom": list(new.zoom),
-                                                      "list": list_moved, "zoomed": zoom_moved}))
+                                                      "list": list_moved, "zoomed": zoom_moved,
+                                                      "marked": c.milestones is not None}))
     _renumber(c, moved, listed, policy, ledger)
 
 
@@ -711,7 +735,8 @@ def _said_reason(last: dict, policy: PolicySet) -> str:
     said = ([f"{last['name']} changed the outcome list on the page: {checks._numbered(last['outcomes'])}."]
             if last.get("list") else [])
     return " ".join(said + ([f"{last['name']} set the zoom on the page: {_zoom_says(tuple(last['zoom']), policy)}."]
-                            if last.get("zoomed") else []))
+                            if last.get("zoomed") else []) +
+                    ([f"{last['name']} changed the milestones on the page."] if last.get("marked") else []))
 
 
 def _drop(mark: str, c: Change, why: str, now: datetime, ledger: Ledger) -> None:
@@ -719,6 +744,21 @@ def _drop(mark: str, c: Change, why: str, now: datetime, ledger: Ledger) -> None
     ledger.set_mark(f"{SAID}{c.project}", json.dumps({**c.view(), "state": "dropped", "why": why,
                                                       "dropped_at": now.isoformat()}))
     ledger.set_mark(mark, None)
+
+
+# --- milestones (UI25, STK-3822) ---------------------------------------------------------------------------------------
+def milestones(project: str, policy: PolicySet, ledger: Ledger) -> list[dict]:
+    """The project's milestones as its block last said, in order: each with its done-when, its requests and where each
+    stands (open, done, or cancelled: closed in another state; unknown: a key the ledger has no row for), how many are
+    done, and when it was reached (`reached`): once every request it names is closed and one of them done, the last
+    close; None until then."""
+    return [{**m, "requests": [{"key": k, "state": st} for k, st in zip(m["requests"], states)],
+             "done": states.count("done"), "reached": max(r.closed for r in rows).isoformat()
+             if "done" in states and all(st in ("done", "cancelled") for st in states) else None}
+            for m in (checks.matrix_of(project, ledger) or {}).get("milestones") or []
+            for rows in [[ledger.get(f"board:{k}") for k in m["requests"]]]
+            for states in [["unknown" if r is None else "open" if r.closed is None else "done"
+                            if r.state == policy.done_state else "cancelled" for r in rows]]]
 
 
 # --- how long a project may stay at a stage (STK-3108) ------------------------------------------------------------------

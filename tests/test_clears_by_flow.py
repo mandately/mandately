@@ -1,10 +1,10 @@
 """What clears the flow's findings (STK-5364): each act the default pack's rows for work that does not flow name in
-`clears_by` (`slots`, `machine_held`, `finished_open`, `idle_with_work`, `idle_wake`, `freed_waits`, `idle_wakes`,
-`unstarted` and `failed_steps`) is sorted by hand on a made ledger where the watch finds the row's kind, and the next
+`clears_by` (`slots`, `machine_held`, `finished_open`, `idle_with_work`, `freed_waits`, `idle_wakes`, `unstarted`
+and `failed_steps`) is sorted by hand on a made ledger where the watch finds the row's kind, and the next
 pass finds it no more (tests/test_clears_by.py `proves`). The acts these rows named that clear nothing are out of
 them, and the tool refuses each (`REFUSED`).
 
-`idle_with_work` and `idle_wake` read one kind, about an agent and no issue: the tool sorts it on the control issue.
+`idle_with_work` is about an agent and no issue: the tool sorts it on the control issue.
 Every name and time here is made up for the test."""
 from __future__ import annotations
 
@@ -90,9 +90,6 @@ def idle_with_work(tmp_path, act: str) -> Case:
                 then={"wake Conductor": lambda: assign(pol, led, "WX-31", BUILDER)})
 
 
-idle_wake = idle_with_work                  # the same kind, its wake half an hour after the first heal
-
-
 def freed_waits(tmp_path, act: str) -> Case:
     """WX-30 gave its place up, its wait ended an hour ago with WX-31 for the Builder to take, and no place came back;
     the admission's last word on it held nothing back."""
@@ -161,18 +158,16 @@ def failed_steps(tmp_path, act: str) -> Case:
 
 
 CASES = {"slots": slots, "machine_held": machine_held, "finished_open": finished_open, "idle_with_work": idle_with_work,
-         "idle_wake": idle_wake, "freed_waits": freed_waits, "idle_wakes": idle_wakes, "unstarted": unstarted,
+         "freed_waits": freed_waits, "idle_wakes": idle_wakes, "unstarted": unstarted,
          "failed_steps": failed_steps}
 
 
 # what these rows named that clears nothing (STK-5364), and why
 REFUSED = {("idle_with_work", "clear wait"): "its subject is an agent, with no issue whose wait to clear",
            ("idle_with_work", "wait"): "its subject is an agent, with no issue to wait",
-           ("idle_wake", "clear wait"): "as `idle_with_work`",
-           ("idle_wake", "wait"): "as `idle_with_work`",
            ("unstarted", "look again"): "the missed start is core.starts' record, which no read of the board drops",
            ("freed_waits", "wake Conductor"): "it reads dispatch's own record of the place given up, which only "
-                                              "dispatch writes: the row's `give work` is what clears it"}
+                                              "dispatch writes: each pass's admission is what clears it"}
 
 
 @pytest.mark.parametrize("by,act", pairs(CASES))

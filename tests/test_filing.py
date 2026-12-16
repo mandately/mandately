@@ -241,9 +241,9 @@ def test_a_subshell_verify_that_names_the_covering_issue_passes_filing_stk_4124(
     assert want.command == f"( {sub} ) && ( bash tests/box/pictures.sh )"
 
 
-def test_an_item_with_no_brief_scope_lines_is_told_to_add_them_where_its_requests_scope_meets_a_check(pol):
-    """Its block is its request's (core.tools `_plan`), so it asks no check of its own paths: it lacks `check` for its
-    brief's `scope:` lines (STK-5228)."""
+def test_an_item_with_no_brief_scope_lines_is_asked_no_check_where_its_requests_scope_meets_one(pol):
+    """Its block is its request's (core.tools `_plan`), so it has no path of its own: it is asked no check, and lacks
+    nothing for it (STK-5844; from STK-5228 it lacked `check` for its brief's `scope:` lines)."""
     board = Board([work("WX-1", 1, "a1", block="scope: renderer:pictures/*\nkeys: none",
                         metadata={"verify": "bash tests/box/pictures.sh"}),
                    ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
@@ -256,8 +256,8 @@ def test_an_item_with_no_brief_scope_lines_is_told_to_add_them_where_its_request
     assert (led.get("board:WX-2").data["route"]["kind"], led.get("board:WX-2").data["route"]["start"]) == \
         ("item", "parent")
     check = led.get("board:WX-2").data[intake.CHECKED]
-    assert check["set"] == "item" and check["parts"] == ["check"]     # no consent asked of it: its request's binds
-    assert check["unscoped"] and intake.filing(led.get("board:WX-2"), pol, led).checks == ()
+    assert check["set"] == "item" and check["parts"] == []            # no consent asked of it: its request's binds
+    assert intake.filing(led.get("board:WX-2"), pol, led).checks == ()
 
 
 def box_run(led, issue: str, n: int, sha: str, verify: str, passed: bool = True, seconds: int = 600) -> None:
@@ -291,30 +291,31 @@ def test_a_merged_issue_is_not_asked_for_the_overlap_stk_4096(pol):
     assert {r for r, _, _ in board.posted} == {"WX-2"}
 
 
-def item(ref: str, n: float, eid: str, block: str | None) -> object:
+def item(ref: str, n: float, eid: str, block: str | None, **marks) -> object:
     """An item the Planner filed under WX-1, released with it, with its own block or none."""
     return ev("issue.created", n, ref, eid, AGENT, status="backlog", title="Item", parent="WX-1",
               metadata={"impact": "D"}, impact="D", labels=[], first_line="Released with WX-1 (impact D)",
-              creator=AGENT.id, **({"consent_block": block} if block else {}))
+              creator=AGENT.id, **({"consent_block": block} if block else {}), **marks)
 
 
 def test_stk_4394_an_item_reads_its_own_scope_and_is_asked_only_the_checks_it_reaches(pol):
     """STK-4394, an item that changed only mandately's AGENTS.md, was asked 17 box checks of another repository: the
-    overlap read its request STK-4308's whole scope (core.engine `consent_of`). Now an item's own `scope:` lines are
-    read, and its
-    request's only where it names none; the request's scope still binds its merge check."""
+    overlap read its request STK-4308's whole scope (core.engine `consent_of`). Now an item's own paths are read: its
+    brief's `scope:` lines, never a block (its request's copy) nor its request's scope (STK-5844), which still binds
+    its merge check."""
     request = "scope: renderer:pictures/*\nscope: mandately:AGENTS.md\nkeys: none"
     board = Board([work("WX-1", 1, "a1", block=request, metadata={"verify": "bash tests/box/pictures.sh"}),
                    ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
                    item("WX-2", 3, "a3", "scope: mandately:AGENTS.md\nkeys: none"),      # STK-4394's shape
                    item("WX-3", 4, "a4", "scope: renderer:pictures/owl.py\nkeys: none"),
-                   item("WX-4", 5, "a5", "scope: renderer:pictures/draw.py\nkeys: none"),
+                   item("WX-4", 5, "a5", "scope: renderer:pictures/*\nkeys: none",
+                        brief_scope="scope: renderer:pictures/draw.py"),
                    item("WX-5", 6, "a6", None)])
     led = start(pol, board)
     seed(led)                                   # WX-90's change touched pictures/draw.py and docs/notes.md
     run(pol, led, board, 10)
     assert "check" not in parts(led, "WX-2") and "check" not in parts(led, "WX-3")
-    assert "check" in parts(led, "WX-4") and "check" in parts(led, "WX-5")    # its own file; its request's scope
+    assert "check" in parts(led, "WX-4") and "check" not in parts(led, "WX-5")    # its brief's file; none
     assert engine.consent_of("WX-2", pol, led).covers("acme/renderer", "pictures/draw.py")   # still its merge's
 
 

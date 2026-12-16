@@ -83,7 +83,6 @@ import io
 import re
 import threading
 from datetime import date, datetime, timedelta, timezone
-from http import HTTPStatus
 from pathlib import Path
 
 from mandately.cli import dashboards, overview, page

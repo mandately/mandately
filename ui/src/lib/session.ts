@@ -12,7 +12,6 @@ export type Session = {
   person?: Person;
   token?: string;
   theme?: "light" | "dark" | null;
-  not_built?: Record<string, { what?: string; issue?: string }>;
   /** each rules file's docs page by its path or pattern (cli/admin.py `rules_docs`), for the kit's DocsLink */
   rules_docs?: Record<string, string>;
   /** the words each rules file's schema gives its values, by the file and the place (cli/admin.py `rule_words`) */
@@ -30,7 +29,7 @@ export type Session = {
   /** the ledger's moves the page's first reads come after: the push starts from it (lib/events.ts) */
   version?: string;
 };
-/** Why the sign-in shows: its words and its scenario (cli/signin.py SCENARIOS), or none on a first visit. */
+/** Why the sign-in shows: its words and its scenario as the stack answers them (`SignInRefused.scenario`), or none on a first visit. */
 type Ended = { error: string; scenario: string };
 
 type State = { session: Session | null; ended: Ended | null; own: string };

@@ -1317,7 +1317,8 @@ def _limit_reply(event: Event, answer: str, by: str, policy: PolicySet, rows: li
     core.timeouts `mark`), said where it was asked (`own_issue`) after it was asked, by one it asks or who holds its
     right: it closes the ask, answered with that reply (`took`), and the watch acts on it once (core.timeouts
     `replied`, core.watch `_limit_replies`). The control plane's `continue`, `park` and `cancel` (cp/steps/timeouts.py
-    :550-558). The row, or None when the reply takes none."""
+    :550-558); `hold` on the ask of a kind nothing on the board moves (core.timeouts `UNMOVED`). The row, or None when
+    the reply takes none."""
     for r in sorted(rows, key=lambda r: r.opened):
         replies = (r.data.get("timeout") or {}).get("replies") or []
         if not replies or r.closed is not None or r.state != "open" or own_issue(r) != event.ref or \

@@ -260,8 +260,6 @@ ONE = (("preflight", "checks"), ("preflight", "in_flight"), ("preflight", "wait_
 FIELDS = (*(("planes", ROW, k) for k in PLANE), *(k for k in ONE if k not in BLOCKS),
           *((*at, k) for at, cols in BLOCKS.items() for k in cols),
           *((*at, ROW, k) for at, cols in LISTS.items() for k in cols), ("train", "kinds", ROW))
-WHEN = ("which deploys read the row, as facts (`repo_`, `deploy_`, `rolled`, `nothing`, each maybe `not`): its "
-        "Repository and Deploy workflow columns say the two most rows need")
 
 
 def lacking(folder: Path, paths: list[str] | None = None) -> str | None:

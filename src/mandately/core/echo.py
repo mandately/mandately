@@ -168,7 +168,8 @@ def post(echoes: list[Echo], board, ledger: Ledger, now: datetime) -> list[str]:
         except NotImplementedError:
             return failed                       # this board cannot write: nothing waits
         except Exception as err:  # noqa: BLE001 - a post the board refused is tried again on the next pass
-            ledger.set_mark(m, _dump(e))
+            ledger.set_mark(m, json.dumps({"key": e.key, "on": e.on, "word": e.word, "by": e.by, "at": e.at.isoformat(),
+                                           "comment": e.comment, "rest": e.rest, "bound": e.bound}))
             failed.append(f"{e.key}: the `{e.word}` said for it on {e.on}: {err}")
             continue
         ledger.record(Transition(rid, now, row.state, BOT.id, BOT.type, from_state=row.state, event=e.event(),
@@ -178,11 +179,6 @@ def post(echoes: list[Echo], board, ledger: Ledger, now: datetime) -> list[str]:
         if m in waiting:
             ledger.set_mark(m, None)
     return failed
-
-
-def _dump(e: Echo) -> str:
-    return json.dumps({"key": e.key, "on": e.on, "word": e.word, "by": e.by, "at": e.at.isoformat(),
-                       "comment": e.comment, "rest": e.rest, "bound": e.bound})
 
 
 def _load(value: str | None) -> Echo | None:

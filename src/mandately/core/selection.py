@@ -999,7 +999,16 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     `inherited`); or
     it has open sub-issues and every one of them waits, each read the same way (with `params.waits_on_no_agent`
     `kinds`, an open row of such a kind on it, a person's step, is one: cp/lineage.py:537 `children_hold_no_slot`
-    named a step among the children that hold no slot, STK-3212); or every sub-issue of it is closed
+    named a step among the children that hold no slot, STK-3212), but for a row planned onto itself (core.plans
+    `names_itself`) whose own build has not landed (`own_landed`): that build is an agent's work, whatever its
+    sub-issues wait on, so its own changes are read as with no open sub-issue (`change_wait`: its land at a person's
+    look waits on no agent, host child or not), and once it landed the row reads as before. STK-5721, released and
+    planned onto itself at 12:23Z on 2026-12-14, was never given to the Lander: its one sub-issue, host-session work
+    STK-5730, waited for its merge (STK-5840). The control plane's `children_wait` (cp/lineage.py:168) read a request past `planned` whose own
+    build is part of its wait (`own_work`, cp/closing.py:144-155) as no wait on its children; its `slot_waits`
+    (cp/lineage.py:491) and `children_hold_no_slot` (:537) did not apply `own_work`, and its admission read them through
+    the `lineage_waits` fact before `running` (tools/release_guard.py:629: a slot was an issue in todo or in progress an
+    agent held, whatever its children), so it had the same gap; or every sub-issue of it is closed
     and it only waits out the quiet time before it closes (lifecycle.yml `landing.holds` `quiet`, core.closing): no
     agent acts on it then, and in the control plane such a request held no slot either (its tools/release_guard.py:629
     `running`: a slot is an issue in todo or in progress that an agent holds, and a request whose children were done
@@ -1012,12 +1021,11 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     planned onto itself or not: its work closed done, and core.repeats closes it (STK-5425: every such request is
     planned onto itself, and held its slot for the 7 days). One reading for the `lineage_waits` fact of the comparison
     and the live slot count (core.dispatch), so the two never differ."""
-    from mandately.core import asks, checks, engine, plans, repeats
+    from mandately.core import asks, checks, engine, plans, reads, repeats
     from mandately.core.waits import held as waits_held
     kids = _open_kids(policy, ledger)
     last: datetime | None = None                # when the newest sub-issue of `ref` that closed, closed
     items = False                               # one of them is work: not an ask's own issue
-    from mandately.core import reads
     for r in reads.peek(ledger, "request"):
         if r.closed is not None and str(r.data.get("parent") or "").upper() == ref.upper():
             last, items = max(last, r.closed) if last else r.closed, items or not asks.is_issue(r, policy)
@@ -1034,19 +1042,21 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
         memo[key] = None                        # a cycle reads as an agent's: it holds its slot
         mine = frozenset(below(kids, key))
         why = row_wait(key, at, policy, ledger, mine)
-        if why is None and not mine:            # with open sub-issues its changes are read through them, as a state is
+        row = ledger.get(f"board:{key}")
+        own = bool(mine) and row is not None and plans.names_itself(row) and not plans.own_landed(row, policy, ledger)
+        if why is None and (own or not mine):   # with open sub-issues its changes are read through them, as a state
+            # is, but for its own build's, which are its own work (STK-5840)
             why = change_wait(key, policy, ledger, today, at=at)
         if why is None and key.upper() in held_open:
             why = f"lifecycle.yml `repeats` closes it once its class reads zero for " \
                 f"{(policy.repeats or {}).get('quiet_days')} days since its work closed"
-        row = ledger.get(f"board:{key}")
         for rid in engine.lineage(f"board:{key}", row.data.get("parent") if row else None, ledger)[1:]:
             who = engine.held([rid], ledger, policy) if why is None else None
             why = f"{rid.removeprefix('board:')} on hold by {who}" if who else why
         if why is None:     # a date, a park or a person's wait above, as the holds rows read them; the row's own were
             # read by `row_wait` just before, and its `after` there is less `mine`
             why = waits_held(row, policy, ledger, today, ("date", "parked", "person", "above"))
-        if why is None and kids.get(key) and depth < 20:
+        if why is None and kids.get(key) and depth < 20 and not own:
             each = [(k, waits(k, depth + 1)) for k in kids[key]]
             if all(w for _, w in each):
                 why = "every sub-issue waits: " + ", ".join(f"{k} ({w})" for k, w in each[:4])

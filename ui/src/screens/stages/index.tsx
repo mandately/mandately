@@ -2,7 +2,7 @@
 // project moves through, from its own read (GET /api/flows-projects, cli/stages.py): the class switch, the path with
 // each stage's exit words, and the chosen stage underneath. Decide: what ends it and whose word for each class, what
 // it turns on below and how long a project may stay; Connect: where a project's stage lives (the `## Outcomes` block on
-// the board); the milestones a stage offers (UI25), not built; how the stage went over the last 90 days; and Core
+// the board); the milestones a stage offers a project (UI25); how the stage went over the last 90 days; and Core
 // under Advanced, the stages as one table. Each value says where it comes from (UI30) and each row the rule that
 // decides it (UI31). Edit rules draws the Decide columns' values as settings in place, each change a pull request of
 // playbooks.yml (STK-4066); a stage's name and order change in Files. The chosen stage and class are in the address.
@@ -12,7 +12,7 @@ import { Segmented } from "@/kit/controls";
 import { BarList, EvidenceRow } from "@/kit/figures";
 import { AppLink, fileAddress, LinkButton } from "@/kit/link";
 import { type Kept, ReadScreen } from "@/kit/page";
-import { Hint, Label, NotBuilt, NotRead, Row, RuleCard, RuleRef, Says, Status, Table } from "@/kit/parts";
+import { Hint, Label, NotRead, Row, RuleCard, RuleRef, Says, Status, Table } from "@/kit/parts";
 import { ReadOnlySays, WhoLine } from "@/kit/people";
 import { PathView } from "@/kit/path";
 import { Setting, useWheres } from "@/kit/setting";
@@ -21,13 +21,14 @@ import { isObj, type Obj } from "@/lib/obj";
 import { docOf, holdersIn, rightsIn, roleNamesIn, useRulesFile, useStateFiles } from "@/lib/rules";
 import { useSearchParam } from "@/lib/search";
 import { useRights } from "@/lib/rights";
-import { andList, orList } from "@/lib/words";
+import { andList, orList, pluralOf } from "@/lib/words";
 import type { ScreenProps } from "@/shell/screens";
 
 type Rule = { file: string; key: string };
 type Stage = {
   name: string; exit: string[]; who: Record<string, string>; turns_on: string[]; stay: number | null;
-  from: { exit: From; who_by: Record<string, From>; turns_on: From; stay: From };
+  milestones: { name: string; done_when: string }[];
+  from: { exit: From; who_by: Record<string, From>; turns_on: From; stay: From; milestones: From };
   now?: number; evidence?: { projects: number; median_days: number | null } | null;
 };
 type Klass = { key: string; name: string };
@@ -165,7 +166,7 @@ function StageDetail({ d, st, k, last, edit, whoOf, editRules }: {
         <><Layer kind="connect" /><ColHead label="Board" question="Where a project's stage lives" />{connect}</>,
       ]}
       wide={<>
-        <DetailWide data-milestones=""><Milestones /></DetailWide>
+        <DetailWide data-milestones={st.name}><Milestones d={d} st={st} edit={edit} /></DetailWide>
         <Evidence d={d} st={st} last={last} />
         <DetailWide><Core d={d} editRules={editRules} /></DetailWide>
       </>} />
@@ -178,13 +179,19 @@ function elsewhere(c: NonNullable<FP["connect"]>) {
   return `${c.elsewhere} ${c.elsewhere === 1 ? "project is" : "projects are"} at ${andList(at).replace(/`/g, "")}, ${at.length === 1 ? "a stage" : "stages"} your playbooks.yml does not name. Projects names each.`;
 }
 
-// Milestones a stage offers (UI25): no engine holds them yet, so the card is drawn switched off, naming the follow-up.
-function Milestones() {                       // the not-built row's words and issue: NotBuilt reads them by its key
+// The milestones a stage offers a project (UI25, playbooks.yml `projects.stages[].milestones`): each a name and when it
+// is done, which Now > Projects offers when a person adds one. Edit rules draws them as one setting.
+function Milestones({ d, st, edit }: { d: FP; st: Stage; edit: boolean }) {
   return (
     <>
       <Label>Milestones this stage offers</Label>
-      <Hint>A project copies them, and a milestone never moves the stage.</Hint>
-      <NotBuilt label="Add a milestone" keyName="milestones" tone="quiet" />
+      <Hint>A project at {stageTitle(st.name)} can start from these. A milestone never moves the stage.</Hint>
+      {edit ? <StageFields d={d} st={st} last={false} which="milestones" /> : <>
+        {st.milestones.map((m) => <p key={m.name} className="m-0" data-offered={m.name}><b>{m.name}</b> <Hint as="span">done when {m.done_when}</Hint></p>)}
+        {st.milestones.length ? null : <Hint data-offers-none="">None: a person names each milestone on Projects.</Hint>}
+        <ValueFrom from={st.from.milestones} />
+      </>}
+      <RuleRef as="p" rule={d.rules.milestones} />
     </>
   );
 }
@@ -245,7 +252,7 @@ function Core({ d, editRules }: { d: FP; editRules: (hooks: Record<`data-${strin
 // The stage's fields, each a setting (flows.js `flSet`): its exit words and whose word for every other class and each
 // class, a pick of `alone`, the owner, people.yml's rights and the register's roles; what it turns on and how long a
 // project may stay. The last stage has neither exit words nor a stay. Every field of the stage is read in one call.
-function StageFields({ d, st, last, which }: { d: FP; st: Stage; last: boolean; which: "ends" | "turns" }) {
+function StageFields({ d, st, last, which }: { d: FP; st: Stage; last: boolean; which: "ends" | "turns" | "milestones" }) {
   const play = docOf(useRulesFile(FILE).data);
   const people = docOf(useRulesFile("people.yml").data);
   const roles = roleNamesIn(useStateFiles().data?.files);
@@ -255,13 +262,18 @@ function StageFields({ d, st, last, which }: { d: FP; st: Stage; last: boolean; 
   const at = ["projects", "stages", String(i)], name = stageTitle(st.name);
   const classes = ["*", ...d.classes.map((c) => c.key)];
   const whoKeys = isObj(spec.who) ? classes.map((c) => [...at, "who", c]) : [[...at, "who"]];
-  const keys = which === "turns" ? [[...at, "turns_on"], ...(last ? [] : [[...at, "stay"]])] : last ? [] : [[...at, "exit"], ...whoKeys];
+  const keys = which === "milestones" ? [[...at, "milestones"]] : which === "turns" ? [[...at, "turns_on"], ...(last ? [] : [[...at, "stay"]])]
+    : last ? [] : [[...at, "exit"], ...whoKeys];
   const wheres = useWheres(FILE, keys, i >= 0 && !!play);
   if (!play) return null;
   if (i < 0) return <Hint data-fp-no-list="">Your playbooks.yml has no list of stages, so these are Mandately's own: write `projects.stages` in Files to change one.</Hint>;
   const set = (key: string[], o: { title: string; says: (v: unknown) => string | null; pick?: string[] }) => (
     <Setting key={key.join(".")} file={FILE} at={key} title={o.title} says={o.says} pick={o.pick} whySaid where={wheres.of(key)} error={wheres.error} />
   );
+  if (which === "milestones") {
+    return set([...at, "milestones"], { title: "Milestones it offers", says: (v) => (Array.isArray(v) && v.length
+      ? `A project at ${name} can start from ${pluralOf(v.length, "milestone", "milestones")}.` : `${name} offers no milestone.`) });
+  }
   if (which === "turns") {
     return (
       <>

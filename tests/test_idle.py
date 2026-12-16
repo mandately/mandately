@@ -1,8 +1,9 @@
 """Never idle while there is work (STK-4672, core.idle, core.health `idle_with_work`): an agent with a free slot and no
 live run while there is work it could take is a finding, unless what holds the work is something a person set or a
-limit, which is named and is no finding. Its heal (the default pack's `idle_with_work` row, core.heals `give_work`)
-frees the places in progress held by work that waits on no agent and admits the next request, and the same pass gives
-out the items; the minutes idle with work are kept by day and agent, the minutes held by each reason apart.
+limit, which is named and is no finding. Each pass's admission frees the places in progress held by work that waits on
+no agent (the A6 row) and admits the next request, and its dispatch gives out the items; the default pack's
+`idle_with_work` row wakes the Conductor on an agent still idle 10 minutes on (STK-5800). The minutes idle with work are
+kept by day and agent, the minutes held by each reason apart.
 
 1. 2026-12-02, about 17:00Z: six of six places in progress held while every agent was idle, the holders' work waiting
    on box checks that could never run (STK-4628).
@@ -37,7 +38,7 @@ from test_slot_lands import CHANGES, land
 
 BUILDER = "multica-agent:a-builder"
 SUBJECT = f"agent:{BUILDER}"
-# the admission rows with no A6: a request whose work waits on no agent keeps its place, so only the heal frees it
+# the admission rows with no A6: a request whose work waits on no agent keeps its place, which nothing frees
 NO_A6 = {**ADMIT_ROWS, "admission": [r for r in ADMIT_ROWS["admission"] if r["then"] != "freed"]}
 
 
@@ -68,7 +69,7 @@ def found(pol, reg, led, b) -> list:
             if f.kind == "idle_with_work"]
 
 
-def test_an_idle_agent_with_an_item_to_give_is_a_finding_the_heal_gives_it_and_the_next_pass_resolves_it(
+def test_an_idle_agent_with_an_item_to_give_is_a_finding_the_next_passs_dispatch_gives_it_and_no_heal_runs(
         rules, released):
     pol, reg = team(rules, capacity=1)
     b, led = released, heal_ledger()
@@ -80,32 +81,31 @@ def test_an_idle_agent_with_an_item_to_give_is_a_finding_the_heal_gives_it_and_t
                                                                     "waits": "give"}]
     assert f.data["facts"][SUBJECT] == {"role": "Builder", "why": "WX-31 can be given now", "slots": []}
     assert finding(led).state == "open"
-    pass_(pol, reg, b, led)                                 # the heal, then this pass's dispatch gives the item
+    pass_(pol, reg, b, led)                                 # this pass's dispatch gives the item; the row waits 10 min
     assert [k for k, _, _ in assigned(b)] == ["WX-31"]
     row = finding(led)
-    assert [to for _, to, _ in moves(led, row.id)] == ["open", "healing", "verifying", "resolved"]
-    assert [t.reason for t in led.transitions(row.id) if t.rule == "findings.healing"] == [
-        "No place in progress was held by work that waits on no agent, and no request was admitted. This pass's "
-        "dispatch gives out the items it can."]
-    assert found(pol, reg, led, b) == []
-    # the heal changed nothing (the pass's dispatch gave the item): its record says so, and its spell's clear is no
-    # heal that held, so core.repeats counts it as though no heal came (STK-5745)
-    (healing,) = [t for t in led.transitions(row.id) if t.rule == heals.HEALING]
-    assert healing.data[heals.NOTHING] is True
-    assert [t.reason for t in led.transitions(row.id) if t.rule == heals.VERIFYING][0].startswith(
-        "It clears on the first pass of the watch that finds it no more, as found no more, not healed: this heal "
-        "changed nothing")
+    assert [to for _, to, _ in moves(led, row.id)] == ["open", "resolved"]
+    assert [t for t in led.transitions(row.id) if t.rule == heals.HEALING] == [] and found(pol, reg, led, b) == []
     ((_, (spell,)),) = repeats.spells(led, None).items()
-    assert spell.out(pol.repeats) == "it cleared on its own after 1 min, under the 30 that count"     # as if no heal
-    real = dataclasses.replace(healing, data={k: v for k, v in healing.data.items() if k != heals.NOTHING})
-    assert dataclasses.replace(spell, heals=(healing, real)).out(pol.repeats) == "a heal cleared it"
-    assert dataclasses.replace(spell, heals=(real, healing)).out(pol.repeats) == \
+    assert spell.out(pol.repeats) == "it cleared on its own after 1 min, under the 30 that count"
+    # a heal whose act changed nothing counts as though no heal came (STK-5745)
+    nothing = Transition(row.id, spell.seen, "healing", heals.BOT.id, heals.BOT.type, from_state="open",
+                         rule=heals.HEALING, data={heals.NOTHING: True})
+    real = dataclasses.replace(nothing, data={})
+    assert dataclasses.replace(spell, heals=(nothing,)).out(pol.repeats) == \
+        "it cleared on its own after 1 min, under the 30 that count"
+    assert dataclasses.replace(spell, heals=(nothing, real)).out(pol.repeats) == "a heal cleared it"
+    assert dataclasses.replace(spell, heals=(real, nothing)).out(pol.repeats) == \
         "it cleared on its own after 1 min, under the 30 that count"    # the finding outlived the real heal
 
 
-def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_and_the_next_request_admitted(rules,
-                                                                                                        released):
-    pol, reg = team(rules, {"wip": 1, "waits_on_no_agent": CHANGES})
+@pytest.mark.parametrize("rows", [ADMIT_ROWS, NO_A6], ids=["a6", "no-a6"])
+def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_by_the_passs_admission_never_a_heal(
+        rules, released, rows):
+    """Each pass's admission frees a place held by work that waits on no agent (the A6 row) and admits the next
+    request, and its dispatch gives out the item: no heal does it twice (STK-5800). A team whose rows have no A6 keeps
+    the place held, and the agent idle with work is a finding that no heal frees."""
+    pol, reg = team(rules, {"wip": 1, "waits_on_no_agent": CHANGES}, rows)
     b, led = released, heal_ledger()
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
     second = request(pol, reg, b, "Signup page")
@@ -115,6 +115,12 @@ def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_and_the
     assert idle.read(pol, led, now(b), reg)[0].held == {"wip": [f"WX-{int(second[3:]) + 1}"]}
     ref = land(led, b, "WX-31", 61, "box")                  # WX-31 built: its change waits on its box check
     pass_(pol, reg, b, led)
+    if rows is ADMIT_ROWS:                                  # the pass frees WX-7, admits the second and gives its item
+        assert slot_moves(led, "WX-7") == ["admit", "freed"] and not dispatch.holds_slot(led.get("board:WX-7"), led)
+        assert dispatch.holds_slot(led.get(f"board:{second}"), led)
+        assert [k for k, _, _ in assigned(b)] == ["WX-31", f"WX-{int(second[3:]) + 1}"]
+        assert found(pol, reg, led, b) == [] and finding(led) is None
+        return
     assert slot_moves(led, "WX-7") == ["admit"]             # no A6 row: WX-7 keeps its place
     (f,) = found(pol, reg, led, b)
     wait = f"every sub-issue waits: WX-31 (its change waits, no agent's: {ref} on `box`)"
@@ -122,15 +128,10 @@ def test_a_place_held_by_a_request_whose_work_waits_on_no_agent_is_freed_and_the
     assert f.data["facts"][SUBJECT]["slots"] == ["WX-7"] and f.data["facts"][SUBJECT]["why"] == (
         f"WX-{int(second[3:]) + 1} waits for a place in progress, and WX-7 holds one while its work waits on no agent "
         f"({wait})")
-    assert finding(led).state == "open"
-    pass_(pol, reg, b, led)                                 # the heal frees WX-7 and admits the second
-    assert slot_moves(led, "WX-7") == ["admit", "freed"] and not dispatch.holds_slot(led.get("board:WX-7"), led)
-    assert dispatch.holds_slot(led.get(f"board:{second}"), led)
-    assert [k for k, _, _ in assigned(b)] == ["WX-31", f"WX-{int(second[3:]) + 1}"]
-    healed = [t.reason for t in led.transitions(finding(led).id) if t.rule == "findings.healing"]
-    assert healed == [f"Freed the place in progress of WX-7, whose work waits on no agent; admitted {second}. This "
-                      "pass's dispatch gives out the items it can."]
-    assert finding(led).state == "resolved" and found(pol, reg, led, b) == []
+    pass_(pol, reg, b, led)
+    assert slot_moves(led, "WX-7") == ["admit"] and [k for k, _, _ in assigned(b)] == ["WX-31"]
+    assert finding(led).state == "open" and [t for t in led.transitions(finding(led).id)
+                                             if t.rule == heals.HEALING] == []
 
 
 # --- idle reads dispatch's own rules (STK-5745) ----------------------------------------------------------------------
@@ -352,16 +353,17 @@ def test_one_still_idle_after_its_rows_max_goes_to_the_doctor_then_the_digest_wi
     def still_there(n):
         from mandately.core import heals
         return heals.verify(pol, led, WITH_DOCTOR, mins(n))
-    assert heal(1).done == {"finding.open": 1}              # give work, at once
-    assert still_there(2) == (0, 0) and heal(10).done == {}
-    assert heal(31).done == {"finding.open": 1}             # the next row: the Conductor, 30 minutes on
-    assert board.woken[0][1] != DOCTOR.id and board.woken[0][2].startswith(f"{SUBJECT} is idle with work waiting")
-    assert still_there(32) == (0, 0)
-    assert still_there(92) == (1, 1) and led.get(rid).state == "escalated"
-    assert heal(93).done == {"finding.escalated": 1}
+    assert heal(1).done == {} and heal(9).done == {}       # under 10 minutes: a place changing hands
+    assert heal(10).done == {"finding.open": 1}             # the Conductor, 10 minutes on
+    assert board.woken[0][1] != DOCTOR.id and board.woken[0][2] == (
+        f"{SUBJECT} is idle with work waiting, as the watch has found since 09:00 UTC on 16 November. Give it the "
+        "work, or record what the work waits on.")
+    assert still_there(39) == (0, 0)
+    assert still_there(40) == (1, 1) and led.get(rid).state == "escalated"
+    assert heal(41).done == {"finding.escalated": 1}
     assert [(ref, who) for ref, who, _ in board.woken][-1] == (CONTROL, DOCTOR.id)
     key, text = notify.digest(pol, led, mins(24 * 60))
     assert text.splitlines()[1] == (
-        f"- {SUBJECT}: `idle_with_work` since 16 November 2026 09:00 UTC. 2 heals did not hold, the last `idle_wake`. "
+        f"- {SUBJECT}: `idle_with_work` since 16 November 2026 09:00 UTC. 1 heal did not hold, the last `idle_with_work`. "
         "Woke the doctor role first. What holds it: WX-31 can be given now; WX-32 is held by a `pause`. For the "
         "owner.")

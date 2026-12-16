@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { useSearchParam } from "@/lib/search";
 import type { Figure } from "./groups";
 import { Hint } from "./parts";
-import { minutesShort } from "@/lib/words";
+import { minutesSince, minutesShort } from "@/lib/words";
 
 /** The group the address names (`?waits=`), null when it names none the page draws; and its setter (null: none). */
 export function useWaits(keys: readonly string[]): [string | null, (f: string | null) => void] {
@@ -33,7 +33,7 @@ export function ClassLetter({ letter, name, className }: { letter?: string | nul
 /** How long since `iso`, as a list's column says it: "40 min", "2 h", "3 d"; "" for none. */
 export function since(iso?: string | null): string {
   if (!iso) return "";
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const min = Math.max(0, minutesSince(iso));
   return isNaN(min) ? "" : minutesShort(min);
 }
 

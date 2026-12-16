@@ -6,7 +6,6 @@ import datetime
 
 import pytest
 
-from mandately.cli import admin
 from mandately.core import policy
 from mandately.core.ledger import SQLiteLedger
 from stack_page import (OWNER, SCHEMES, WIDTHS, _Frames, _history_pass, _listed, _shots, _slug,  # noqa: F401 - fixtures
@@ -90,6 +89,14 @@ def test_a_move_is_kept_as_the_person_refused_for_one_without_the_right_and_reco
         assert core_projects.waiting(led) == []
     finally:
         led.db.close()
+    # Change the milestones (STK-3822), the same way: Cara's refused, nothing kept; Ann's kept as her word, waiting
+    given = ["Refunds live: WX-701; done when support uses it on 10 orders"]
+    status, _, refused = call(projects_board, "POST", "/api/project", {"project": APP, "milestones": given}, headers=cara)
+    assert status == 403 and refused["error"].endswith("Nothing was recorded.")
+    status, _, said = call(projects_board, "POST", "/api/project", {"project": APP, "milestones": given}, headers=h)
+    assert status == 200 and said["milestones"] == [["Refunds live", ["WX-701"], "support uses it on 10 orders"]]
+    status, _, after = call(projects_board, "GET", "/api/projects", headers=h)
+    assert [w["milestones"] for w in after["projects"][0]["waiting"]] == [said["milestones"]]
 
 
 PROJECTS_SEEN = {  # what each board scenario shows on top, by its element and the words it holds
@@ -105,7 +112,8 @@ PROJECTS_SEEN = {  # what each board scenario shows on top, by its element and t
 @pytest.mark.parametrize("projects_board", PROJECT_SCENARIOS, indirect=True)
 def test_projects_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(projects_board, browser, tmp_path):
     """Each scenario of AppProjects, framed at both widths and schemes as the headless check frames a screen: what it
-    shows on top, the matrix as a grid with its blank cell, milestones and the graph switched off as the plan's follow-ups, a
+    shows on top, the matrix as a grid with its blank cell, App's two milestones with their requests, the graph with WX-705 a
+    column after WX-704, which it waits on, Change the milestones on for a person with `release`, a
     rule with its file on every item and check, each item's path line as the canvas words it, outcome items over time
     rising, no watch banner (a pass read the board), its "as of", no console error and no sideways scroll. The frames are
     `area-projects-<scenario>-<width>-<scheme>.png`, with MAND_SHOTS_DIR set in that folder too."""
@@ -166,10 +174,23 @@ def test_projects_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(pr
                 assert grid.locator("[data-row='screen Inbox'] [data-col=docs] [data-cell=blank]").count() == 1
                 assert grid.locator("[data-row='screen Overview'] [data-col=tests] a[data-issue=WX-702]").count() == 1
                 assert grid.locator("[data-rule='core/phases.py phases.matrix_full']").count() == 1
-                for key in ("milestones", "project-graph"):
-                    nb = p.locator(f"[data-main] .nb:has-text('{admin.NOT_BUILT[key]['what']}')").first
-                    assert nb.inner_text() == \
-                        f"Not built yet: {admin.NOT_BUILT[key]['what']}, {admin.NOT_BUILT[key]['issue']}", key
+                ms = p.locator("[data-milestones] [data-milestone]")
+                assert ms.evaluate_all("els => els.map((e) => [e.dataset.milestone, e.dataset.reached])") == [
+                    ["Refunds on both screens", "no"], ["Refunds for everyone", "no"]]
+                assert ms.first.locator("[data-milestone-says]").inner_text() == \
+                    "2 of 3 requests done · done when support uses it on 10 orders"
+                assert ms.first.locator("[data-request]").evaluate_all("els => els.map((e) => e.dataset.state)") == [
+                    "done", "done", "open"]
+                assert p.locator("[data-milestones] [data-edit=milestones]").is_enabled() is \
+                    (projects_board.name != "Read only")
+                lane = p.locator("[data-graph-request=WX-701]")
+                assert lane.locator("[data-graph-serves]").inner_text().startswith("Serves outcome item 1: ")
+                assert lane.locator("[data-graph-col='0'] [data-graph-item]").evaluate_all(
+                    "els => els.map((e) => e.dataset.graphItem)") == ["WX-702", "WX-703", "WX-704"]
+                assert lane.locator("[data-graph-col='1'] [data-graph-item=WX-705]").inner_text().endswith(
+                    "Waits on WX-704.")
+                assert {"playbooks.yml marks.after", "core/playbooks.py block.milestone"} <= set(
+                    p.locator("[data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)"))
                 assert p.locator("[data-checks] .from").count() == 3
                 weeks = p.locator("[data-burnup] li").evaluate_all("els => els.map((e) => e.getAttribute('aria-label'))")
                 done = [int(w.split(": ")[1].split(" of ")[0]) for w in weeks]
@@ -245,8 +266,9 @@ def test_projects_shows_each_inventory_scenario_on_the_made_week(scenario, brows
             assert frames.check("area:projects:Launch") == []
         assert frames.check(view) == []
         if scenario.name not in ("First run", "Signed out"):
-            _on_tab(frames, "progress")                                          # milestones, on its Progress tab
-            assert p.locator("[data-main] [data-not-built=milestones] button").is_disabled()
+            _on_tab(frames, "progress")                     # milestones and the graph, on its Progress tab
+            assert p.locator("[data-main] [data-no-milestone]").count() == 1                # its block names none
+            assert p.locator("[data-main] [data-graph]").count() == 1
             assert frames.check(view) == []
         if scenario.name not in ("First run", "Signed out"):
             frames.show("area:projects")                                         # the list alone, each project a link

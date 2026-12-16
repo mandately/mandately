@@ -289,22 +289,31 @@ function PhasesSaid({ steps }: { steps: Phase[] }) {
   return <>{joined(parts, (x) => x, "; ")}.{off.length ? <> Off at this stage: {list(off)}.</> : null}</>;
 }
 
-function ListEditor({ p }: { p: ProjectRead }) {
+// A list changed in place, one line a row, as the person's word: the outcome list, or the milestones as the block writes
+// them; `more` adds a row's line in one click (a milestone the stage offers).
+const EDITS = {
+  outcomes: ["Change the outcome list", "The new outcome list", "Add, reword, reorder or remove items. Each item says what must be true at the project's end.",
+    "Outcome item", "Add an item", "the outcome list", "Change the list"],
+  milestones: ["Change the milestones", "The milestones", "One a line: its name, its requests by key and when it is done, such as Refunds: WX-12, WX-13; done when support uses it on 10 orders.",
+    "Milestone", "Add a milestone", "the milestones", "Change the milestones"],
+};
+export function ListEditor({ p, what = "outcomes", lines = p.listed, more = [] }: { p: ProjectRead; what?: keyof typeof EDITS; lines?: string[]; more?: string[][] }) {
+  const [label, title, hint, one, add, of, yes] = EDITS[what];
   const [items, setItems] = React.useState<string[] | null>(null);
   const box = React.useRef<HTMLOListElement>(null);
-  const change = useProjectChange((at) => [`You changed the outcome list at ${at}.`, NEXT_PASS], () => setItems(null));
-  if (!items) return <EditButton what="outcomes" label="Change the outcome list" d={p} onOpen={() => { change.reset(); setItems(p.listed.slice()); }} />;
+  const change = useProjectChange((at) => [`You changed ${of} at ${at}.`, NEXT_PASS], () => setItems(null));
+  if (!items) return <EditButton what={what} label={lines.length ? label : add} d={p} onOpen={() => { change.reset(); setItems(lines.length ? lines.slice() : [""]); }} />;
   const n = items.length;
   const move = (i: number, by: number) => { const next = items.slice(); const [it] = next.splice(i, 1); next.splice(i + by, 0, it); setItems(next); };
   return (
-    <Card className="pj-edit gap-gap wide:p-card" data-list-edit="">
-      <Label>The new outcome list</Label>
-      <Hint>Add, reword, reorder or remove items. Each item says what must be true at the project's end.</Hint>
+    <Card className="pj-edit gap-gap wide:p-card" data-list-edit={what}>
+      <Label>{title}</Label>
+      <Hint>{hint}</Hint>
       <ol ref={box} className="pj-edit-l m-0 grid list-none gap-gap p-0">
         {items.map((it, i) => (
           <li key={i} className="pj-edit-i flex min-w-0 flex-wrap items-center gap-gap" data-edit-item={String(i + 1)}>
             <span className="oc-n text-small text-muted" aria-hidden="true">{i + 1}</span>
-            <Input className="min-w-0 grow basis-0" value={it} maxLength={200} aria-label={`Outcome item ${i + 1}`}
+            <Input className={cn("min-w-0 grow", what === "outcomes" ? "basis-0" : "basis-full")} value={it} maxLength={200} aria-label={`${one} ${i + 1}`}
               onChange={(e) => setItems(items.map((x, j) => (j === i ? e.target.value : x)))} />
             <Button tone="ghost" disabled={i === 0} aria-label={`Move item ${i + 1} up`} onClick={() => move(i, -1)}>Up</Button>
             <Button tone="ghost" disabled={i === n - 1} aria-label={`Move item ${i + 1} down`} onClick={() => move(i, 1)}>Down</Button>
@@ -315,9 +324,9 @@ function ListEditor({ p }: { p: ProjectRead }) {
       <Row><Button tone="ghost" data-add-item="" onClick={() => {
         setItems([...items, ""]);
         requestAnimationFrame(() => { const ins = box.current?.querySelectorAll("input"); ins?.[ins.length - 1]?.focus(); });
-      }}>Add an item</Button></Row>
-      <InlineConfirm question={`Change the outcome list of ${p.name}? It is recorded as your word. ${NEXT_PASS}`} yes="Change the list"
-        sending={change.isPending} onYes={() => change.mutate({ project: p.name, outcomes: items })} onNo={() => setItems(null)}
+      }}>{add}</Button>{more.map(([l, v]) => <Button key={l} tone="ghost" onClick={() => setItems([...items, v])}>{l}</Button>)}</Row>
+      <InlineConfirm question={`Change ${of} of ${p.name}? It is recorded as your word. ${NEXT_PASS}`} yes={yes}
+        sending={change.isPending} onYes={() => change.mutate({ project: p.name, [what]: items.filter((x) => what === "outcomes" || x.trim()) })} onNo={() => setItems(null)}
         refused={change.error?.message} />
     </Card>
   );

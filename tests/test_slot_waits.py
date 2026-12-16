@@ -39,6 +39,7 @@ from fake_http import T0
 from test_closing import AGENT, ANN, MANDATELY, PACKS, Board as MemoryBoard, Forge, change, closes, ev, item, plan, run
 from test_plan_dispatch import (ITEMS, assigned, connect, pass_, planner_call, pol, released, rules,  # noqa: F401
                                 selecting, slot_moves)
+from test_slot_lands import CHANGES, land
 
 
 def own_selection() -> Path:
@@ -108,11 +109,43 @@ def file_step(b, on: str) -> str:
                   ("agent", "a-builder"), parent=f"id-{on}", status="todo")
 
 
-@pytest.mark.parametrize("named", [False, True], ids=["as it was", "with waits_on_no_agent"])
+HOST = {"when": ["metadata.host_session is true"], "then": "wait", "why": "host-session work: a session's"}
+
+
+@pytest.mark.parametrize("named", [False, True, "onto itself", "its change at a look"],
+                         ids=["as it was", "with waits_on_no_agent", "planned onto itself, a host child",
+                              "planned onto itself, its own change at a look, a host child"])
 def test_stk_3212_a_request_whose_open_work_is_its_persons_step_gives_its_slot_up_and_never_takes_it_back(
         rules, released, named):
-    pol, reg = selecting(rules, {"wip": 1, **({"waits_on_no_agent": {"kinds": ["step"]}} if named else {})})
+    """STK-5840: a request planned onto itself has its own build as an agent's work, so its one open sub-issue that
+    waits on no agent (STK-5721's host-session child STK-5730, run after its merge) leaves it its slot until that build
+    lands, and then it gives the slot up as here. The control plane's `children_wait` (cp/lineage.py:168) read a row
+    whose own build is part of its wait (`own_work`, cp/closing.py:144-155) as no wait on its children. Its own
+    change still counts: at a person's look, it gives the slot up with that wait, host child or not."""
+    onto = named in ("onto itself", "its change at a look")
+    no_agent = {"kinds": ["step"], **({"rows": [HOST], **CHANGES} if onto else {})}
+    pol, reg = selecting(rules, {"wip": 1, **({"waits_on_no_agent": no_agent} if named else {})})
     b, led = released, SQLiteLedger()
+    if onto:
+        planner_call(pol, reg, b, {"issue": "WX-7", "items": [{"key": "WX-7", "role": "Builder", "brief": "Build it."}]})
+        host = b.file("Run it on the box", "After WX-7 merges.", {"host_session": "true", "ledger_kind": "host"},
+                      ("agent", "a-builder"), parent="id-WX-7", status="todo")
+        pass_(pol, reg, b, led, first=True)
+        pass_(pol, reg, b, led)
+        assert selection.lineage_wait("WX-7", T0 + timedelta(minutes=b.clock), pol, led) is None
+        assert slot_moves(led, "WX-7") == ["admit"] and [k for k, _, _ in assigned(b)] == ["WX-7"]
+        assert dispatch._agents_work(led.get("board:WX-7"), pol, led, T0 + timedelta(minutes=b.clock))
+        if named == "its change at a look":         # its own change waits on a person's look: that wait is its own
+            ref = land(led, b, "WX-7", 70, "look")
+            pass_(pol, reg, b, led)
+            assert slot_moves(led, "WX-7") == ["admit", "freed"]
+            assert led.get("board:WX-7").data["freed"]["wait"] == f"its change waits, no agent's: {ref} on `look`"
+            return
+        git_pass(pol, reg, b, led, Forge(merge(b, 64, "WX-7")))     # its own build lands: only the host child is left
+        assert slot_moves(led, "WX-7") == ["admit", "freed"]
+        assert led.get("board:WX-7").data["freed"]["wait"] == f"every sub-issue waits: {host} (host-session work: a " \
+            "session's)"
+        return
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
     pass_(pol, reg, b, led, first=True)
     step = file_step(b, "WX-7")

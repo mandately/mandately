@@ -92,6 +92,13 @@ versions are the commits that changed its own key in the file, read once per hea
 `versions`). The schedule before Loops (studio.js `flow:schedule`) went with today's page at d65db2f9 (STK-4288).
 A setting the screen draws reads /api/where once and is kept across reads (loops.js `lpSet`): the read each second
 redraws the panel, and a field drawn again would lose what a person typed.
+
+Flows > Heals (`area:heals`, STK-5768, gap M10 of the operating company's runbook 19) is this screen's second view:
+heals.yml's rows, what Mandately fixes by itself about a finding, each with the finding it reads, what it does, its
+check and who it goes to next, its heals by day and how many held over the last 7 days, and its Off; with them the
+daily digest's time, the commands a heal may run and the standing consents, each a setting whose change opens as a
+pull request, as Settings > Files writes it. `/api/heals` reads them (core.loops_reads `heals`), with outcome 8's
+numbers as core.metrics `upkeep` reads them, the same read Overview's Running without a person draws.
 """
 from __future__ import annotations
 
@@ -461,6 +468,10 @@ FIELDS = (                                                             # a job's
     page.Field(LIFECYCLE, ("writes",), "area:loops"),                # one rule table, as selection.yml's (STK-4156)
     *(page.Field(LIFECYCLE, k, "area:loops") for k in QUIET),
     *(page.Field(LIFECYCLE, (b, "states", ROW, k), "area:loops") for b, keys in STATE_KEYS.items() for k in keys),
+    # Flows > Heals (STK-5768): each row's Off at rest and the whole row under its fold, the digest's time, each command
+    # under its fold and the standing consents as one table
+    *(page.Field("heals.yml", k, "area:heals") for k in (("heals", ROW, "off"), ("heals", ROW), ("digest_at",),
+                                                          ("commands", ROW), ("consents",))),
 )
 WRITE_STAYS = "It stays as it is, and no row goes above it."
 # Each fact a `writes` row may name (core.policy `WRITE_FACTS`, which tests/screens/test_loops.py holds these to), in
@@ -654,13 +665,16 @@ def menu_counts(folder: Path) -> dict[str, int]:
 
 # what the screen's read reads, and who asked a Run now or a Stop by name (`_named`, core.names reads the words that wait)
 READS = ("*", "mark:leak-scan", "mark:run-now:", "mark:schedule:", "mark:step:", "mark:stop-run:", "mark:ui:word:")
-SCREEN = page.Screen("loops", paths={"area:loops": "/flows/loops", "area:loops:<loop>": "/flows/loops/<loop>"},
-                     views=("area:loops",), counts=menu_counts, fields=FIELDS, keeps=KEEPS,
+SCREEN = page.Screen("loops", paths={"area:loops": "/flows/loops", "area:loops:<loop>": "/flows/loops/<loop>",
+                                     "area:heals": "/flows/heals"},
+                     views=("area:loops", "area:heals"), counts=menu_counts, fields=FIELDS, keeps=KEEPS,
                      kept=(*(page.Kept(kept, r, version=kept_with, reads=READS, renamed=_named, known=True,
                                        said=lambda v, policy, led, _: jobs_now(v, policy, led) if v.get("read") else v,
                                        pick=functools.partial(_part, route=r))
                              for r in ("/api/loops", "/api/loop", "/api/loop-rule")),
-                           page.Kept(runs_kept, "/api/loop-runs", reads=("*",), pick=_runs)),
+                           page.Kept(runs_kept, "/api/loop-runs", reads=("*",), pick=_runs),
+                           page.Kept(route="/api/heals", key="heals", reads=("*",), compute=lambda pg, policy, snap, now:
+                                     loops_reads.heals(policy, pg.folder, snap, now))),
                      # `mand schedule --list` is On a schedule (each job, its last run, its next, what runs it), held
                      # equal by tests/screens/test_loops.py; `mand schedule` itself is the scheduler, terminal-only
                      verbs={"schedule --list": "area:loops"})

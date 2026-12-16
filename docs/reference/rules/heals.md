@@ -74,11 +74,15 @@ heals:
 
 ## Change it in the app
 
-No screen holds `heals.yml` yet: Overview's line on Mandately's own health shows each heal as it acts, and
-Settings > Files changes the file.
+Flows > Heals holds each heal: the finding it reads, what it does, when it checks, who it goes to next and how often
+its heals held over the last 7 days, with a switch that turns it off. Under the heals, it holds the daily digest's time,
+the commands a heal may run and the standing consents. Overview's Running without a person shows the heals that hold
+beside the other numbers of [running without a person](lifecycle.md#running-without-a-person).
 
-Change it there, and the app opens the pull request. It waits for the owner's go, as every file in
-`.mandately/` does.
+Change one field there, and the app shows the lines it changes, then opens the pull request. It waits for the owner's
+go, as every file in `.mandately/` does.
+
+Settings > Files shows the whole file as it reads, with its history.
 
 ## What Mandately finds about itself
 
@@ -206,36 +210,29 @@ command that posts its own output to the board, or a `; rm` after the command, w
 
 ## An agent idle with work
 
-Two of Mandately's rows read [`idle_with_work`](lifecycle.md#agents-idle-with-work), in order:
+Mandately's row `idle_with_work` reads [`idle_with_work`](lifecycle.md#agents-idle-with-work):
 
-```yaml title="Mandately's own rows"
+```yaml title="Mandately's own row"
 heals:
   idle_with_work:
     when: [finding_open, finding is idle_with_work, not paused]
-    then: give work
-    why: an agent with a free slot has no run while work waits that nothing a person set holds
-    verify_min: 30
-    escalate: [doctor, owner]
-    by_hand: [wake Conductor]
-    clears_by: [wake Conductor]
-  idle_wake:
-    when: [finding_open, finding is idle_with_work, not paused]
     then: wake Conductor
-    why: the agent is still idle with work waiting after the places in progress were freed and the next requests admitted
-    after_min: 30
-    verify_min: 60
+    why: an agent with a free slot has had no run for 10 minutes while work waits that nothing a person set holds
+    text: "{subject} is idle with work waiting, as the watch has found since {since}. Give it the work, or record what the work waits on."
+    after_min: 10
+    verify_min: 30
     escalate: [doctor, owner]
     by_hand: [wake Conductor]
     clears_by: [wake Conductor]
 ```
 
-The first frees the places held by work that waits on no agent and admits the next requests. The same pass gives out
-their items, so the next pass finds the agent with work or a run. When it frees and admits nothing, its record says it
-changed nothing. That time then counts as though no heal came: it counts unless it cleared within its kind's normal
-time. Still idle 30 minutes on, the second wakes your Conductor on your control issue. An hour after that, the finding
-goes to the doctor, then the owner's digest, with what holds the work.
+Each pass already gives out what it can. Its admission frees the places held by work that waits on no agent, as your
+[`selection.yml`](selection.md) rows say, and admits the next requests. Its dispatch then gives out their items. So an
+agent is often idle for a pass or two while a place changes hands. That clears by itself, and the row waits 10 minutes
+before it acts. Still idle then, it wakes your Conductor on your control issue. Half an hour
+after that, the finding goes to the doctor, then the owner's digest, with what holds the work.
 
-By hand, the doctor may only do what the rows' [`by_hand`](#by-hand) names: wake your Conductor, which goes to your
+By hand, the doctor may only do what the row's [`by_hand`](#by-hand) names: wake your Conductor, which goes to your
 control issue as the finding is about an agent, not an issue. A wait needs an issue, so the `heal` tool refuses one
 here. The doctor wakes nobody while a hold a person set stands.
 
@@ -253,7 +250,7 @@ action fixes, and send the rest on to the doctor, then the owner's digest:
 | `finished_open` | `wake Conductor`: tells your Conductor what holds the close of a request whose items are all closed |
 | `ask_issues` | `close ask`: closes the issue of an ask that is over. An open ask whose issue closed goes on. |
 | `stale_asks` | `close ask`: closes an open ask whose reason ended, with a note on its issue saying why. A `ship` ask ends as the departure ends one with nothing left to ship: its train issue gets that line. Nobody's word answers it, so no `hold` stands after it. |
-| `freed_waits` | `give work`: admits the next requests, so the request whose wait ended takes a place in progress back |
+| `freed_waits` | sends it on half an hour after first seen. Each pass's admission gives the request a place back when your rules let it, so one still without a place waits on a rule or a person. |
 | `idle_wakes` | sends it on half an hour after first seen |
 | `held_admissions` | sends it on an hour after first seen |
 | `asked_again` | sends it on an hour after first seen |
@@ -470,7 +467,6 @@ The one action it takes. `escalate` takes none of its own: the finding goes stra
 | `look again` | drops a read Mandately keeps that found nothing, so the next pass reads it again |
 | `rerun check` | runs the box check of the finding's change again at its head, once per head |
 | `put back` | puts host-session work a session took and left back on an Inbox, as host work nobody took: the Inbox of the person its host ask goes to, which is the work's person where people.yml [`ask_to`](../../workspace-management/people-and-rights.md#ask-to) names `filer`, else the owner. It stays there until a session takes it again. |
-| `give work` | for an agent idle with work: frees each place in progress the finding names whose request's work waits on no agent, and admits the next requests. The same pass then gives out their items. |
 | `drop above` | takes the issues above the finding's issue out of its `after`, keeping the rest. Work above stays open while the work under it is, so that part held nothing. |
 | `run <command>` | runs a command of yours from [`commands`](#commands) on the finding's subject, as a job of your stack, within [the limits below](#when-a-command-runs) |
 | `escalate` | no heal: sends the finding on to who `escalate` names |

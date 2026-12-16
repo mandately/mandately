@@ -443,8 +443,8 @@ A budget's month is its spend against its cap in [prices.yml](prices.md), read o
 ### `spend`
 
 Optional: the `states` a budget's month moves through. Mandately moves it between them, so the 5 names stay as they
-are. Give a state an `owner` and a `timeout_h` to be asked when a budget stays there too long. Without the block, the
-default above applies.
+are. Give a state an `owner` and a `timeout_h` to be asked when a budget stays there too long. Its ask offers `hold`
+alone: read [Timeouts](#timeouts). Without the block, the default above applies.
 
 - `open`: under its warn share.
 - `warned`: past its warn share, or its pace reaches the cap before the month ends.
@@ -513,7 +513,8 @@ Optional. Without the block, the default above applies.
   failed box check, which Mandately compares with other reds to find one that is not the change's own. A red on main
   and its flake comment name each test with the line that matched, such as `FAILED <test> - AssertionError: ...`.
 - `states`: Mandately moves the row, so the 4 names stay as they are. Give `red` an `owner` and a `timeout_h` to be
-  asked when main stays red too long.
+  asked when main stays red too long. Only a green run moves it out of `red`, so its ask offers `hold` alone: read
+  [Timeouts](#timeouts).
 
 The states:
 
@@ -1070,6 +1071,12 @@ Without `escalate_to`, the work gets 2 asks. Each ask counts from the one before
 next one with it. A new ask closes the one before it, so each wait has one open ask. Each ask says who is asked next
 if nobody answers.
 
+Each ask offers what a reply can carry out. For a request, a build, a change, a run, a step, a train or an incident,
+that is the move a person makes on the board, recommended, and `hold`. A red main and a budget's month move only by
+what Mandately reads: a green run of the check on main, and the budget's spend. Their ask says what moves them,
+recommends no reply and offers `hold` alone. Said on the work's issue or on the ask's own issue, that `hold` closes the
+ask, and the ledger records it.
+
 A `hold` from anyone asked so far closes the open ask and ends the asks for that wait. After the last ask, later passes
 post nothing more, and the ledger records each ask. Work that leaves the state and comes back starts a new wait, from
 the first ask. Work with no board issue gets no ask, and its lateness is still recorded. With `writes: false`, nothing
@@ -1405,8 +1412,9 @@ reason:
 
 The finding says what holds the work instead. Its request may wait for a place in progress that another request holds
 while its own work waits on no agent, such as its change on a box check. Its request may wait while a place is free.
-Or nothing holds it at all. Mandately's own [heal](heals.md) frees those places and admits the next requests, and the
-same pass gives out the items.
+Or nothing holds it at all. Each pass's admission frees those places and admits the next requests, and the same pass
+gives out the items. Still idle 10 minutes on, Mandately's own [heal](heals.md#an-agent-idle-with-work) wakes your
+Conductor.
 
 Each pass also adds up the minutes. Each agent gets the minutes it was idle with work, and the minutes each reason held
 its work, by day in UTC. A pass adds the minutes since the pass before, 15 at most, so a stopped watch adds no idle
@@ -1494,10 +1502,10 @@ for different classes are never [likely duplicates](../../intake/likely-duplicat
   the doctor's sort names its key too. Without it, `*.py`, `*.yml`, `.mandately/*.md` and `*packs/*.md`, as in the
   default.
 - `engine`: optional, the files that are engine code, as patterns, such as `src/mandately/*.py`. A change for one of
-  these requests that adds lines to them names its class fix
+  these requests that adds lines to them, net of the lines it deletes there, names its class fix
   ([A fix names its class](../../reviews/the-reviewer.md#a-fix-for-a-repeat-request-names-its-class)), and the
-  [escapes report](../../insights/how-reports-are-derived.md#changes-that-came-back) counts those lines. Without it,
-  `src/mandately/*.py`, as in the default.
+  [escapes report](../../insights/how-reports-are-derived.md#changes-that-came-back) counts those lines, net too.
+  Without it, `src/mandately/*.py`, as in the default.
 - `sections`: optional, the two sections each request carries for its plan to fill before any build. Each has its
   `heading` and the words it `asks` there: `class`, what the times share beyond themselves, read from each time's own
   comment, and `done_when`, a check that fails on a new time of the class, not only on the times listed. The review

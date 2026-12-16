@@ -431,9 +431,10 @@ def cut(change: dict) -> bool:
 
 def keep_seen(row: Row | None, change: dict) -> bool:
     """Keep on change `change`'s row its paths and how many files the forge listed, at its head, as the merge check
-    read them (core.watch `_net`), and the lines it adds to each file (`added`, which the escapes report counts engine
-    code by, core.metrics `escapes`): what health and autogo read the change from (`at_row`, `as_read`), so their `wanted`
-    leaves out the parts the Minter's and the merge check's leaves out (`apart`), and finds their key. True when the
+    read them (core.watch `_net`), and the lines it adds to and deletes from each file (`added`, `deleted`: the escapes
+    report counts net engine code by them, core.metrics `escapes`): what health and autogo read the change from
+    (`at_row`, `as_read`), so their `wanted` leaves out the parts the Minter's and the merge check's leaves out
+    (`apart`), and finds their key. True when the
     row changed. New (STK-5021): an open change's row kept no paths, so health's `box_setup` and `held_merges` looked
     up a key no check ran once a part was left out; the control plane's checks had no parts to leave out
     (gate/gatekeeper.py:1065-1069)."""
@@ -442,8 +443,9 @@ def keep_seen(row: Row | None, change: dict) -> bool:
     got = {"sha": str(change["sha"]), "paths": sorted({str(p) for p in change.get("paths") or []}),
            "listed": listed(change)}
     if any(isinstance(f, dict) for f in change.get("files") or ()):     # the forge listed each file's lines
-        got["added"] = {str(f["path"]): int(f.get("additions") or 0) for f in change["files"]
-                        if isinstance(f, dict) and f.get("path") and f.get("additions")}
+        got["added"], got["deleted"] = ({str(f["path"]): int(f.get(k) or 0) for f in change["files"]
+                                         if isinstance(f, dict) and f.get("path") and f.get(k)}
+                                        for k in ("additions", "deletions"))
     if row.data.get(SEEN) == got:
         return False
     row.data[SEEN] = got
@@ -883,7 +885,8 @@ def _waits(want: Want, row: Row, cfg: boxes.Settings, board, ledger: Ledger, now
     ledger.record(Transition(row.id, now, row.state, BOT.id, BOT.type, from_state=row.state, event=event,
                              verdict="record", rule="minter.waiting",
                              reason=f"{want.at} waits for a free test box: all {cfg.max_boxes} are in use."))
-    _post(want.issue, waiting_line(want, cfg.max_boxes), {}, board, row, ledger, res)
+    _post(want.issue, f"No test box is free for {want.at}: all {cfg.max_boxes} are in use. Its box starts when one is "
+          "free, and nothing is needed from you.", {}, board, row, ledger, res)
 
 
 def _refused(want: Want, paid: tuple[str, float], policy, board, ledger: Ledger, now: datetime, res: BoxResult) -> bool:
@@ -935,7 +938,8 @@ def _holds(want: Want, why: str, board, ledger: Ledger, now: datetime, res: BoxR
     if change is None or any(t.event == event for t in ledger.transitions(change.id)):
         return
     try:
-        board.comment(want.issue, held_line(want, why))
+        board.comment(want.issue, f"No test box for {want.at} while {want.issue} waits ({why}): its check cannot pass "
+                      "until then. Its box starts once the wait is over, and nothing is needed from you.")
     except Exception as err:  # noqa: BLE001 - a post the board refused is tried again on the next pass
         res.errors.append(f"{want.issue}: the board did not take the post ({err})")
         return
@@ -965,16 +969,6 @@ def _unready(want: Want, repos: tuple[str, ...], board, ledger: Ledger, now: dat
         return
     ledger.record(Transition(change.id, now, change.state, BOT.id, BOT.type, from_state=change.state, event=event,
                              verdict="record", rule="minter.unready", reason=line))
-
-
-def held_line(want: Want, why: str) -> str:
-    return (f"No test box for {want.at} while {want.issue} waits ({why}): its check cannot pass until then. Its box "
-            "starts once the wait is over, and nothing is needed from you.")
-
-
-def waiting_line(want: Want, most: int) -> str:
-    return (f"No test box is free for {want.at}: all {most} are in use. Its box starts when one is free, and nothing "
-            "is needed from you.")
 
 
 def _install(ledger: Ledger) -> str:
@@ -2075,7 +2069,8 @@ def _setup(want: Want, row: Row, s: Setup, n: int, board, ledger: Ledger, now: d
                              data={"key": want.key, "n": n, **conflict},
                              reason=f"No verdict for {want.at}, try {n} of {SETUP_TRIES}: {s.why}."))
     if conflict:
-        _post(want.issue, conflict_line(want, s.why), {}, board, row, ledger, res)
+        _post(want.issue, f"No box verdict for {want.at}: {s.why}. This is not a FAIL. Another try cannot fix a conflict, "
+              "so Mandately makes none at this commit: the commit that resolves it is checked.", {}, board, row, ledger, res)
     elif n >= SETUP_TRIES:
         _post(want.issue, gave_up_line(want, s.why, s.tail), {}, board, row, ledger, res)
     elif n == 1:
@@ -2088,11 +2083,6 @@ def setup_line(want: Want, why: str, tail: str = "") -> str:
                 f"up to {SETUP_TRIES} times." + _output(tail))
     return (f"No box verdict yet for {want.at}: {why}. This is not a FAIL. Mandately tries again on a later pass, up "
             f"to {SETUP_TRIES} times for this commit." + _output(tail))
-
-
-def conflict_line(want: Want, why: str) -> str:
-    return (f"No box verdict for {want.at}: {why}. This is not a FAIL. Another try cannot fix a conflict, so Mandately "
-            "makes none at this commit: the commit that resolves it is checked.")
 
 
 def gave_up_line(want: Want, why: str, tail: str = "") -> str:

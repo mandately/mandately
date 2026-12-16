@@ -393,8 +393,14 @@ def test_a_second_flake_is_said_on_the_issue_the_rows_name_and_health_counts_bot
     assert f.count == 2 and f.data["flaky"] == [{"repo": "wx/api", "check": "check", "times": 2, "tests": [PAGES]}]
 
 
-def test_a_red_main_past_its_time_limit_asks_the_owner(tmp_path):
-    pol = rules(tmp_path, **{"    red: {owner: owner, category: started}": "    red: {owner: owner, timeout_h: 2}"})
+def test_a_red_main_past_its_time_limit_asks_the_owner_offering_hold_alone_and_the_inbox_click_ends_its_asks(tmp_path):
+    """STK-5602: STK-5600, 2026-12-12: the ask on a red main past its limit recommended moving the check out of `red`,
+    which nobody can do on the board, and the owner's click on it in the Inbox wrote nothing. Its ask now says what
+    moves it and offers `hold` alone: the Inbox shows that one word and no act, and the word, said on the issue as its
+    button says it, closes the ask on the ledger, is recorded as done and ends the asks of the wait."""
+    from mandately.cli import inbox
+    pol = rules(tmp_path, **{"    red: {owner: owner, category: started}":
+                             "    red: {owner: owner, timeout_h: 2, repeat_h: 1}"})
     board, forge, led = People(), Main(), SQLiteLedger()
     forge.no_rerun = "no"
     red_main(forge)
@@ -404,6 +410,25 @@ def test_a_red_main_past_its_time_limit_asks_the_owner(tmp_path):
     assert (w.row.kind, w.block, timeouts.issue_of(w.row)) == ("main", "main", "WX-21")
     ask = timeouts.ask_for(w, *timeouts.owners(w.row, pol, led), pol, at(10 + 121))
     assert ask.what.startswith("Main's check `check` in wx/api on WX-21 has waited 2 h") and ask.who == ["ann"]
+    run(pol, led, board, forge, 10 + 121)
+    ((ref, text, _),) = [c for c in board.comments if c[1].startswith("ASK")]
+    assert ref == "WX-21" and "Nothing on the board moves it: it leaves `red` once the check is green on main." in text
+    assert "- `hold`: nobody is asked about it again while it stays in `red`, and this ask closes\n" in text
+    assert "Recommended: none (no reply moves it; `hold` only ends these asks)" in text and "move " not in text
+    (ask,) = [r for r in led.rows(kind="ask") if r.data.get("timeout")]
+    assert ask.data["timeout"]["replies"] == ["hold"] and ask.data["shape"]["move"] is None
+    (item,) = [i for i in inbox.data(pol, led, person="ann", control_issue=None, now=at(140))["now"] if i.get("id") == ask.id]
+    assert [(w["word"], w["issue"], w["primary"]) for w in item["words"]] == [("hold", "WX-21", False)]
+    assert item["acts"] == []
+    board.say(140, "hold")                      # the Inbox's button says its word on WX-21
+    run(pol, led, board, forge, 141)
+    ask = led.get(ask.id)
+    assert (ask.state, ask.data["took"], ask.data["by"]) == ("answered", "hold", "ann") and ask.data["acted"]
+    assert [t.reason for t in led.transitions(ask.id) if t.rule == timeouts.REPLIED] == [
+        f"ann replied `hold`: nobody is asked again about main's check `check` in wx/api on WX-21 while it stays in "
+        "`red`."]
+    run(pol, led, board, forge, 10 + 121 + 70)  # past `repeat_h`: no second ask
+    assert len([c for c in board.comments if c[1].startswith("ASK")]) == 1
 
 
 def test_a_check_listed_as_known_red_is_never_a_row(tmp_path):

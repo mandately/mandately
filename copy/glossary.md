@@ -45,7 +45,7 @@ The words Mandately uses, one meaning each. Use these; never their synonyms in t
 | person runner | The same runner on a person's laptop, doing the steps only a person can. | |
 | outcome list | What must be true at the end of a piece of work. Only a person changes it, and each change is recorded. | goals, OKRs, deliverables |
 | project | A project on the team's board, with its outcome list and the stage it is at: what the team works towards. Called project, as the board and GitHub call it. | initiative, programme, workstream |
-| milestone | A named point in a project's outcome list, with the requests that reach it and when it is done. Not built yet. | |
+| milestone | A named point in a project's outcome list, with the requests that reach it and when it is done. | |
 | stage | Where a project is on its path, in the stages the team's rules name, such as new development, business as usual and retire. It moves on a person's exit word. | phase (a playbook has phases), status (a board status, a GitHub commit status, a connection's), milestone (that is a milestone) |
 | playbook | How a kind of item runs: its phases, what each produces and the word that ends each one. Never the task order. In the docs, Playbooks is the page under Planning and `playbooks.yml` the file under Reference. | process, workflow (a GitHub workflow), template (a request template) |
 | epic | The playbook for an outcome that splits into several builds, across repos or stages. A small piece of work runs `change` instead. | feature (as a playbook's name: a feature is a kind of work) |

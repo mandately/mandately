@@ -703,7 +703,6 @@ class Filing:
     widens: tuple[str, ...] = ()            # its own `scope:` entries outside its parents' scope (`_widens`)
     unasked: tuple[tuple[str, str, str, int], ...] = ()     # each box check its scope covers that it is not asked
     #                                                 for, as `checks`, with the seconds both checks' parts would take
-    unscoped: bool = False                  # it lacks `check` as an item whose brief has no `scope:` lines (`_covered`)
     wide: tuple[tuple[str, tuple[str, ...]], ...] = ()     # its own `scope:` entries that cover a path no deputy
     #                                                 answers for, which its brief names none of, each with those paths
 
@@ -818,7 +817,7 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
 
     def covered():
         if "checks" not in found:
-            found["checks"], found["unasked"], found["unscoped"] = _covered(row, policy, ledger)
+            found["checks"], found["unasked"] = _covered(row, policy, ledger)
         return found["checks"]
     facts = {"has_project": lambda: bool(str(row.data.get("project") or "").strip()),
              "has_playbook": lambda: _has_playbook(row, policy),
@@ -826,7 +825,7 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
              "serves_outcome": lambda: _item_serves(row, route, policy, ledger) if route["kind"] == "item" else
              _serves(row, policy, ledger),
              "consent_complete": lambda: not lacks and not widens and not wide,
-             "scope_has_check": lambda: not covered() and not found["unscoped"]}
+             "scope_has_check": lambda: not covered()}
     missing, unknown = [], []
     for part in parts:
         got = facts[selection.FILING_PARTS[part]]()
@@ -837,7 +836,7 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
     return Filing(str(verdict), str(decided["why"]), tuple(missing), tuple(lacks) if "consent" in missing else (),
                   tuple(covered()) if "check" in missing else (), tuple(unknown), name, tuple(parts),
                   tuple(widens) if "consent" in missing else (), tuple(found.get("unasked") or ()),
-                  "check" in missing and bool(found.get("unscoped")), tuple(wide) if "consent" in missing else ())
+                  tuple(wide) if "consent" in missing else ())
 
 
 def _bound(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
@@ -1007,7 +1006,7 @@ def _serves(row: Row, policy: PolicySet, ledger: Ledger):
 
 
 def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[str, str, str]],
-                                                                     list[tuple[str, str, str, int]], bool]:
+                                                                     list[tuple[str, str, str, int]]]:
     """Each box check of another issue whose change touched a path the issue's own work reaches, that the issue
     does not ask itself: (the issue that asks it, what the issue lacks of it as metadata to set, the first such path),
     one for each check. The ledger's own record of each check is its box row (core.minter: refs the change and the
@@ -1019,37 +1018,46 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     other's value whole. The paths are the work's own (STK-5021, K8): once a change of the issue is open, the files it
     touches (`_changed`, core.minter `own_paths`, as the merge check reads them), so a check whose change touched none
     of them is not asked; before that, its brief's own `scope:` lines (`BRIEF`: those of its description outside its
-    `## Consent` block, core.consent `brief`), else, for a request or host work, its consent's, and its parents' only
-    where it has none (core.engine `consent_of_row`, then `consent_of`: classes.yml `consent_with_parent`), a path in
-    them as the merge check matches one (core.consent `covers`). A parent's scope still binds the merge check; only
-    this read changed. A path only a wildcard line reaches (a `*`, `?` or `[`, or a folder ending in `/`) counts
+    `## Consent` block, core.consent `brief`), else, for a request or host work, its own consent's (core.engine
+    `consent_of_row`), never a parent's, a path in them as the merge check matches one (core.consent `covers`). A
+    parent's scope still binds the merge check; only this read changed. A path only a wildcard line reaches (a `*`, `?` or `[`, or a folder ending in `/`) counts
     only where its brief names it in backticks (`NAMED`: the board's `brief_paths`, core.plans `paths_in` over its
     description outside `## Consent`); a path a line names exactly counts as it is. STK-5297's brief had
     `scope:` lines for `compiler/tests/*` and `api/tests/*` and named none of the files under them that STK-3804's,
     STK-3930's, STK-3945's and STK-3064's changes touched, and was asked those four checks, about 3 hours of other
-    suites at every head (STK-5306). An item's `blind` read below matches its request's block plainly, as before.
-    Before, the scope was the lineage's, so STK-4394, an item that changed one file of the mandately repository, was
+    suites at every head (STK-5306). Before, the scope was the lineage's, so STK-4394, an item that changed one file of the mandately repository, was
     asked 17 checks of another repository its request's wide scope met. Then it was its consent's, but
     the `plan` tool writes its request's block into each item it files (core.tools `_plan`), so STK-5131, whose brief
     named two paths of the api, was asked three checks through a runbook page only its request's block named
-    (STK-5136). An item (its route's `kind`) with no open change and no brief `scope:` line is asked none: its block
-    says nothing of the paths it will change. Where that block would reach another issue's check, the third value is
-    True, and its filing lacks its `check` part for its brief's `scope:` lines (`filing_text` says how to add them),
-    told once per version as each part is: STK-5227, whose brief named its four files in prose, was asked five web
-    checks through its request's globs (STK-5228). A path connections.yml `cloud.unboxed` names (core.policy
-    `boxless`) is no box check's: it asks none. An issue with no `scope:` line and no open change touches no path.
+    (STK-5136). An item (its route's `kind`) with no open change and no brief `scope:` line has no path of its own,
+    so it is asked none, and nothing more of it: its request's block says nothing of the paths it will change, and an
+    item that reads or changes no file needs no box (STK-5844: STK-5010, an item that opened no change, was asked
+    four checks through its request's block; until then such an item was told to add `scope:` lines instead,
+    STK-5228). A path connections.yml `cloud.unboxed` names (core.policy `boxless`) is no box check's: it asks none,
+    so an item whose own paths are all such pages (a doc-only item) is asked none either. An issue with no `scope:`
+    line and no open change touches no path.
     New: the control plane read only an issue's own `verify` (gate/gatekeeper.py:1065-1069), so STK-3374
     changed files STK-3195's and STK-3401's check covers, asked none, and its change merged with no box check on
     2026-11-14. Until STK-4124 the overlap was a substring of the `verify` strings, so STK-4051's chain split into
     subshells no longer held STK-3064's command and sat 8 hours in `admitted`.
 
-    A check reaches only the folders its commands name (`_read_by`): of the paths of its change the issue reaches, one
-    counts only where a part of that check (its own `fixture` and `verify`, and those its `verify_with` names) names
-    the path's first segment in its command, compared with the first segments of that change's own paths alone. Where
-    its commands name none of them (a bare `npm test`), every path counts, as before. STK-5476, a one-key copy fix to
+    A check reaches only what its parts read (`_reads`): of the paths of its change the issue reaches, one counts only
+    where a part of that check (its own `fixture` and `verify`, and those its `verify_with` names) was written for a
+    change that touched the path too (core.minter `changed_by`: the changes of the issue the part is the own part of, as
+    `apart` reads them), and names the path's first segment in its command, compared with the first segments of that
+    issue's own paths alone (`_read_by`);
+    where its command names none of them (a bare `npm test`), every such path counts. A check with `shots` of its own
+    frames its pages for its own change, so its paths all count, as before. STK-5476, a one-key copy fix to
     `app/src/i18n/locales/*/chat.json`, was asked STK-4052's check because STK-4052's change touched that file too,
     though its `verify` ran only renderer tests, the admin e2e and a renderer script (`-w /app` inside its image names
-    no `app/`): up to an hour of other suites at every head. The paths `cloud.parts` reads (`ruled`) are not narrowed.
+    no `app/`): up to an hour of other suites at every head. A part borrowed through `verify_with` reads what its own
+    issue's change touched, not what the borrowing change did (STK-5844): STK-5119 and STK-5227 were asked ten
+    factory checks through `scripts/mandately/factory.py`, each a `verify_with` chain whose only part was STK-4051's
+    renderer tests, admin e2e and clip measure, and STK-5208 nine such chains (STK-5208's line: "It should not follow
+    `verify_with` chains"); and a shared file one part's change touched but its command does not read is none of
+    its: STK-5725's `tests/contract/env_allowlist.json` (and STK-5401's `api/app/config.py`) asked STK-4051's check,
+    whose command named `tests` only in the text it echoes, which names no folder (`_ECHO`). The paths `cloud.parts`
+    reads (`ruled`) are not narrowed.
 
     Second, the checks it is not asked for, as the same three with the seconds its parts, those of the checks asked
     before it and that check's would take together (each part's `verify_timeout`, once by command, the larger where
@@ -1071,9 +1079,6 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     a new `verify` would change the key its passed verdict is read by (STK-4096: STK-4028 was asked three times, the
     last after its change merged).
 
-    Third, whether it is an item whose brief lacks the `scope:` lines this read needs (above): its two lists are then
-    empty, as what its request's block reached is no check of its own.
-
     Only a box row of a change in a repository a box readies counts (core.policy `readies`, connections.yml
     `cloud.repos`), matched against a `scope:` line in that repository: a box check of a change no box readies has no
     verdict to share (STK-4628: STK-4536's check of a mandately change, whose box exited 127 on every try, was asked of
@@ -1092,19 +1097,16 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
     from mandately.core import minter, spend        # each reads core.asks, which reads the engine
     key = row.id.removeprefix("board:")
     bound = consent.parse(row.data.get(BRIEF))      # text: its brief's own lines, never its consent (AGENTS.md rule 5)
+    if not bound.scope and (row.data.get("route") or {}).get("kind") != "item":
+        bound = engine.consent_of_row(row, ledger)  # a request's own block: an item's is its request's copy
     files = _changed(key, policy, ledger)
-    blind = files is None and not bound.scope and (row.data.get("route") or {}).get("kind") == "item"
-    if not bound.scope:
-        bound = engine.consent_of_row(row, ledger)  # an item's: its request's copy, read only for `blind`
-    if not bound.scope:
-        bound = engine.consent_of(key, policy, ledger)  # its parents' scope only where it names none of its own
-    if files is None and (bound is None or not bound.scope):
-        return [], [], False
+    if files is None and not bound.scope:
+        return [], []
     boxes = reads.memo(ledger, "intake.boxes", lambda: list(ledger.rows(kind="box")))
     meta = row.data.get("metadata") or {}
     own, mine = minter.asks_of(meta), minter.parts_of(key, meta, ledger)
     if _merged(key, policy, ledger) or _passed(key, own, mine, boxes, meta, ledger):
-        return [], [], False
+        return [], []
 
     named = frozenset(row.data.get(NAMED) or ())    # text: the paths its brief names (AGENTS.md rule 5)
     exact = consent.Consent(scope=tuple((r, p) for r, p in bound.scope or ()
@@ -1115,9 +1117,10 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
             return False                            # no box check reads it (`cloud.unboxed`)
         if files is not None:
             return (repo, path) in files
-        return bound.covers(repo, path) and (blind or path in named or exact.covers(repo, path))
+        return bound.covers(repo, path) and (path in named or exact.covers(repo, path))
     checks, unasked = [], []
     seen: set[str] = set()
+    owned = minter.changed_by(ledger)
     reach = files if files is not None else _reached(bound, exact, named)
     took_by = _seconds(minter.parts_of(key, meta, ledger, _ruled(reach, policy)))   # its own check's, from the start
     for box in boxes:
@@ -1145,8 +1148,7 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
                 if not lacks:
                     seen.add(issue)
                     break
-            read = _read_by(parts, minter.own_paths(change))
-            hit = next((h for h in hits if not read or h.split("/", 1)[0] in read), None)
+            hit = next((h for h in hits if asked[1] or any(_reads(p, repo, h, owned) for p in parts)), None)
             if hit:
                 seen.add(issue)
                 more = _seconds(parts, took_by) if "verify_with" in lacks[0] else {}
@@ -1157,23 +1159,33 @@ def _covered(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[list[tuple[st
                     took_by = more or took_by
                     checks.append((issue, " and ".join(lacks), hit))
                 break
-    return ([], [], True) if blind and (checks or unasked) else (checks, unasked, False)
+    return checks, unasked
 
 
 _WORDS = re.compile(r"[\s'\"`;&|()<>{}=,]+")  # what splits a command into the words that may name a folder
+_ECHO = re.compile(r"""\becho\s+("[^"]*"|'[^']*')""")  # an echo's quoted text: words a person reads, naming no folder
 
 
 def _read_by(parts: list, paths: list[str]) -> frozenset[str]:
     """The folders of a change's own `paths` (each path's first segment) that a part of its check names in its command
     (`_covered`): a word of it, split on whitespace, quotes and `;&|()<>{}=,`, less a leading `./`, that is the folder
     or starts with `<folder>/`. A word that starts with `/`, or a URL, names no folder of the repository: `docker run -w
-    /app` reads no `app/`. Empty when the commands name none of them (a bare `npm test`): then which paths they read is
+    /app` reads no `app/`; nor does the quoted text an `echo` prints for a person (`_ECHO`): STK-4051's
+    `echo "=== STK-4051: STK-3064's renderer tests in the built image ..."` named no `tests/`. Empty when the commands name none of them (a bare `npm test`): then which paths they read is
     unknown. The words are the control plane's (tools/boxminter.py:3943 PATH_WORD, :3945 `named_paths`), which read
     them only to carry a paid check over a head that changed docs alone."""
-    first = {p.split("/", 1)[0] for p in paths}
-    words = {w.removeprefix("./") for part in parts for w in _WORDS.split(part.command or "")
+    words = {w.removeprefix("./") for part in parts for w in _WORDS.split(_ECHO.sub(" ", part.command or ""))
              if w and not w.startswith("/") and "://" not in w}
-    return frozenset(f for f in first if f in words or any(w.startswith(f"{f}/") for w in words))
+    return frozenset(f for f in {p.split("/", 1)[0] for p in paths} if f in words or
+                     any(w.startswith(f"{f}/") for w in words))
+
+
+def _reads(part, repo: str, path: str, owned: dict[str, frozenset[tuple[str, str]]]) -> bool:
+    """Does `part` of a box check read `path` of `repo`: a path the changes of the issues it is the own part of touched
+    (`owned`, core.minter `changed_by`: its name and those it also stands for), in a folder its command names
+    (`_read_by`), or in any folder where it names none of theirs?"""
+    mine = [p for name in (part.name, *part.also) for r, p in owned.get(name.upper(), ()) if r == repo]
+    return path in mine and (not (read := _read_by([part], mine)) or path.split("/", 1)[0] in read)
 
 
 def _reached(bound: consent.Consent, exact: consent.Consent, named: frozenset[str]) -> frozenset[tuple[str, str]]:
@@ -1314,8 +1326,7 @@ def _filing(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) 
         return
     klass = str((row.data.get("route") or {}).get("klass") or policy.default_class)
     row.data[CHECKED] = {"version": version, "playbook": f.book, "set": f.needs, "parts": list(f.missing),
-                         "missing": _lacks(row, klass, policy, ledger), "comment": None,
-                         **({"unscoped": True} if f.unscoped else {})}
+                         "missing": _lacks(row, klass, policy, ledger), "comment": None}
     ledger.put(row)
     _moved(row, e, ledger)
     if not f.missing:
@@ -1437,8 +1448,6 @@ def lacking(f: Filing, klass: str) -> str:
                       "names none of"] if f.wide else []
         elif part == "check" and f.checks:
             words.append(f"its own box check, as the check of {and_list([c[0] for c in f.checks])} covers its scope")
-        elif part == "check" and f.unscoped:
-            words.append("the `scope:` lines of its brief, which its box checks are read from")
         else:
             words.append(WORDS[part])
     return and_list(words)
@@ -1461,8 +1470,7 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
     """The comment on an issue whose filing lacks a part (`filing`): each part it lacks, with how to add it. `fix`: it
     wakes an agent (classes.yml `consent_fix`'s, or the agent that filed it, `post`), which writes them from the brief,
     so the text says so and that nobody is asked to paste them. A box check its scope covers that it is not asked for
-    (`_covered`) is named with why, when the comment names other parts. An item whose brief has no `scope:` lines
-    (`unscoped`) is told to add them, with no `verify_with` or `shots` asked: no check is read before them."""
+    (`_covered`) is named with why, when the comment names other parts."""
     from mandately.core import checks, minter       # each reads this module
     row = ledger.get(f"board:{ref}")
     data = row.data if row is not None else {}
@@ -1501,11 +1509,6 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
                              "sub-issue only narrows it. Take it out, or widen the parent's consent first.")
             for line, held in f.wide:
                 lines.append(f"Its `scope:` no wider than its work: {wide_text(line, held, data.get(BRIEF))}")
-        elif part == "check" and f.unscoped:
-            lines.append("Its brief's `scope:` lines: it has none, and its `## Consent` block is its request's, so it "
-                         "says nothing of the files this item changes. Add one `scope: <repo>:<path>` line for each "
-                         "file it will change, in its brief, outside `## Consent`. Its box checks are then read from "
-                         "them.")
         elif part == "check":
             for issue, what, path in f.checks or (("another issue", "`verify_with` naming it", "a path"),):
                 named = (", beside any key it names already. Its check then runs that issue's `verify` once, as a "
@@ -1597,8 +1600,7 @@ def _ask_filer(row: Row, version: str, asker, policy: PolicySet, ledger: Ledger,
     if ledger.get(asks.row_id(key, raised)) is not None:
         return
     klass = str((row.data.get("route") or {}).get("klass") or policy.default_class)
-    f = Filing(str(check.get("set") or ""), "", tuple(check["parts"]), tuple(check.get("missing") or ()),
-               unscoped=bool(check.get("unscoped")))
+    f = Filing(str(check.get("set") or ""), "", tuple(check["parts"]), tuple(check.get("missing") or ()))
     move = "add them to the issue"
     ask = asks.Ask(ref=key, needs="decide", who=[who],
                    what=f"{key} is filed without {lacking(f, klass)}. Will you add them?",

@@ -1189,7 +1189,7 @@ class MulticaBoard(Board):
 
     def create_agent(self, name: str, runtime_id: str, instructions: str = "", description: str = "",
                      model: str | None = None) -> str:
-        """Make the agent `name` on the runtime `runtime_id`, which every member of the workspace may give work to;
+        """Make the agent `name` on the runtime `runtime_id`, which every member of the workspace may assign work to;
         its id. Its skills and servers are given after, as for any agent."""
         body = {"name": name, "runtime_id": runtime_id, "instructions": instructions, "description": description,
                 "permission_mode": "public_to", "invocation_targets": [{"target_type": "workspace"}]}

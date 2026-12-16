@@ -5,11 +5,12 @@ import * as React from "react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { cn } from "@/lib/cn";
 import { useShownSession } from "@/lib/rights";
+import { clockOf } from "@/lib/words";
 import { Button } from "./controls";
 import { DocsLink, OutLink } from "./link";
 
 export type Tone = "neutral" | "ok" | "warn" | "bad";
-const TONE_TEXT: Record<Tone, string> = { neutral: "text-muted", ok: "text-accent", warn: "text-warning", bad: "text-danger" };
+export const TONE_TEXT: Record<Tone, string> = { neutral: "text-muted", ok: "text-accent", warn: "text-warning", bad: "text-danger" };
 const TONE_EDGE: Record<Tone, string> = { neutral: "border-border", ok: "border-accent", warn: "border-warning", bad: "border-danger" };
 
 /** Today's test hooks a part carries onto its element: `data-*` only. */
@@ -278,7 +279,7 @@ export function TableState({ columns, state, rows = 3, children }: { columns: nu
   return <tr><td colSpan={columns}>{children}</td></tr>;
 }
 
-// --- reading, empty, failed, not read, not built ------------------------------------------------------------------
+// --- reading, empty, failed, not read ------------------------------------------------------------------------------
 /** A grey bar where words will be. Hidden from a screen reader: the page says once that it is reading. */
 export function Skeleton({ className, lines = 1 }: { className?: string; lines?: number }) {
   return (
@@ -331,33 +332,6 @@ export function NotRead({ run, card, className }: { run?: string; card?: boolean
     </p>
   );
   return card ? <Card className="nb-area">{line}</Card> : line;
-}
-
-/** A control drawn but not built: its button off, and what builds it beside it (shell.js `notBuilt`), from the stack's
- *  `not_built` row for its key unless the screen gives them. */
-export function NotBuilt({ label, keyName, what, issue, tone = "primary" }: {
-  label: string; keyName: string; what?: string; issue?: string; tone?: "primary" | "quiet";
-}) {
-  const row = useShownSession()?.not_built?.[keyName];          // what and issue the stack names for it, by its key
-  const id = `nb-${keyName}-${React.useId()}`;
-  return (
-    <span className="not-built inline-flex min-w-0 max-w-full flex-wrap items-center gap-gap" data-not-built={keyName}>
-      <Button tone={tone} disabled aria-describedby={id}>{label}</Button>
-      <NotBuiltSays id={id} what={what ?? row?.what} issue={issue ?? row?.issue} />
-    </span>
-  );
-}
-
-/** "Not built yet: <what>, <issue>" alone, where no control goes with it (shell.js `notBuiltSays`): a part of a
- *  screen that is not built, as Reports' issue age. A screen takes `what` and `issue` from /api/session `not_built`. */
-export function NotBuiltSays({ what, issue, id, className }: { what?: string; issue?: string; id?: string; className?: string }) {
-  const says = `Not built yet${what ? `: ${what}` : ""}`;
-  return (
-    <Badge tone="warn" id={id} className={cn("nb", className)} title={issue ? `${says}, ${issue}` : says}>
-      {says}
-      {issue ? <>, <IssueRef issue={issue} className="whitespace-nowrap" /></> : null}
-    </Badge>
-  );
 }
 
 // --- the rule that decides it --------------------------------------------------------------------------------------
@@ -458,6 +432,6 @@ export function Diff({ lines, wrap, className, ...rest }: React.HTMLAttributes<H
 // --- the time a read is as of -------------------------------------------------------------------------------------
 /** "As of HH:MM." (admin.js `asOf`): the headless check needs it wherever a read carries `as_of`. */
 export function AsOf({ iso }: { iso: string }) {
-  const t = new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const t = clockOf(iso);
   return <Hint as="span" data-as-of="">As of {t}.</Hint>;
 }

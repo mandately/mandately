@@ -94,7 +94,8 @@ A check your main branch requires can end red on main itself, after a merge. Man
    each one with that line instead, such as pytest's `FAILED <test> - AssertionError: ...`, so the reason comes with
    it. It asks for an open issue for main's red. With no
    role named, each pass of `mand watch` says it once, and `mand health` lists it.
-4. **Still red past its time limit** asks the person your rules name. Read [Timeouts](../reference/rules/lifecycle.md#timeouts).
+4. **Still red past its time limit** asks the person your rules name. Only a green run ends the red, so the ask offers
+   `hold` alone, which ends its asks. Read [Timeouts](../reference/rules/lifecycle.md#timeouts).
 
 Where your CI does not run on a push to main, a check has no verdict of its own at a fix's merge. Mandately then reads
 that check on the pull request whose merge made main's head. Its verdict counts when its run checked exactly main's

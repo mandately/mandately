@@ -136,6 +136,7 @@ STARTED = "projects.started"    # the transition that opens a project's row at t
 BLOCK_KEYS = ("outcomes_block", "initiative_block")     # the event's block, as a connection sends it (the older last)
 OPEN = "checks"                 # a row's open findings: {event id: {check, subject, request, at, act}}
 ISSUE = re.compile(r"\b[A-Z][A-Z0-9]*-[0-9]+\b")      # an issue's key, as a board writes it
+CHANGE = re.compile(r"(?<![\w./-])(?:[\w.-]+/)?([\w.-]+#[0-9]+)(?![\w-])")   # a pull request: repo#n, org/repo#n
 DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")     # a day alone: never the day inside a time (`TIME`)
 TIME = re.compile(r"\b(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::\d{2}(?:\.\d+)?)?\s?(?:Z|UTC|\+00:?00)(?!\w)",
                   re.I)                 # a time of day in UTC: 2026-12-12T07:24Z, 2026-12-12 07:24 UTC (STK-5555)
@@ -149,8 +150,8 @@ WAIT_MARK = "checks:wait:"      # a ledger mark per check 3 finding, by its even
 ROLLOUT, OUTSIDE, MEASUREMENT = "rollout", "outside party", "measurement"   # what a check 3 finding waits on
 LAPSE_MARK = "checks:lapse:"    # a ledger mark per check 2 finding, by its event id: its lapse
 MATRIX_MARK = "matrix:"         # a ledger mark: a project's inventory and definition of done as its block last said,
-#                                 JSON {inventory: [{row, serves, from}], done: [{id, text}], dropped: [{id, why}]}
-#                                 (core.phases, STK-3605)
+#                                 JSON {inventory: [{row, serves, from}], done: [{id, text}], dropped: [{id, why}],
+#                                 milestones: [{name, requests, done_when}]} (core.phases, STK-3605; UI25)
 PAST, NO_OWNER, NO_PASS = "past its pass", "no owner", "no expected pass"   # how a check 2 finding's wait lapsed
 DROP = "drop"                   # the reply of the ask about unserved outcome items that takes them off the list
 DROPPED = "outcomes.drop"       # a person's `drop` on an issue such an ask is open on, kept by `track` for `answers`
@@ -227,7 +228,7 @@ def note(event: Event, ledger: Ledger) -> None:
     """Keep the outcome list of the event's project, when the event carries its block: [] when the project has none;
     its stage (`STAGE_MARK`) and whether its heading is the old one (`OLD_MARK`), dropped when it has none; and its row,
     opened at that stage the first time; and its inventory and definition of done, the rows and columns of its matrix
-    (`MATRIX_MARK`, STK-3605). A block with a mistake is left as the last one read."""
+    (`MATRIX_MARK`, STK-3605), with its milestones (UI25). A block with a mistake is left as the last one read."""
     text = block_of(event)
     if text is None:
         return
@@ -240,7 +241,9 @@ def note(event: Event, ledger: Ledger) -> None:
     ledger.set_mark(f"{MATRIX_MARK}{name}", json.dumps({
         "inventory": [{"row": e.name, "serves": e.serves, "from": e.source} for e in (found.inventory if found else ())],
         "done": [{"id": k, "text": v} for k, v in (found.done if found else ())],
-        "dropped": [{"id": k, "why": why} for k, why in (found.dropped if found else ())]}, sort_keys=True))
+        "dropped": [{"id": k, "why": why} for k, why in (found.dropped if found else ())],
+        "milestones": [{"name": n, "requests": list(keys), "done_when": w}
+                       for n, keys, w in (found.milestones if found else ())]}, sort_keys=True))
     ledger.set_mark(f"{STAGE_MARK}{name}", found.stage if found else None)
     ledger.set_mark(f"{OLD_MARK}{name}", "1" if found and found.old else None)
     if found is not None and ledger.get(f"{PROJECT}{name}") is None:
@@ -274,8 +277,8 @@ def outcome_list(project: str | None, ledger: Ledger) -> list[str] | None:
 
 def matrix_of(project: str | None, ledger: Ledger) -> dict | None:
     """The project's inventory and its own columns as the board last sent its block (`MATRIX_MARK`): {inventory:
-    [{row, serves, from}], done: [{id, text}], dropped: [{id, why}]}, each list empty when the block names none; None
-    when not read since the watch first kept it (STK-3605)."""
+    [{row, serves, from}], done: [{id, text}], dropped: [{id, why}], milestones: [{name, requests, done_when}]}, each
+    list empty when the block names none; None when not read since the watch first kept it (STK-3605)."""
     raw = ledger.marks(f"{MATRIX_MARK}{project}").get(f"{MATRIX_MARK}{project}") if project else None
     return None if raw is None else json.loads(raw)
 
@@ -557,8 +560,7 @@ def days_in(text: str, today: str = "") -> list[str]:
 
 def is_parked(row: Row, policy: PolicySet) -> bool:
     """Is the issue parked: the pack's `parked` mark holds words (intake's route reads the same, STK-3280)?"""
-    marks = policy.playbooks.waits if policy.playbooks else WAIT_MARKS
-    return bool(str(_md(row).get(marks["parked"]) or "").strip())
+    return bool(str(_md(row).get((policy.playbooks.waits if policy.playbooks else WAIT_MARKS)["parked"]) or "").strip())
 
 
 def after_of(row: Row, policy: PolicySet) -> str:
@@ -620,19 +622,23 @@ def asked(policy: PolicySet, ledger: Ledger) -> set[str]:
 
 def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = frozenset()) -> tuple[str, str] | None:
     """Why the wait is no live path (check 2), in a few words, beside how it lapsed: NO_OWNER (it names no owner, or
-    only issues that closed), NO_PASS (it names neither an owner nor a day it should pass) or PAST (its owner's day
-    has gone by); None when it is live. An owner is a person of people.yml, an agent or role of the register, an open
-    issue, or main's state; a day is when it should pass, never its owner. A wait that names no owner is dead whatever
-    its day; an owned one once its day has gone by. `waiting`: the rows an open ask already waits on a person for
-    (`asked`), which a check does not ask about again. A request lifecycle.yml `repeats` holds open for its class's
-    quiet days (core.repeats `held_quiet`) waits on Mandately, whatever its wait says: its day is the end of those
-    days, which core.repeats moves on each time the class comes back and closes it on, so it never goes by (STK-5425:
-    a "2026-12-17" written on STK-5303, STK-5378 and STK-5393 read as naming no owner, and asked the owner)."""
+    only issues that closed), NO_PASS (it names neither an owner nor a day it should pass) or PAST (its owner's day has
+    gone by); None when it is live. An owner is a person of people.yml, an agent or role of the register, an open issue,
+    an open pull request (`CHANGE`, which its merge check moves) or main's state; a day is when it should pass, never
+    its owner (STK-5800's wait on "mandately#875's merge" read as naming no owner, and asked the owner). A wait that
+    names no owner is dead whatever its day; an owned one once its day has gone by. `waiting`: the rows an open ask
+    already waits on a person for (`asked`), which a check does not ask about again. A request lifecycle.yml `repeats`
+    holds open for its class's quiet days (core.repeats `held_quiet`) waits on Mandately, whatever its wait says: its
+    day is the end of those days, which core.repeats moves on each time the class comes back and closes it on, so it
+    never goes by (STK-5425: a "2026-12-17" written on STK-5303, STK-5378 and STK-5393 read as naming no owner, and
+    asked the owner)."""
     from mandately.core import repeats      # it reads core.health, which reads this module: read at the call
     if row.id in waiting or _key(row).upper() in repeats.held_quiet(ledger):
         return None                             # a person is asked about it already, or Mandately closes it
     if not (w.people or w.agents or w.main or any((r := ledger.get(f"board:{k}")) is None or r.closed is None
-                                                  for k in w.issues)):
+                                                  for k in w.issues)
+            or CHANGE.search(w.text) and any(c.id.rsplit("/", 1)[-1].lower() in CHANGE.findall(w.text.lower())
+                                             for c in ledger.rows(kind="land", open_only=True))):
         if w.issues:
             return f"it waits on {and_list(w.issues)}, which closed", NO_OWNER
         if w.days:

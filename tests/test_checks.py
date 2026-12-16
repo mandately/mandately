@@ -380,11 +380,13 @@ def test_a_released_request_under_a_section_nobody_released_is_the_request_its_c
     (", then the Planner reads it", 448),       # an agent's role owns it: it asks once its day has gone by
     (", then Ann reads it", 448),               # a person of people.yml
     (" or once WX-60 lands", 448),              # an open issue
+    (" or once api#5 merges", 448),             # an open pull request: its merge check moves it (STK-5800)
 ])
 def test_a_park_with_only_a_day_asks_at_once_and_an_owned_one_after_its_day(pol, named, asks_at):
     """A day is when a wait should pass, never its owner (08_outcome_layer.md: wait on an owned event, never a date)."""
     b, led = Board(), SQLiteLedger()
     request(b, "WX-60")
+    led.put(Row(id="git:wx/api#5", kind="land", state="opened", opened=T0, updated=T0, data={"number": 5}))
     park = f"until 2026-11-20{named}"
     request(b, "WX-7", first_line=f"Parked: {park}", metadata={"parked": park}, start_date="2026-11-20")
     asked: list[float] = []

@@ -500,7 +500,6 @@ def test_measure_again_replaces_the_recorded_baseline_once_and_the_card_reads_it
     assert (g["job"], g["right"], g["run_now"], g["rule"]) == (
         "baseline", "release", {"file": "core/queue.py", "key": "ask"}, {"file": "schedule.yml", "key": "jobs.baseline.unless"})
     assert (g["asked"], g["running"], g["last"]) == (None, None, None)
-    assert reports.MEASURE_AGAIN not in reports.SCREEN.not_built
     h = sign_in(srv, "tok-ann")[0]
     status, _, refused = call(srv, "POST", "/api/jobs/baseline/run", {}, headers=h)
     assert (status, refused["error"]) == (409, "Mandately's stack runs baseline in its own service, which takes a Run "

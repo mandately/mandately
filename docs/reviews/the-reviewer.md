@@ -64,10 +64,12 @@ Class fix: verifier: every escape line on a code file, not only the three reques
 
 The line opens with `rule row`, `new kind`, `adapter`, `reply binding` or `verifier`, then what it covers beyond the
 times listed. Mandately refuses a pass of the work, or of any work under the request, when its commit adds lines to
-your engine code (`repeats.engine` in `lifecycle.yml`) and no comment of its builder carries such a line. The
-builder is the work's assignee, or the agent of a role that may `build`; a line the Reviewer, or anyone else, writes
-counts for nothing, and the builder's last line is the one read. It refuses `rule row` beside engine code too, and a
-line that says no more than its fix. A change of tests, docs or rules alone needs no line.
+your engine code (`repeats.engine` in `lifecycle.yml`) and no comment of its builder carries such a line. It counts
+the lines net: those the commit adds to engine code, less those it deletes there. The builder is the work's assignee,
+or the agent of a role that may `build`; a line the Reviewer, or anyone else, writes counts for nothing, and the
+builder's last line is the one read. It refuses `rule row` beside engine code too, and a line that says no more than
+its fix. A change of tests, docs or rules alone needs no line. Nor does a change that leaves the engine as long or
+shorter: a rule row that takes engine code out passes, even where it edits a few lines around what it took out.
 The review tool reads the commit with git, in the repository it runs in and the clones beside it. Where it finds the
 commit in none of them, a line that names a fix other than `rule row` stands.
 

@@ -3533,9 +3533,10 @@ def _edited(c: dict) -> bool:
 
 def _files(listed: list[dict]) -> list[dict]:
     """What the merge check reads of each file of a pull request: path, status, patch (None where GitHub gives
-    none), additions and blob sha."""
+    none), additions, deletions and blob sha."""
     return [{"path": f["filename"], "status": f.get("status"), "patch": f.get("patch"),
-             "additions": int(f.get("additions") or 0), "sha": f.get("sha")} for f in listed if f.get("filename")]
+             "additions": int(f.get("additions") or 0), "deletions": int(f.get("deletions") or 0), "sha": f.get("sha")}
+            for f in listed if f.get("filename")]
 
 
 def _identities(raw) -> tuple[str | None, str | None, list[str]]:

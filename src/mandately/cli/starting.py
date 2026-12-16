@@ -44,7 +44,6 @@ project and playbook and its `release` is refused (selection.yml `filing`), and 
 from __future__ import annotations
 
 from datetime import datetime
-from http import HTTPStatus
 
 from mandately.cli import page
 from mandately.core import control, dispatch, health, selection, shift

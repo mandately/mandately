@@ -370,12 +370,13 @@ def test_a_merged_change_came_back_when_reverted_or_its_issue_reopened_after_the
     assert (base["merged"], base["escaped"], base["by_class"]["C"]) == (2, 1, {"merged": 1, "escaped": 0})
 
 
-def test_the_escapes_read_shows_per_repeat_class_its_comebacks_after_its_fix_and_the_engine_lines_it_added(pol,
-                                                                                                    two_weeks):
+def test_the_escapes_read_shows_per_repeat_class_its_comebacks_after_its_fix_and_its_net_engine_lines(pol, two_weeks):
     """STK-5622: of 27 repeat requests done from 3 to 12 December 2026, 5 came back after their fix, and 29 of 39 fixes
     added engine code; nothing showed either. WX-50 stands for an escape class: WX-3, under it, merged its fix at hour
-    4, adding 40 lines to the engine and 90 to its tests, and the class came back twice after it (hours 10 and 30),
-    once before it. WX-51's class has no fix yet."""
+    4, adding 40 lines to the engine and 90 to its tests and deleting 45 from the engine, so the engine is 5 lines
+    shorter, read net as the review's gate reads it (STK-5854), and the class came back twice after it (hours 10 and
+    30), once before it. WX-51's class has no fix yet."""
+    from mandately.adapters import github
     from mandately.core import minter, repeats
     led, cls = two_weeks, "src/mandately/core/asks.py: relayed"
     for key in ("WX-50", "WX-51"):
@@ -384,8 +385,14 @@ def test_the_escapes_read_shows_per_repeat_class_its_comebacks_after_its_fix_and
     wx3.data["parent"] = "WX-50"
     led.put(wx3)
     land = led.get("git:wexby/api#3")
-    land.data[minter.SEEN] = {"sha": "m3", "paths": ["src/mandately/core/asks.py", "tests/test_asks.py"], "listed": 2,
-                              "added": {"src/mandately/core/asks.py": 40, "tests/test_asks.py": 90}}
+    files = github._files([{"filename": "src/mandately/core/asks.py", "additions": 40, "deletions": 15},
+                           {"filename": "src/mandately/core/old.py", "additions": 0, "deletions": 30},
+                           {"filename": "tests/test_asks.py", "additions": 90, "deletions": 5},
+                           {"filename": "docs/asks.md", "additions": 2}])
+    assert minter.keep_seen(land, {"sha": "m3", "paths": [f["path"] for f in files], "files": files})
+    assert (land.data[minter.SEEN]["added"], land.data[minter.SEEN]["deleted"]) == (
+        {"src/mandately/core/asks.py": 40, "tests/test_asks.py": 90, "docs/asks.md": 2},
+        {"src/mandately/core/asks.py": 15, "src/mandately/core/old.py": 30, "tests/test_asks.py": 5})
     led.put(land)
     rows = [repeats._keep(repeats.ESCAPE, f"board:WX-{60 + i}", cls, f"Escape class: one-off -> {cls}",
                           Event("board", "issue.comment", at(h), f"WX-{60 + i}", AGENT, {}, id=f"c{i}"), led)
@@ -394,10 +401,13 @@ def test_the_escapes_read_shows_per_repeat_class_its_comebacks_after_its_fix_and
         led.put(Row(id=f"repeat:{c}/1", kind=repeats.KIND, state=repeats.OPEN, opened=at(-20), updated=at(-20),
                     data={"class": c, "kind": "escape", "round": 1, "issue": key, "rows": told}))
     e = metrics.escapes(pol, led, MON, at(168))
-    assert e["by_repeat"] == {cls: {"issue": "WX-50", "fixes": 1, "back": 2, "engine_lines": 40},
+    assert e["by_repeat"] == {cls: {"issue": "WX-50", "fixes": 1, "back": 2, "engine_lines": -5},
                               "late:in_review/24h": {"issue": "WX-51", "fixes": 0, "back": None, "engine_lines": 0}}
     assert "  Repeat WX-50, src/mandately/core/asks.py: relayed: 1 fix merged, came back 2 times after its first fix, " \
-           "40 engine lines." in dashboards._escape_notes(e)
+           "-5 engine lines, net." in dashboards._escape_notes(e)
+    del land.data[minter.SEEN]["deleted"]       # read before the merge check kept the lines it deletes
+    led.put(land)
+    assert metrics.escapes(pol, led, MON, at(168))["by_repeat"][cls]["engine_lines"] is None
     wx5 = led.get("board:WX-5")                 # a fix the merge check read before it kept the lines it adds
     wx5.data["parent"] = "WX-50"
     led.put(wx5)

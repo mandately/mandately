@@ -59,6 +59,8 @@ run failed comes first.
 - **Turn it off, Turn it on.** The change that removes the loop's row or job from its file, or puts a default pack's
   loop back, as a pull request. A must-have job stays on.
 
+<!-- figure: loops-advanced | Flows, Loops, under Advanced: the hours a heal must last to hold, and the target each upkeep number is read against. -->
+
 Read [The app](../workspace-management/the-app.md#loops) for each part of the screen.
 
 ## When a loop goes wrong

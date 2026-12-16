@@ -618,8 +618,9 @@ def test_no_badge_or_chip_of_the_kit_wraps_at_a_phones_width(browser, server, sc
     pg.locator(".kit-form [data-schemapath]").first.wait_for()
     found = pg.locator("[data-main] .badge, [data-main] .chip").evaluate_all(WRAPPED)
     assert pg.locator("[data-main] .badge").count() > 5 and found == []
-    long = pg.locator("[data-not-built] .badge")                # a long badge is cut, all its words in its title
-    assert long.get_attribute("title") == "Not built yet: milestones on a project, STK-3822"
+    long = pg.locator('[data-state-cell="badge and chip"] .badge')    # a long badge is cut, all its words in its title
+    assert long.get_attribute("title") == ("multica-agent:5c0a7e11-4b2d-4e8a-9f31-0d6c2b7a9e54-builder-with-a-name-"
+                                           "longer-than-its-room")
     pg.close()
 
 

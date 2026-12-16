@@ -304,7 +304,7 @@ def test_by_hand_is_the_rows_own_act_unless_it_names_its_own_and_never_a_step(tm
 
 def test_the_doctor_sorts_idle_work_within_its_rights(tmp_path):
     """STK-4672's finding, `idle_with_work`, sent straight on by the team's row of the default pack's name, in place of
-    its `give work`: work an agent can take is woken for its role; a slot held by work that waits on no agent is freed
+    its wake of the Conductor: work an agent can take is woken for its role; a slot held by work that waits on no agent is freed
     by the row's own act; a hold a person set is said in the digest and never lifted."""
     pol, reg = team(tmp_path, IDLE)
     led, board = ledger(), Clinic()
@@ -331,30 +331,34 @@ def test_the_doctor_sorts_idle_work_within_its_rights(tmp_path):
 
 
 def test_the_default_packs_idle_rows_send_the_finding_to_the_doctor_who_does_only_their_by_hand(tmp_path):
-    """STK-4672's finding as the watch keeps it, about an agent and no issue, on the default pack's own rows: `give
-    work`, then `idle_wake` half an hour on, then the doctor on the control issue. What their `by_hand` names it may do
-    (a wake goes to the control issue, as the row's own wake does); what they do not name is refused; a hold a person
-    set is never lifted by hand and goes to the digest in the doctor's words."""
+    """STK-4672's finding as the watch keeps it, about an agent and no issue, on the default pack's own row: nothing
+    for 10 minutes, as each pass's dispatch frees and admits by itself (STK-5800), then the Conductor woken on the
+    control issue, then the doctor there half an hour on. What its `by_hand` names it may do (a wake goes to the control
+    issue, as the row's own wake does); what it does not name is refused; a hold a person set is never lifted by hand
+    and goes to the digest in the doctor's words."""
     pol, reg = team(tmp_path, None)
     led, board = ledger(), Clinic()
     issue(led, CONTROL)
     assert {r.name: heals.by_hand(r) for r in pol.heals if "idle_with_work" in r.kinds and not policy.catches(r)} == {
-        "idle_with_work": ("wake Conductor",), "idle_wake": ("wake Conductor",)}       # its subject has no issue
+        "idle_with_work": ("wake Conductor",)}          # its subject has no issue
     subject = f"agent:{BUILDER.id}"
     rid = found(led, "idle_with_work", subject, role="Builder", slots=[], why="WX-31 can be given now")
 
     def run(n: float) -> dict:
         return reactions.run(board, pol, led, reg, mins(n), "wake", control_issue=CONTROL).done
-    assert run(1) == {"finding.open": 1} and heals.verify(pol, led, reg, mins(2)) == (0, 0)    # give work
-    assert run(31) == {"finding.open": 1} and board.woken[-1][:2] == (CONTROL, CONDUCTOR.id)   # idle_wake
-    assert heals.verify(pol, led, reg, mins(92)) == (1, 1) and led.get(rid).state == "escalated"
+    assert run(1) == {} and run(9) == {} and board.woken == []                  # a place changing hands: nothing
+    assert run(10) == {"finding.open": 1} and board.woken[-1][:2] == (CONTROL, CONDUCTOR.id)   # 10 minutes on
+    assert board.woken[-1][2] == (f"{subject} is idle with work waiting, as the watch has found since 09:00 UTC on "
+                                  "16 November. Give it the work, or record what the work waits on.")
+    assert heals.verify(pol, led, reg, mins(39)) == (0, 0)
+    assert heals.verify(pol, led, reg, mins(40)) == (1, 1) and led.get(rid).state == "escalated"
     assert run(93) == {"finding.escalated": 1} and board.woken[-1][:2] == (CONTROL, MEDIC.id)
     r = heal(pol, reg, led, board, 94, issue=CONTROL, sort="upkeep", act="wake Conductor", says="WX-31 waits for you.")
     assert not r.error and r.text == f"Woke Conductor on {CONTROL}: WX-31 waits for you."
     assert board.woken[-1] == (CONTROL, CONDUCTOR.id, "WX-31 waits for you.")
     r = heal(pol, reg, led, board, 95, issue=CONTROL, sort="upkeep", act="look again", says="A cached miss.")
     assert r.error and r.text == ("Refused, nothing changed: `look again` does not clear `idle_with_work`: its row "
-                                  "`idle_wake` clears it by `wake Conductor`. Sort it so, or `person` or `defect` "
+                                  "`idle_with_work` clears it by `wake Conductor`. Sort it so, or `person` or `defect` "
                                   "when none of them fits.")
     led.set_mark(control.MARK, CONTROL)                     # Bo's `hold` on the control issue, as the watch reads it
     led.record(Transition(f"board:{CONTROL}", mins(96), "todo", BO, "person", from_state="todo", event="hold@96",
@@ -365,8 +369,8 @@ def test_the_default_packs_idle_rows_send_the_finding_to_the_doctor_who_does_onl
     assert [s["act"] for s in led.get(rid).data["escalated"]["sorted"]] == ["wake Conductor", ""]
     assert heals.people_at(led.get(rid)) == mins(98) and len(board.woken) == 3
     _, text = notify.digest(pol, led, mins(24 * 60))
-    assert (f"- {subject}: `idle_with_work` since 16 November 2026 09:00 UTC. 2 heals did not hold, the last "
-            "`idle_wake`. Woke the doctor role first. What holds it: WX-31 can be given now. Doctor says: Bo's hold "
+    assert (f"- {subject}: `idle_with_work` since 16 November 2026 09:00 UTC. 1 heal did not hold, the last "
+            "`idle_with_work`. Woke the doctor role first. What holds it: WX-31 can be given now. Doctor says: Bo's hold "
             "keeps the Builder's work back. For the owner.") in text.splitlines()
 
 

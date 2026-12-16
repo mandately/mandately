@@ -347,7 +347,6 @@ def test_every_key_of_ship_yml_is_a_field_here_or_named_files_only():
     assert fields & only == set() and (fields | only) - keys == set()
     assert {f.view for s, f in admin.FIELDS if f.file == "ship.yml"} == {"area:flows-ships"}
     assert all(why for (f, _), why in admin.FILES_ONLY.items() if f == "ship.yml")
-    assert "ship-form" not in admin.NOT_BUILT                               # the form is built
 
 
 EACH = [  # (key, value, the one line it makes)

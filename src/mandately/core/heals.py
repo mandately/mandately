@@ -120,10 +120,6 @@ refused raises Failed, and the next pass tries again with nothing recorded (core
   person: the Conductor can move neither a session's work nor a person's host work (STK-5191). Ported from the control
   plane's needs-you list, which kept host work with no wait on the owner's list, "start a host session", taken or
   not (cp/steps/needs_you.py:433-436 at ec376dc5, tools/request_state.py:293-301 `host_queued`).
-- give work: for an agent idle with work (core.idle, STK-4672), the slots (places in progress) the finding's facts name
-  are freed where the request's work still waits on no agent (core.dispatch `_free`, the A6 record, rule `selection.admit.freed`), and the
-  next requests are admitted (core.dispatch `admit`); the same pass's dispatch, which runs right after the heals, gives
-  out their items. The default pack's next row wakes the Conductor when that did not hold.
 - run <command>: a command the team declares in heals.yml `commands` (core.policy HealCommand: its words, the kinds of
   finding it may act on, whether it can be undone, who may run it, and whether it acts in production), run on the
   finding's subject by Mandately's stack as a job (core.queue `take_heals`), never in an agent's container. Its words
@@ -178,7 +174,6 @@ from mandately.core import waits as core_waits
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.lines import and_list
-from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.policy import HealCommand, PolicySet, Reaction, reads_only
 from mandately.core.roles import MANDATELY, Role
 
@@ -725,30 +720,6 @@ def rerun_check(f, x) -> str:
     return f"Asked the box check of {ref} to run again at {sha[:7]}: the Minter's next pass runs it."
 
 
-def give_work(f, x) -> str:
-    from mandately.core import dispatch, selection     # dispatch reaches core.notify, which reads core.health
-    freed, words = [], []
-    for key in f.data["facts"].get("slots") or ():
-        req = x.ledger.get(f"board:{str(key).upper()}")
-        wait = selection.lineage_wait(str(key), x.now, x.policy, x.ledger) if req is not None else None
-        if wait and dispatch.holds_slot(req, x.ledger):
-            dispatch._free(req, wait, f"heal.{f.data['finding']}: its work waits on no agent", x.now, x.ledger)
-            freed.append(str(key))
-    if freed:
-        words.append(f"Freed the place in progress of {and_list(freed)}, whose work waits on no agent")
-    if x.policy.selection:
-        before = {r.id for r in x.ledger.rows(kind="request") if dispatch.holds_slot(r, x.ledger)}
-        dispatch.admit(x.policy, x.ledger, x.now, x.levers)
-        took = sorted(r.id.removeprefix("board:") for r in x.ledger.rows(kind="request")
-                      if r.id not in before and dispatch.holds_slot(r, x.ledger))
-        if took:
-            words.append(f"admitted {and_list(took)}")
-    said = "; ".join(words) or "No place in progress was held by work that waits on no agent, and no request was " \
-        "admitted"
-    said = said[:1].upper() + said[1:] + ". This pass's dispatch gives out the items it can."
-    return said if words else Nothing(said)
-
-
 def guard(c: HealCommand, kind: str, policy: PolicySet) -> str | None:
     """Why command `c` asks before the stack runs it as itself on a finding of `kind`, or None when it runs unasked
     (module docstring). Only a doctor's grant, within its cap, runs a paid one unasked (`run`)."""
@@ -933,8 +904,8 @@ def _answered(policy: PolicySet, row: Row, ledger: Ledger, now: datetime) -> int
 
 
 ACTIONS = {"clear wait": clear_wait, "after own": after_own, "set date": set_date, "close ask": close_ask,
-           "cancel step": cancel_step, "look again": look_again, "rerun check": rerun_check, "give work": give_work,
-           "put back": put_back, "drop above": drop_above, "escalate": passed, "run": run}
+           "cancel step": cancel_step, "look again": look_again, "rerun check": rerun_check, "put back": put_back,
+           "drop above": drop_above, "escalate": passed, "run": run}
 
 
 # --- the doctor's hand (the module doc, STK-4543) ---------------------------------------------------------------------

@@ -413,7 +413,7 @@ def _escape_notes(e: dict) -> list[str]:
     for cls, r in (e.get("by_repeat") or {}).items():     # whether each repeat request's fixes hold (STK-5622)
         back = "no fix merged yet" if r["back"] is None else \
             f"came back {r['back']} {'time' if r['back'] == 1 else 'times'} after its first fix"
-        code = "engine lines unread" if r["engine_lines"] is None else f"{r['engine_lines']:,} engine lines"
+        code = "engine lines unread" if r["engine_lines"] is None else f"{r['engine_lines']:,} engine lines, net"
         lines.append(f"  Repeat {r['issue']}, {cls}: {r['fixes']} {'fix' if r['fixes'] == 1 else 'fixes'} merged, "
                      f"{back}, {code}.")
     return lines

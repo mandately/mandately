@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { SampleSession } from "@/lib/rights";
 import { Button } from "./controls";
-import { IssueRef, MayNot, ReadOnlySays, Who } from "./people";
+import { IssueRef } from "./parts";
+import { MayNot, ReadOnlySays, Who } from "./people";
 import { AS_BO, AS_CARA, drawn, State, States, type Sample } from "./story-states";
 
 const meta: Meta<typeof Who> = { title: "Kit/People", component: Who, args: { name: "Ann Smith" }, excludeStories: /^[A-Z_]+$|Sample$/ };

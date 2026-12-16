@@ -620,8 +620,8 @@ def _for_review(ref: str, issue: str | None, sha: str | None, policy: PolicySet,
     names = policy.reviewers_of(kind, step)
     title = f"Waits for a review from {or_list(list(names))}" if names else "Waits for a review"
     if not names:
-        return Check("pending", title, f"Waits for a review. {policy.no_reviewer_of(kind, step)}\n{also}",
-                     why="review")
+        no_one = policy.no_reviewer if len(policy.review_states(kind)) == 1 else step.no_reviewer
+        return Check("pending", title, f"Waits for a review. {no_one}\n{also}", why="review")
     if not issue:
         return Check("pending", title, f"Waits for a review on its issue, and this change names none.\n"
                      f"{no_issue('a `go`')}\n{also}", why="review")
