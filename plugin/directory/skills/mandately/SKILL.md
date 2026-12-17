@@ -8,9 +8,9 @@ description: Work inside your team's mandate, the rules that say what an agent d
 Your team wrote down who decides what, per kind of work, in the rules files in `.mandately/`. Mandately reads them and
 gives you the rules for the issue you work on. Inside those rules, you go on alone. At their edge, a person decides.
 
-Mandately's tools come from its server, `mand mcp`. Where they are absent and `mand` is installed, `mand brief` in the
-repository prints the same brief as the `brief` tool. Where neither is there, read `.mandately/` and the issue yourself,
-and ask a person on the issue before anything the rules leave to them.
+Mandately's tools come with the full Mandately plugin. Where they are absent and `mand` is installed, `mand brief` in
+the repository prints the same brief as the `brief` tool. Where neither is there, read `.mandately/` and the issue
+yourself, and ask a person on the issue before anything the rules leave to them.
 
 ## Start with the brief
 

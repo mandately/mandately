@@ -84,12 +84,14 @@ def heal(led, unit, at, kind=KIND) -> None:
 def test_a_kind_found_on_two_passes_in_14_days_files_one_request_with_its_evidence(pol, monkeypatch):
     led, board = SQLiteLedger(), Filing()
     seen(pol, led, monkeypatch, NOW, RUN_A)
-    assert repeats.run(board, pol, led, NOW, True) == [] and board.filed == []     # once is no repeat
-    heal(led, RUN_A, NOW + timedelta(minutes=10))                                   # a heal that did not clear it
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1))                           # it ended on its own: it counts
+    assert repeats.run(board, pol, led, NOW + timedelta(hours=1), True) == [] and board.filed == []  # once: no repeat
     later = NOW + timedelta(days=3)
     seen(pol, led, monkeypatch, later, RUN_A, RUN_B)
-    assert repeats.run(board, pol, led, later, True) == [] and board.filed == []       # RUN_B is minutes old
+    heal(led, RUN_A, later + timedelta(minutes=10))                                 # a heal that did not clear it
+    assert repeats.run(board, pol, led, later, True) == [] and board.filed == []       # RUN_B is still open
     later += timedelta(minutes=31)
+    seen(pol, led, monkeypatch, later, RUN_A)                                       # RUN_B ended; RUN_A is open
     assert repeats.run(board, pol, led, later, True) == []
     [req] = board.filed
     assert req["title"] == "A finding keeps coming back: failed_runs, 2 times in 14 days"
@@ -114,9 +116,9 @@ def test_a_heal_counts_once_and_lists_its_healing_line_alone_never_its_verifying
     heal(led, RUN_A, NOW + timedelta(minutes=10))
     rid = health.finding_id(KIND, RUN_A)
     assert [t.rule for t in led.transitions(rid)][-2:] == [heals.HEALING, heals.VERIFYING]
-    later = NOW + timedelta(days=3)
-    seen(pol, led, monkeypatch, later, RUN_A, RUN_B)                                # still open: its heal is listed
-    assert repeats.run(board, pol, led, later + timedelta(minutes=31), True) == []
+    for hours, units in ((1, (RUN_B,)), (2, (RUN_C,)), (3, ())):                   # its heal cleared it: listed
+        seen(pol, led, monkeypatch, NOW + timedelta(hours=hours), *units)
+    assert repeats.run(board, pol, led, NOW + timedelta(hours=3), True) == []
     [req] = board.filed
     mine = req["description"].split(f"Row `{rid}`.")
     assert "Heals tried: 1" in mine[0] and "Heals tried: 2" not in req["description"]
@@ -128,11 +130,13 @@ def test_a_third_time_updates_its_request_at_most_once_a_day_and_never_files_a_s
     led, board = SQLiteLedger(), Filing()
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1, minutes=31))
     repeats.run(board, pol, led, NOW + timedelta(hours=1, minutes=31), True)
     assert len(board.filed) == 1
     third = NOW + timedelta(hours=3)
     seen(pol, led, monkeypatch, third, RUN_C)
-    repeats.run(board, pol, led, third, True)
+    seen(pol, led, monkeypatch, third + timedelta(hours=1))
+    repeats.run(board, pol, led, third + timedelta(hours=1), True)
     assert board.comments == []                                 # under `update_h` since the request was filed
     day = NOW + timedelta(hours=26)
     repeats.run(board, pol, led, day, True)
@@ -160,6 +164,7 @@ def test_with_writes_off_it_is_recorded_once_filed_by_the_first_pass_that_can_or
     led, board = SQLiteLedger(), Filing()
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(minutes=91))
     for minutes in (91, 96):
         assert repeats.run(board, pol, led, NOW + timedelta(minutes=minutes), False) == []
     row = led.get(f"{repeats.KIND}:{KIND}/1")
@@ -172,6 +177,7 @@ def test_with_writes_off_it_is_recorded_once_filed_by_the_first_pass_that_can_or
     led, board = SQLiteLedger(), Filing()                       # a shadow whose times passed out of the window
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1, minutes=31))
     repeats.run(board, pol, led, NOW + timedelta(hours=1, minutes=31), False)
     repeats.run(board, pol, led, NOW + timedelta(days=14, minutes=30), True)
     row = led.get(f"{repeats.KIND}:{KIND}/1")
@@ -186,9 +192,10 @@ def close(pol, led, key: str, at, to: str = "done") -> None:
 
 
 def filed_twice(pol, led, monkeypatch, board) -> repeats.Row:
-    """`failed_runs` found on two passes an hour apart, its request WX-101 filed: its row."""
+    """`failed_runs` found on two passes an hour apart, each ended, its request WX-101 filed: its row."""
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1, minutes=31))
     repeats.run(board, pol, led, NOW + timedelta(hours=1, minutes=31), True)
     return led.get(f"{repeats.KIND}:{KIND}/1")
 
@@ -201,7 +208,6 @@ def test_a_class_request_closed_before_its_class_is_quiet_is_moved_back_and_mand
     led, board = SQLiteLedger(), Filing()
     row = filed_twice(pol, led, monkeypatch, board)
     assert row.data["class"] == KIND and board.filed[0]["description"].count("7 days") == 1
-    seen(pol, led, monkeypatch, NOW + timedelta(hours=3))                            # RUN_B cleared
     done = NOW + timedelta(hours=5)
     close(pol, led, "WX-101", done)
     assert repeats.run(board, pol, led, done + timedelta(minutes=1), True) == []
@@ -227,7 +233,6 @@ def test_a_class_that_comes_back_opens_its_request_again_and_files_no_second(pol
     waits for its release in, with the times since as one comment: never a new round (STK-4968, then STK-5232)."""
     led, board = SQLiteLedger(), Filing()
     row = filed_twice(pol, led, monkeypatch, board)
-    seen(pol, led, monkeypatch, NOW + timedelta(hours=3))
     close(pol, led, "WX-101", NOW + timedelta(hours=4), to="cancelled")             # a cancel stands
     repeats.run(board, pol, led, NOW + timedelta(hours=5), True)
     row = led.get(row.id)
@@ -269,7 +274,6 @@ def test_a_closed_request_opens_again_only_on_a_time_that_ended_and_counts_never
     a heal clears it, still nothing; once a fix by hand clears it, it counts and opens the request."""
     led, board = SQLiteLedger(), Filing()
     row = filed_twice(pol, led, monkeypatch, board)
-    seen(pol, led, monkeypatch, NOW + timedelta(hours=3))
     close(pol, led, "WX-101", NOW + timedelta(hours=4), to="cancelled")
     repeats.run(board, pol, led, NOW + timedelta(hours=5), True)
     assert led.get(row.id).state == repeats.CLOSED
@@ -279,7 +283,7 @@ def test_a_closed_request_opens_again_only_on_a_time_that_ended_and_counts_never
     for minutes in (31, 476):                                                       # past its floor, still open
         assert repeats.run(board, pol, led, back + timedelta(minutes=minutes), True) == []
         [s] = [s for s in repeats.spells(led, back - timedelta(minutes=1))[(KIND, "")] if s.subject == RUN_C]
-        assert (s.cleared, s.out(pol.repeats, None, back + timedelta(minutes=minutes))) == (None, "")
+        assert (s.cleared, s.out(pol.repeats)) == (None, "it is still open")
         assert (led.get(row.id).state, board.moved, board.comments) == (repeats.CLOSED, [], [])
     if cleared_by == "a fix by hand":
         by_hand(led, RUN_C, "clear wait", back + timedelta(minutes=477), kind=KIND)
@@ -354,7 +358,7 @@ def test_a_red_main_in_two_repositories_files_no_alerts_request_as_it_counts_und
     assert board.filed == [] and list(led.rows(kind=repeats.KIND)) == []
     found = repeats.spells(led, None, ops=True)[("alerts", "")]
     assert [s.subject for s in found] == [first, second]
-    assert {s.out(pol.repeats, now=later + timedelta(hours=3)) for s in found} == {
+    assert {s.out(pol.repeats) for s in found} == {
         "a red main: counted under `main` by its repository and check"}
     red_main(led, "acme/rules", later + timedelta(hours=4))                     # open, keyless: no alert's incident
     assert not repeats._incident_open("", led)
@@ -367,7 +371,7 @@ def test_an_incident_with_no_alert_key_never_counts_as_an_alert(pol, monkeypatch
     seen(pol, led, monkeypatch, NOW, rid, kind="alerts")
     seen(pol, led, monkeypatch, NOW + timedelta(hours=2), kind="alerts")
     [spell] = repeats.spells(led, None, ops=True)[("alerts", "")]
-    assert spell.out(pol.repeats, now=NOW + timedelta(hours=3)) == "its incident names no alert `key`"
+    assert spell.out(pol.repeats) == "its incident names no alert `key`"
 
 
 def test_each_kind_gets_its_normal_time_from_the_spells_that_cleared_on_their_own(pol, monkeypatch):
@@ -468,7 +472,7 @@ def test_a_fix_that_is_a_heal_working_or_a_real_wait_does_not_count(pol, monkeyp
     for n, unit in ((0, "board:WX-16"), (2, "board:WX-43")):
         fixed_by_hand(own, led, monkeypatch, n, unit, **spell)
     assert repeats.run(board, own, led, NOW + timedelta(hours=3), True) == [] and board.filed == []
-    why = {s.out(own.repeats, None, NOW + timedelta(hours=3), own.repeat_sources["hand_fixes"].times >= 1)
+    why = {s.out(own.repeats, None, own.repeat_sources["hand_fixes"].times >= 1)
            for s in repeats.spells(led, NOW - timedelta(minutes=1))[("cracks", "")]}
     assert why == {{"a heals.yml row cleared it": "a heal cleared it",
                     "the hand_fixes row is off": "a fix by hand cleared it",
@@ -500,7 +504,7 @@ def test_a_heal_that_holds_counts_nothing(pol, monkeypatch):
     end = NOW + timedelta(days=3)
     assert repeats.run(board, pol, led, end, True) == [] and board.filed == []
     found = repeats.spells(led, NOW - timedelta(minutes=1))
-    assert set(found) == {(KIND, "")} and {s.out(pol.repeats, None, end) for s in found[(KIND, "")]} == {
+    assert set(found) == {(KIND, "")} and {s.out(pol.repeats) for s in found[(KIND, "")]} == {
         "a heal cleared it", "it cleared on its own after 10 min, under the 30 that count"}
 
 
@@ -577,8 +581,8 @@ def test_a_heal_whose_finding_comes_back_counts_against_its_row_each_time_and_fi
     assert (short.minutes(end), long_.minutes(end), short.heals, len(long_.heals)) == (9, 11, (), 1)
     held = repeats._held(every, pol.repeats, end)
     assert list(held) == [(rid, long_.seen)] and held[rid, long_.seen].cls == "heals.yml: idle_with_work"
-    assert held[rid, long_.seen].out(pol.repeats, None, end) == ""      # it counts: the row held 0 of 1
-    assert short.out(pol.repeats, None, end) == "it cleared on its own after 9 min, under the 30 that count"
+    assert held[rid, long_.seen].out(pol.repeats) == ""      # it counts: the row held 0 of 1
+    assert short.out(pol.repeats) == "it cleared on its own after 9 min, under the 30 that count"
 
 
 @pytest.mark.parametrize("held, files", [(18, False), (17, True), (0, None)])
@@ -597,26 +601,37 @@ def test_a_row_files_only_while_its_heals_held_under_its_target_over_7_days(pol,
     assert [f["metadata"]["signature"] for f in board.filed] == (["repeat:heals.yml: rerun"] if files else [])
     if files is False:
         back = [s for s in repeats._held(repeats.spells(led, NOW - timedelta(minutes=1)), own.repeats, end).values()]
-        assert {s.out(own.repeats, None, end) for s in back} == {
+        assert {s.out(own.repeats) for s in back} == {
             "its heals.yml row `rerun` held 90% of its heals over the last 7 days, within its target"}
     later = end + timedelta(days=8)                                                 # its heals out of the 7 days
     assert repeats.run(board, own, led, later, True) == [] and len(board.filed) == (1 if files else 0)
 
 
 
-def test_a_spell_open_for_minutes_does_not_count_until_it_outlasts_its_floor(pol, monkeypatch):
-    """STK-5238 item 4: STK-5211 was filed on two `said` spells minutes old. An open spell counts once it outlasts its
-    kind's normal time, at least `min_open_min`."""
+def test_a_spell_counts_once_it_ends_and_never_when_a_role_sorted_it_as_a_persons_piece(pol, monkeypatch):
+    """STK-5906: STK-5904 was filed on STK-5901's `refused` spell (`lander.refused`, a wait on a person) once it had
+    been open 30 minutes, at 13:46:23; the doctor sorted it as a person's piece at 13:46:27. Replayed on that day's
+    spells (seen 13:16, one other time of the class that ended): a spell still open never counts, sorted or not, one
+    sorted `person` does not count once it ends either, and one that ends past its floor with no sort still counts."""
     led, board = SQLiteLedger(), Filing()
-    play(pol, led, monkeypatch, "said", [("f551", 0, None, "", False), ("2929", 60, None, "", False)])
-    assert repeats.run(board, pol, led, NOW + timedelta(minutes=62), True) == [] and board.filed == []
-    [young] = [s for s in repeats.spells(led, NOW - timedelta(minutes=1))[("said", "")] if s.subject == "2929"]
-    assert young.out(pol.repeats, None, NOW + timedelta(minutes=62)) == \
-        "it is still open after 2 min, under the 30 that count"
-    assert young.out(pol.repeats, 120.0, NOW + timedelta(minutes=62)) == \
-        "it is still open after 2 min, within its normal time of 120 min"
-    repeats.run(board, pol, led, NOW + timedelta(minutes=91), True)
-    assert [f["title"] for f in board.filed] == ["A finding keeps coming back: said, 2 times in 14 days"]
+    for at, units in ((NOW, ("board:WX-45",)), (NOW + timedelta(hours=1), ()),          # 09:00 to 10:00
+                      (NOW + timedelta(hours=4, minutes=16), ("board:WX-53",))):
+        seen(pol, led, monkeypatch, at, *units, kind="refused", causes={u: "lander.refused" for u in units} or None)
+    counted, rid = NOW + timedelta(hours=4, minutes=46, seconds=23), health.finding_id("refused", "board:WX-53")
+    for at, sort in ((counted, ""), (counted + timedelta(seconds=4), "person")):    # open 30 min, then sorted
+        if sort:
+            led.record(repeats.Transition(rid, at, "open", DOCTOR.id, DOCTOR.type, event="sorted", rule=heals.SORTED,
+                                          reason="Sorted.", data={"sort": sort}))
+        assert repeats.run(board, pol, led, at, True) == [] and board.filed == []
+        [young] = [s for s in repeats.spells(led, NOW - timedelta(days=1))[("refused", "lander.refused")]
+                   if s.subject == "board:WX-53"]
+        assert (young.acted, young.out(pol.repeats)) == (sort, "it is still open")
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=6), kind="refused")          # it ended, past its floor
+    assert repeats.run(board, pol, led, NOW + timedelta(hours=6), True) == [] and board.filed == []
+    found = repeats.spells(led, NOW - timedelta(days=1))[("refused", "lander.refused")]
+    assert [(s.subject, s.out(pol.repeats)) for s in found] == [
+        ("board:WX-45", ""), ("board:WX-53", "a role sorted it as a person's piece")]
+    assert [dataclasses.replace(s, acted="").out(pol.repeats) for s in found] == ["", ""]   # unsorted: it counts
 
 
 # --- one key per class (STK-5238 item 1) ------------------------------------------------------------------------------
@@ -698,6 +713,7 @@ def test_a_finding_an_escape_and_a_doctors_sort_of_one_part_count_as_one_class(p
     rid = health.finding_id("cracks", "board:WX-60")
     led.record(repeats.Transition(rid, NOW + timedelta(hours=6), "open", DOCTOR.id, DOCTOR.type, event="sorted",
                                   rule=heals.SORTED, reason="Sorted.", data={"sort": "defect", heals.CLASS: part}))
+    seen(own, led, monkeypatch, NOW + timedelta(hours=6, minutes=30), kind="cracks")    # it ended: it counts
     assert {s.cls for found in repeats.spells(led, NOW - timedelta(days=1)).values() for s in found} == {part}
     assert repeats.run(board, own, led, NOW + timedelta(hours=7), True) == []
     [req] = board.filed
@@ -809,6 +825,7 @@ def test_each_request_names_the_project_playbook_class_outcome_and_consent_the_r
         "scope: wexby:.mandately/heals.yml", "keys: none"], **{"class": "D"}))
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1, minutes=31))
     repeats.run(board, own, led, NOW + timedelta(hours=1, minutes=31), True)
     [req] = board.filed
     assert req["project"] == "Upkeep" and req["metadata"] == {
@@ -1123,6 +1140,7 @@ def test_a_kind_the_rules_skip_files_nothing_while_another_still_files(pol, monk
     assert board.filed == [] and list(led.rows(kind=repeats.KIND)) == []
     seen(pol, led, monkeypatch, NOW + timedelta(hours=2), "board:WX-5", kind="loops")
     seen(pol, led, monkeypatch, NOW + timedelta(hours=3), "board:WX-6", kind="loops")
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=3, minutes=31), kind="loops")
     repeats.run(board, own, led, NOW + timedelta(hours=3, minutes=31), True)
     assert [f["title"] for f in board.filed] == ["A finding keeps coming back: loops, 2 times in 14 days"]
 
@@ -1131,6 +1149,7 @@ def test_a_request_open_for_a_kind_the_rules_then_skip_takes_no_more_times_and_s
     led, board = SQLiteLedger(), Filing()
     seen(pol, led, monkeypatch, NOW, RUN_A)
     seen(pol, led, monkeypatch, NOW + timedelta(hours=1), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(hours=1, minutes=31))
     repeats.run(board, pol, led, NOW + timedelta(hours=1, minutes=31), True)
     assert len(board.filed) == 1
     own = dataclasses.replace(pol, repeats=schema.over(pol.repeats, skip=[KIND]))
@@ -1164,6 +1183,7 @@ def test_the_rules_set_the_times_and_the_project(pol, monkeypatch, conf):
     own = rules_of(pol, conf)
     for hours, unit in ((0, RUN_A), (1, RUN_B), (2, RUN_C)):
         seen(pol, led, monkeypatch, NOW + timedelta(hours=hours), unit)
+        seen(pol, led, monkeypatch, NOW + timedelta(hours=hours, minutes=31))
         repeats.run(board, own, led, NOW + timedelta(hours=hours, minutes=31), True)
         assert len(board.filed) == (1 if conf["times"] and hours == 2 else 0)
     assert [f["project"] for f in board.filed] == (["Upkeep"] if conf["times"] else [])
@@ -1192,7 +1212,8 @@ def test_the_watchs_pass_files_the_request_for_late_work_found_twice(pol):
     apply(pol, led, "issue.created", later - timedelta(hours=5), "WX-3", status="todo", impact="D")
     apply(pol, led, "issue.status", later - timedelta(hours=3), "WX-3", AGENT, **{"from": "todo", "to": "in_review"})
     watch.run_once(pol, led, board, None, start=NOW, now=later)
-    res = watch.run_once(pol, led, board, None, start=NOW, now=later + timedelta(minutes=31))  # WX-3 past its floor
+    apply(pol, led, "issue.status", later + timedelta(minutes=31), "WX-3", AGENT, **{"from": "in_review", "to": "done"})
+    res = watch.run_once(pol, led, board, None, start=NOW, now=later + timedelta(minutes=32))  # WX-3 ended past it
     [req] = [f for f in board.filed if f["title"].startswith(f"{repeats.TITLE}: late (request in_review, 1 h),")]
     assert "board:WX-2" in req["description"] and "board:WX-3" in req["description"]
     assert not [u for u in res.unfiled if "coming back" in u]
@@ -1219,12 +1240,12 @@ def test_slow_pass_found_apart_files_one_request_and_lists_the_time_a_retry_clea
     one cleared a minute on, a retry, and is listed as left out."""
     led, board = SQLiteLedger(), Filing()
     last = play(pol, led, monkeypatch, "slow_pass", [("", 4, 5, "", False), ("", 115, 161, "", False),
-                                                     ("", 194, 278, "", False), ("", 590, None, "", False)])
+                                                     ("", 194, 278, "", False), ("", 590, 650, "", False)])
     assert repeats.run(board, pol, led, last + timedelta(minutes=30), True) == []
     [req] = board.filed
     assert req["title"] == "A finding keeps coming back: slow_pass, 3 times in 14 days"
     counted, left = req["description"].split("Left out, each with why:")
-    assert counted.count("the kind as a whole") == 3 and "still open" in counted
+    assert counted.count("the kind as a whole") == 3
     assert "Left out: it cleared on its own after 1 min, under the 30 that count." in left
     assert led.get(f"{repeats.KIND}:slow_pass/1").state == repeats.OPEN
 
@@ -1239,8 +1260,8 @@ def test_refused_files_one_request_per_rule_that_refused_and_none_for_a_one_off(
     last = play(pol, led, monkeypatch, "refused", [
         ("board:WX-45", 0, 1440, stray, False), ("board:WX-43", 0, 1440, "box.up", False),
         ("board:WX-55", 0, 1440, rel, False), ("board:WX-61", 29, 1440, "lander.unpermitted", False),
-        ("board:WX-53", 1054, None, stray, False), ("board:WX-72", 1054, None, rel, False),
-        ("board:WX-73", 1109, None, rel, False)])
+        ("board:WX-53", 1054, 1500, stray, False), ("board:WX-72", 1054, 1500, rel, False),
+        ("board:WX-73", 1109, 1500, rel, False)])
     assert repeats.run(board, pol, led, last, True) == []
     assert sorted(f["title"] for f in board.filed) == [
         "A finding keeps coming back: refused (command.release), 3 times in 14 days",
@@ -1285,13 +1306,13 @@ def test_a_repeats_request_is_filed_where_a_request_waits_for_its_release(pol, m
     filed in the board status of the state a request waits for its release in, from the rules: the default pack's
     `backlog`, and a team's own status that means that state."""
     led, board = SQLiteLedger(), Filing()
-    play(pol, led, monkeypatch, KIND, [(RUN_A, 0, None, "", False), (RUN_B, 60, None, "", False)])
+    play(pol, led, monkeypatch, KIND, [(RUN_A, 0, 60, "", False), (RUN_B, 60, 91, "", False)])
     repeats.run(board, pol, led, NOW + timedelta(hours=1, minutes=31), True)
     assert [f["status"] for f in board.filed] == ["backlog"]
     own = dataclasses.replace(pol, board_status={**{k: v for k, v in pol.board_status.items() if k != "backlog"},
                                                  "waiting": "backlog", "backlog": "backlog"})
     led, board = SQLiteLedger(), Filing()
-    play(pol, led, monkeypatch, KIND, [(RUN_A, 0, None, "", False), (RUN_B, 60, None, "", False)])
+    play(pol, led, monkeypatch, KIND, [(RUN_A, 0, 60, "", False), (RUN_B, 60, 91, "", False)])
     repeats.run(board, own, led, NOW + timedelta(hours=1, minutes=31), True)
     assert [f["status"] for f in board.filed] == ["waiting"]
 

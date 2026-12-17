@@ -99,20 +99,16 @@ def test_a_verb_named_in_a_module_of_the_package_is_no_call_of_it(tmp_path):
     assert mod.select(["src/mandately/cli/admin.py"], g) == ["tests/test_admin.py", "tests/test_main.py"]
 
 
-def test_this_trees_test_files_run_themselves():
-    spec = importlib.util.spec_from_file_location("select_tests", private(SCRIPT))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.select(["tests/test_names_check.py"], mod.Graph()) == ["tests/test_names_check.py"]
-
-
-def test_a_verbs_module_runs_the_tests_that_call_the_verb_by_name():
-    """cli/__init__.py imports a verb's module only when the verb runs (STK-3765), so a test that calls
+def test_on_this_tree_a_test_file_runs_itself_and_a_verbs_module_the_tests_that_call_the_verb_by_name():
+    """On this tree's graph, made once (it reads every file: about half a minute on CI). A test file runs itself; and
+    cli/__init__.py imports a verb's module only when the verb runs (STK-3765), so a test that calls
     `cli.main([..., "departure", ...])` reaches cli/departure.py through the verb's name, not an import."""
     spec = importlib.util.spec_from_file_location("select_tests", private(SCRIPT))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert "tests/test_departure.py" in mod.select(["src/mandately/cli/departure.py"], mod.Graph())
+    g = mod.Graph()
+    assert mod.select(["tests/test_names_check.py"], g) == ["tests/test_names_check.py"]
+    assert "tests/test_departure.py" in mod.select(["src/mandately/cli/departure.py"], g)
 
 
 def test_a_test_in_a_package_is_imported_by_its_packages_name(tmp_path):

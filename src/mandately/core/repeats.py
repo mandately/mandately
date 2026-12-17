@@ -28,7 +28,9 @@ one that cleared within its normal time a timer or a retry working (2026-12-03: 
 filed on 18 hours of findings, five were a timer, a heal, a retry or one subject found again, each working as
 designed: STK-4738, STK-4740, STK-4741, STK-4743, STK-4744). A fix by hand counts, however soon it cleared: a role, an
 agent or a person had to step in (on 2026-12-08 a host session's two fixes, STK-5216 and STK-5143, left no count). A
-doctor's `wait` on a day, a person or open work (core.heals REAL) is a real wait, and does not count; with the
+doctor's `wait` on a day, a person or open work (core.heals REAL) is a real wait, and does not count, nor does a spell
+a role sorted as a person's piece (its last sort, `acted`: STK-5904 was filed on STK-5901's `refused` spell, the
+Lander's rule waiting on a person, which the doctor sorted so 4 seconds after it counted, STK-5906); with the
 `hand_fixes` source off, no fix by hand counts.
 A heal holds while its finding row begins no spell within lifecycle.yml `repeats.hold_h` hours of the clear (core.metrics
 `heal_holds`, the one definition `mand health`'s upkeep counts by too, STK-5764). One that came back is a time of its
@@ -38,9 +40,11 @@ days to 2026-12-14 `idle_with_work`'s heal ran 23 times and its finding came bac
 heals held under the `heals_held` target over the last 7 days (the default pack's 90%), so its one request is filed,
 or takes the time as a comment, through the filing below; a row at or above it, or with no heal in those days, leaves
 its times out, saying so, and its request closes on its quiet days. Each one is a time (`times`): a heal that did not
-hold failed again, whatever its subject. Without that target a heal counts as working, as before. A spell still open counts toward a filing once it outlasts its normal
-time, at least `min_open_min` (STK-5211 was filed on two `said` spells minutes old), and never opens a closed request
-again (`closed`, below).
+hold failed again, whatever its subject. Without that target a heal counts as working, as before. A spell still open
+never counts: it is judged once it ends, by how it ended, and one that never ends is not lost, as its finding goes to
+the doctor and a person (STK-5906: before it one counted once it outlasted its floor, as STK-5901's did). One that
+ended counts once it outlasted its normal time, at least `min_open_min` (STK-5211 was filed on two `said` spells
+minutes old).
 
 Each kind's and cause's normal time comes from its own history (STK-5011): the spells that began in the last `days`
 days and cleared on their own (no heal, no escalation and no sort by hand before the clear), and of their lengths the
@@ -76,8 +80,8 @@ files: its filing check, its class and its release.
 The request carries the evidence: each spell counted, with its finding row, its subject, when it was seen and when it
 cleared, its attempts and each heal tried in it (a transition on the row whose rule is core.heals `HEALING`, one per
 heal, as core.heals `healed` records it; the row's other moves, as `findings.verifying`, are no heal), and each spell
-left out with why. A spell still open counts its row's `attempts` when more were tried than recorded. Below it, two
-sections its plan fills before any build (lifecycle.yml `repeats.sections`, their headings and the words each asks
+left out with why. A spell still open, left out, lists its row's `attempts` when more were tried than recorded.
+Below it, two sections its plan fills before any build (lifecycle.yml `repeats.sections`, their headings and the words each asks
 there): what the times share beyond themselves, and a check that fails on a new time of the class. core.tools `_review`
 refuses a pass of its work while either is missing or holds only those words, or while each item of the check names
 only issues the request lists (`unplanned`, STK-5744: 17 of the 31 requests closed in the week to 14 December 2026
@@ -102,10 +106,10 @@ for `landing.holds.none`; STK-5232 open for `main`; STK-5258 for `failed_jobs`, 
 - `closed` (`findings.repeat_closed`): its request closed on the board: Mandately's close, a cancel, a request from
   before STK-5238, a drain, a kind the rules skip now, or a board that cannot move it back. A class that comes back
   then opens the same request again (`findings.repeat_reopened`), in the status a request waits for its release in,
-  with the spells since its close as one comment: no new round. Only a time that ended and counts opens it: a spell
-  still open opens nothing, however long it stood, since a heals.yml row may still be working on it (its `escalate`
-  takes it to the doctor and the owner). Once a fix by hand clears it, it counts; once a heal does, it never counts
-  (2026-12-09: STK-4741, `slots`, opened again on a spell open 30 min while its heal row's wake stood, STK-5328). A drain of learnings files a new round, as before:
+  with the spells since its close as one comment: no new round. Only a time that ended and counts opens it, as a
+  spell still open counts nothing however long it stood (`Spell.out`): a heals.yml row may still be working on it (its
+  `escalate` takes it to the doctor and the owner). Once a fix by hand clears it, it counts; once a heal does, it never
+  counts (2026-12-09: STK-4741, `slots`, opened again on a spell open 30 min while its heal row's wake stood, STK-5328). A drain of learnings files a new round, as before:
   its close resolved the learnings it named.
 
 The control plane had no answer: its escapes were triaged by hand, a class seen twice filed by a person as a rule
@@ -188,7 +192,8 @@ class Spell:
     heals: tuple[Transition, ...] = field(default=())
     cause: str = ""                     # what caused it, where its kind names one (core.health CAUSE)
     kind: str = ""                      # its finding's kind
-    acted: bool = False                 # it went on to a role or the digest, or a role sorted it (core.heals)
+    acted: str = ""                     # it went on to a role or the digest (its rule), or how a role sorted it
+#                                         last (core.heals SORTS)
     source: str = "findings"            # the row of lifecycle.yml `repeats.sources` it counts under
     said: str = ""                      # a fix by hand's or a heard comment's words, as its request lists them
     left: str = ""                      # why it never counts, known as it is read: an alert of no key (`_alert`)
@@ -212,10 +217,10 @@ class Spell:
         """The class it counts in (`class_of`)."""
         return class_of(self.kind, self.cause)
 
-    def out(self, conf, normal: float | None = None, now: datetime | None = None, hands: bool = True) -> str:
+    def out(self, conf, normal: float | None = None, hands: bool = True) -> str:
         """Why it does not count as a time its class came back (module doc), in words; "" when it counts. `normal`:
-        its kind's and cause's normal time, which a time within it does not outlast; `now`: the pass's time, which
-        an open spell must outlast it by (None: one still open counts); `hands`: a fix by hand counts."""
+        its kind's and cause's normal time, which a time within it does not outlast; `hands`: a fix by hand
+        counts. One still open is judged once it ends (STK-5906)."""
         if self.left:
             return self.left
         if self.kind == ESCAPE and keyless(self.cause, conf):
@@ -224,6 +229,10 @@ class Spell:
             return ""                           # a comment heard: one moment that always counts
         if self.cause.startswith(HEALED):
             return ""                           # a heal that did not hold, its row under its target (`_held`)
+        if self.cleared is None:
+            return "it is still open"           # its finding goes to the doctor and a person meanwhile (core.heals)
+        if self.acted == "person":
+            return "a role sorted it as a person's piece"   # a wait on a person, as a real wait's (STK-5906)
         last = self.heal()                      # a last heal that changed nothing: as though none came (STK-5745)
         if last is not None and not last.data.get(heals.HAND_FIX):
             return "a heal cleared it"
@@ -231,14 +240,9 @@ class Spell:
             return "a fix by hand cleared it"
         if last is not None:
             return f"its fix by hand was a real wait, on {last.data[heals.REAL]}" if last.data.get(heals.REAL) else ""
-        if self.cleared is None and now is None:
-            return ""
-        took, least = int(self.minutes(now) // 1), floor(conf, normal)
-        if took >= least:
-            return ""
-        how = "it cleared on its own" if self.cleared is not None else "it is still open"
-        return f"{how} after {took} min, within its normal time of {least} min" if least > conf["min_open_min"] \
-            else f"{how} after {took} min, under the {least} that count"
+        took, least = int(self.minutes(self.cleared) // 1), floor(conf, normal)
+        return "" if took >= least else f"it cleared on its own after {took} min, " + (
+            f"within its normal time of {least} min" if least > conf["min_open_min"] else f"under the {least} that count")
 
 
 def keyless(part: str, conf) -> bool:
@@ -274,7 +278,7 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
         found: list[dict] = []
         for t in sorted(ledger.transitions(row.id), key=lambda t: t.at):
             if t.rule == health.SEEN:
-                found.append({"seen": t.at, "cleared": None, "heals": [], "acted": False,
+                found.append({"seen": t.at, "cleared": None, "heals": [], "acted": "",
                               "cause": str(t.data.get(health.CAUSE) or ""), "said": t.reason if heard else "",
                               "what": str(t.data.get(health.WHAT) or "")})
             elif found and found[-1]["cleared"] is None and t.rule == health.CLEARED:
@@ -282,7 +286,7 @@ def spells(ledger: Ledger, since: datetime | None, skip: tuple[str, ...] = (), o
             elif found and found[-1]["cleared"] is None and t.rule == heals.HEALING:
                 found[-1]["heals"].append(t)        # a heal tried in the spell, as it recorded itself
             elif found and found[-1]["cleared"] is None and t.rule in (heals.ESCALATED, heals.SORTED):
-                found[-1]["acted"] = True
+                found[-1]["acted"] = str(t.data.get("sort") or found[-1]["acted"] or t.rule)     # a sort's word last
                 found[-1]["cause"] = str(t.data.get(heals.CLASS) or found[-1]["cause"])    # the class a sort named
         alert, left = _alert(row, ledger) if kind in health.OPS else ("", "")
         for f in found:
@@ -471,7 +475,7 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
     for cls in sorted(set(found) | set(latest)):
         row, mine = latest.get(cls), sorted(found.get(cls, []), key=lambda s: (s.seen, s.row))
         src = srcs.get(_source(mine, row))
-        counts = [s for s in mine if not s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), now, hands)]
+        counts = [s for s in mine if not s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), hands)]
         if row is not None and row.state in (OPEN, CLOSED) and row.data.get("issue") and \
                 not (row.state == CLOSED and src is not None and src.files == "drain"):
             failed += _stand(row, mine, counts, src, board, policy, ledger, now, can)
@@ -501,7 +505,7 @@ def run(board, policy: PolicySet, ledger: Ledger, now: datetime, writes: bool) -
                                 **({"cause": key[1]} if key[1] else {})})
             if can:
                 failed += _file(row, key, window, counted, board, policy, ledger, now, normal_of(ledger, *key, kept=normal),
-                                lambda s: s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), now, hands))
+                                lambda s: s.out(conf, normal_of(ledger, s.kind, s.cause, kept=normal), hands))
             else:
                 _move(row, SHADOW, now, ledger, WOULD_FILE, f"Would file the request "
                       f"\"{title(key, counted, src)}\". Nothing was filed: the board's writes are off, or it cannot "
@@ -568,8 +572,7 @@ def _stand(row: Row, mine: list[Spell], counts: list[Spell], src, board, policy:
     issue, conf = row.data["issue"], policy.repeats
     req = ledger.get(f"board:{issue}")
     since = datetime.fromisoformat(row.data["after"] if row.state == CLOSED else row.data["told"])
-    # a closed row opens on a time that ended alone: a heal may yet clear one still open (module doc, `closed`)
-    new = [s for s in counts if s.seen > since and (row.state != CLOSED or s.cleared is not None)]
+    new = [s for s in counts if s.seen > since]     # each ended: a heal may yet clear one still open (`Spell.out`)
     if row.state == CLOSED:
         return _reopen(row, new, board, policy, ledger, now) if new and can and src is not None and src.times >= 1 \
             else []

@@ -21,16 +21,9 @@ ask a person at the edge.
 
 ## Limits
 
-- This plugin holds the skill only. Mandately's hook and its server, `mand mcp`, are in the full plugin, which installs
-  from the repository:
-
-  ```bash
-  claude plugin marketplace add mandately/mandately
-  claude plugin install mandately@mandately
-  ```
-
-- With `mand` on your machine (`pipx install mandately`), the skill reads the brief with `mand brief`. Without it, the
-  model reads `.mandately/` and the issue itself, and asks on the issue.
+- This plugin holds the skill only. Mandately's hook and its tools come with the full Mandately plugin.
+- With `mand` on your machine, the skill reads the brief with `mand brief`. Without it, the model reads `.mandately/`
+  and the issue itself, and asks on the issue.
 - Mandately reads Multica boards and GitHub. It runs on your machine or on a server of yours, and sends your code
   nowhere.
 

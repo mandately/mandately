@@ -11,8 +11,10 @@ Page: `claude.ai/directory/manage`, from a paid claude.ai plan, with the GitHub 
 
 The directory takes the skill alone, from `plugin/directory/`: from an organisation Anthropic has not verified, it
 refuses hooks of any type, a server that runs on the user's machine, and scripts (its validation of `plugin/`, 15
-December 2026). There is no form to ask for that status. The folder holds the manifest without the hook, its icon, the
-skill and a README, and `tests/test_plugin.py` keeps them the same as the full plugin's.
+December 2026). There is no form to ask for that status. Its policy check also refuses text that tells the user or the
+model to add a server the plugin does not declare (its review of version 0.1.2, 16 December 2026): the folder names the
+full plugin, never its install command or the server's command. The folder holds the manifest without the hook, its
+icon, the skill and a README, and `tests/test_plugin.py` keeps them the same as the full plugin's and holds that rule.
 
 ### Source
 

@@ -128,3 +128,13 @@ def test_the_archive_and_the_folder_for_the_directories_hold_the_skill_only(tmp_
     icon = (DIRECTORY / ".claude-plugin/icon.png").read_bytes()
     width, height = int.from_bytes(icon[16:20], "big"), int.from_bytes(icon[20:24], "big")
     assert icon[:8] == b"\x89PNG\r\n\x1a\n" and width == height and 512 <= width <= 2048 and len(icon) < 2 << 20
+
+
+def test_the_folder_for_anthropics_directory_tells_nobody_to_add_a_server():
+    """Anthropic's policy check refuses text that tells the user or the model to add a server the plugin does not
+    declare (its review of 0.1.2, 16 December 2026): the folder names the full plugin, never its install command or
+    the server's command."""
+    for path in (p for p in DIRECTORY.rglob("*") if p.suffix in (".md", ".json")):
+        text = path.read_text()
+        for words in ("mand mcp", "mcpServers", "plugin install", "marketplace add", "pipx install", "pip install"):
+            assert words not in text, (path.relative_to(DIRECTORY).as_posix(), words)

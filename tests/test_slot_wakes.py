@@ -325,10 +325,10 @@ def test_every_move_repeats_makes_on_a_request_that_holds_its_slot_wakes_its_pla
     now = T0
     for at, unit in ((now, "board:WX-2/runs/r1"), (now + timedelta(hours=1), "board:WX-3/runs/r2")):
         seen(pol, led, monkeypatch, at, unit, kind="failed_runs")
+    seen(pol, led, monkeypatch, now + timedelta(hours=1, minutes=31))      # each ended: a time counts once it ends
     repeats.run(board, pol, led, now + timedelta(hours=1, minutes=31), True)
     assert len(board.filed) == 1
     key = "WX-101"
-    seen(pol, led, monkeypatch, now + timedelta(hours=3))
     apply(pol, led, "issue.created", now + timedelta(hours=4), key, status="todo", impact="D")
     holding(led, key, state="filed")
     walk = [now + timedelta(hours=5), now + timedelta(days=7, hours=6), now + timedelta(days=9)]

@@ -1323,7 +1323,7 @@ def _fixes_hold(policy: PolicySet, ledger: Ledger, rows: dict[str, Row], fixes: 
         if mine:
             found = [s for got in repeats.spells(ledger, mine[0][0], ops=True, ids=list(r.data.get("rows") or ()))
                      .values() for s in got if s.cls == cls and mine[0][0] < s.seen < until and
-                     not s.out(conf, repeats.normal_of(ledger, s.kind, s.cause, kept), until, hands)]
+                     not s.out(conf, repeats.normal_of(ledger, s.kind, s.cause, kept), hands)]
             back = repeats.times(found)
         out[cls] = {"issue": key, "fixes": len(mine), "back": back, "engine_lines": None if None in net else sum(
             n for a in net for p, n in a.items() if any(fnmatchcase(p, g) for g in conf.get("engine") or ()))}

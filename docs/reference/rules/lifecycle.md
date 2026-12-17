@@ -1468,8 +1468,9 @@ Without the target, a heal counts as working. A heal that changed nothing says s
 its record, and the time it was tried in counts as though no heal came. A time that cleared on its own within
 its kind's normal time does not count either: a timer or a retry did its work. A time fixed by hand counts, though it
 cleared at once: a role, an agent or a person had to step in. The one exception is a `wait` the doctor recorded on a
-day, a person or open work elsewhere: that is a real wait. A time still open counts toward a new request once it
-outlasts its kind's normal time, so a finding minutes old waits.
+day, a person or open work elsewhere: that is a real wait. So is a time the doctor sorted as a person's piece, and it
+does not count either. A time counts only once it has ended, judged by how it ended: one still open counts nothing,
+however long it stands, since its finding goes to the doctor and a person meanwhile.
 Each kind's normal time comes from its own history over the last `days` days. Of its times that cleared on their own,
 with no heal and nothing sent on, it is the `percentile`th, once there are `spells` of them. It is at least
 `min_open_min` minutes, and a kind with fewer such times has just that. Each pass works it out again for every kind
@@ -1487,8 +1488,8 @@ for different classes are never [likely duplicates](../../intake/likely-duplicat
 - `days`: the days counted back from now, such as 14.
 - `update_h`: the fewest hours between two comments on the request. Each later time it comes back is added there as a
   comment, with all the times since the last one.
-- `min_open_min`: optional, the fewest minutes a time must stay open to count, such as 30, under a normal time too.
-  Without it, 30, as in the default.
+- `min_open_min`: optional, the fewest minutes a time must have stayed open, once it ended, to count, such as 30,
+  under a normal time too. Without it, 30, as in the default.
 - `quiet_days`: optional, the days nothing of a class must be found before its request closes, such as 7. They count
   from the day its work last closed done. Without it, 7, as in the default.
 - `hold_h`: optional, the hours a heal must hold, such as 24. A time a heals.yml row cleared holds when its finding is
