@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from mandately.core import cracks, dispatch, policy, reactions, replay, waits
+from mandately.core import cracks, dispatch, policy, reactions, repeats, replay, waits
 from mandately.core.ledger import Row, SQLiteLedger
 from fake_http import T0
 from test_after_code_dispatch import CODE_WAITS, merge, waits_said
@@ -155,6 +155,13 @@ def _ledger(close: bool = True, merged: bool = True) -> tuple[SQLiteLedger, Row]
     return led, item
 
 
+def _quiet(led, key: str = "STK-4278") -> None:
+    """A `repeats` row whose request `key` closed its work done (`fixed`), held open for its class's quiet days
+    (core.repeats `held_quiet`)."""
+    led.put(Row(f"repeat:escape src/{key}.py/1", repeats.KIND, repeats.OPEN, T, T, data={
+        "class": f"escape src/{key}.py", "kind": "escape", "round": 1, "issue": key, repeats.FIXED: T.isoformat()}))
+
+
 def _mark(led, sha: str, at: datetime, first: bool = True) -> None:
     led.set_mark("runs:acme/mandately", json.dumps({"commit": sha, "at": at.isoformat()}))
     if first:
@@ -176,6 +183,16 @@ def test_after_open_keeps_a_merged_sibling_that_is_not_live_for_a_code_wait_alon
     led.put(plain)
     _mark(led, OLD, T.replace(hour=12, minute=30))                  # back to the old commit: not live
     assert waits.after_left(plain, pol, led) == []                   # closed is enough for a plain `after`
+    # STK-5927: a request held open only for its quiet days whose change merged holds a plain `after` no more, an
+    # open sibling and a held request that merged nothing still do, and a code wait still reads its code live
+    for close, merged, quiet, left in ((False, True, True, []), (False, True, False, ["STK-4278"]),
+                                       (False, False, True, ["STK-4278"])):
+        led, item = _ledger(close=close, merged=merged)
+        led.put(plain)
+        if quiet:
+            _quiet(led)
+        _mark(led, OLD, T.replace(hour=12, minute=30))
+        assert (waits.after_left(plain, pol, led), waits.after_left(item, pol, led)) == (left, ["STK-4278"])
 
 
 def test_after_met_reads_the_sibling_code_and_its_close_only_when_it_merged_nothing(pol):
@@ -190,6 +207,12 @@ def test_after_met_reads_the_sibling_code_and_its_close_only_when_it_merged_noth
     assert dispatch._after_met("STK-4278", "STK-4275", True, req, pol, ro)
     open_, _ = _ledger(close=False, merged=False)                   # open, nothing merged: it waits
     assert not dispatch._after_met("STK-4278", "STK-4275", True, req, pol, open_)
+    sib, _ = _ledger(close=False)                                   # open, merged: a plain `after` waits for its close
+    assert not dispatch._after_met("STK-4278", "STK-4275", False, req, pol, sib)
+    _quiet(sib)                                                     # STK-5927: held only for its quiet days, merged
+    assert dispatch._after_met("STK-4278", "STK-4275", False, req, pol, sib)
+    _quiet(open_)                                                   # held for its quiet days, nothing merged: it waits
+    assert not dispatch._after_met("STK-4278", "STK-4275", False, req, pol, open_)
 
 
 def test_the_after_lifted_fact_waits_for_the_code_of_a_closed_sibling_and_takes_its_live_time(pol):

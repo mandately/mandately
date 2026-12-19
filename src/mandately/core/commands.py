@@ -196,6 +196,23 @@ def _read(text: str, words: dict[str, str] | None) -> tuple[str, Command | None,
     return said, Command(word, right, note, targets, changes, n, every, klass), ""
 
 
+MORE = "more"   # on a word's record: its comment carries more than the word (`more`), so its run has work to do
+_BARE = re.compile(rf"#?\d+|[0-9a-f]{{7,40}}|{CHANGE}|{KEY}", re.I)     # a number, a sha, a change, an issue key
+
+
+def more(rest: str, policy) -> bool:
+    """Does `rest`, what a comment says after the word Mandately read in it (a command's `note`, or what follows the
+    reply an ask took: core.asks `_rest`), hold anything for an agent? Only issue keys, a number, a class (the work's,
+    classes.yml `work_classes`, or an impact class) or a sha leave it the word alone, as the agents' rule reads "only a
+    word"; findings under a `go`, or the points of a `changes:`, are the agent's to read (STK-5973: two Conductor's
+    runs on such a `changes:` were counted as runs the wake hook failed to end, `word_runs`). The control plane's bare
+    command (tools/inbox_keeper.py:113-119 `script_command`, which its appetite count left out) took no prose after the
+    word on its line, and read no line below it; here the lines below count too, as the agents' rule reads them."""
+    words = (w.strip("*_`~.,!:;()-") for w in _KEY_LINK.sub(r"\g<key>", rest).split())
+    return any(w and not _BARE.fullmatch(w) and w.lower() not in policy.work_classes and w.upper() not in policy.classes
+               for w in words)
+
+
 def answer(text: str, words: set[str] | tuple[str, ...]) -> tuple[str, str] | None:
     """(the word, its note) when a comment's first line is one of `words` alone, a phase's exit words that are no
     command, as `parse` reads a command; else None. `stay off` and `stay_off` are both `stay_off`."""

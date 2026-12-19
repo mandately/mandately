@@ -153,8 +153,13 @@ change:
     - {when: [trial], then: rule, rule: lifecycle.yml waits.merge,
        say: "{issue} tries an outside pull request, so it stays a draft. The import brings it in once that merges.",
        why: its issue tries an outside pull request}
+    - {when: [box, box_record], then: agent, rule: core/gate.py recorded, clears: "{builder}",
+       say: "Its box check at {sha} was a record run and passed. Its builder commits the recordings and puts `verify` back, and it merges once the check passes at that head.",
+       why: its builder commits the recordings}
     - {when: [box], then: rule, rule: core/minter.py verdict_of,
        say: "Its test box check failed at this head, or has not answered yet.", why: its test box check}
+    - {when: [look], then: person, rule: core/gate.py _look, clears: "{look_people}",
+       say: "Waits for the look at {sha}: `ok` from {look_from}.", why: it waits for a person's look}
     - {when: [unjudged], then: rule, rule: core/watch.py UNJUDGED,
        say: "Not judged yet: what the merge check needs was not read. It is judged on the next pass.",
        why: what the merge check needs was not read}
@@ -742,16 +747,19 @@ reactions:
        why: "a red or conflicted change goes back to its builder", after_min: 60,
        title: Red or conflicting change,
        does: "Wakes the Builder on a change with a red check or a conflict, after an hour."}
-  # A change whose test box failed or stopped at its time limit (core.gate `_box_failed`, why `box`) goes back to its
-  # builder half an hour on; a box check whose verdict is still to come wakes nobody (`box_due`), nor one while the
-  # work or work above it waits on a person's step or ask (`person_waits`), which may explain the FAIL: its wake comes
-  # once that closes, and until then the slot count and `slots` read the change as that person's (core.reactions
-  # `owed`). Without this row no one was woken on a FAIL, and `slots` stood in for the wake (STK-5802). Ported from the
-  # control plane's box FAIL, which mentioned its Conductor (tools/boxminter.py:3151-3166)
+  # A change whose test box failed or stopped at its time limit (core.gate `_box_failed`, why `box`), or whose record
+  # run passed (core.gate `recorded`: its builder commits the recordings and puts `verify` back), goes back to its
+  # builder half an hour on, once for each box check at its head (a new `verify` or `recheck` is a new check); a box
+  # check whose verdict is still to come wakes nobody (`box_due`), nor one while the work or work above it waits on a
+  # person's step or ask (`person_waits`), which may explain the FAIL: its wake comes once that closes, and until then
+  # the slot count and `slots` read the change as that person's (core.reactions `owed`). Without this row no one was
+  # woken on a FAIL, and `slots` stood in for the wake (STK-5802); with one wake a head, nobody heard of a second FAIL
+  # or a record run's pass there (STK-5968). Ported from the control plane's box minter, which mentioned its Conductor
+  # on every FAIL and on a pass no merge waited for (tools/boxminter.py:3145-3168)
   box: {when: [change_waits, waits is box, not run_going, not box_due, not passed_newer, not person_waits],
-       then: wake Builder, why: "a failed or timed-out test box goes back to its builder", after_min: 30,
-       title: Failed box check,
-       does: "Wakes the Builder on a change whose test box failed or stopped at its time limit, after 30 minutes."}
+       then: wake Builder, why: "a failed or timed-out test box, or a record run's pass, goes back to its builder",
+       after_min: 30, title: Failed box check,
+       does: "Wakes the Builder on a change whose test box failed or stopped at its time limit, or whose record run passed, after 30 minutes."}
   refused: {when: [change_waits, "waits in [rule, refused]", not run_going], then: wake Integrator,
            why: "a branch rule or a refused merge is the Integrator's", after_min: 60,
            title: Refused change,

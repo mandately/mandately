@@ -189,9 +189,8 @@ def _same(p: str, q: str) -> bool:
     """Do two paths an item names reach the same file: equal, either as `<repo>:<path>` or the path alone, or one a
     pattern the other matches (a `scope:` line's `src/*`)?"""
     a, b = p.split(":", 1)[-1], q.split(":", 1)[-1]
-    if ":" in p and ":" in q and p.split(":", 1)[0] != q.split(":", 1)[0]:
-        return False
-    return a == b or ("*" in a and fnmatch.fnmatchcase(b, a)) or ("*" in b and fnmatch.fnmatchcase(a, b))
+    return (":" not in p or ":" not in q or p.split(":", 1)[0] == q.split(":", 1)[0]) and \
+        (a == b or ("*" in a and fnmatch.fnmatchcase(b, a)) or ("*" in b and fnmatch.fnmatchcase(a, b)))
 
 
 def role(name: str, register: list[Role]) -> Role | None:
@@ -203,9 +202,8 @@ def acts_as(actor: Actor, r: Role, policy: PolicySet) -> bool:
     """Is `actor` the agent that acts as the role `r`? An agent on the board whose name, that name without a note in
     brackets (core.agents `bare`, STK-3765), or the name people.yml's aliases give its id, is the role's agent. A person
     never is, whatever their name."""
-    if actor.type != "agent" or not r.agent:
-        return False
-    return r.agent.lower() in (actor.name.strip().lower(), agents.bare(actor.name), policy.person(actor.id).lower())
+    return actor.type == "agent" and bool(r.agent) and \
+        r.agent.lower() in (actor.name.strip().lower(), agents.bare(actor.name), policy.person(actor.id).lower())
 
 
 def planner(actor: Actor, register: list[Role], policy: PolicySet) -> Role | None:
@@ -386,9 +384,8 @@ def adopted_role(row: Row, policy: PolicySet, ledger: Ledger, register: list[Rol
     else:
         r = role(then, register)
         r = r if r is not None and r.takes_items and r.agent else None
-    if r is None:
-        return "", f"{why}, but no role of your register that takes items is named so", True
-    return r.name, why, False
+    return ("", f"{why}, but no role of your register that takes items is named so", True) if r is None else \
+        (r.name, why, False)
 
 
 def _order(row: Row) -> tuple:
@@ -716,9 +713,7 @@ def kept(row: Row | None, field: str, board: str | None) -> str | None:
     value a person confirmed while the board still marks what it marked when they confirmed it; else the board's own,
     as a mark changed on the board since then is the latest word."""
     c = confirmed(row) or {}
-    if field in c and (c.get("board") or {}).get(field) == board:
-        return c[field]
-    return board
+    return c[field] if field in c and (c.get("board") or {}).get(field) == board else board
 
 
 def drafting(row: Row | None) -> dict | None:
@@ -746,9 +741,8 @@ def undraftable(row: Row, policy: PolicySet, ledger: Ledger) -> str | None:
     if drafting(row):
         return f"{key} went to {drafting(row)['name']} to draft already, and a request goes once. Its draft shows " \
                "on the request when it is posted."
-    if row.data.get("assignee"):
-        return f"{key} is assigned on your board already, so the Planner is given it to draft only once nobody is."
-    return None
+    return f"{key} is assigned on your board already, so the Planner is given it to draft only once nobody is." \
+        if row.data.get("assignee") else None
 
 
 def heard(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, register: list[Role]) -> Row | None:

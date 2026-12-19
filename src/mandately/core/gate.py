@@ -825,14 +825,16 @@ def box_part(box: tuple[minter.Want, bool | None] | None, record: tuple[str, flo
     """The box check's part of a merge check at a head, as kept on the change's row (`Check.box`): `asked` False when
     the issue asks for no box check there; else what it asks (`verify`, `shots`, and its `parts` by name when it has
     more than its own) and its verdict there: `pass`, `fail`
-    or None while none has come, and the pot that paid a record run's pass (`record`, `recorded`). The control plane's
-    gate judged a box part at each head (gate/gatekeeper.py:2680 `needs_box_verdict`); here the part is kept, so a
-    merge says whether a check was asked."""
+    or None while none has come, the pot that paid a record run's pass (`record`, `recorded`), and the check's own key
+    (`key`, core.minter `Want.key`: a new `verify`, `recheck` or part makes a new check at the same head, which
+    core.reactions `_change_waits` wakes on anew). The control plane's gate judged a box part at each head
+    (gate/gatekeeper.py:2680 `needs_box_verdict`); here the part is kept, so a merge says whether a check was asked."""
     if box is None:
         return {"asked": False}
     want, verdict = box
     return {"asked": True, "verify": want.verify, "shots": want.shots, **({"parts": want.names} if want.parts else {}),
-            "verdict": {True: "pass", False: "fail"}.get(verdict), **({"record": record[0]} if record else {})}
+            "verdict": {True: "pass", False: "fail"}.get(verdict), **({"record": record[0]} if record else {}),
+            "key": want.key}
 
 
 def _known_red(check: Check, known: list[tuple[str, str]]) -> Check:

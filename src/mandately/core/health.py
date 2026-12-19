@@ -816,12 +816,32 @@ def _held_back(row: Row, policy: PolicySet, ledger: Ledger, now: datetime, gates
     fix ends, as `stuck`'s `blocks` says it (a reason that says no such act, a plain string, only with the register,
     which it may lack otherwise); else only one that is not, a wait something named holds (`_named_wait`)."""
     from mandately.core import dispatch     # dispatch reaches core.notify, which reads this module: read at the call
-    if not gates:
-        gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger))
-    why = dispatch.why_held(row, policy, ledger, register, now, gates["levers"], gates["items"])
+    why = dispatch.why_held(row, policy, ledger, register, now, _gates(gates, ledger)["levers"], gates["items"])
     ends = getattr(why, "ends", "agent" if register is not None else None)   # a `Held` says whose act ends it
     return f"dispatch holds it back: {why}" if why and (ends == "agent" if agents else ends not in ("agent", None)) \
         else None
+
+
+def _gates(gates: dict, ledger: Ledger) -> dict:
+    """`gates`, its dispatch levers and planned items (core.dispatch `listed`) read the first time a pass needs them."""
+    from mandately.core import dispatch     # dispatch reaches core.notify, which reads this module: read at the call
+    if not gates:
+        gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger))
+    return gates
+
+
+def _after_met_at(row: Row, policy: PolicySet, ledger: Ledger, gates: dict) -> list[datetime]:
+    """When each issue the work's `after` names, on its metadata (core.checks `after_of`) or its plan line, was met, as
+    core.dispatch `_after_met` reads them: its code live for an `after_kind` of `code` (core.waits `code_met`), else
+    its close; one still open, and the work itself or work above it (whose own land `_after_met` reads), give none.
+    `_machine_held` counts from the latest, so MACHINE_AFTER runs from when its wait ended (STK-5676: STK-5764 and
+    STK-5872 were named the minute their last `after` closed, after waiting past MACHINE_AFTER on it). Ported from the
+    control plane, whose overdue counted from the end of the newest wait that held the row, an `after` included
+    (cp/projection.py:189-191, cp/lifecycle.py:534 `waits_lifted_at`)."""
+    item, code = _gates(gates, ledger)["items"].get(_key(row), (None, None))[1], waits.for_code(row, policy)
+    up = {x.removeprefix("board:").upper() for x in engine.lineage(row.id, row.data.get("parent"), ledger)}
+    return [t for k in _named(" ".join([checks.after_of(row, policy), *(item.after if item else ())])) if k not in up
+            and (t := waits.code_met(k, ledger) if code else getattr(ledger.get(f"board:{k}"), "closed", None))]
 
 
 def expected(row: Row, policy: PolicySet, now: datetime) -> str | None:
@@ -1322,11 +1342,11 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
     it last moved without one, that no finding before names (`named`); and a deploy still `riding` so long (the
     shipper's state, core.shipper RIDING). Work an agent or the squad holds in the state the board's `in_review` means
     is named once quiet for lifecycle.yml `cracks.after_min` when no open change names it: nothing moves it to done.
-    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed, a hold
-    of its time limit lifted or Mandately woke someone on it or moved it (a hand-in's wake, late while a seat sat out a
-    limit, or a send-back whose move the board has not echoed yet), the latest of them; work that landed (core.closing
-    `_Index.landed`) whose close only its
-    quiet time holds (PASSING), from when that ends (core.closing `quiet_from`). Work that landed whose close something
+    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed, an
+    issue its `after` names was met (`_after_met_at`), a hold of its time limit lifted or Mandately woke someone on it
+    or moved it (a hand-in's wake, late while a seat sat out a limit, or a send-back whose move the board has not
+    echoed yet), the latest of them; work that landed (core.closing `_Index.landed`) whose close only its quiet time
+    holds (PASSING), from when that ends (core.closing `quiet_from`). Work that landed whose close something
     else holds carries what holds it (`holds`, core.closing `holds`); its facts give the heal's text `{work}`, `{state}`
     and `{holds}`. Work in review that no change names, whose reviewer's run since the hand-in ended with no pass with
     nothing to land and no send-back (core.review `unpassed`), holds UNPASSED, in its facts only (`held`, which the
@@ -1382,7 +1402,7 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
                     (r.data.get("route") or {}).get("start") == "standing" or any(k.closed is None for k in below):
                 continue
             since = max([_entered(r, ledger), *([ended[key]] if key in ended else []),
-                         *(k.closed for k in below if k.closed is not None),
+                         *(k.closed for k in below if k.closed is not None), *_after_met_at(r, policy, ledger, gates),
                          *(t.at for t in ledger.transitions(r.id) if t.actor == reactions.BOT.id and
                            t.reason.startswith(("Woke ", "Moved to `")))])     # a wake or a move Mandately made on it
             limit, holder = timedelta(hours=float((policy.states.get(r.state) or {}).get("timeout_h") or 0)), \

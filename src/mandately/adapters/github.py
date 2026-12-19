@@ -1399,19 +1399,11 @@ class GitHubForge(Forge):
 
     def _read_patches(self, repo: str, sha: str, paths: list[str]) -> dict[str, str]:
         """{path: diff} for each of `paths` git diffs as text, from the merge base of the default branch and `sha`."""
-        d = self.clones / (repo.replace("/", "-") + ".merges.git")
-        base = "refs/mandately/base"
-        env = self._git_env(self.git_remote.format(repo=repo))
-        if not (d / "HEAD").exists():
-            d.parent.mkdir(parents=True, exist_ok=True)
-            _run(TREES_GIT + ["init", "--quiet", "--bare", str(d)])
-            _run(TREES_GIT + ["-C", str(d), "remote", "add", "origin", self.git_remote.format(repo=repo)])
-        _run(TREES_GIT + ["-C", str(d), "fetch", "--quiet", "--filter=blob:none", "--no-tags", "origin",
-                          f"+refs/heads/{self._branch(repo)}:{base}", sha], env)
+        d, _, env = self._merges(repo, self._branch(repo), sha)
         out: dict[str, str] = {}
         for path in paths:
             diff = _run(TREES_GIT + ["-C", str(d), "diff", "--no-color", "--no-ext-diff", "--no-renames",
-                                     f"{base}...{sha}", "--", path], env)
+                                     f"refs/mandately/base...{sha}", "--", path], env)
             body = diff[diff.find("\n@@") + 1:] if "\n@@" in diff else ""
             if body and not re.search(r"^Binary files .* differ$", diff, re.M):
                 out[path] = body
@@ -2629,8 +2621,8 @@ class GitHubForge(Forge):
 
     def tree(self, repo: str, sha: str) -> BinaryIO:
         """The files of commit `sha` as a tar archive, for the Minter's test box (STK-2690): fetched by its sha into a
-        blobless clone of its own under `clones` (never the watch's, whose history a shallow fetch would cut), and
-        archived by git, so modes and links are kept. The archive is a temporary file under `clones`, open at its start,
+        blobless clone of its own under `clones` (never the watch's, whose history a shallow fetch would cut), unless
+        the clone holds it already (STK-5154), and archived by git, so modes and links are kept. The archive is a temporary file under `clones`, open at its start,
         never held in memory (STK-3042 B33: one team's commit is 1.36 GB); closing it deletes it, and so does the
         process ending. Raises ValueError when there is no clone or git cannot fetch the commit."""
         return self._archive(repo, sha, self._fetch_commit(repo, sha))
@@ -2680,7 +2672,11 @@ class GitHubForge(Forge):
         return d, _run(TREES_GIT + ["-C", str(d), "rev-parse", base]).strip(), env
 
     def _fetch_commit(self, repo: str, sha: str) -> Path:
-        """Fetch commit `sha` into a blobless clone of its own under `clones`, and give the clone's folder."""
+        """Fetch commit `sha` into a blobless clone of its own under `clones`, and give the clone's folder. A commit the
+        clone holds already is not fetched again: each first try that failed with "shallow file has changed since we
+        read it" asked again for a commit the clone held (STK-5154). The check refuses every transport, so git does not
+        fetch a commit the clone lacks by itself, its whole history with it; a fetch that fails on that one error is
+        tried once more at once."""
         if repo not in self.repos or not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise ValueError(f"{repo}@{sha[:12]} is not a commit of a repository this connection reads")
         if not self.clones or not self.git_remote:
@@ -2692,8 +2688,16 @@ class GitHubForge(Forge):
                 d.parent.mkdir(parents=True, exist_ok=True)
                 _run(TREES_GIT + ["init", "--quiet", "--bare", str(d)])
                 _run(TREES_GIT + ["-C", str(d), "remote", "add", "origin", self.git_remote.format(repo=repo)])
-            _run(TREES_GIT + ["-C", str(d), "fetch", "--quiet", "--filter=blob:none", "--depth=1", "origin", sha],
-                 self._git_env(self.git_remote.format(repo=repo)))
+            elif not subprocess.run(["git", "-c", "protocol.allow=never", "-C", str(d), "cat-file", "-e",
+                                     f"{sha}^{{commit}}"], capture_output=True, timeout=60).returncode:
+                return d
+            fetch = TREES_GIT + ["-C", str(d), "fetch", "--quiet", "--filter=blob:none", "--depth=1", "origin", sha]
+            try:
+                _run(fetch, self._git_env(self.git_remote.format(repo=repo)))
+            except RuntimeError as e:
+                if "shallow file has changed" not in str(e):
+                    raise
+                _run(fetch, self._git_env(self.git_remote.format(repo=repo)))
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:
             raise ValueError(f"git could not fetch {repo}@{sha[:12]} ({str(e)[:200]})") from e
         return d

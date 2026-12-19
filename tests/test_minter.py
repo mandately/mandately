@@ -883,9 +883,9 @@ def test_stk_5021_the_minter_and_the_merge_check_leave_out_the_same_parts_of_a_l
     w.run(6)
     row = w.ledger.get(f"git:{REF}")
     assert row.data["seen"]["listed"] == 2 + more
-    assert row.data["judged"]["box"] == {"asked": True, "verify": "./check.sh", "shots": None, "parts": names,
-                                         "verdict": "pass"}
     want, verdict = minter.verdict_of(minter.at_row(row), w.ledger, pol)
+    assert row.data["judged"]["box"] == {"asked": True, "verify": "./check.sh", "shots": None, "parts": names,
+                                         "verdict": "pass", "key": want.key}
     assert (want.names, verdict) == (names, True)
 
 
@@ -1675,7 +1675,7 @@ def test_the_shots_script_frames_each_width_and_finds_a_page_wider_than_the_scre
 
 
 # --- the GitHub connection gives a commit's files ------------------------------------------------------------------
-def test_the_github_connection_gives_a_commits_files_with_their_modes_from_a_clone_of_its_own(tmp_path):
+def test_the_github_connection_gives_a_commits_files_with_their_modes_from_a_clone_of_its_own(tmp_path, monkeypatch):
     from fake_http import forge
 
     origin = tmp_path / "remotes" / "wx" / "api"
@@ -1701,7 +1701,23 @@ def test_the_github_connection_gives_a_commits_files_with_their_modes_from_a_clo
     assert not isinstance(archive, bytes) and archive.tell() == 0      # a file at its start, never the bytes (B33)
     with archive, tarfile.open(fileobj=archive) as t:
         got = {m.name: bool(m.mode & 0o111) for m in t.getmembers() if m.isfile()}
+        archive.seek(0)
+        first = archive.read()
     assert got == {"compose.yml": False, "check.sh": True}                 # a script stays runnable
+    ran, run = [], subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: ran.append(cmd) or run(cmd, *a, **k))
+    with f.tree("wx/api", head) as again:                                  # held already: no fetch (STK-5154)
+        assert again.read() == first
+    assert ran and not [c for c in ran if "fetch" in c]
+    git("commit", "--quiet", "--allow-empty", "-m", "next")
+    nxt, fetches = git("rev-parse", "HEAD"), []
+    raced = subprocess.CompletedProcess([], 128, "", "fatal: shallow file has changed since we read it")
+    monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **k: ran.append(cmd) or (
+        raced if "fetch" in cmd and not fetches.append(cmd) and len(fetches) == 1 else run(cmd, *a, **k)))
+    with f.tree("wx/api", nxt) as raced_once:                              # that one error is tried once more, at once
+        assert tarfile.open(fileobj=raced_once).getnames() == ["compose.yml"]
+    assert len(fetches) == 2
+    monkeypatch.undo()
     assert (tmp_path / "clones" / "wx-api.trees.git").is_dir() and not (tmp_path / "clones" / "wx-api.git").exists()
     assert set((tmp_path / "clones").iterdir()) - before == {tmp_path / "clones" / "wx-api.trees.git"}  # none left
     with pytest.raises(ValueError, match="not a commit of a repository this connection reads"):

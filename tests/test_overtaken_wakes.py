@@ -229,7 +229,10 @@ def test_b_the_gate_waits_for_the_box_before_the_look_and_keeps_every_other_word
 
 
 def test_b_a_red_under_the_look_is_told_at_once_while_the_box_runs_too():
-    """core.integrator `_word_waits` reads the look behind a box wait (`then`), as mandately#618 (STK-4799) needs."""
+    """core.integrator `_word_waits` reads the look behind a box wait (`then`), as mandately#618 (STK-4799) needs. A box
+    wait alone holds a red until its verdict is in: then a FAIL, or a record run's pass, is its builder's move, and the
+    red goes to it once per head (STK-5968: the product's #2111 was red in `parent-tests` under both, and nobody was
+    told)."""
     from mandately.core import integrator
     led = SQLiteLedger()
     change(led, 1838, "STK-4664", "box", at(3, 10, 38, 37), box=PENDING, then="look")
@@ -240,3 +243,9 @@ def test_b_a_red_under_the_look_is_told_at_once_while_the_box_runs_too():
     row.data["judged"].pop("then")
     led.put(row)
     assert integrator._word_waits([c], [], {}, pol, led) == []
+    for judged in ({"conclusion": "failure", "box": {**PENDING, "verdict": "fail"}},
+                   {"conclusion": "pending", "box": {**PENDING, "verdict": "pass", "record": "llm-replay"}}):
+        row.data["judged"].update(judged)
+        led.put(row)
+        assert integrator._word_waits([c], [], {}, pol, led) == [c]
+        assert integrator._word_waits([c], [], {integrator.RED + c["ref"]: SHA}, pol, led) == []   # told at this head

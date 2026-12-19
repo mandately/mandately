@@ -8,10 +8,10 @@ core.selection `decide`: `holds` (what keeps work from being planned, admitted o
 change's test box from starting) and `merge` (what keeps a change of the work from merging). A reader that asks for
 some waits reads the rows whose verdict it names (selection `only`). The facts (`facts`), each with its words:
 
-    after_open          an open issue the `after` mark names, less the work's own lineage (itself and the issues above
-                        it, which stay open while it is) and, for a WIP slot, its own sub-issues; for work that waits
-                        for their code (`for_code`), also a closed one whose merged code is not live yet (`code_met`,
-                        STK-4305). A key the ledger does not hold, and a date, hold nothing here.
+    after_open          an open issue the `after` mark names (for a plain `after`, one not `done`), less the work's
+                        own lineage (itself and the issues above it) and, for a WIP slot, its own sub-issues; for work
+                        that waits for their code (`for_code`), also a closed one whose merged code is not live yet
+                        (`code_met`, STK-4305). A key the ledger does not hold, and a date, hold nothing here.
     after_live          every issue `after_open` names has its code merged and live where it runs (`live_at`):
                         each of its changes merged, none open, and each shipped by a deploy of its repository that
                         came back (core.shipper `_covers`) or in a commit its running system was built from (the
@@ -107,15 +107,15 @@ def for_code(row: Row, policy: PolicySet) -> bool:
 
 def after_left(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = frozenset()) -> list[str]:
     """The issues the work's `after` names that it still waits for, less its own lineage and `mine` (`after_open`):
-    each open one and, for work that waits for their code (`for_code`), each closed one whose merged code is not live
-    yet (`code_met`). Before STK-4305 only the open ones: an issue closes at its merge, before any deploy, so a row of
-    `[after_open, mark.after_kind is code, not after_live]` held nothing past the merge (STK-4280)."""
+    each one not `done` or, for work that waits for their code (`for_code`), each open one or closed one whose merged
+    code is not live yet (`code_met`). Before STK-4305 only the open ones: an issue closes at its merge, before any
+    deploy, so `[after_open, mark.after_kind is code, not after_live]` held nothing past the merge (STK-4280)."""
     up = lineage(row, ledger)
     keys = dict.fromkeys(k for k in checks.ISSUE.findall(checks.after_of(row, policy).upper())
                          if k not in up and k not in mine)
     code = for_code(row, policy)
     return [k for k in keys if (r := ledger.get(f"board:{k}")) is not None and
-            (r.closed is None or code and code_met(k, ledger) is None)]
+            ((r.closed is None or code_met(k, ledger) is None) if code else not done(k, ledger))]
 
 
 def lineage(row: Row, ledger: Ledger) -> set[str]:
@@ -130,10 +130,9 @@ def on_itself(row: Row, policy: PolicySet, ledger: Ledger, words: str | None = N
     marks (core.heals `_wait` refuses it, core.intake `_wait_above` says so). New (STK-5240): STK-5216's `after` named
     its parent STK-5214, the Doctor's wait on it held it, STK-5214 gave its slot up, and both stood still five hours;
     the control plane dropped only an `after` on its own lineage (cp/intake.py:84-86).
-    Its marks' `after` on its parent request planned onto itself is none (`own_request`): core.dispatch `_after_met`
-    holds the item until that request's own build lands, as the control plane's `own_work` held the request
-    (cp/closing.py:144-155), so the wait ends. STK-5390 (`after: STK-5169`, `after_kind: code`) was told to take out
-    the wait that kept it from starting before STK-5169's contract was live (STK-5391)."""
+    Its marks' `after` on its parent request planned onto itself is none (`own_request`; the control plane's `own_work`,
+    cp/closing.py:144-155). STK-5390 (`after: STK-5169`, `after_kind: code`) was told to take out the wait that kept it
+    from starting before STK-5169's contract was live (STK-5391)."""
     person, up = person_words(row, policy) if words is None else words, lineage(row, ledger)
     after = "" if words is not None else checks.after_of(row, policy)
     own = own_request(row, ledger) if after else None
@@ -180,6 +179,16 @@ def merged(key: str, ledger: Ledger) -> bool:
     return any(r.data.get("merged_sha") for r in changes(key, ledger))
 
 
+def done(key: str, ledger: Ledger) -> bool:
+    """Is a plain `after` on issue `key` met, for core.dispatch `_after_met` and the WIP slots: it closed, or every
+    change of it closed, one merged, and only its quiet days (core.repeats `held_quiet`) hold it open (STK-5557 held
+    STK-5601, STK-5927). Control plane: only at a close (cp/lineage.py:735 `after_holds`, cp/closing.py:46)."""
+    from mandately.core import repeats      # it reads core.health, which reaches core.dispatch: read at the call
+    row, k = ledger.get(f"board:{key.upper()}"), key.upper()
+    return row is not None and (row.closed is not None or merged(k, ledger) and k in repeats.held_quiet(ledger) and
+                                all(c.closed is not None for c in changes(k, ledger)))
+
+
 def live_at(key: str, ledger: Ledger) -> datetime | None:
     """When issue `key`'s code was live where it runs (`after_live`): the latest of its merged changes' `change_live`,
     None while one of its changes is open, it has none merged, or one is not live yet."""
@@ -196,9 +205,8 @@ def code_met(key: str, ledger: Ledger) -> datetime | None:
     meets it: an item closes at its merge, before any deploy (STK-4305: STK-4279 was given out at STK-4278's close,
     seq 151290, while the stack ran a commit from before STK-4278's merge)."""
     row = ledger.get(f"board:{key.upper()}")
-    if row is not None and row.closed is not None and not merged(key, ledger):
-        return row.closed
-    return live_at(key, ledger)
+    return row.closed if row is not None and row.closed is not None and not merged(key, ledger) else \
+        live_at(key, ledger)
 
 
 def change_live(change: Row, ledger: Ledger) -> datetime | None:
@@ -351,9 +359,8 @@ def answered(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = froz
     named = {k: ledger.get(f"board:{k}") for k in dict.fromkeys(checks.ISSUE.findall(words.upper())) if k not in mine}
     named |= {s.id.removeprefix("board:").upper(): s for s in reads.peek(ledger, "step")
               if key in checks.ISSUE.findall(str(s.data.get("blocks") or "").upper())}
-    if any(r is None or r.closed is None for r in named.values()):
-        return ()
-    return tuple(k for k, r in named.items() if intake.kind_of(r) in ("step", "ask") and r.closed >= since)
+    return () if any(r is None or r.closed is None for r in named.values()) else \
+        tuple(k for k, r in named.items() if intake.kind_of(r) in ("step", "ask") and r.closed >= since)
 
 
 def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
@@ -370,9 +377,8 @@ def facts(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
         return f"parked: {mark}" if mark else "parked"
 
     def ended() -> str | None:
-        if row.closed is None or not policy.terminal(row.state) or row.state == policy.done_state:
-            return None
-        return f"`{row.state}`"
+        return None if row.closed is None or not policy.terminal(row.state) or row.state == policy.done_state else \
+            f"`{row.state}`"
 
     def land_after() -> str | None:
         day = land_after_day(row, policy)
@@ -398,9 +404,7 @@ def read(rows, row: Row, policy: PolicySet, ledger: Ledger, today: str, names=No
     when only the catch-all does (cli/starting.py reads lifecycle.yml `waits.holds` so, to name the wait)."""
     got = selection.Facts(facts(row, policy, ledger, today, names, frozenset(k.upper() for k in mine)), given)
     verdict, at, _ = selection.decide(selection.only(rows, names), got)
-    if not at.get("when"):
-        return None
-    return str(verdict), str(selection.said(at, got) or at["why"])
+    return (str(verdict), str(selection.said(at, got) or at["why"])) if at.get("when") else None
 
 
 def _above(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None) -> str | None:
@@ -439,9 +443,8 @@ def dated(row: Row, policy: PolicySet, ledger: Ledger, today: str, asked: set[st
     if any(k != key and ((r := ledger.get(f"board:{k}")) is None or r.closed is None)
            for k in checks.ISSUE.findall(words.upper())):
         return []
-    if after_left(row, policy, ledger) or row.id in (checks.asked(policy, ledger) if asked is None else asked):
-        return []
-    return days
+    return [] if after_left(row, policy, ledger) or row.id in (checks.asked(policy, ledger) if asked is None else
+                                                                 asked) else days
 
 
 def replied_on(row: Row, policy: PolicySet, ledger: Ledger) -> str:
@@ -461,9 +464,8 @@ def replied_on(row: Row, policy: PolicySet, ledger: Ledger) -> str:
             read(policy.waits_holds, row, policy, ledger, "", ("person",),
                   given={"released_since_wait": False}) is None:
         return ""
-    if kind == "host" or not intake.released(row, policy, ledger) or not intake._released(row.id, ledger):
-        return words
-    return ""
+    return words if kind == "host" or not intake.released(row, policy, ledger) or not intake._released(row.id, ledger) \
+        else ""
 
 
 def held(row: Row | None, policy: PolicySet, ledger: Ledger, today: str, names=None,

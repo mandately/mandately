@@ -159,8 +159,12 @@ def declined(pol, led) -> str:                 # its paid step was declined: onl
     return _paid(led, "declined", closed=True)
 
 
+def person_held(pol, led) -> str:              # STK-5872: `holders` keeps it for the person holding it, not the plan's
+    return planned(led, assignee=ANN, assignee_type="person")
+
+
 CASES = [unreleased, unreleasable, paused, unadmitted, roleless, being_planned, item_unreleased, after_close,
-         after_code, unserved, unpaid, declined]
+         after_code, unserved, unpaid, declined, person_held]
 
 
 def gate(pol, led, rid: str) -> str | None:

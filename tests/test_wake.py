@@ -19,8 +19,8 @@ import pytest
 from mandately import cli
 from mandately.cli import wake
 from mandately.core import asks, plans
-from mandately.core.events import Actor
-from test_check import GUARD, comment, issue, repo, sh  # noqa: F401 - repo is a fixture, used by name
+from mandately.core.events import Actor, Event
+from test_check import ANN, GUARD, T0, comment, issue, repo, sh  # noqa: F401 - repo is a fixture, used by name
 from conftest import FakeBoard
 
 TASK = "t-1"
@@ -100,7 +100,7 @@ def test_a_persons_word_ends_the_run_before_its_first_prompt(folder, tmp_path):
 
 
 @pytest.mark.parametrize("text,word", [("release", "release"), ("Hold", "hold"), ("`ship`", "ship"),
-                                       ("go: looks right", "go")])
+                                       ("go: WX-3", "go")])
 def test_each_command_ends_the_run(folder, text, word):
     rc, out, _ = hook(folder, Board(words(comment(text, 5)), run()))
     assert rc == 0 and out == [ends(word)]
@@ -193,6 +193,10 @@ def test_a_release_on_a_request_with_no_plan_lets_its_planning_agents_run_go_on(
     assert hook(folder, Board(words(comment("go", 5)), run(agent=PLANNER))) == (0, [ends("go")], [])
     held = words(comment("hold", 4), comment("release", 5))             # a `hold` the `release` lifts: no plan yet
     assert hook(folder, Board(held, run(agent=PLANNER))) == (0, [], [])
+    after = [Event("board", "issue.created", T0, "WX-12", ANN, {**issue().data, "metadata": {"after": "WX-13"}},
+                   id="multica:WX-12"), issue(ref="WX-13"), comment("release", 5)]     # STK-5973: it waits on WX-13
+    assert hook(folder, Board(after, run(agent=PLANNER))) == (0, [], [])
+    assert hook(folder, Board(after, run(agent=CLAUDE))) == (0, [ends("release")], [])
 
 
 def test_the_other_form_blocks_the_prompt_with_exit_2(folder, monkeypatch):

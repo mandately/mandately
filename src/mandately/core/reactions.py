@@ -961,15 +961,15 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     # head failed in another change's red, in another change's failed box check or on main too (STK-4129: the product
     # #1678 and #1679 on 2026-11-23, red in the same eleven tests from a library release)
     "red_elsewhere": lambda f, x: _red_elsewhere(f, x),
-    # a change that waits for its box check has no FAIL to fix at its head: the check's verdict is still to come
-    # (queued for a free box, running, held by its issue's wait, its second run or a re-run due), as against a FAIL or
-    # a check stopped at its time limit (core.gate `_box_failed`); `box_queued`, it waits for a free box (core.minter
-    # `_waits`). STK-4097 on 2026-11-23: woken at 18:31 ("all 4 in use") and at 21:05 (its second run due)
+    # a change that waits for its box check has nothing for its builder at its head: the check's verdict is still to
+    # come (queued for a free box, running, held by its issue's wait, its second run or a re-run due), as against a
+    # FAIL, a check stopped at its time limit or a record run's pass (core.minter `verdict_in`); `box_queued`, it waits
+    # for a free box (core.minter `_waits`). STK-4097 on 2026-11-23: woken at 18:31 ("all 4 in use") and at 21:05 (its
+    # second run due)
     "box_due": lambda f, x: f.row.kind == "land" and (f.data.get("judged") or {}).get("why") == "box"
-    and (f.data.get("judged") or {}).get("conclusion") != "failure",
+    and not minter.verdict_in(f.data.get("judged") or {}),
     "box_queued": lambda f, x: f.row.kind == "land" and (f.data.get("judged") or {}).get("why") == "box"
-    and (f.data.get("judged") or {}).get("conclusion") != "failure" and minter.queued(f.row.id.removeprefix("git:"),
-                                                                                       x.ledger),
+    and not minter.verdict_in(f.data.get("judged") or {}) and minter.queued(f.row.id.removeprefix("git:"), x.ledger),
     # the Reviewer passed a newer commit of the change's issue, which the Lander moves the change to (core.lander
     # `moves_to`): what the change waits for at its head is the old head's (STK-4278, finding A)
     "passed_newer": lambda f, x: f.row.kind == "land" and lander.moves_to(f.row, f.work, x.ledger) is not None,
@@ -1344,8 +1344,7 @@ def spent(policy: PolicySet, ledger: Ledger) -> list[tuple[Row, datetime, float]
         mine = [r for r in waits if why in r.why] if row.closed is None and at else []
         done = [t for t in ledger.transitions(row.id) if t.rule == RULES["change.waits"]] if mine else []
         since = datetime.fromisoformat(at) if mine else None
-        if mine and all(_spent(r, f"{row.id}#{r.name}@{j.get('sha')}:{why}", since, done, kept, first)
-                        for r in mine):
+        if mine and all(_spent(r, waited(row, r, j, why), since, done, kept, first) for r in mine):
             out.append((row, since, max(r.after_min * r.max for r in mine)))
     return out
 
@@ -2239,13 +2238,13 @@ def _change_waits(r: Reaction, x: _Pass) -> Iterator[Fact]:
     reasons the row names (`why`): core.watch keeps the check's head, conclusion and reason on the change's row
     (`data.judged`), anew when one of them changes, and `unjudged` for a head it could not judge; for a change that
     passed, the forge's reason the Integrator keeps there stands in place of `passed` (`waits_why`), so a row reads why
-    it has not merged. One fact per head and reason (`<row>#<name>@<sha>:<why>`), so a new head or a new reason starts
-    anew; the work is the change's issue (`_issue_row`). None while a word or an answer since the check's last judgment
-    waits for it to judge again (`overtaken`), or the change is leaving the head it judged (`leaving`). The control
-    plane's land rows (policy/lifecycle.yml :617-632, a rule per `why` and `each: head`), fired on the row and said on
-    its issue (cp/steps/timeouts.py:943-972 `fire_land`), which held a stall while a request about the issue waited to
-    be recorded, "so the state the stall would judge is about to end" (:950-952, :698-704 `judgement_queued`): here, a
-    word not yet judged."""
+    it has not merged. One fact per head and reason (`<row>#<name>@<sha>:<why>`), and per box check (`waited`), so a
+    new head, a new reason or a new box check starts anew; the work is the change's issue (`_issue_row`). None while a
+    word or an answer since the check's last judgment waits for it to judge again (`overtaken`), or the change is
+    leaving the head it judged (`leaving`). The control plane's land rows (policy/lifecycle.yml :617-632, a rule per
+    `why` and `each: head`), fired on the row and said on its issue (cp/steps/timeouts.py:943-972 `fire_land`), which
+    held a stall while a request about the issue waited to be recorded, "so the state the stall would judge is about to
+    end" (:950-952, :698-704 `judgement_queued`): here, a word not yet judged."""
     for row in x.ledger.rows(kind="land", open_only=True):
         j = row.data.get("judged") or {}
         why, since = waits_why(j)
@@ -2255,8 +2254,19 @@ def _change_waits(r: Reaction, x: _Pass) -> Iterator[Fact]:
         work, nowhere = _issue_row(row, x)
         if leaving(row, j, work, x.ledger):
             continue
-        yield Fact(row, work, f"{row.id}#{r.name}@{j['sha']}:{why}", datetime.fromisoformat(since),
+        yield Fact(row, work, waited(row, r, j, why), datetime.fromisoformat(since),
                    data={"judged": j, "why": why, **nowhere}, carries={REACTION: r.name})
+
+
+def waited(row: Row, r: Reaction, judged: dict, why: str) -> str:
+    """The event of row `r`'s act on change `row` waiting for `why` at the head its merge check judged: one per head and
+    reason, and for a box check one per check (its key, core.gate `box_part`), so a FAIL after a re-run with a new
+    `verify` or `recheck`, or a record run's pass after a FAIL, wakes anew at the same head (STK-5968: STK-5887's second
+    FAIL at 00:05Z on 2026-12-17 and its record pass at 02:15Z woke nobody, its wake spent at 23:40Z). Ported from the
+    control plane, whose box minter mentioned its Conductor on every FAIL, with no limit per commit
+    (tools/boxminter.py:3145-3168)."""
+    key = (judged.get("box") or {}).get("key") if why == "box" else None
+    return f"{row.id}#{r.name}@{judged.get('sha')}:{why}" + (f":{key}" if key else "")
 
 
 def _change_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
@@ -2264,7 +2274,8 @@ def _change_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
     what to do, as the control plane's land stall said them (cp/steps/timeouts.py:508-534 `LAND_STALL_WHY`,
     `land_stall_text`). A review asked again is the merge check's own request once more (core.gate `ReviewRequest`); a
     passed change says why the forge has not merged it, in the forge's words (`FORGE_TEXT`), or, with no reason kept,
-    the Integrator's last record on it since, and never asks anyone to merge it: Mandately merges what passed."""
+    the Integrator's last record on it since, and never asks anyone to merge it: Mandately merges what passed. A record
+    run's pass says what its builder does next, as the merge check says it (core.gate `_box_waits`)."""
     from mandately.core.gate import ReviewRequest     # core.gate reads core.engine, which this module's readers share
     j, why, ref, on = f.data["judged"], f.data.get("why") or f.data["judged"]["why"], f.row.id.removeprefix("git:"), \
         f.issue
@@ -2284,6 +2295,10 @@ def _change_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
             " The Integrator recorded nothing on it since."
         return (f"{ref} passed its merge check at `{sha[:7]}` {minutes} minutes ago and has not merged, and the forge "
                 f"gave no reason Mandately reads ({rule}).{said} Say on {on} what holds it.")
+    if why == "box" and (j.get("box") or {}).get("record"):
+        return (f"{ref}'s box check at `{sha[:7]}` was a record run and passed {minutes} minutes ago ({rule}). Commit "
+                f"its recordings on its branch and put `verify` back on {on}: it merges once the check passes at that "
+                "head.")
     if why == "unjudged":
         err = f": {j['error']}" if j.get("error") else ""
         return (f"Mandately could not judge {ref} at `{sha[:7]}` for {minutes} minutes{err} ({rule}). That is the "

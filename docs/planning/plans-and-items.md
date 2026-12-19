@@ -12,13 +12,21 @@ are built, and each item goes to its role's agent once it may start. The rules t
 
 A released request with no plan goes to the agent of the role that plans, once, as a slot frees up: the Planner in the
 default roles, or your Conductor when it may `plan`. It calls `plan` from its run on the request, with the items in the order they are built. Each item has a title,
-the brief it is built from and the role it goes to. It may also name the items it waits on, by their number in the
-list, and what it serves in `serves`: the outcome item of the request's project by its number in its outcome list,
+the brief it is built from and the role it goes to. It may also name what it serves in `serves`: the outcome item of the request's project by its number in its outcome list,
 such as `2`, or the key of an issue a `standing` row names. An item without `serves` is still filed. Where the
 request's project has an outcome list, it is then asked about (read
 [Three checks](three-checks.md)). Once the request's matrix is
 on it, an item names the cell it fills in `cell`: an inventory line and a column. One with no cell is asked about on
 the item (read [The matrix of a breakdown](../reference/rules/playbooks.md#the-matrix-of-a-breakdown)).
+
+An item names what it waits on in `after`: an item above it by its number in the list, and an issue outside the plan
+by its key, such as `WX-12`. Both go into its `after` mark and on its plan line, and it starts once each one is closed.
+With `after_kind: code`, it starts once their code is live where it runs. A key is refused, and nothing is filed, when
+it is no issue on your board, the request, an issue above it or the item itself. It is refused too when that issue
+waits back on the item, through its own `after` or a request's items, as a request closes only once its items do. The
+refusal names the chain, such as `WX-8 -> WX-40 -> WX-41 -> WX-8`: name the one item it waits on instead. Whom or what
+else it waits on goes in `waits_on`: a person, a day or a time. An issue's key there is refused, as an issue goes in
+`after`.
 
 An issue under an open request is an item of that request. An issue under work that plans nothing is a request. That
 is host-session work, an ask or a step, or an issue that was done or cancelled before it was filed and whose plan
@@ -59,7 +67,7 @@ That happens when:
   reports it
 - nobody has the item yet
 - the item and its request are released, neither waits on a date or a person, and neither is on hold
-- every item it waits on is closed
+- every item and issue its `after` names is closed
 - the item serves the outcome. One that serves nothing waits until a person says `release` on it
 - the plan that listed it names no paid step, or its own step is approved. A plan names one with `spend`: the pot, the
   estimate and what it buys (read [Pots](../reference/rules/prices.md#pots))

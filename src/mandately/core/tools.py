@@ -807,10 +807,15 @@ def _plan(ctx: Context, args: dict) -> Result:
         if not r.takes_items or not r.agent:
             raise Refused(f"Refused, nothing filed: item {n} goes to {r.name}, which takes no items. A role takes "
                           f"items when an agent acts as it and it may build or plan: {takers}.")
-        for m in item.get("after") or []:
-            if not 1 <= m < n:
-                raise Refused(f"Refused, nothing filed: item {n} waits on item {m}, which is not before it in the "
-                              "plan. An item waits only on items listed above it, by their number.")
+        for m in item.get("after") or []:          # a number: an item above it; a key: an issue outside the plan
+            if not (re.match(KEY, m) if isinstance(m, str) else type(m) is int and 1 <= m < n):
+                raise Refused(f"Refused, nothing filed: item {n} waits on {f'item {m}' if type(m) is int else m}, "
+                              "which is neither an item before it in the plan nor an issue's key. An item waits on "
+                              "items listed above it, by their number, and on issues outside the plan, by their key.")
+        if named := checks.ISSUE.findall(item.get("waits_on") or ""):
+            raise Refused(f"Refused, nothing filed: item {n}'s `waits_on` names {and_list(named)}. Give an issue it "
+                          "waits on in `after`, by its key, so its close ends the wait. `waits_on` takes a person, a "
+                          "day or a time.")
         if item.get("after_kind") and not item.get("after"):
             raise Refused(f"Refused, nothing filed: item {n} waits for the code of no item. Give it `after` with "
                           "the items whose code it waits for, or leave `after_kind` out.")
@@ -825,6 +830,7 @@ def _plan(ctx: Context, args: dict) -> Result:
     if len(set(titles)) < len(titles):
         raise Refused("Refused, nothing filed: 2 items have the same title. Give each its own, so a second call "
                       "knows which are filed.")
+    _waits_back(ctx, row, ledger, wanted, filed_as)
     step = None
     if args.get("spend"):                       # the paid step the plan needs: its items wait for its approval
         sp = args["spend"]
@@ -883,7 +889,7 @@ def _plan(ctx: Context, args: dict) -> Result:
         if titles[n - 1] in keys:
             continue
         r = plans.role(item["role"], register)
-        after = tuple(keys[titles[m - 1]] for m in item.get("after") or [] if titles[m - 1] in keys)
+        after = _after(item, titles, keys)
         description = item["brief"].strip() + (f"\n\n## Consent\n{block.strip()}\n" if block else "\n")
         if n in filed_as:                       # a sub-issue filed already: planned as it is, none filed
             new = filed_as[n][0]
@@ -921,7 +927,8 @@ def _plan(ctx: Context, args: dict) -> Result:
         made.append(plans.Item(new, item["title"].strip(), r.name, place, after, serves))
         if row.data.get("matrix") and n not in cells and n not in filed_as:
             loose.append(new)                   # under a mapped request, with no cell: asked about (core.checks)
-    wrote, failed, marked = _keyed(ctx, wanted, filed_as, cells)
+    afters = {n: _after(wanted[n - 1], titles, keys) for n in filed_as}         # a keyed item's `after`, as its mark
+    wrote, failed, marked = _keyed(ctx, wanted, filed_as, cells, afters)
     unwritten.update({k: b for k, (b, _) in failed.items()} if made else {})
     said = "".join(f" {u}" for u in marked if u)
     if wrote:
@@ -970,6 +977,51 @@ def _plan(ctx: Context, args: dict) -> Result:
                    **({"same_files": [list(x) for x in shared]} if shared else {})})
 
 
+def _after(item: dict, titles: list[str], keys: dict[str, str]) -> tuple[str, ...]:
+    """The keys an item's `after` names, in its order and once: an item above it by its number, as filed (one not filed
+    yet is left out), and an issue outside the plan by its key (STK-6039)."""
+    return tuple(dict.fromkeys(m.upper() if isinstance(m, str) else keys[titles[m - 1]]
+                               for m in item.get("after") or [] if isinstance(m, str) or titles[m - 1] in keys))
+
+
+def _waits_back(ctx: Context, row, ledger, wanted: list[dict], filed_as: dict[int, tuple[str, str]]) -> None:
+    """Refused, nothing filed, naming the item and the key, for an issue an item's `after` names by its key (STK-6039):
+    one of its own lineage, the request and the issues above it (core.waits `on_itself`), or the item itself; one that
+    is no issue on the board; and one whose wait comes back to it (`_chain`). Each stays open while the item is, so the
+    wait never ends: STK-6016's `after` on the epic STK-6004 waited on STK-6004's item, which waited on STK-6016. Ported
+    from the control plane's `after_reaches` (cp/request.py:457-492, STK-1877), which refused a plan whose request
+    waited on one of its own items; its `plan --children` (cp/request.py:8) took no `after` for an item."""
+    for n, item in enumerate(wanted, 1):
+        given = [m.upper() for m in item.get("after") or [] if isinstance(m, str)]
+        me = filed_as[n][0].upper() if n in filed_as else f"item {n}"
+        if own := [*core_waits.on_itself(row, ctx.policy, ledger, " ".join(given)), *(k for k in given if k == me)]:
+            raise Refused(f"Refused, nothing filed: item {n} waits on {and_list(own)}, which stays open while the item "
+                          "is open, so the wait never ends. Leave it out of `after`.")
+        for k in given:
+            if chain := _chain(ctx, n, [k], core_waits.lineage(row, ledger) | {me}, set()):
+                raise Refused(f"Refused, nothing filed: item {n} waits on {k}, which waits back on it: "
+                              f"{' -> '.join([me, *chain])}. Name in `after` the item it waits on, never work that "
+                              "waits on it.")
+
+
+def _chain(ctx: Context, n: int, path: list[str], home: set[str], seen: set[str]) -> list[str] | None:
+    """`path` on to one of `home`, by key, through each open issue's `after` mark and a request's planned items (a
+    request closes only once they do), up to 60 issues read (`seen`); None when none reaches it. Refused when the first
+    is no issue on the board."""
+    if path[-1] in home:
+        return path
+    if path[-1] in seen or len(seen) >= 60:
+        return None
+    seen.add(path[-1])
+    r = brief.replay(ctx.board.history(path[-1]), ctx.policy, ctx.register()).get(f"board:{path[-1]}")
+    if r is None and len(path) == 1:
+        raise Refused(f"Refused, nothing filed: item {n} waits on {path[0]}, which is no issue on your board. Name an "
+                      "issue by its key, like WX-12.")
+    waits = [*checks.ISSUE.findall(checks.after_of(r, ctx.policy).upper()), *(i.key for i in plans.items(r))] \
+        if r is not None and r.closed is None else []
+    return next((c for k in waits if (c := _chain(ctx, n, [*path, k], home, seen))), None)
+
+
 def _same_files(wanted: list[dict], keys: list[str | None], filed_as: dict, ledger) -> list[tuple[str, str, str]]:
     """The items of this plan that name a file in common with no `after` between them (core.plans `same_files`), by
     their keys: each item's own brief `scope:` lines (a sub-issue filed already, as its row holds them, core.intake
@@ -985,7 +1037,7 @@ def _same_files(wanted: list[dict], keys: list[str | None], filed_as: dict, ledg
         scope = consent.parse(row.data.get(intake.BRIEF)).scope if row is not None else None
         paths = [f"{r}:{p}" for r, p in scope] if scope else \
             plans.paths_in(f"{item.get('title') or ''}\n{item.get('brief') or ''}")
-        given.append((k, paths, {m - 1 for m in item.get("after") or []}, n - 1))
+        given.append((k, paths, {m - 1 for m in item.get("after") or [] if type(m) is int}, n - 1))
     at = {n: i for i, (_, _, _, n) in enumerate(given)}
     return plans.same_files([(k, paths, {at[m] for m in waits if m in at}) for k, paths, waits, _ in given])
 
@@ -1403,15 +1455,16 @@ BRIEF_END = "<!-- mandately: end of brief -->"                   # the line that
 SECTION_END = re.compile(r"^\s{0,3}#{1,2}\s")                    # what ends a `## Brief` without that line (a person's)
 
 
-def _keyed(ctx: Context, wanted: list[dict], filed_as: dict[int, tuple[str, str]], cells: dict[int, str]) \
-        -> tuple[list[str], dict[str, tuple[str, str]], list[str]]:
+def _keyed(ctx: Context, wanted: list[dict], filed_as: dict[int, tuple[str, str]], cells: dict[int, str],
+           afters: dict[int, tuple[str, ...]]) -> tuple[list[str], dict[str, tuple[str, str]], list[str]]:
     """Apply what an item named by its `key` gives beyond its place on the plan, as a filing does (STK-5737: a brief
-    given with a key went nowhere): its brief into its description (`_with_brief`), and its `after_kind`, `waits_on`
-    and `cell` marks, which the watch reads from the issue's metadata alone (core.waits `for_code` and `_words`,
-    core.plans `CELL_MARK`), each only where it differs. Its `title`, `role`, `after` and `serves` are the plan
-    comment's, read from there (core.dispatch `gate`), as a filed item's. Returns (the keys whose description it
-    wrote, {key: (its brief, why not)} for each the board did not write, which the plan comment carries under its
-    item, a sentence for each whose marks it could not set). New: the control plane's `plan --children STK-a:<lane>`
+    given with a key went nowhere): its brief into its description (`_with_brief`), and its `after` (`afters`, by its
+    number: `_after`), `after_kind`, `waits_on` and `cell` marks, which the watch reads from the issue's metadata alone
+    (core.waits `after_left`, `for_code` and `_words`, core.plans `CELL_MARK`), each only where it differs (STK-6039:
+    its `after` was on its plan line alone, which dispatch reads, while the slots and the box read the mark). Its
+    `title`, `role`, `after` and `serves` are the plan comment's too (core.dispatch `gate`), as a filed item's. Returns
+    (the keys whose description it wrote, {key: (its brief, why not)} for each the board did not write, which the plan
+    comment carries under its item, a sentence for each whose marks it could not set). New: the control plane's `plan --children STK-a:<lane>`
     (cp/request.py:8) took no brief."""
     names = selection.marks_of(ctx.policy)
     wrote: list[str] = []
@@ -1420,7 +1473,8 @@ def _keyed(ctx: Context, wanted: list[dict], filed_as: dict[int, tuple[str, str]
     for n, (k, _) in sorted(filed_as.items()):
         item = wanted[n - 1]
         brief_text = item["brief"].strip()
-        marks = {**({names["after_kind"]: item["after_kind"]} if item.get("after") and item.get("after_kind") else {}),
+        marks = {**({names["after"]: ", ".join(afters[n])} if afters.get(n) else {}),
+                 **({names["after_kind"]: item["after_kind"]} if item.get("after") and item.get("after_kind") else {}),
                  **({names["waits_on"]: item["waits_on"]} if item.get("waits_on") else {}),
                  **({plans.CELL_MARK: cells[n]} if n in cells else {})}
         if not brief_text and not marks:
@@ -1902,7 +1956,8 @@ TOOLS = [
                                         "change has merged. Leave it out when it can be done now"},
                "after_kind": {"type": "string", "enum": ["code"],
                               "description": "code when it waits for the code of the issues in `after`, merged and "
-                                             "live where it runs, not only for them to be done"},
+                                             "live where it runs, at a deploy where your rules read one (production, "
+                                             "for a product repository). Leave it out when the merge is enough"},
                "day": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$",
                        "description": "the day it can be done from, YYYY-MM-DD: its person sees it that day"}},
               ["do"]),
@@ -1986,7 +2041,8 @@ TOOLS = [
          "(feature); for the other playbooks propose one and say why, and the person is asked. Nobody picks these by "
          "hand: a person who may release confirms your draft or edits it, and then it binds. "
          "Once released, file the plan with `items`. Each item becomes a sub-issue under it, with a title, the brief it is "
-         "built from, the role it goes to, the items it waits on and what it serves. An item with a `key` names a "
+         "built from, the role it goes to, the items and issues it waits on and what it serves. An item with a `key` "
+         "names a "
          "sub-issue filed under the request already: it is planned as it is, and nothing is filed for it. Each item "
          "carries the request's "
          "consent, never more: a title or brief with its own consent heading is refused, as only a person sets "
@@ -2024,20 +2080,31 @@ TOOLS = [
                                         "role": {"type": "string", "minLength": 1, "maxLength": 80,
                                                  "description": "the role it goes to, as your register names it, "
                                                                 "like Builder"},
-                                        "after": {"type": "array", "maxItems": 30, "items": {"type": "integer"},
-                                                  "description": "the items it waits on, by their number in this "
-                                                                 "list: 1 for the first"},
+                                        "after": {"type": "array", "maxItems": 30,
+                                                  "items": {"anyOf": [{"type": "integer", "minimum": 1},
+                                                                      {"type": "string", "pattern": KEY,
+                                                                       "maxLength": 40}]},
+                                                  "description": "what it waits on: an item of this list by its "
+                                                                 "number, 1 for the first, and an issue outside the "
+                                                                 "plan by its key, like WX-12. An item is met at its "
+                                                                 "merge, the request itself at its own land, not its "
+                                                                 "close, another issue at its close. A key of the "
+                                                                 "request or above it, or of work that waits back on "
+                                                                 "the item, is refused"},
                                         "after_kind": {"type": "string", "enum": ["code"],
                                                        "description": "code when it waits for the code of the items "
-                                                                      "in `after`, merged and live where it runs, "
-                                                                      "not for them to close: its after_kind mark, "
-                                                                      "which your waits rows read"},
+                                                                      "in `after`, merged and live where it runs (at "
+                                                                      "a deploy where your rules read one: production "
+                                                                      "for a product repository), not for them to "
+                                                                      "close. Leave it out when the merge is enough"},
                                         "waits_on": {"type": "string", "minLength": 1, "maxLength": 300,
                                                      "pattern": r"^[^\n]+$",
                                                      "description": "whom or what else it waits on, like Ann: the "
                                                                     "copy, or the day it waits until, like "
                                                                     "2026-11-19: its waits_on mark, which holds it "
-                                                                    "until then. A brief's first line holds nothing"},
+                                                                    "until then. An issue goes in `after`: a key "
+                                                                    "here is refused. A brief's first line holds "
+                                                                    "nothing"},
                                         "serves": {"type": "string", "pattern": rf"^(?:{plans.SERVES})$",
                                                    "maxLength": 40,
                                                    "description": "what it serves: the outcome item of the "

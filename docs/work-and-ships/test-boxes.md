@@ -90,7 +90,7 @@ A row that says `record: true` prices a record run, one that records what the ne
 the change: the merge check waits for the check at the next head, and says so on the pull request, such as "Waits for
 the box check at a new head: the pass at acme/api@1a2b3c4d5e6f was a record run (prices.yml
 `caps.recordings.box_checks`); commit its recordings and put `verify` back, and it merges once the check passes at that
-head." A row that does not say so, such as a check that calls a model provider each run, is the change's own check,
+head." Half an hour on, the default `box` row wakes the role that builds to do so. A row that does not say so, such as a check that calls a model provider each run, is the change's own check,
 and its pass merges as any other.
 
 ### Ask for a check

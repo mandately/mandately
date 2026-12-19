@@ -58,14 +58,15 @@ def walked() -> list[tuple[str, str, str, str | None]]:
         for r in readers(why):
             holds = sorted({n for row in r.rows for n, want in map(selection.term, row["when"])
                             if not want and n in reactions.HOLDS})
-            for concl in ("pending", "failure") if why == "box" else ("pending",):
+            for concl in ("pending", "failure", "record") if why == "box" else ("pending",):
                 out += [(r.key, why, concl, h) for h in (None, *holds)]
     return out
 
 
-def family(why: str, concl: str) -> SQLiteLedger:
+def family(why: str, concl: str, key: str = "k2") -> SQLiteLedger:
     """WX-7 admitted ten hours ago and planned onto WX-31, built by the Builder, whose one change waits at its head for
-    `why` since T0 (a forge's reason under a passed merge check, else the check's own, its box at `concl`)."""
+    `why` since T0 (a forge's reason under a passed merge check, else the check's own, its box at `concl`: `record`, a
+    record run's pass, waits as `pending` does, core.gate `_box_waits`; its box check's key `key`)."""
     led = SQLiteLedger()
     led.put(Row("board:WX-7", "request", "building", ADMITTED, ADMITTED, impact="D", data={
         "plan": [{"key": "WX-31", "title": "Build it", "role": "Builder", "order": 1}], "route": {"kind": "request"},
@@ -75,9 +76,12 @@ def family(why: str, concl: str) -> SQLiteLedger:
         "parent": "WX-7", "route": {"kind": "request"}, "metadata": {"ledger_kind": "build"},
         "assignee": "multica-agent:a-builder", "assignee_type": "agent"}))
     forge = why in policy.FORGE_WAITS
-    judged = {"sha": SHA, "conclusion": "success" if forge else concl, "why": "passed" if forge else why,
-              "since": T0.isoformat(), **({"waits": {"why": why, "detail": "", "since": T0.isoformat()}} if forge
-                                         else {})}
+    judged = {"sha": SHA, "conclusion": "success" if forge else "pending" if concl == "record" else concl,
+              "why": "passed" if forge else why, "since": T0.isoformat(),
+              **({"waits": {"why": why, "detail": "", "since": T0.isoformat()}} if forge else {}),
+              **({"box": {"asked": True, "verify": "record.sh" if concl == "record" else "check.sh", "shots": None,
+                          "verdict": {"failure": "fail", "record": "pass"}.get(concl), "key": key,
+                          **({"record": "llm-replay"} if concl == "record" else {})}} if why == "box" else {})}
     led.put(Row(CHANGE, "land", "open", T0, T0, refs=["board:WX-31"], data={
         "repo": "wexby/api", "number": 61, "head_sha": SHA, "issue": "WX-31", "judged": judged}))
     return led
@@ -249,18 +253,35 @@ def test_every_reason_a_change_waits_for_is_answered(rules, why):
 
 
 @pytest.mark.parametrize("step", [False, True])
-def test_stk_5401_a_box_fail_wakes_its_builder_or_waits_on_the_person_its_row_keeps_the_wake_for(rules, step):
+@pytest.mark.parametrize("concl", ["failure", "again", "record"])
+def test_stk_5401_a_box_fail_wakes_its_builder_or_waits_on_the_person_its_row_keeps_the_wake_for(rules, step, concl):
     """The default pack's `box` row wakes the Builder on a FAIL half an hour on; until then the work waits on that
     wake. Kept for a person's step or ask on the work (`person_waits`), the slot count reads the change as that person's
     too (core.selection `change_wait`), so a request whose every open item waits gives its slot up rather than reading
-    idle (STK-5171 on 2026-12-13, with STK-5456 open)."""
+    idle (STK-5171 on 2026-12-13, with STK-5456 open). The same for each box check at the head once a FAIL there woke
+    the Builder: a FAIL again after a re-run with a new `verify` (`again`), or a record run's pass (`record`), whose
+    recordings the Builder commits (STK-5968: STK-5887's second FAIL and its record pass at one commit woke nobody,
+    their wake spent, and the record pass read as a box still to come, no agent's)."""
     pol, reg = selecting(rules, PARAMS)
-    led = family("box", "failure")
+    led = family("box", "failure" if concl == "again" else concl)
     assert "reactions.box" in [r.key for r in pol.reactions]
     if step:                                            # a person's step open on its request, as STK-5456 was
         led.put(Row("board:WX-40", "step", "open", ADMITTED, ADMITTED, refs=["board:WX-7"],
                     data={"route": {"kind": "step"}, "metadata": {"ledger_kind": "step"}}))
     ran_before(pol, led)
+    if concl != "failure":                              # a first FAIL at this head, check `k1`, woke the Builder
+        row = led.get(CHANGE)
+        j = row.data["judged"]
+        row.data["judged"] = {**j, "conclusion": "failure", "since": (T0 - timedelta(hours=2)).isoformat(),
+                              "box": {**j["box"], "verdict": "fail", "key": "k1"}}
+        led.put(row)
+        (r,) = [r for r in pol.reactions if r.key == "reactions.box"]
+        x = reactions.reading(pol, led, T0 - timedelta(hours=1))
+        (f,) = list(reactions.FACTS[r.on].read(r, x))
+        led.record(Transition(CHANGE, T0 - timedelta(hours=1), row.state, "mandately", "bot", event=f.event,
+                              verdict="record", rule=reactions.RULES[r.on], reason="woke Builder", data=f.carries))
+        row.data["judged"] = j
+        led.put(row)
     early, due = T0 + timedelta(minutes=10), T0 + timedelta(minutes=31)
     assert acts(pol, reg, led, early) == []
     kept = "its change waits, no agent's: wexby/api#61 on `box`, its wake kept for a person: it waits on a person's " \
@@ -269,6 +290,14 @@ def test_stk_5401_a_box_fail_wakes_its_builder_or_waits_on_the_person_its_row_ke
         kept if step else "wexby/api#61 waits on `box`, and lifecycle.yml `reactions.box` wakes Builder at 09:30 UTC")
     assert acts(pol, reg, led, due) == ([] if step else ["reactions.box"])
     assert selection.change_wait("WX-31", pol, led, checks.instant(due), at=due) == (kept if step else None)
+    if concl == "record":                               # told its step, as the merge check says it (core.gate)
+        (r,) = [r for r in pol.reactions if r.key == "reactions.box"]
+        x = reactions.reading(pol, led, due)
+        (f,) = list(reactions.FACTS[r.on].read(r, x))
+        assert reactions._change_text(r, f, None, x) == (
+            f"wexby/api#61's box check at `{SHA[:7]}` was a record run and passed 31 minutes ago (lifecycle.yml "
+            "reactions.box). Commit its recordings on its branch and put `verify` back on WX-31: it merges once the "
+            "check passes at that head.")
 
 
 # --- the request lifecycle.yml `repeats` stands for, through its row's states ---------------------------------------

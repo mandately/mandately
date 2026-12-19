@@ -14,9 +14,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mandately.core import engine, metrics, policy
+from mandately.core import asks, commands, engine, metrics, policy
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
+from test_check import comment, repo  # noqa: F401 - repo is a fixture, used by name
+from test_wake import CLAUDE as AGENT, Board, ends, folder, hook, run, words  # noqa: F401 - folder: a fixture
 
 PACK = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs" / "default"
 T0 = datetime(2026, 11, 23, 9, tzinfo=timezone.utc)
@@ -228,13 +230,34 @@ def test_a_run_woken_by_a_persons_word_is_marked_and_not_counted(tmp_path):
     assert "word_runs" not in {f.kind for f in health.check(pol, led, *window)}
 
 
-@pytest.mark.parametrize("words,word", [
-    ([said("release")], "release"), ([said("hold")], "hold"), ([said("**Ship**")], "ship"),
-    ([said("go", who=BO)], "go"),                       # refused, but still a word Mandately read
-])
-def test_each_word_a_person_says_marks_the_run_it_woke(tmp_path, words, word):
-    _, led = ledger_of(tmp_path, [*words, *woken()])
-    assert led.get("board:WX-1/runs/w1").data.get("word") == word
+def asked(*replies: str) -> str:
+    opts = "\n".join(f"- `{r}`: it does {n}" for n, r in enumerate(replies))
+    return (f"ASK (decide): Widen the export?\nWhy.\n\nOptions:\n{opts}\n\nIf no answer: no.\nReply: "
+            + " or ".join(f"`{r}`" for r in replies) + f".\n\n{asks.TOOL_MARK}")
+
+
+LOOK = asked("widen", "ok", "changes: <what to fix>")
+BARE = {"appetite": "appetite 20", "class": "class expedite"}      # the words that take what follows them
+SAID = [*[(None, BARE.get(w, w), w, ANN) for w in commands.COMMANDS],        # every command the pack reads
+        (None, "**Ship**", "ship", ANN), (None, "go", "go", BO),           # markup; refused, still a word read
+        (LOOK, "widen", "widen", ANN), (LOOK, "ok", "ok", ANN), (LOOK, "changes", "changes", ANN),
+        (LOOK, "hold", "hold", ANN)]                                      # every kind of reply to an agent's ask
+
+
+@pytest.mark.parametrize("ask,text,word,who", SAID, ids=[f"{t} ({'reply' if a else who.id})" for a, t, _, who in SAID])
+def test_each_word_a_person_says_marks_the_run_it_woke(tmp_path, folder, ask, text, word, who):
+    """STK-5973: the word alone, or with only issue keys, a number, a class or a sha after it, marks the run it woke and
+    the wake hook ends that run; with findings after it, on its line or below, the run is the agent's to do. Two
+    Conductor's runs on a `changes:` with findings (STK-5897, STK-5969) were read as runs the hook failed to end."""
+    for n, (more, marked) in enumerate([("", True), ("\nWX-3, #12, D, 4f2a9c1e", True),
+                                        ("\n1. The export still drops its header row.", False),
+                                        (": the export still drops its header row", False)]):
+        before = [said(ask, 0, CLAUDE, "c0")] if ask else []
+        _, led = ledger_of(tmp_path / str(n), [*before, said(text + more, 5, who), *woken(at=5)])
+        row = led.get("board:WX-1/runs/w1")
+        assert (row.data.get("woken_by"), row.data.get("word")) == (("word", word) if marked else (None, None)), more
+        board = Board(words(*([comment(ask, 2, AGENT)] if ask else []), comment(text + more, 5)), run())
+        assert hook(folder, board) == (0, [ends(word)] if marked else [], []), more     # the hook's own replay
 
 
 def test_a_reply_to_an_agents_ask_marks_the_run_it_woke(tmp_path):
@@ -283,29 +306,35 @@ def plan_of(minutes: float, cid: str = "c2") -> Event:
                 PLANNER, cid)
 
 
+AFTER = [Event("board", "issue.created", T0 - timedelta(hours=1), "WX-1", ANN, {"status": "todo", "labels": ["impact-c"],
+               "metadata": {"after": "WX-9"}}, id="multica:WX-1:after"), issue("WX-9")]     # WX-1 waits on WX-9, open
+
+
 def test_stk_5358_a_release_that_cues_the_planning_agent_is_work_not_a_word_run(tmp_path):
     """STK-5294: the Conductor's run on a person's `release` filed the request's six items, and `word_runs` read it as a
     run the wake hook failed to end, since the hook lets it go on (core.dispatch `cue`) and the mark had no such case.
-    Read as the request stood at the word: the plan its run filed, before its end, is not there yet."""
+    Read as the request stood at the word: the plan its run filed, before its end, is not there yet. STK-5973: a
+    request that also waits on another issue (its `after`, STK-5836's STK-5714) is the planning agent's cue all the
+    same; its `after` holds the items, not the plan."""
     from mandately.core import health
     window, big = (T0 + timedelta(days=1), T0 - timedelta(hours=1)), spent(health.WORD_RUN_OUTPUT + 1)
-    for told in (True, False):
+    for told, waits in ((True, []), (False, []), (True, AFTER)):
         start, end = run_by(PLANNER, woken(usage=big), told)
-        pol, led = ledger_of(tmp_path / str(told), [said("release"), start, plan_of(0.5), end])   # it plans, then ends
+        pol, led = ledger_of(tmp_path / f"{told}{len(waits)}", [*waits, said("release"), start, plan_of(0.5), end])
         row = led.get("board:WX-1/runs/w1")
         assert led.get("board:WX-1").data["plan"] and "woken_by" not in row.data
         assert metrics.counted_runs(led) == [row] and row.closed is not None
         assert "word_runs" not in {f.kind for f in health.check(pol, led, *window)}
 
 
-@pytest.mark.parametrize("case", ["planned", "a builder", "another word"])
+@pytest.mark.parametrize("case", ["planned", "a builder", "a builder, after", "another word"])
 def test_stk_5358_the_same_word_on_planned_work_or_to_an_agent_that_does_not_plan_is_still_a_word_run(tmp_path,
                                                                                                     case):
     from mandately.core import health
     window, big = (T0 + timedelta(days=1), T0 - timedelta(hours=1)), spent(health.WORD_RUN_OUTPUT + 1)
-    before = [plan_of(-5, "c0")] if case == "planned" else []
+    before = [plan_of(-5, "c0")] if case == "planned" else AFTER if case.endswith("after") else []
     word = "go" if case == "another word" else "release"
-    agent = CLAUDE if case == "a builder" else PLANNER
+    agent = CLAUDE if case.startswith("a builder") else PLANNER
     pol, led = ledger_of(tmp_path, [*before, said(word), *run_by(agent, woken(usage=big))])
     row = led.get("board:WX-1/runs/w1")
     assert (row.data.get("woken_by"), row.data.get("word")) == ("word", word) and metrics.counted_runs(led) == []

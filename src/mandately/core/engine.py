@@ -1742,20 +1742,30 @@ def _keep_class(row: Row) -> None:
         row.data["metadata"] = {**md, key: kept["class"]}
 
 
+def _more(event: Event, v: Verdict, policy: PolicySet) -> bool:
+    """Does the comment `event`, read as a command (`v`), carry more than its word (core.commands `more`)?"""
+    return v.rule.startswith("command.") and event.kind == "issue.comment" and \
+        commands.more(getattr(commands.parse(str(event.data.get("text", "")), policy.words), "note", ""), policy)
+
+
 def word_said(request: str | None, comment: str | None, policy: PolicySet,
               ledger: Ledger) -> tuple[str, str] | None:
     """The word Mandately read in a comment on issue `request` (`comment` is the comment's event id), and who said
-    it: a command a person gave, standing or refused (`command.<word>`), or a person's answer to an agent's ask that
-    took one of its replies (`ask.answered`, `ask.hold`). None for a sentence (an answer in the person's own words, which
-    is for the agent to read: core.asks `track`, `took` None), an agent's word, or a comment the ledger does not hold."""
+    it, when the comment is only that word (core.commands `more`): a command a person gave, standing or refused
+    (`command.<word>`), or a person's answer to an agent's ask that took one of its replies (`ask.answered`,
+    `ask.hold`). None for a sentence (an answer in the person's own words, which is for the agent to read: core.asks
+    `track`, `took` None), a word that carries more for the agent (findings under a `go` or a `changes:`, STK-5973: it
+    stands, or answers the ask, all the same), an agent's word, or a comment the ledger does not hold."""
     if not request or not comment:
         return None
     rid = f"board:{request}"
     for t in history(rid, ledger):
-        if t.event == comment and t.rule.startswith("command.") and _person(t, policy):
+        if t.event == comment and t.rule.startswith("command.") and _person(t, policy) and \
+                not t.data.get(commands.MORE):
             return t.rule.split(".", 1)[1], t.actor
     for row in ledger.rows(kind="ask"):
-        if rid in row.refs and row.data.get("reply") == comment and row.data.get("took", True) is not None and any(
+        if rid in row.refs and row.data.get("reply") == comment and row.data.get("took", True) is not None and \
+                not row.data.get(commands.MORE) and any(
                 t.event == comment and t.rule in ("ask.answered", "ask.hold") for t in history(row.id, ledger)):
             return str(row.data.get("word")), str(row.data.get("by"))
     return None
@@ -1827,7 +1837,7 @@ def apply(event: Event, policy: PolicySet, ledger: Ledger, register: list | None
     t = Transition(row_id=rid, at=event.at, to_state=state, from_state=row.state if row else None,
                    actor=policy.person(event.actor.id), actor_type=event.actor.type, event=event.id, verdict=v.verdict,
                    rule=v.rule, reason=v.reason, agrees=agrees,
-                   data=given_in(event))
+                   data={**given_in(event), **({commands.MORE: True} if _more(event, v, policy) else {})})
     created, latest, moved = row is None, True, None
     if row is None:
         src = _source_opened(event)

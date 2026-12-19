@@ -1294,6 +1294,8 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
     row.data.update({"word": said or answer[:REPLY_MAX], "took": word, "text": answer[:REPLY_MAX], "by": by,
                      "by_name": event.actor.name or by, "said_at": event.at.isoformat(), "reply": event.id,
                      "reply_base": event.id})
+    if word is not None and commands.more(_rest(event, word), policy):
+        row.data[commands.MORE] = True          # more than its reply: the agent's to read (core.engine `word_said`)
     ledger.put(row)
     ledger.record(Transition(row.id, event.at, state, ASKER.id, ASKER.type, from_state="open", event=event.id,
                              data=given_in(event), verdict="record",
@@ -1835,6 +1837,15 @@ def _to_role(event: Event, who: str, ledger: Ledger) -> Row | None:
         return None
     return next((r for r in _role_asks(event.ref, event.at, ledger) if who == r.data.get("to") or not r.data.get("to")
                  and event.actor.type == "agent" and who != r.data.get("asked_by")), None)
+
+
+def _rest(event: Event, word: str) -> str:
+    """What the reply `event` says after the reply it took (`word`): the rest of its line (`_line`) past the reply,
+    the head of one that ends in their words (`changes:`), or past its first word (a team's own word, `expedite`),
+    then the lines below it. What core.commands `more` reads."""
+    lines = [ln for ln in (_unmentioned(ln) for ln in str(event.data.get("text") or "").strip().splitlines()) if ln]
+    head, a = (m["head"] if (m := PLACEHOLDER.fullmatch(norm(word))) else norm(word)).rstrip(" :"), norm(lines[0])
+    return " ".join([a[len(head):] if a.startswith(head) else a.partition(" ")[2], *lines[1:]])
 
 
 def _line(event: Event) -> str:

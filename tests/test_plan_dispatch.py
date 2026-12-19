@@ -282,11 +282,16 @@ def test_a_released_request_is_planned_split_and_given_to_agents_within_capacity
     assert pass_(pol, reg, b, led).assigned == 0 and len(assigned(b)) == 3
 
 
-def test_an_item_waits_until_the_item_it_waits_on_closes(pol, reg, released):
+def test_an_item_waits_until_the_item_and_the_issue_outside_the_plan_it_waits_on_close(pol, reg, released):
+    """STK-6039: `after` takes an item's number and an issue's key outside the plan, mixed: both go on its `after` mark
+    and its plan line, and it is given once each is closed."""
     b, led = released, SQLiteLedger()
-    items = [ITEMS[0], {**ITEMS[1], "after": [1]}]
+    b.file("Login copy", "The copy.", {}, ("member", "u-ann"), key="WX-40", status="todo")
+    items = [ITEMS[0], {**ITEMS[1], "after": [1, "wx-40"]}]
     r = planner_call(pol, reg, b, {"issue": "WX-7", "items": items})
-    assert not r["isError"] and b.issues["WX-32"]["metadata"]["after"] == "WX-31"
+    assert not r["isError"] and b.issues["WX-32"]["metadata"]["after"] == "WX-31, WX-40", text(r)
+    (plan,) = [d for m, p, _, d in b.sent if m == "POST" and p.endswith("/comments")]
+    assert "\n2. WX-32 for Tester, after WX-31, WX-40: Write the login tests\n" in plan["content"]
     pass_(pol, reg, b, led, first=True)
     assert assigned(b) == [("WX-31", "a-builder", None)]   # the Tester is free, but WX-32 waits on WX-31
     b.run("WX-31", "t-b1", "a-builder")
@@ -294,6 +299,9 @@ def test_an_item_waits_until_the_item_it_waits_on_closes(pol, reg, released):
     pass_(pol, reg, b, led)
     assert len(assigned(b)) == 1                              # finished is not closed
     b.move("WX-31", "done", ("agent", "a-builder"))
+    pass_(pol, reg, b, led)
+    assert len(assigned(b)) == 1                              # WX-40 is open still
+    b.move("WX-40", "done")
     pass_(pol, reg, b, led)
     assert assigned(b)[-1] == ("WX-32", "a-tester", None)
 
@@ -334,10 +342,12 @@ def test_an_item_that_waits_for_code_carries_its_after_kind_mark(pol, reg, relea
     b = released
     bad = planner_call(pol, reg, b, {"issue": "WX-7", "items": [{**ITEMS[0], "after_kind": "code"}]})
     assert bad["isError"] and "item 1 waits for the code of no item" in text(bad) and "WX-31" not in b.issues
-    items = [ITEMS[0], {**ITEMS[1], "after": [1], "after_kind": "code"}, {**ITEMS[2], "after": [1]}]
+    b.file("Login api", "The api.", {}, ("member", "u-ann"), key="WX-40", status="todo")
+    items = [ITEMS[0], {**ITEMS[1], "after": [1, "WX-40"], "after_kind": "code"}, {**ITEMS[2], "after": [1]}]
     r = planner_call(pol, reg, b, {"issue": "WX-7", "items": items})
     assert not r["isError"], text(r)
-    assert b.issues["WX-32"]["metadata"]["after"] == "WX-31" and b.issues["WX-32"]["metadata"]["after_kind"] == "code"
+    assert b.issues["WX-32"]["metadata"]["after"] == "WX-31, WX-40"
+    assert b.issues["WX-32"]["metadata"]["after_kind"] == "code"
     assert "after_kind" not in b.issues["WX-33"]["metadata"]
     wrong = planner_call(pol, reg, b, {"issue": "WX-7", "items": [{**ITEMS[0], "title": "Other", "after_kind": "x"}]})
     assert wrong["isError"]
@@ -505,10 +515,17 @@ def test_the_plan_is_refused_from_a_person_and_from_a_builder_agent(pol, reg, re
 
 def test_the_plan_is_refused_for_a_wait_on_nothing_before_it_a_secret_or_a_twice_named_title(pol, reg, released):
     r = planner_call(pol, reg, released, {"issue": "WX-7", "items": [{**ITEMS[0], "after": [2]}, ITEMS[1]]})
-    assert refused(r) == ("Refused, nothing filed: item 1 waits on item 2, which is not before it in the plan. An item "
-                          "waits only on items listed above it, by their number.")
-    r = planner_call(pol, reg, released, {"issue": "WX-7", "items": [{**ITEMS[0], "after": [1]}]})
-    assert "item 1 waits on item 1, which is not before it" in refused(r)
+    assert refused(r) == ("Refused, nothing filed: item 1 waits on item 2, which is neither an item before it in the "
+                          "plan nor an issue's key. An item waits on items listed above it, by their number, and on "
+                          "issues outside the plan, by their key.")
+    for after, said in (([1], "item 1 waits on item 1, which is neither"), (["one"], "item 1 waits on one, which is"),
+                        (["WX-99"], "item 1 waits on WX-99, which is no issue on your board."),
+                        (["WX-7"], "item 1 waits on WX-7, which stays open while the item is open, so the wait never")):
+        assert said in refused(planner_call(pol, reg, released, {"issue": "WX-7", "items": [{**ITEMS[0],
+                                                                                             "after": after}]}))
+    r = planner_call(pol, reg, released, {"issue": "WX-7", "items": [{**ITEMS[0], "waits_on": "WX-40 merging"}]})
+    assert refused(r) == ("Refused, nothing filed: item 1's `waits_on` names WX-40. Give an issue it waits on in "
+                          "`after`, by its key, so its close ends the wait. `waits_on` takes a person, a day or a time.")
     leak = {**ITEMS[0], "brief": "Use ghp_" + "a" * 36 + " to read the repo."}
     assert refused(planner_call(pol, reg, released, {"issue": "WX-7", "items": [leak]})) == (
         "Refused, nothing filed: the plan holds what looks like a credential (github-token). Name a secret, never "
@@ -677,24 +694,41 @@ def test_stk_5737_a_brief_given_with_the_requests_own_key_goes_into_its_descript
 
 def test_stk_5737_a_sub_issue_named_by_key_takes_its_brief_and_marks_and_a_second_call_writes_nothing(pol, reg,
                                                                                                     released):
-    """A keyed sub-issue's brief replaces the `## Brief` section there, the rest kept; its `after_kind` and `waits_on`
-    become its marks, as a filed item's do, and its `after` is on the plan, which dispatch reads."""
+    """A keyed sub-issue's brief replaces the `## Brief` section there, the rest kept; its `after`, `after_kind` and
+    `waits_on` become its marks, as a filed item's do, and its `after` is on the plan, which dispatch reads. STK-6039:
+    an `after` on an issue whose wait comes back to the item, through a request's item or an `after` mark, is refused
+    with the chain."""
     b = released
     b.file("Login form", f"Filed by hand.\n\n## Brief\n\nOld words.\n\n## Notes\nKeep me.\n\n## Consent\n{CONSENT}\n",
            {"impact": "C"}, ("member", "u-ann"), key="WX-8", parent="id-WX-7", status="todo")
-    item = {"key": "WX-8", "role": "Builder", "brief": "Mirror the form.", "after": [1], "after_kind": "code",
+    b.file("Login copy", "The copy.", {}, ("member", "u-ann"), key="WX-40", status="todo")
+    item = {"key": "WX-8", "role": "Builder", "brief": "Mirror the form.", "after": [1, "WX-40"], "after_kind": "code",
             "waits_on": "Ann: the copy"}
     call = {"issue": "WX-7", "items": [ITEMS[0], item]}
     r = planner_call(pol, reg, b, call)
     assert not r["isError"], text(r)
     assert b.issues["WX-8"]["description"] == (f"Filed by hand.\n\n## Brief\n\nMirror the form.\n\n{tools.BRIEF_END}\n\n"
                                                f"## Notes\nKeep me.\n\n## Consent\n{CONSENT}\n")
-    assert b.issues["WX-8"]["metadata"] == {"impact": "C", "after_kind": "code", "waiting_on": "Ann: the copy"}
+    assert b.issues["WX-8"]["metadata"] == {"impact": "C", "after": "WX-31, WX-40", "after_kind": "code",
+                                            "waiting_on": "Ann: the copy"}
     (plan,) = [d for m, p, _, d in b.sent if m == "POST" and p.endswith("/comments")]
-    assert "\n2. WX-8 for Builder, after WX-31: Login form\n" in plan["content"]
+    assert "\n2. WX-8 for Builder, after WX-31, WX-40: Login form\n" in plan["content"]
     sent = len(b.sent)
     r = planner_call(pol, reg, b, call)
     assert not r["isError"] and b.sent[sent:] == []                 # its brief and its marks are there already
+    b.file("Login epic", f"The epic.\n\n## Consent\n{CONSENT}\n", {"impact": "C"}, ("member", "u-ann"), key="WX-50",
+           status="todo")
+    b.say("WX-50", "release")
+    b.run("WX-50", "t-plan-50", "a-planner")
+    r = planner_call(pol, reg, b, {"issue": "WX-50", "items": [{**ITEMS[2], "after": ["WX-8"]}]}, task="t-plan-50")
+    (fn,) = r["structuredContent"]["filed"]
+    b.file("Login check", "The check.", {"after": "WX-7"}, ("member", "u-ann"), key="WX-51", status="todo")
+    for items, chain in (([ITEMS[0], {**item, "after": [1, "WX-50"]}], f"2 waits on WX-50, which waits back on it: "
+                                                                       f"WX-8 -> WX-50 -> {fn} -> WX-8."),
+                         ([{**ITEMS[1], "after": ["WX-51"]}], "1 waits on WX-51, which waits back on it: item 1 -> "
+                                                              "WX-51 -> WX-7.")):
+        assert refused(planner_call(pol, reg, b, {**call, "items": items})) == (
+            f"Refused, nothing filed: item {chain} Name in `after` the item it waits on, never work that waits on it.")
 
 
 def test_stk_5739_a_brief_with_its_own_headings_is_replaced_whole_and_the_sections_after_it_stay_once(pol, reg,

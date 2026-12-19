@@ -197,25 +197,13 @@ def _used(agent: str, policy: PolicySet, ledger: Ledger) -> int:
     return n
 
 
-def _closed(key: str, ledger: Ledger) -> bool:
-    row = ledger.get(f"board:{key}")
-    return row is not None and row.closed is not None
-
-
 def _after_met(key: str, rkey: str, code: bool, req: Row, policy: PolicySet, ledger: Ledger) -> bool:
-    """Is the planned item's `after` on `key` met: on its own request `rkey`, that request's own land (core.plans
-    `own_landed`, its own build: the request stays open while the item is); on another item, its close. An item whose
-    `after_kind` mark is `code` (core.waits `for_code`) waits for the code instead, merged and live where it runs
-    (core.waits `live_at`, the `after_live` fact): its own request's land once live, another item's code once live
-    (core.waits `code_met`), its close only when it merged no change. Before STK-4278 the mark was read only by a
-    `waits` row, which leaves out the request itself (its lineage) and stood behind this check's close: STK-4261
-    (`after: STK-4233`, `after_kind: code`) waited for STK-4233's own land, then would have waited for its close. Until
-    STK-4305 another item's close met it too, and an item closes at its merge: STK-4279 was given at STK-4278's close
-    (seq 151291), before its code ran. New: the control plane lifted an `after` only on a close (cp/lineage.py:735
-    `after_holds`)."""
+    """Is the planned item's `after` on `key` met: on its own request `rkey`, its own land (core.plans `own_landed`: it
+    stays open while the item is); on another issue, core.waits `done`. With the `after_kind` mark `code` (core.waits
+    `for_code`, STK-4278), the code live where it runs: the request's once `live_at`, another's once `code_met`."""
     if key.upper() == rkey.upper():
         return plans.own_landed(req, policy, ledger) and (not code or waits.live_at(rkey, ledger) is not None)
-    return waits.code_met(key, ledger) is not None if code else _closed(key, ledger)
+    return waits.code_met(key, ledger) is not None if code else waits.done(key, ledger)
 
 
 def _givable(row: Row | None, policy: PolicySet, ledger: Ledger) -> bool:
@@ -584,13 +572,6 @@ def planning(row: Row | None) -> dict | None:
     return (row.data.get("planning") if row is not None else None) or None
 
 
-def waits_for_plan(req: Row, policy: PolicySet, ledger: Ledger, control_issue: str | None,
-                   now: datetime | None = None) -> bool:
-    """Is `req` an open request, released, with no plan on the ledger and waiting for nothing else at `now`, whoever
-    holds it on the board? Not standing work with an agent of its own (`own_agent`), nor the control issue."""
-    return _plannable(req, policy, control_issue) and ready(req, req.data.get("parent"), policy, ledger, now)
-
-
 def unplanned(req: Row, policy: PolicySet, ledger: Ledger, control_issue: str | None,
               now: datetime | None = None, filed: bool = True) -> bool:
     """Is `req` a released request that waits for its plan, and for nothing else (the module's docstring), read from
@@ -598,7 +579,8 @@ def unplanned(req: Row, policy: PolicySet, ledger: Ledger, control_issue: str | 
     planning agent's live run and its slot are the caller's to read."""
     if not givable(req, policy, ledger) or planning(req) or req.data.get("dispatched"):
         return False
-    if not waits_for_plan(req, policy, ledger, control_issue, now) or _filing(req, policy, ledger):
+    if not _plannable(req, policy, control_issue) or not ready(req, req.data.get("parent"), policy, ledger, now) or \
+            _filing(req, policy, ledger):
         return False
     lacks = intake.filing(req, policy, ledger) if filed else None
     return lacks is None or not lacks.missing or lacks.needs == intake.BEFORE    # old work goes to plan as before
@@ -665,18 +647,20 @@ def _filing(req: Row, policy: PolicySet, ledger: Ledger) -> bool:
 def cue(word: str, key: str, agent: Actor, policy: PolicySet, ledger: Ledger, register: list[Role],
         control_issue: str | None = None, at: datetime | None = None) -> Role | None:
     """The role of `agent` that a person's `word` on issue `key` addresses, or None: the word is Mandately's, and a
-    run it woke has nothing to do (cli/wake.py). One word addresses a role: a `release` on a request that waits for its
-    plan is the planning role's cue (the plan handoff, core.reactions' `request.unplanned`, gives it to that agent when
-    nobody holds it; when the agent holds it, the board wakes it on the word). The wake hook lets such a run go on, and
-    the engine leaves it unmarked (core.engine `_woken_by_word`): one test for both. `at`: when the word was said, read
-    as the request stood then, so the plan its run filed since is not there yet (`_planned_by`)."""
+    run it woke has nothing to do (cli/wake.py). One word addresses a role: a `release` on a released request with no
+    plan is the planning role's cue, whatever else it waits on (an `after`, a wait: those hold its items, not its plan;
+    STK-5973, a `release` on STK-5836, whose `after` was open, read as a run the hook failed to end). The plan handoff,
+    core.reactions' `request.unplanned`, gives it to that agent only once it waits for nothing else (`unplanned`); when
+    the agent holds it, the board wakes it on the word. The wake hook lets such a run go on, and the engine leaves it
+    unmarked (core.engine `_woken_by_word`): one test for both. `at`: when the word was said, read as the request stood
+    then, so the plan its run filed since is not there yet (`_planned_by`)."""
     req = ledger.get(f"board:{key}")
     role = planning_role(register)
     if word != "release" or req is None or role is None or not plans.acts_as(agent, role, policy):
         return None
     if at is not None and req.data.get("plan") and not _planned_by(req, ledger, at):
         req = replace(req, data={**req.data, "plan": None})
-    return role if waits_for_plan(req, policy, ledger, control_issue, at) else None
+    return role if _plannable(req, policy, control_issue) and intake.released(req, policy, ledger) else None
 
 
 def _planned_by(req: Row, ledger: Ledger, at: datetime) -> bool:
@@ -864,7 +848,11 @@ def held_back(req: Row, item: plans.Item, row: Row, policy: PolicySet, ledger: L
     says whose act ends it (ENDS), which core.health's `stuck` reads (`why_held`, STK-5838): an agent's fix for a plan
     line with no role, a paid step declined or work no one may release; the planning agent's plan while it is being
     planned; a person's release, word on its outcome item or approval of its paid step; another issue for its
-    `after`."""
+    `after`; an agent's fix too where lifecycle.yml `holders` keeps it for the person who holds it on the board (its
+    plan gives it to a role, so the Conductor re-plans it or takes it off them): `gate` and core.idle read no such
+    item (`waiting`), and `why_held` names it (STK-5676: STK-5872 sat 27 hours kept for its person assignee while its
+    plan named the Lander, and `stuck` said nothing it names holds it). The control plane named it so too, "not the
+    squad's", and woke the Conductor (cp/steps/dispatch.py:679-682)."""
     if not item.role:
         return Quiet("its plan names no role for it", "agent")
     own = row.id == req.id                      # planned onto itself: its own build is the item (core.plans)
@@ -880,6 +868,9 @@ def held_back(req: Row, item: plans.Item, row: Row, policy: PolicySet, ledger: L
     if after:
         return Quiet(f"it waits for {', '.join(after)}'s code to be live (its `after`)" if code else
                      f"it waits for {', '.join(after)} to close (its `after`)", "issue")
+    if holder_facts(row, policy, ledger)["person"] and not givable(row, policy, ledger):
+        return Held(f"lifecycle.yml `holders` keeps it for {policy.person(str(row.data['assignee']))}, who holds it "
+                    f"on the board, while its plan gives it to {item.role}", "agent")
     lacks = intake.filing(row, policy, ledger)
     if lacks is not None and lacks.missing and lacks.needs != intake.BEFORE:     # old work: as before
         return lacking(lacks, row, policy)
@@ -899,10 +890,10 @@ def why_held(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] |
              levers: control.Levers, items: dict[str, tuple[Row, plans.Item]] | None = None) -> str | None:
     """Why dispatch holds the open work on `row` back, read as `run` reads it and changing nothing: `shut_why` of the
     request it is, or of the request whose plan lists it (`items`, `listed`, read once for many rows), then `held_back`
-    of that item, whoever holds it on the board; the admission as each request's row keeps it (`holds_slot`), never
-    made here. A `Held` says whose act ends it. None when nothing holds it back, or it is no request and no plan lists
-    it, or intake has not routed it (no row of the board's is so past its first event). core.health's `stuck` reads it
-    (STK-5838), so the watch and dispatch read one gate."""
+    of that item, whoever holds it on the board (a person `holders` keeps it for is a reason); the admission as each
+    request's row keeps it (`holds_slot`), never made here. A `Held` says whose act ends it. None when nothing holds it
+    back, or it is no request and no plan lists it, or intake has not routed it (no row of the board's is so past its
+    first event). core.health's `stuck` reads it (STK-5838), so the watch and dispatch read one gate."""
     req, item = (items if items is not None else listed(ledger)).get(row.id.removeprefix("board:").upper(),
                                                                      (None, None))
     req = req or (row if intake.kind_of(row) == "request" else None)

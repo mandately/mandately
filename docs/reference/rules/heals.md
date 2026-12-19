@@ -326,7 +326,7 @@ no doctor, as nothing a doctor does would clear them:
 
 | kind | what it counts |
 |---|---|
-| `word_runs` | runs a word woke that spent over 2,000 output tokens: the wake hook did not end them |
+| `word_runs` | runs that only a word woke, with nothing for the agent after it, that spent over 2,000 output tokens: the wake hook did not end them |
 | `failed_runs` | agents' runs that failed |
 | `push_missed` | changes the board's stream did not push, which the watch read on its next pass |
 

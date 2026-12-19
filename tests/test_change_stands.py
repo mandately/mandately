@@ -3,6 +3,7 @@ read by core.selection `decide` (core.open_changes `_why`). tests/screens/test_p
 pack on the board's scenarios; these hold the table's load, a team's own rows and its replay reader."""
 from __future__ import annotations
 
+import ast
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from mandately.core import open_changes, policy, replay
+from mandately.core import gate, open_changes, policy, replay
 from mandately.core.ledger import Row, SQLiteLedger
 
 PACK = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs" / "default"
@@ -34,14 +35,15 @@ def _with(d: Path, rows: list[dict]) -> policy.PolicySet:
     return policy.load(d)
 
 
-def _change(why: str) -> Row:
+def _change(why: str, **judged) -> Row:
     return Row(id="git:wx/api#7", kind="land", state="open", opened=T0, updated=T0,
-               data={"number": 7, "head_sha": HEAD, "title": "A change", "judged": {"sha": HEAD, "why": why}})
+               data={"number": 7, "head_sha": HEAD, "title": "A change",
+                     "judged": {"sha": HEAD, "why": why, **judged}})
 
 
-def _says(pol: policy.PolicySet, why: str) -> dict:
+def _says(pol: policy.PolicySet, why: str, **judged) -> dict:
     led = SQLiteLedger()
-    c = open_changes.change(_change(why), pol, led, open_changes.marks_of(led), {}, {})
+    c = open_changes.change(_change(why, **judged), pol, led, open_changes.marks_of(led), {}, {})
     return {k: c[k] for k in ("says", "waits_on", "clears", "word", "rule")}
 
 
@@ -51,7 +53,24 @@ def test_the_default_pack_s_rows_load_and_the_last_catches_all(d):
     assert _says(pol, "box") == {"says": "Its test box check failed at this head, or has not answered yet.",
                                  "waits_on": "rule", "clears": [], "word": None,
                                  "rule": {"file": "core/minter.py", "key": "verdict_of"}}
-    assert _says(pol, "look")["says"] == "The watch has not judged this head yet."
+    recorded = _says(pol, "box", box={"asked": True, "verdict": "pass", "record": "llm-replay"})   # STK-5968
+    assert (recorded["says"], recorded["waits_on"], recorded["rule"]) == (
+        "Its box check at abc1234 was a record run and passed. Its builder commits the recordings and puts `verify` "
+        "back, and it merges once the check passes at that head.", "agent", {"file": "core/gate.py", "key": "recorded"})
+    assert _says(pol, None)["says"] == "The watch has not judged this head yet."
+    # every reason the merge check gives has its row, so none falls to the catch-all: `look` did (STK-5888, its change
+    # read "The watch has not judged this head yet" under its checks, with nobody named to clear it)
+    tree = ast.parse(Path(gate.__file__).read_text())
+    whys = {k.value.value for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "Check"
+            for k in n.keywords if k.arg == "why" and isinstance(k.value, ast.Constant) and k.value.value}
+    assert "look" in whys and whys <= {w for r in pol.change_stands for w in r["when"]}
+    looked = _change("look")
+    looked.data["issue"] = "WX-7"
+    led = SQLiteLedger()
+    c = open_changes.change(looked, pol, led, open_changes.marks_of(led), {}, {})
+    assert (c["says"], c["waits_on"], c["clears"], c["rule"]) == (
+        "Waits for the look at abc1234: `ok` from ann.", "person", [{"name": "ann", "kind": "person"}],
+        {"file": "core/gate.py", "key": "_look"})
 
 
 def test_a_teams_own_rows_say_why_with_their_values_and_whom_it_waits_on(d):

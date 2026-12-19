@@ -252,15 +252,16 @@ def test_stk_3280_the_merge_keeps_what_its_check_required_at_the_merged_head_the
     run(pol, led, board, forge, 10)
     row = led.get("git:wx/api#22")
     if verify:
-        assert forge.merged == [] and row.data["judged"]["box"] == {"asked": True, "verify": verify, "shots": None,
-                                                                    "verdict": None}
         want = minter.wanted({"ref": "wx/api#22", "repo": "wx/api", "sha": A, "issue": "WX-22"}, led)
+        assert forge.merged == [] and row.data["judged"]["box"] == {"asked": True, "verify": verify, "shots": None,
+                                                                    "verdict": None, "key": want.key}
         led.record(Transition(row.id, at(15), row.state, "mandately", "bot", from_state=row.state,
                               event=f"box:{want.key}#verdict", verdict="record", rule="minter.verdict",
                               reason=f"{minter.VERIFIED}: {minter.PASS} (exit 0) for wx/api@{A[:12]}"))
         run(pol, led, board, forge, 20)
     row = led.get("git:wx/api#22")
-    box = {"asked": True, "verify": verify, "shots": None, "verdict": "pass"} if verify else {"asked": False}
+    box = {"asked": True, "verify": verify, "shots": None, "verdict": "pass", "key": want.key} if verify else \
+        {"asked": False}
     assert forge.merged == [(22, A)] and row.data["merged_for"]["check"]["box"] == box
     assert row.data["merged_for"]["check"]["sha"] == A and row.data["merged_for"]["check"]["why"] == "passed"
     (t,) = [x for x in led.transitions(row.id) if x.rule == "integrator.merged"]

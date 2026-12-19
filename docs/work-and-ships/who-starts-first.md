@@ -101,6 +101,14 @@ With `selection.yml`, an agent gets a planned item only once its request is admi
 `admission`, `class` and `admit` tables for every released request that holds no slot yet. It takes them in the order
 that `order.admission` gives. The role's own capacity still applies, so an item needs a free slot and a free agent.
 
+An item also waits for each issue its `after` names, and dispatch and the slots read that wait the same way. A plain
+`after` on another item waits for its close, which is its merge. On the request itself, planned onto itself, it waits
+for the request's own land, not its close: the request stays open while its items are. On another request it waits for
+that request's close, unless [`repeats`](../reference/rules/lifecycle.md#repeats) holds it open until its class is
+quiet: it then waits for its land, since that request closes days after its change merged. With `after_kind: code`,
+the item waits until that code is live where it runs. Where your rules read a deploy, that is the deploy: production,
+for a product repository. Leave `after_kind` out when the item needs only the merge.
+
 An admitted request holds its slot while an agent has some of its work or could start on it. It gives the slot up when
 all its open work waits on something no agent does. That is an open ask to a person, a hold, a date to come or other
 open work. While a request has open items, an ask to a person on the request counts only through them. On a board that

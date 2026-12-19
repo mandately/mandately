@@ -653,11 +653,9 @@ def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = froz
 def _builds(row: Row, policy: PolicySet) -> bool:
     """Does the issue build: not a ship, a host item, a step or an ask?"""
     pb = policy.playbooks
-    if row.kind != "request" or (row.data.get("route") or {}).get("kind") in ("ask", "step"):
-        return False
-    if policy.is_ask({"metadata": _md(row), "title": row.data.get("title")}):
-        return False
-    return not (pb and (selection.marked(_md(row), pb.ship) or selection.marked(_md(row), pb.host)))
+    return not (row.kind != "request" or (row.data.get("route") or {}).get("kind") in ("ask", "step") or
+                policy.is_ask({"metadata": _md(row), "title": row.data.get("title")}) or
+                (pb and (selection.marked(_md(row), pb.ship) or selection.marked(_md(row), pb.host))))
 
 
 def _ship(row: Row | None, policy: PolicySet) -> bool:

@@ -917,7 +917,8 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
     such work as waiting while the gate held its merge (cp/steps/timeouts.py:330, cp/projection.py:493; STK-4407 kept
     a `freed_waits` finding from 2026-12-01 while STK-4462's change waited for 2026-12-07, STK-4745). None with no
     open change, or with one judged at an older head or for a reason not named (a review, a red check: an agent's), or
-    whose box check failed (an agent's to fix, STK-4887), or for one of `but` (the reasons a caller reads itself:
+    whose box check failed (an agent's to fix, STK-4887) or passed as a record run (its builder commits the recordings,
+    STK-5968: core.minter `verdict_in`), or for one of `but` (the reasons a caller reads itself:
     core.health `_named_wait` reads a look or a go with its ask open). The control plane held no slot for such work: its land was in review, and a slot was an issue in todo or in progress
     that an agent held (tools/release_guard.py:629 `running`, :443 `agent_held`); the land's next move was cp-land's or
     a person's, never an agent's (cp/lineage.py:209-214 `LAND_STATES`, :268-275). STK-3669 held its slot from 19:36Z
@@ -928,7 +929,7 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
     person, not an agent: the slot count reads whose move it is as the row that would wake the agent reads it (STK-5802:
     STK-5401's box FAIL on 2026-12-13, which the operating team's `reactions.box` held for its request's open step
     STK-5456, held its request's slot as an agent's, and `slots` woke the Conductor on it at 22:58Z and 05:53Z)."""
-    from mandately.core import waits
+    from mandately.core import minter, waits
     from mandately.core.reactions import owed, waits_why
     names = set(_no_agent(policy).get("changes") or ()) - set(but)
     row = ledger.get(f"board:{key}") if today else None
@@ -944,7 +945,7 @@ def change_wait(key: str, policy, ledger, today: str = "", but: tuple[str, ...] 
         why, head = waits_why(j)[0], str(r.data.get("head_sha") or j.get("sha") or "").lower()
         if not j.get("sha") or str(j["sha"]).lower() != head:
             return None
-        if why not in names or why == "box" and j.get("conclusion") == "failure":
+        if why not in names or minter.verdict_in(j):
             got = owed(key, policy, ledger, at) if at is not None and why not in but else None
             if got is None or got.change != r.id.removeprefix("git:") or got.hold != PERSON_HOLD:
                 return None

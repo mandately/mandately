@@ -11,9 +11,14 @@ Multica wakes an issue's agent on every comment. A word Mandately reads is for M
 `ship`, a word of your own from `lifecycle.yml`, or a reply to an agent's ask. A sentence or a mention is for the
 agent, and its run goes on as before.
 
+A word is for Mandately alone when only issue keys, a number, a class or a commit's sha follow it. Anything more is
+for the agent too, such as findings under a `go`, or the points of a `changes:` reply. Mandately acts on the word all
+the same: the `go` stands, and the reply answers the ask. The agent's run goes on and reads the rest.
+
 A word goes on to an agent only when it addresses that agent's role. Today one word does: a `release` on a request
-with no plan is the cue for the role that plans. When that role's agent holds the request, its run goes on and plans
-it, and your reports count that run as work. Any other agent's run ends, as does every other word.
+with no plan is the cue for the role that plans, whatever else the request waits on. When that role's agent holds the
+request, its run goes on and plans it, and your reports count that run as work. Any other agent's run ends, as does
+every other word.
 
 The wake hook adds one line to the prompt of a run that a word woke: the run has nothing to do, and the line comes
 before any other instruction to reply. It says to call no tool and reply with the one word Done. Multica posts a

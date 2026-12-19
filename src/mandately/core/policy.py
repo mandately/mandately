@@ -240,11 +240,11 @@ STAND_WAITS = ("person", "agent", "rule", "none")
 STAND_FACTS = (
     "passed", "ci_red", "ci_main", "ci_unstarted", "ci_with", "ci_refused", "ci_own", "ci_running", "steward_passed",
     "go", "steward_changes", "owner_paths", "review", "changes", "rounds", "consent", "consent_keys", "hold", "steward",
-    "parked", "cancelled", "land_after", "trial", "box", "unjudged", "sha", "issue", "class", "ci_rule", "ci_names",
-    "ci_names_or", "lands_with", "with_said", "forge_said", "review_passed", "stewards", "changes_by", "owners",
-    "go_from", "reviewers_or", "round", "round_n", "rounds_of", "rounds_set", "consent_lines", "held_by",
-    "steward_name", "day", "builder", "reviewers", "steward_agent", "go_people", "release_people", "go_holders",
-    "go_word", "widen_word")
+    "parked", "cancelled", "land_after", "trial", "box", "box_record", "look", "unjudged", "sha", "issue", "class",
+    "ci_rule", "ci_names", "ci_names_or", "lands_with", "with_said", "forge_said", "review_passed", "stewards",
+    "changes_by", "owners", "go_from", "reviewers_or", "round", "round_n", "rounds_of", "rounds_set", "consent_lines",
+    "held_by", "steward_name", "day", "builder", "reviewers", "steward_agent", "go_people", "release_people",
+    "go_holders", "go_word", "widen_word", "look_from", "look_people")
 STAND_KEYS = ("say", "rule", "clears", "word")
 
 # What reads as a credential's name in a change's added lines when sensitive.yml sets no `keys.pattern`: a word in

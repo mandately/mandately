@@ -162,7 +162,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from mandately.adapters.base import RUN_GOING, NotStarted, Refused, Unpermitted, WritesOff, offers
-from mandately.core import checks, engine, gate, mainline, permits, plans, selection, waits
+from mandately.core import checks, engine, gate, mainline, minter, permits, plans, selection, waits
 from mandately.core.events import NAMES_ISSUE, Actor
 from mandately.core.ledger import Ledger, Row, Transition
 from mandately.core.policy import WAITS, PolicySet
@@ -367,7 +367,6 @@ def _passed(changes: list[dict], passing: list[dict], ledger: Ledger, now: datet
     for name in marks.keys() - {PASSED + r for r in at}:
         ledger.set_mark(name, None)
     open_refs = {c["ref"] for c in changes}
-    from mandately.core import minter            # core.minter reads core.gate, which reads this module's readers
     for prefix in (MERGED, WOKEN, UPDATED, RECOVERY, RED, WITH, UNSTARTED, FRESH, VOID, AGAIN, minter.AGAIN,
                    mainline.HELD):
         for name in ledger.marks(prefix).keys() - {prefix + r for r in open_refs}:
@@ -597,7 +596,9 @@ def _issue(c: dict) -> str | None:
 
 # The merge check's waits on a person's word (core.gate `Check.why`): a red required check under one goes to its
 # builder at once, as a passed change's does (`_red`), not once the word is given. mandately#618 (STK-4799) waited on
-# the owner's look on 2026-12-04 while two of its checks were red, and nobody was told until a session read them.
+# the owner's look on 2026-12-04 while two of its checks were red, and nobody was told until a session read them. So
+# does one under a box wait whose verdict is in (core.minter `verdict_in`): the product's #2111 (STK-5887) was red in
+# `parent-tests` from 22:54Z on 2026-12-16 under its box FAIL, then its record pass, and nobody was told (STK-5968).
 WORD_WAITS = ("look", "go", "consent")
 
 
@@ -605,7 +606,10 @@ def _word_waits(changes: list[dict], passing: list[dict], told: dict[str, str], 
                 ledger: Ledger) -> list[dict]:
     """The open changes of agents (a person's own change is theirs) that are not drafts, have not passed, wait on a
     person's word at their head (WORD_WAITS, as core.watch `_judged` keeps the merge check's reason, or once their box
-    check passes: `then`, core.gate `_box_waits`), and whose red there nobody was told of yet."""
+    check passes: `then`, core.gate `_box_waits`) or on a box check whose verdict is in (a FAIL or a record run's pass:
+    core.minter `verdict_in`), and whose red there nobody was told of yet. The control plane's gate judged CI's part
+    beside the box's at each head, so a red CI failed its check whatever the box said (gate/gatekeeper.py:2710-2711,
+    :2794-2795)."""
     ids, out = {c["ref"] for c in passing}, []
     for c in changes:
         if c.get("draft") or c["ref"] in ids or told.get(RED + c["ref"]) == c["sha"] or \
@@ -613,7 +617,8 @@ def _word_waits(changes: list[dict], passing: list[dict], told: dict[str, str], 
             continue
         row = ledger.get(f"git:{c['ref']}")
         j = (row.data.get("judged") or {}) if row is not None else {}
-        if j.get("sha") == c["sha"] and (j.get("why") in WORD_WAITS or j.get("then") in WORD_WAITS):
+        if j.get("sha") == c["sha"] and (j.get("why") in WORD_WAITS or j.get("then") in WORD_WAITS
+                                          or minter.verdict_in(j)):
             out.append(c)
     return out
 
@@ -810,7 +815,6 @@ def shared(repo: str, ref: str, tests: list[str], since: datetime, policy: Polic
         for t in ledger.transitions(row.id):
             if t.rule == RED_RULE and t.at >= since:
                 seen.update(want & set(t.data.get("tests") or ()))
-    from mandately.core import minter            # core.minter reads core.gate, which reads this module's readers
     seen.update(want & set(minter.failed_tests(repo, since, ledger, policy, besides=ref)))
     for row in ledger.rows(kind="main"):
         if row.data.get("repo") == repo and (row.closed is None or row.closed >= since):
@@ -846,7 +850,6 @@ def fixed(repo: str, ref: str, tests: list[str], since: datetime, policy: Policy
         j = row.data.get("judged") or {}
         green = [datetime.fromisoformat(j["since"])] if red and j.get("conclusion") == "success" and \
             j.get("since") and datetime.fromisoformat(j["since"]) > red else []
-        from mandately.core import minter        # core.minter reads core.gate, which reads this module's readers
         green += [t.at for t in ledger.transitions(row.id) if box and t.at > box and t.rule == "minter.verdict"
                   and t.reason.startswith(f"{minter.VERIFIED}: {minter.PASS}")]
         if green := [g for g in green if g > since]:
@@ -863,7 +866,6 @@ def _failed_in(row: Row, want: set[str], start: datetime, policy: PolicySet,
                ledger: Ledger) -> tuple[datetime | None, datetime | None]:
     """When change `row` last failed one of `want` since `start`: in a red its agent was told (`_red`), and in a box
     check (core.minter's verdict, by its last lines); None where it did not."""
-    from mandately.core import minter
     red = box = None
     for t in ledger.transitions(row.id):
         if t.at < start:

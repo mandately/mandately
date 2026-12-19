@@ -689,6 +689,16 @@ def verdict_for(want: Want, ledger: Ledger) -> bool | None:
     return None
 
 
+def verdict_in(judged: dict) -> bool:
+    """Is a change's merge check, as core.watch keeps it at the head (`data.judged`), waiting on its box check with the
+    verdict in, so the move is the builder's: a FAIL or a check stopped at its time limit (core.gate `_box_failed`), or
+    a record run's pass (core.gate `recorded`, kept as `box.record`), whose recordings it commits and whose `verify` it
+    puts back. Else the verdict is still to come, and nobody but the box moves it (STK-5968: STK-5887's record pass at
+    02:15Z on 2026-12-17 was read as a box still to come, and nobody was woken for 18 hours)."""
+    return judged.get("why") == "box" and (judged.get("conclusion") == "failure" or
+                                           bool((judged.get("box") or {}).get("record")))
+
+
 # A release candidate (STK-3459): the commit a deploy is about to ship, checked on a box before the deploy starts.
 # The Shipper asks for one by a mark, `candidate:<the deploy's name>`, holding the check as a Want's fields
 # (core.shipper `_candidate`); each pass checks it as it checks a change, on a box row whose ref is that name, and the

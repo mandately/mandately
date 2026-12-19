@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from functools import cache
 
 from mandately.core import engine, integrator, mainline, metrics, proposals, reads, review, selection, steward, waits
-from mandately.core.asks import holders, whom
+from mandately.core.asks import holders, whom, whose
 from mandately.core.ledger import Ledger, Row, Transition, key_of as _key
 from mandately.core.lines import and_list
 from mandately.core.policy import WAIT_MERGE, PolicySet
@@ -135,7 +135,7 @@ def change(r: Row, policy: PolicySet, ledger: Ledger, marks: dict, asks: dict, s
     ask = asks.get(ref)
     stuck = j.get("waits") if why == "passed" and (j.get("waits") or {}).get("why") in STUCK else None
     ci = _ci(ref, head, marks, ledger, stuck) if why == "passed" else {"mark": "none"}
-    out.update(_why(out, head, why, ci, ask, klass, policy, ledger, work, roles or {}))
+    out.update(_why(out, head, why, ci, ask, klass, policy, ledger, work, roles or {}, j))
     out["marks"] = {"ci": ci["mark"], "review": _review_mark(out, head, klass, policy, ledger),
                     "go": "wait" if why in ("go", "rounds", "steward") else "no" if why == "hold"
                     else "ok" if why == "passed" and klass is not None and klass.merge not in ("alone", "review")
@@ -179,11 +179,15 @@ def _ci(ref: str, head: str, marks: dict, ledger: Ledger, stuck: dict | None = N
 
 
 def _why(c: dict, head: str, why: str | None, ci: dict, ask: Row | None, klass, policy: PolicySet, ledger: Ledger,
-         work: Row | None, roles: dict[str, str]) -> dict:
+         work: Row | None, roles: dict[str, str], judged: dict) -> dict:
     """Why the change stands where it does, in one sentence, who or what clears it (an agent by its role, `roles`),
     whom it waits on, the word a person may give here, and the rule that decides it: the first row of lifecycle.yml
     `change.stands` that holds over the merge check's reason `why`, its CI (`_ci`) and the facts below (policy
-    STAND_FACTS), its `say`, `rule`, `clears` and `word` filled in."""
+    STAND_FACTS), its `say`, `rule`, `clears` and `word` filled in. `box_record`: the box check at the head was a record
+    run that passed (`judged`, core.gate `box_part`), so its builder commits the recordings (STK-5968). `look`: it
+    waits for a person's `ok` to its look (core.gate `_look`), from the people an agent's look ask goes to
+    (core.asks `whose`), who `look_from` and `look_people` name (STK-5888: a change waiting on its look read "The
+    watch has not judged this head yet", under its checks, with nobody to clear it)."""
     issue, right, how = c["issue"], klass.merge if klass else "go", ci.get("how") or ""
     who = whom(ask.data) if ask is not None else []
     needs = str(ask.data.get("needs") or "") if ask is not None else ""
@@ -197,11 +201,11 @@ def _why(c: dict, head: str, why: str | None, ci: dict, ask: Row | None, klass, 
                   {"name": "the Steward", "kind": "agent"})
     got = selection.Facts({
         **{w: (lambda w=w: why == w) for w in ("passed", "go", "review", "changes", "rounds", "consent", "hold",
-                                                "steward", *WAIT_MERGE, "box", "unjudged")},
+                                                "steward", *WAIT_MERGE, "box", "look", "unjudged")},
         **{f"ci_{h}": (lambda h=h: how == h) for h in ("red", "main", "unstarted", "with", "refused", "running")},
         "ci_own": lambda: ci.get("why") == "own", "steward_passed": lambda: bool(_stewards(issue, head, ledger)),
         "steward_changes": lambda: sent() is not None and sent().get("word") == review.CHANGES,
-        "owner_paths": lambda: needs == "owner",
+        "owner_paths": lambda: needs == "owner", "box_record": lambda: bool((judged.get("box") or {}).get("record")),
         "consent_keys": lambda: bool(lines()) and all(x.startswith("keys:") for x in lines()),
         "sha": lambda: c["sha"], "issue": lambda: issue, "class": lambda: c["class"], "ci_rule": lambda: ci["rule"],
         "ci_names": lambda: ", ".join(ci["names"]), "ci_names_or": lambda: ", ".join(ci["names"]) or "its CI",
@@ -222,7 +226,9 @@ def _why(c: dict, head: str, why: str | None, ci: dict, ask: Row | None, klass, 
         "go_people": lambda: _people(who or holders(policy, needs or right), policy),
         "release_people": lambda: _people(who or holders(policy, "release"), policy),
         "go_holders": lambda: _people(holders(policy, "go"), policy), "go_word": lambda: go if go["issue"] else None,
-        "widen_word": lambda: {**go, "word": "widen", "text": "widen", "right": "release"} if go["issue"] else None})
+        "widen_word": lambda: {**go, "word": "widen", "text": "widen", "right": "release"} if go["issue"] else None,
+        "look_from": lambda: _or(whose(issue, "test", policy, ledger)) if issue else "a person",
+        "look_people": lambda: _people(whose(issue, "test", policy, ledger), policy) if issue else []})
     then, row, _ = selection.decide(policy.change_stands, got)
     said = selection.fill(row.get("rule"), got)
     return {"says": selection.fill(row.get("say"), got) or "", "clears": selection.fill(row.get("clears"), got) or [],
@@ -267,10 +273,11 @@ def _passed_review(issue: str | None, head: str, klass, policy: PolicySet, ledge
 
 
 def _review_mark(c: dict, head: str, klass, policy: PolicySet, ledger: Ledger) -> str:
-    """The Review mark: passed at the head, sent back, waiting, or none for a class that merges on no review."""
+    """The Review mark: passed at the head (whatever the merge check waits for after it: a look, a box check), sent
+    back, waiting, or none for a class that merges on no review."""
     if klass is None or klass.merge != "review" or not c["issue"]:
         return "none"
-    if c["why"] == "passed":
+    if c["why"] == "passed" or _passed_review(c["issue"], head, klass, policy, ledger):
         return "ok"
     _, last, _ = _review(c["issue"], head, klass, policy, ledger)
     return "no" if c["why"] in ("changes", "rounds") or (last and last.get("word") == review.CHANGES) else "wait"

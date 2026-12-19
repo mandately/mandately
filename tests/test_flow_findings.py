@@ -734,8 +734,9 @@ def test_machine_held_merged_work_past_6_hours(pol):
 
 def test_machine_held_work_an_agent_holds_that_stood_still(pol):
     """cp/projection.py `view_rows` `machine`: a state a role owns that waits on no person. In the default pack,
-    `in_progress` while an agent holds the work; counted from the newest of its entry, its runs' ends and its items'
-    closes, as `view_rows` counted from the end of the wait that last held the row."""
+    `in_progress` while an agent holds the work; counted from the newest of its entry, its runs' ends, its items'
+    closes and the closes of the issues its `after` names, on its metadata or its plan line, as `view_rows` counted
+    from the end of the wait that last held the row."""
     led = SQLiteLedger()
     issue(led, "WX-1", state="in_progress", assignee="agent-claude", assignee_type="agent")
     led.record(Transition("board:WX-1", ago(9), "in_progress", "agent-claude", "agent", from_state="todo", event="e"))
@@ -752,6 +753,17 @@ def test_machine_held_work_an_agent_holds_that_stood_still(pol):
     assert held(pol, led) == []                # its item closed 2 hours ago
     issue(led, "WX-2", state="done", closed=ago(8), parent="WX-1")
     assert len(held(pol, led)) == 1
+    issue(led, "WX-8", state="done", closed=ago(1))
+    issue(led, "WX-1", state="in_progress", assignee="agent-claude", assignee_type="agent", md={"after": "WX-8"})
+    assert held(pol, led) == []                # its `after` closed an hour ago (STK-5764, STK-5676)
+    issue(led, "WX-8", state="done", closed=ago(8))
+    issue(led, "WX-9", state="done", closed=ago(2))
+    issue(led, "WX-1", state="in_progress", assignee="agent-claude", assignee_type="agent", md={"after": "WX-8"},
+          plan=[{"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "after": ["WX-9"]}])
+    assert held(pol, led) == []                # its plan line's `after` closed 2 hours ago (STK-5872)
+    issue(led, "WX-9", state="done", closed=ago(6.5))
+    assert held(pol, led) == [nameless("board:WX-1", "in_progress", ago(6.5))]     # MACHINE_AFTER from its close
+    issue(led, "WX-1", state="in_progress", assignee="agent-claude", assignee_type="agent")
     issue(led, "WX-1", state="in_progress", assignee=ANN, assignee_type="person")
     assert held(pol, led) == []                # a person moves their own work
     issue(led, "WX-1", state="todo", assignee="agent-claude", assignee_type="agent")
