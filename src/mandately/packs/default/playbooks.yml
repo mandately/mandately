@@ -36,7 +36,8 @@ marks:                    # the board metadata keys Mandately reads from each it
   kind: kind              # its kind of work
   playbook: playbook      # its playbook
   after: after            # the issues it waits on: each one owns the wait
-  waits_on: waiting_on    # whom or what it waits on, as a first line's `Waits on:` says
+  waits_on: waiting_on    # what it waits on, opening with what ends it: answered WX-9, released WX-7, closed WX-7,
+                          # merged WX-7, live WX-7, or a day or a time; words that name none hold nothing
   parked: parked          # why it is parked
   until: start_date       # the day it may start: it dates a park, or a wait with nothing else to wait on
   more_lands: more_lands  # another change of the item lands later: it holds its close (lifecycle.yml `landing`)

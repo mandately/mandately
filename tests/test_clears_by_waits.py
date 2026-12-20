@@ -1,9 +1,10 @@
 """What clears the default pack's findings about waits and work nobody moves (STK-5364): each act the `clears_by` of
-`dated_after`, `blocked_unasked`, `cracks`, `stuck`, `unclear`, `unclear_host`, `own_item_waits`, `stale_waits`,
-`dated_waits` and `dated_wait_days` names, proven on a made ledger the watch finds the row's kind on (test_clears_by.py
-`proves`). Each case is built for the act it proves, so the act has something to do: a `clear wait` finds a `waiting_on`
-mark, an `after own` an item of its own named in it, a `set date` a date. The acts these rows named that clear
-nothing are out of them, and the tool refuses each (`REFUSED`). Every name and time here is made up for the test."""
+`dated_after`, `blocked_unasked`, `cracks`, `stuck`, `unclear` and `unclear_host` names, proven on a made ledger the
+watch finds the row's kind on (test_clears_by.py `proves`). Each case is built for the act it proves, so the act has
+something to do: a `set date` finds a date. The acts these rows named that clear nothing are out of them, and the tool
+refuses each (`REFUSED`). A wait is no finding of its own since STK-6056 (core.waits `ended_at`): `own_item_waits`,
+`stale_waits` and `dated_waits` went, with `clear wait` and `after own`. Every name and time here is made up for the
+test."""
 from __future__ import annotations
 
 from typing import Callable
@@ -55,11 +56,9 @@ def dated_after(tmp_path, act: str) -> Case:
 
 
 def blocked_unasked(tmp_path, act: str) -> Case:
-    """WX-1, an agent's, blocked three hours with no open ask. For `set date`, its `after` names a day; for `after
-    own`, its wait names its own item WX-2, and a person released it after the wait was written, so the wait holds it
-    no more (core.waits `released_since_wait`): a blocked issue whose person's wait still holds it is not found."""
+    """WX-1, an agent's, blocked three hours with no open ask. For `set date`, its `after` names a day."""
     pol, reg, led, board = start(tmp_path)
-    md = {"after": DAY} if act == "set date" else {"waiting_on": "WX-2 (its copy)"} if act == "after own" else {}
+    md = {"after": DAY} if act == "set date" else {}
     put(led, "WX-1", state="blocked", md=md, assignee=AGENT, assignee_type="agent", wait_since=mins(60).isoformat())
     put(led, "WX-2", parent="WX-1")
     said(led, "WX-1", 120, ANN, rule="command.release", verdict="proceed")
@@ -72,15 +71,8 @@ def blocked_unasked(tmp_path, act: str) -> Case:
 
 def cracks(tmp_path, act: str) -> Case:
     """WX-2, a released item nobody holds under WX-1, host-session work that never gets a plan (core.cracks
-    `unplanned_parent`); for `set date` its `after` names a day. For `after own`, whose wait would make it a wait of
-    its own words (`SAID`) and no such crack, WX-1 is an issue intake never routed and the board's read found no
-    more (`unrouted`), whose wait names its own item WX-2: no case of `cracks.OWN` but that one reads no mark."""
+    `unplanned_parent`); for `set date` its `after` names a day."""
     pol, reg, led, board = start(tmp_path)
-    if act == "after own":
-        put(led, "WX-1", md={"waiting_on": "WX-2 (its copy)"})
-        put(led, "WX-2", parent="WX-1", route={"kind": "item", "start": "alone"})
-        led.set_mark("board-read:WX-1", mins(30).isoformat())
-        return Case(pol, reg, led, board, "cracks", "board:WX-1")
     put(led, "WX-1", route=HOST)
     put(led, "WX-2", parent="WX-1", route={"kind": "item", "start": "alone"},
         md={"after": DAY} if act == "set date" else {})
@@ -91,11 +83,11 @@ def cracks(tmp_path, act: str) -> Case:
 
 
 def stuck(tmp_path, act: str) -> Case:
-    """WX-2, an item of WX-1, names WX-1 in its `after` (for `drop above`) or in its wait (for `clear wait`): open
-    while WX-2 is, so it never ends."""
+    """WX-2, an item of WX-1, names WX-1 in its `after`, or for `close` in a wait only WX-1's close ends: open while
+    WX-2 is, so it never ends."""
     pol, reg, led, board = start(tmp_path)
     put(led, "WX-1")
-    md = {"waiting_on": "WX-1 to land"} if act == "clear wait" else {"after": "WX-1"}
+    md = {"waiting_on": "closed WX-1: to land"} if act == "close" else {"after": "WX-1"}
     put(led, "WX-2", parent="WX-1", md=md)
     return Case(pol, reg, led, board, "stuck", "board:WX-2",
                 then={"wake Conductor": lambda: board.set_metadata("WX-2", {k: "" for k in md})})
@@ -103,80 +95,31 @@ def stuck(tmp_path, act: str) -> Case:
 
 def unclear(tmp_path, act: str) -> Case:
     """WX-2, an item that starts with WX-1, which nobody released, quiet since minute 0 and held by nobody. No case
-    the watch finds it on gives `after own` or `set date` anything to do: a wait naming any issue, its own item
-    included, is a wait on an issue (core.health `_unclear`), and a date in its `after` or a day in a person's wait is
-    named by `dated_after` or `dated_waits` first, which `unclear` leaves to them."""
+    the watch finds it on gives `set date` anything to do: a date in its `after` is named by `dated_after` first, which
+    `unclear` leaves to it."""
     pol, reg, led, board = start(tmp_path)
     put(led, "WX-1", route={"kind": "request", "start": "release"})
     put(led, "WX-2", state="backlog", parent="WX-1", route={"kind": "item", "start": "parent"})
     return Case(pol, reg, led, board, "unclear", "board:WX-2",
-                then={"wake Conductor": lambda: board.set_metadata("WX-2", {"waiting_on": f"{ENDS} to land"})})
+                then={"wake Conductor": lambda: board.set_metadata("WX-2", {"waiting_on": f"closed {ENDS}: to land"})})
 
 
 def unclear_host(tmp_path, act: str) -> Case:
-    """WX-1, host-session work a session took at minute 0 and left. `after own` and `set date` have nothing to do on
-    any case the watch finds it on, as in `unclear`."""
+    """WX-1, host-session work a session took at minute 0 and left. `set date` has nothing to do on any case the
+    watch finds it on, as in `unclear`."""
     pol, reg, led, board = start(tmp_path)
     put(led, "WX-1", route=HOST)
     said(led, "WX-1", 0, ANN, rule="host.taken", verdict="proceed")
     return Case(pol, reg, led, board, "unclear", "board:WX-1")
 
 
-def own_item_waits(tmp_path, act: str) -> Case:
-    """WX-1 waits on its own open item WX-2."""
-    pol, reg, led, board = start(tmp_path)
-    put(led, "WX-1", md={"waiting_on": "WX-2 (its copy)"})
-    put(led, "WX-2", parent="WX-1")
-    return Case(pol, reg, led, board, "own_item_waits", "board:WX-1")
-
-
-def stale_waits(tmp_path, act: str) -> Case:
-    """WX-1 waits on WX-5, which closed."""
-    pol, reg, led, board = start(tmp_path)
-    put(led, "WX-5", state="done", closed=300)
-    put(led, "WX-1", md={"waiting_on": "WX-5 (the export)"})
-    return Case(pol, reg, led, board, "stale_waits", "board:WX-1")
-
-
-OPEN_DAY = {"wake Conductor": "WX-1's wait names the day it waits for: open the wait with that day."}
-
-
-def dated_waits(tmp_path, act: str) -> Case:
-    """WX-1's person's wait names one day still to come, and nothing else holds it."""
-    pol, reg, led, board = start(tmp_path)
-    put(led, "WX-1", md={"waiting_on": f"the supplier's price list, due {DAY}"})
-    return Case(pol, reg, led, board, "dated_waits", "board:WX-1", says=OPEN_DAY,
-                then={"wake Conductor": lambda: board.set_metadata(
-                    "WX-1", {"waiting_on": f"{DAY}: the supplier's price list"})})
-
-
-def dated_wait_days(tmp_path, act: str) -> Case:
-    """WX-1's person's wait names two days still to come, which `set date` picks none of; for `set date`, its `after`
-    names a day too, so the act has that to move."""
-    pol, reg, led, board = start(tmp_path)
-    put(led, "WX-1", md={"waiting_on": f"the supplier's price list, due {DAY} or 2026-11-24",
-                         **({"after": "2026-11-18"} if act == "set date" else {})})
-    return Case(pol, reg, led, board, "dated_waits", "board:WX-1",
-                then={"wake Conductor": lambda: board.set_metadata(
-                    "WX-1", {"waiting_on": f"{DAY}: the supplier's price list"})})
-
-
 CASES: dict[str, Callable] = {"dated_after": dated_after, "blocked_unasked": blocked_unasked, "cracks": cracks,
-                              "stuck": stuck, "unclear": unclear, "unclear_host": unclear_host,
-                              "own_item_waits": own_item_waits, "stale_waits": stale_waits,
-                              "dated_waits": dated_waits, "dated_wait_days": dated_wait_days}
+                              "stuck": stuck, "unclear": unclear, "unclear_host": unclear_host}
 
 
 # what these rows named that clears nothing (STK-5364), and why
-REFUSED = {("blocked_unasked", "after own"): "an `after` holds nothing blocked work waits on (health.py "
-                                             "BLOCKED_HOLDS), and its own item is in its lineage already",
-           ("cracks", "after own"): "a `waiting_on` mark leaves out every crack but `unrouted`, which no mark routes",
-           ("unclear", "after own"): "work whose wait names an issue is no `unclear` finding: none names an own item",
-           ("unclear", "set date"): "a date in its `after` or its wait makes it `dated_after` or `dated_waits`, "
-                                    "which `unclear` leaves out",
-           ("unclear_host", "after own"): "as `unclear`",
-           ("unclear_host", "set date"): "as `unclear`",
-           ("dated_wait_days", "set date"): "it picks no day of several, nor one beside a person: the wait stays"}
+REFUSED = {("unclear", "set date"): "a date in its `after` makes it `dated_after`, which `unclear` leaves out",
+           ("unclear_host", "set date"): "as `unclear`"}
 
 
 @pytest.mark.parametrize("by,act", pairs(CASES))

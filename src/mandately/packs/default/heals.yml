@@ -24,10 +24,7 @@
 #   wake <whom>   wake a role of your register, `holder`, `assignee` or `filer` (the agent that filed it) on the
 #                 finding's issue, with the row's `text`, which may name what the finding's kind gives, such as the
 #                 `{moved}` of `slots`: Mandately's last move on the idle work, or nothing when it made none
-#   clear wait    take the issue's `waits_on` mark off, so those words hold it no more
-#   after own     make the issue's own items its `waits_on` mark names its `after`, and take the mark off
-#   set date      move the dates its `after` names to its `until` mark, the day it may start, and open a person's
-#                 wait with the one day still to come it names, so it waits for that day
+#   set date      move the dates its `after` names to its `until` mark, the day it may start
 #   close ask     close an answered ask's own issue, or end an open ask whose reason ended, with a note saying why
 #   cancel step   cancel a person's step whose reason ended
 #   look again    drop a read Mandately keeps that found nothing, so the next pass reads it again
@@ -46,10 +43,10 @@
 # watch passes by work a wait holds, and the acts of `by_hand` and the `run <command>` that do. The tool refuses any
 # other wait or act on it, saying which would clear it, and an act that changes nothing, as `look again` where Mandately
 # keeps no read; a person's piece (`person`) and a defect are always taken. An empty `clears_by` says nothing done by
-# hand clears the kind: `held_admissions` and `freed_waits` wait on a rule or a person, and `other_kinds` reads kinds no
-# one act clears. A wake clears a kind when the role it wakes can clear it with one write on the board. A wait names
-# what ends it: an issue, its merge or its ask by the issue's key, a day still to come, or a person. Each act a row
-# here names is proven to clear its kind by a test (tests/test_clears_by.py).
+# hand clears the kind: `held_admissions` waits on a rule or a person, and `other_kinds` reads kinds no one act clears.
+# A wake clears a kind when the role it wakes can clear it with one write on the board. A wait names what ends it, as
+# Mandately writes every wait: an ask by its issue, an issue's release, close or merge, its code live, or a day or a
+# time still to come. Each act a row here names is proven to clear its kind by a test (tests/test_clears_by.py).
 #
 # A kind that counts what happened in the last day (`word_runs`, `failed_runs`, `push_missed`) is cleared by no act,
 # only by the day's end: the row `counts` sends it to the owner's daily digest as a notice, and wakes no doctor.
@@ -137,8 +134,8 @@ heals:
     text: "{issue} would stay open even if every wait it names ended, as the watch has found since {since}. {blocks} Do what it names, or close it."
     verify_min: 60
     escalate: [doctor, owner]
-    by_hand: [wake Conductor, clear wait, drop above]
-    clears_by: [wake Conductor, clear wait, drop above]
+    by_hand: [wake Conductor, drop above]
+    clears_by: [wake Conductor, drop above]
     title: Work that cannot close
     does: Wakes the Conductor in the pass that finds open work that cannot close, with what blocks it.
   machine_held:
@@ -156,7 +153,7 @@ heals:
     when: [finding_open, finding is unclear, 'route in [request, item]', not paused, not on_hold]
     then: wake Conductor
     why: open work that nobody holds, that nothing gives out and that names nothing it waits on
-    text: "{issue} is open with nobody to move it, as the watch has found since {since}. {lacks} Record what it waits on with your `note`'s `waits_on`, naming a day, an issue or a person. Or move it on, or close it."
+    text: "{issue} is open with nobody to move it, as the watch has found since {since}. {lacks} Record what it waits on with your `note`'s `waits_on`, naming what ends it: an ask by its issue, an issue's release, close or merge, or a day. Or move it on, or close it."
     after_min: 60
     verify_min: 60
     escalate: [doctor, owner]
@@ -218,48 +215,6 @@ heals:
     clears_by: [wake Conductor]
     title: Idle with work waiting
     does: Wakes the Conductor about an agent still idle with work 10 minutes on. Each pass's dispatch frees the places in progress held by work that waits on no agent, and admits the next requests. A shorter spell is a place changing hands.
-  own_item_waits:
-    when: [finding_open, finding is own_item_waits, not paused, not on_hold]
-    then: after own
-    why: a person's wait names an item under the work, which its after names better, and an open ask in its after is the wait itself; the ask tool, note and the doctor's wait write the ask there themselves, so this is the net for other writers
-    verify_min: 30
-    escalate: [doctor, owner]
-    by_hand: [after own, clear wait]
-    clears_by: [after own, clear wait]
-    title: Wait on its own item
-    does: Makes the items a wait names under the work its after, and takes the wait off when it names nothing else. A wait on the person an open ask in the after asked stays, and is found no more. The ask tool puts the ask it files in the after itself.
-  stale_waits:
-    when: [finding_open, finding is stale_waits, not paused, not on_hold]
-    then: clear wait
-    why: "the reason a person's wait was written ended, as every issue it names closed or its person acted on the work since, and its words still hold the work"
-    verify_min: 30
-    escalate: [doctor, owner]
-    by_hand: [clear wait]
-    clears_by: [clear wait, wait]
-    title: Wait whose reason ended
-    does: "Takes off a wait whose reason ended, so its words hold the work no more. Where a reply wakes the work's owner, a comment of that person's leaves the wait on, for the owner to read first, and only a word of theirs that took effect, such as a release, ends it. A wait counts from when it was written, and never from before an issue it names was filed."
-  dated_waits:
-    when: [finding_open, finding is dated_waits, not paused, not on_hold]
-    then: set date
-    why: a person's wait names a day still to come that no open work holds, and only a wait that opens with its day waits for it
-    verify_min: 30
-    escalate: [doctor, owner]
-    by_hand: [set date, wake Conductor, clear wait]
-    clears_by: [set date, wake Conductor, clear wait, wait]
-    title: Day in a person's wait
-    does: Opens a person's wait with the one day still to come it names, so the work waits for that day.
-  dated_wait_days:
-    when: [finding_open, finding is dated_waits, not paused, not on_hold]
-    then: wake Conductor
-    why: a person's wait names days still to come, and the first heal picked none of them
-    text: "{issue}'s wait on a person names {dates}, still to come, and no open work holds it, as the watch has found since {since}. Mandately picks no day for it. If it waits for a day, open the wait with that day, as 2026-12-10: and its words. If it waits on a person, take the days out of its words."
-    after_min: 30
-    verify_min: 60
-    escalate: [doctor, owner]
-    by_hand: [wake Conductor, clear wait]
-    clears_by: [wake Conductor, clear wait, wait]
-    title: Days in a person's wait
-    does: Wakes the Conductor on a person's wait that names several days, or a person beside its day, half an hour after the first heal.
   finished_open:
     when: [finding_open, finding is finished_open, not paused, not on_hold]
     then: wake Conductor
@@ -321,17 +276,6 @@ heals:
     clears_by: [wake Conductor]
     title: Answered question asked again
     does: Sends a question a person answered before on to the doctor an hour on, then the owner's daily digest.
-  freed_waits:
-    when: [finding_open, finding is freed_waits, not paused, not on_hold]
-    then: escalate
-    why: a request gave its place in progress up, its wait ended, and it has no place back
-    after_min: 30
-    verify_min: 30
-    escalate: [doctor, owner]
-    by_hand: []
-    clears_by: []
-    title: Wait ended, no place back
-    does: Sends a request whose wait ended with no place in progress back on to the doctor half an hour on, then the owner's daily digest. Each pass's admission gives it a place back when the rules let it.
   agents_differ:
     when: [finding_open, finding is agents_differ, not paused]
     then: run agents_push

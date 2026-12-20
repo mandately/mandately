@@ -78,12 +78,12 @@ def each_wait(led, now) -> None:
     """The requests of EACH on `led`, released (work that starts alone), each of which gave its slot up an hour ago
     "while it waits on Ann": WX-90 waits on Ann's read, WX-91 starts in 10 days, WX-92 is merged (its ship to come),
     WX-93 is parked on the bank, WX-94's one item closed 10 minutes ago (its quiet time) and nothing holds WX-96, which
-    the finding `freed_waits` names."""
+    the finding `slots` names."""
     from mandately.core import health
     from mandately.core.ledger import Row
     h = lambda n: now - datetime.timedelta(hours=n)                             # noqa: E731
     route = {"kind": "request", "start": "alone", "klass": "D"}
-    marks = {"WX-90": {"waiting_on": "Ann's read of the copy"},
+    marks = {"WX-90": {"waiting_on": "answered WX-9: Ann's read of the copy"},
              "WX-91": {"start_date": (now + datetime.timedelta(days=10)).date().isoformat()},
              "WX-93": {"parked": "the bank sends the sandbox keys"}}
     for key, title, _ in EACH:
@@ -92,8 +92,8 @@ def each_wait(led, now) -> None:
                                         "freed": {"at": h(1).isoformat(), "wait": "it waits on Ann"}}))
     led.put(Row(id="board:WX-95", kind="request", state="done", opened=h(5), updated=h(1 / 6), closed=h(1 / 6),
                 outcome="done", data={"title": "Write the emails", "parent": "WX-94", "route": route}))
-    led.put(Row(id=f"{health.FINDING}freed_waits:board:WX-96", kind="finding", state=health.OPEN, opened=h(0.5),
-                updated=h(0.5), data={"kind": "freed_waits", "subject": "board:WX-96", "since": h(0.5).isoformat(),
+    led.put(Row(id=f"{health.FINDING}slots:board:WX-96", kind="finding", state=health.OPEN, opened=h(0.5),
+                updated=h(0.5), data={"kind": "slots", "subject": "board:WX-96", "since": h(0.5).isoformat(),
                                       "attempts": 0, "spell": 1}))
 
 
@@ -107,7 +107,7 @@ def test_each_request_files_under_what_its_work_waits_on_now_never_the_words_it_
     assert all(r["place"] == "waits" and "it waits on Ann" not in r["why"] for r in got.values()), got
     assert [r["key"] for r in data["rows"] if r["waits_on"] == "person"] == ["WX-90"]
     assert all(data["counts"][kind] == 1 for _, _, kind in EACH if kind != "person")
-    assert got["WX-96"]["finding"] == "freed_waits:board:WX-96" and got["WX-96"]["why"].startswith(
+    assert got["WX-96"]["finding"] == "slots:board:WX-96" and got["WX-96"]["why"].startswith(
         "Gave its slot up, and nothing holds its work now")
     assert "stays open 120 min after the last" in got["WX-94"]["why"]
 
@@ -140,7 +140,7 @@ def test_each_wait_has_its_group_at_400_and_1280_px_light_and_dark(starting, bro
                 frames.save("area-starting-waits")
                 found = frames.check("area:starting")
                 link.click()
-                p.wait_for_selector("[data-main] [data-finding-page='freed_waits:board:WX-96']")
+                p.wait_for_selector("[data-main] [data-finding-page='slots:board:WX-96']")
                 if found:
                     wrong[f"{width}-{scheme}"] = found
             finally:

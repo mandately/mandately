@@ -18,8 +18,9 @@ naming in `finding` the finding the wake names. The tool does only what the find
 hand, and only what its `clears_by` says clears it. A finding that cleared since the wake is refused, and no other is
 sorted in its place: the run ends there.
 
-- A real wait: it records what the work waits on (`wait`), so the finding clears. The wait names what ends it: an
-  issue, its merge or its ask by the issue's key, a day still to come, or a person.
+- A real wait: it records what the work waits on (`wait`), so the finding clears. The wait opens with what ends it: an
+  ask answered, an issue released, closed or merged, its code live, or a day still to come. A wait on a person is the
+  ask to them, so the doctor asks first and names the ask's issue.
 - Upkeep within an agent's rights: it does it (`upkeep`), with one of the acts the row's `by_hand` names. Work an agent
   can take, left idle, is upkeep too: it wakes the role that takes it, when the row lets it.
 - A person's piece: it says what the person must do (`person`), and the finding goes into their daily digest. A hold a
@@ -65,8 +66,8 @@ It calls Mandately's `heal` tool from its run, with one of 4 sorts:
 
 | sort | what it does |
 |---|---|
-| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words name what ends it: an issue by its key, a day or a time in UTC still to come, or a person. |
-| `upkeep` | does one act the row's [`by_hand`](../../reference/rules/heals.md#by-hand) names, such as `clear wait` or `wake Conductor`, or `run <command>` under a grant ([below](#what-it-runs-under-its-grants)) |
+| `wait` | writes what the work waits on in the issue's `waits_on` mark, so the finding clears. It opens with what ends it: an ask answered, an issue released, closed or merged, its code live, or a day or a time in UTC still to come. |
+| `upkeep` | does one act the row's [`by_hand`](../../reference/rules/heals.md#by-hand) names, such as `set date` or `wake Conductor`, or `run <command>` under a grant ([below](#what-it-runs-under-its-grants)) |
 | `person` | says what a person must do: the next digest names the finding with these words |
 | `defect` | gives its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then its class after `->`, the part that failed, a code or rules file with its key: the next digest names it |
 

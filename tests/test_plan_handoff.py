@@ -370,7 +370,8 @@ def test_an_issue_under_host_work_or_a_done_issue_is_a_request_and_goes_to_plan_
     assert given(led, "WX-14") == []                                # its own release is still to come
     b.say("WX-14", "release")
     pass_(pol, reg, b, led)
-    assert assigned(b)[-1] == ("WX-14", "a-planner", None) and len(given(led, "WX-14")) == 1
+    assert assigned(b)[-1] == ("WX-14", "a-planner", "todo") and len(given(led, "WX-14")) == 1   # back from backlog,
+    # where intake moved it while nobody had released it (STK-4757)
 
 
 def test_a_plan_on_work_that_plans_nothing_else_makes_its_sub_issues_items(rules, reg, board):

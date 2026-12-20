@@ -112,6 +112,8 @@ def test_an_item_whose_waiting_on_says_what_it_waits_on_is_no_crack(pol):
     item_under_host_work(pol, led, {})
     assert [c.case for c in cracks.find(pol, led, NOW, roles.pack())] == ["unplanned_parent"]
     item_under_host_work(pol, led, {"waiting_on": "WX-30, the 0.1.0 publish; then WX-11's plan takes this item"})
+    assert [c.case for c in cracks.find(pol, led, NOW, roles.pack())] == ["unplanned_parent"]   # words alone: none
+    item_under_host_work(pol, led, {"waiting_on": "closed WX-30: the 0.1.0 publish; then WX-11's plan takes it"})
     assert cracks.find(pol, led, NOW, roles.pack()) == [] and "cracks" not in kinds(pol, led)
 
 
@@ -220,7 +222,7 @@ def test_the_false_findings_are_gone_and_a_late_wait_is_kept(pol):
     led = clean(pol)
     for n, pr in enumerate(("wexby/api#1", "wexby/api#2")):
         ask(led, "WX-1", n, f"Merging {pr} waits for the owner's `go`.", merges=pr)
-    item_under_host_work(pol, led, {"waiting_on": "WX-30, the 0.1.0 publish"})
+    item_under_host_work(pol, led, {"waiting_on": "closed WX-30: the 0.1.0 publish"})
     apply(pol, led, "issue.created", NOW - timedelta(hours=5), "WX-2", status="todo", impact="D")
     apply(pol, led, "issue.status", NOW - timedelta(hours=3), "WX-2", AGENT, **{"from": "todo", "to": "in_review"})
     assert kinds(pol, led) == ["late"]

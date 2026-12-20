@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from mandately.core import (checks, cracks, health, lander, needs_you, policy, repeats, roles, steps, timeouts,
-                            wait_kinds, waits, words)
+from mandately.core import (checks, closing, cracks, health, lander, needs_you, policy, repeats, steps, timeouts,
+                            waits, words)
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core import lines as core_lines
 from test_headline_health import ANN, pol, rules  # noqa: F401 - `pol`, `rules` are fixtures
@@ -56,160 +56,16 @@ def nameless(rid: str, state: str, since: datetime) -> dict:
 
 
 # --- the cases of 2026-12-01 ------------------------------------------------------------------------------------------
-def test_case_1_a_wait_that_names_the_works_own_open_item(pol):
-    """STK-2286 waited on STK-4488, its own item."""
-    led = SQLiteLedger()
-    issue(led, "WX-1", md={"waiting_on": "WX-2 (its build), then the end note"})
-    issue(led, "WX-2", parent="WX-1")
-    issue(led, "WX-3")
-    assert found(pol, led, "own_item_waits") == [{"row": "board:WX-1", "items": ["WX-2"]}]
-    assert found(pol, led, "stale_waits") == []                 # named once, here
-    issue(led, "WX-1", md={"waiting_on": "WX-3 (another request)"})
-    assert found(pol, led, "own_item_waits") == []
-
-
-def test_case_2_a_wait_whose_reason_ended(pol):
-    """STK-3669 to STK-3672 waited on closed issues, STK-4472 on a person who had acted. STK-4418 read as a wait on a
-    step filed after its wait was written, which its words could not name: since STK-5803 such a wait counts from that
-    filing (core.health `_written`)."""
-    led = SQLiteLedger()
-    issue(led, "WX-5", state="done", closed=ago(5))
-    issue(led, "WX-1", md={"waiting_on": "WX-5 (the export)"})
-    assert found(pol, led, "stale_waits") == [{"row": "board:WX-1", "closed": ["WX-5"]}]
-    issue(led, "WX-5")
-    assert found(pol, led, "stale_waits") == []
-
-    led = SQLiteLedger()
-    issue(led, "WX-1", md={"waiting_on": "ann: her look at the frames"}, wait_since=ago(3).isoformat())
-    said(led, "board:WX-1", ago(4), ANN)                        # before the wait: not an answer to it
-    assert found(pol, led, "stale_waits") == []
-    said(led, "board:WX-1", ago(1), ANN)
-    assert found(pol, led, "stale_waits") == [{"row": "board:WX-1", "acted": ANN, "at": ago(1).isoformat()}]
-    issue(led, "WX-1", md={"waiting_on": "ann: her look at the frames"}, wait_since=ago(3).isoformat(),
-          route={"kind": "ask"})                                # an ask's own issue waits on Ann until she answers
-    assert found(pol, led, "stale_waits") == []                 # (STK-4648)
-
-    for filed in (ago(4), ago(2)):          # words name only issues filed before them: a wait dated before WX-9's
-        led = SQLiteLedger()                # filing was written after it, and dated too early (STK-5803), not stale
-        issue(led, "WX-1", md={"waiting_on": "WX-9, the push"}, wait_since=ago(3).isoformat())
-        issue(led, "WX-9", opened=filed)
-        assert found(pol, led, "stale_waits") == []
-
-
-# STK-4821's wait as the doctor wrote it on 2026-12-06, the names made up: a day in prose is its reason, the closed
-# issue it cites is its evidence
-DATED = ("Waits on a date: the Builder's seat hit its weekly limit (resets 10 Dec 00:00 UTC), and the owner's ok on "
-         "the frames (WX-5) stands")
-
-
-def test_stk_5060_a_wait_with_a_reason_of_its_own_is_not_stale_though_every_issue_it_cites_closed(pol):
-    """STK-4821 was found `stale_waits` the minute the doctor wrote its wait: it cited STK-5045, closed, as evidence,
-    and waited for an agent's seat to reset on 10 Dec, a day no reader read. A wait that names a day to come (ISO or in
-    prose), a person or an agent stands; one that names only closed issues, or a day gone by beside them, is stale."""
-    led = SQLiteLedger()
-    issue(led, "WX-5", state="done", closed=ago(5))
-    for words in (DATED, "WX-5 is closed; the seat resets 2026-12-10", "WX-5 (the frames), then ann's look"):
-        issue(led, "WX-1", md={"waiting_on": words})
-        assert found(pol, led, "stale_waits") == [], words
-        row = led.get("board:WX-1")
-        assert not waits._ended(words, pol, led, today="2026-12-02")
-        assert waits.held(row, pol, led, "2026-12-02") == f"waits on {words}"      # its wait holds the work
-    for words in ("WX-5 (the frames)", "WX-5, merged 28 Nov", "WX-5, then the seat resets 2026-12-01"):
-        issue(led, "WX-1", md={"waiting_on": words})
-        assert found(pol, led, "stale_waits") == [{"row": "board:WX-1", "closed": ["WX-5"]}], words
-        assert waits.held(led.get("board:WX-1"), pol, led, "2026-12-02") is None
-
-
-def test_stk_5060_health_and_dispatch_read_a_wait_on_closed_issues_alike(pol):
-    """`stale_waits` names a wait on closed issues exactly when dispatch's `named_closed` lets it hold nothing: neither
-    reads the register, so a role of it beside closed issues ("then the Builder's seat") is no reason in either."""
-    led = SQLiteLedger()
-    issue(led, "WX-5", state="done", closed=ago(5))
-    for words in (DATED, "WX-5 (the frames)", "WX-5, merged 28 Nov", "WX-5 (the frames), then ann's look",
-                  "WX-5 (the frames), then the Builder's seat", "WX-5, then the seat resets 2026-12-01",
-                  "WX-5 is closed; the seat resets 2026-12-10"):
-        issue(led, "WX-1", md={"waiting_on": words})
-        for register in (None, roles.pack()):
-            stale = [f for f in health.check(pol, led, NOW, SINCE, register=register) if f.kind == "stale_waits"]
-            assert bool(stale) == (waits.held(led.get("board:WX-1"), pol, led, "2026-12-02") is None), (words, register)
-
-
+# Cases 1, 2, 3 and 13, a wait on the work's own item, one whose reason ended, a day in a person's wait and a request
+# whose recorded wait ended, are no findings since STK-6056: a wait is written as what ends it, one rule ends it
+# (core.waits `ended_at`), and tests/test_waits_end.py holds it to every writer and every end.
 def test_stk_5060_a_day_written_in_prose_reads_as_its_day(pol):
     """core.checks `days_in`: each ISO day and each in prose, the year nearest the day of the read where none is said."""
-    assert checks.days_in(DATED, "2026-12-06") == ["2026-12-10"]
+    assert checks.days_in("the seat resets 10 Dec 00:00 UTC", "2026-12-06") == ["2026-12-10"]
     assert checks.days_in("from December 30, 2026 to 2027-01-04, or 2 Jan", "2026-12-28") == \
         ["2026-12-30", "2027-01-04", "2027-01-02"]
     assert checks.days_in("Mar 3rd, then 1 March 2025", "2026-12-06") == ["2027-03-03", "2025-03-01"]
     assert checks.days_in("mark 5, 31 Feb, 10 decibels, Dec 10:30, the 4th", "2026-12-06") == []
-
-
-def test_case_3_a_day_written_in_a_persons_wait(pol):
-    """STK-4235 waited on "the 14-day window, ... to 2026-12-13", read as a wait on a person."""
-    led = SQLiteLedger()
-    issue(led, "WX-1", md={"waiting_on": "the window, 2026-11-29 to 2026-12-13; the read starts after"})
-    assert found(pol, led, "dated_waits") == [{"row": "board:WX-1", "dates": ["2026-12-13"]}]
-    issue(led, "WX-1", md={"waiting_on": "2026-12-13: the window closes"})       # read as the day: no finding
-    assert found(pol, led, "dated_waits") == []
-    issue(led, "WX-1", md={"waiting_on": "ann: her hold of 2026-11-16"})          # a day gone by: history
-    assert found(pol, led, "dated_waits") == []
-    issue(led, "WX-5", state="done", closed=ago(5))
-    issue(led, "WX-1", md={"waiting_on": "WX-5 merged; the read by 10 Dec"})      # a day in prose (STK-5060): its
-    assert found(pol, led, "dated_waits") == [{"row": "board:WX-1", "dates": ["2026-12-10"]}]    # closed issue holds
-    assert found(pol, led, "stale_waits") == []                                     # nothing, its day does
-    issue(led, "WX-1", md={"waiting_on": "ann: her hold of 16 Nov"})
-    assert found(pol, led, "dated_waits") == []
-
-
-def test_stk_5145_a_day_in_a_wait_that_open_work_holds_is_its_context(pol):
-    """STK-5141 waited, after its own open ask STK-5142, on a person's reply to it, and said when the set expires: the
-    day is context, not what it waits for, so no `dated_waits` while the ask is open, and Starts now reads it as a wait
-    on a person (core.wait_kinds `held_kind`). The ask closed, its day is all that is left, and it is found. An open ask
-    on the work holds it the same way, and so does an open issue its words name."""
-    led = SQLiteLedger()
-    words = ("ann's reply on the open ask WX-2 (\"Make 8 moulds this week?\"), posted 2026-12-02 09:08 UTC. Nothing is "
-             "made until she replies; with no reply by 2026-12-09 the set expires.")
-    issue(led, "WX-2", md={"ledger_kind": "ask", "waiting_on": ANN}, parent="WX-1")
-    issue(led, "WX-1", md={"waiting_on": words, "after": "WX-2"})
-    assert found(pol, led, "dated_waits") == []
-    assert waits.dated(led.get("board:WX-1"), pol, led, "2026-12-02") == []
-    assert wait_kinds.held_kind("person", led.get("board:WX-1"), pol, led, "2026-12-02") == "person"
-    issue(led, "WX-2", state="done", closed=ago(1), md={"ledger_kind": "ask"}, parent="WX-1")
-    assert found(pol, led, "dated_waits") == [{"row": "board:WX-1", "dates": ["2026-12-09"]}]
-    assert wait_kinds.held_kind("person", led.get("board:WX-1"), pol, led, "2026-12-02") == "date"
-    issue(led, "WX-1", md={"waiting_on": "ann's answer; the offer ends 9 Dec"})
-    assert found(pol, led, "dated_waits") == [{"row": "board:WX-1", "dates": ["2026-12-09"]}]
-    led.put(Row(id="ask:WX-1:1", kind="ask", state="open", opened=ago(2), updated=ago(2), refs=["board:WX-1"]))
-    assert found(pol, led, "dated_waits") == []                                     # an open ask on the work
-    issue(led, "WX-3")
-    issue(led, "WX-4", md={"waiting_on": "WX-3 to land, by 9 Dec"})
-    assert found(pol, led, "dated_waits") == []                                     # an open issue it names
-
-
-def test_case_13_a_request_whose_recorded_wait_ended(pol):
-    """2026-12-01: "Waits on a person" listed STK-4407 for a wait recorded when it gave its slot up, long ended. Since
-    STK-4745 it is named as the pass recorded it (core.dispatch `_keep_freed`): its wait ended with work an agent can
-    take (`back`) and no slot came back past SETTLE. A wait that stands, or one that ended with no work for an agent,
-    is no finding, and neither is one an admission row holds back (a full WIP, a higher class waiting: STK-4844 and
-    STK-5032, which filed STK-5037); tests/test_slot_lands.py drives each case through the pass."""
-    led = SQLiteLedger()
-    admitted = {"verdict": "admit", "why": "A14: a slot is free", "at": ago(1).isoformat()}
-    issue(led, "WX-1", state="in_progress", admission=admitted,
-          freed={"wait": None, "at": ago(5).isoformat(), "back": ago(1).isoformat()})
-    assert found(pol, led, "freed_waits") == [{"row": "board:WX-1", "since": ago(1).isoformat(),
-                                               "why": "A14: a slot is free"}]
-    issue(led, "WX-1", state="in_progress", admission=admitted,
-          freed={"wait": None, "at": ago(5).isoformat(), "back": (NOW - health.SETTLE / 2).isoformat()})
-    assert found(pol, led, "freed_waits") == []                 # the pass's own follow-up comes first
-    for verdict, why in (("block", "A14: every WIP slot is held"), ("block", "A14: a lower class never jumps a "
-                                                                    "waiting higher one"),
-                         ("hold", "A15: harness work at its split cap while product work waits")):
-        issue(led, "WX-1", state="in_progress", admission={"verdict": verdict, "why": why, "at": ago(1).isoformat()},
-              freed={"wait": None, "at": ago(5).isoformat(), "back": ago(1).isoformat()})
-        assert found(pol, led, "freed_waits") == [], why        # the rules' own wait
-    for freed in ({"wait": "waits on WX-2 (land_after)", "at": ago(5).isoformat()},     # a wait that stands
-                  {"wait": None, "at": ago(5).isoformat()}):    # ended, with no work for an agent: a held close
-        issue(led, "WX-1", state="in_progress", freed=freed)
-        assert found(pol, led, "freed_waits") == []
 
 
 def test_case_9_an_ask_and_its_own_issue_out_of_step(pol):
@@ -295,20 +151,30 @@ def test_a_failed_step_is_kept_past_the_runners_word_and_resolved_once_its_step_
 
 
 def test_case_11_a_step_for_work_that_closed(pol):
-    """STK-4484: a person's step stood after what it was for had ended."""
+    """STK-4484: a person's step stood after what it was for had ended. STK-6058: it is found exactly when the closer
+    could cancel it and did not (core.closing `over`) past SETTLE, never by its request (its board parent) closing."""
     led = SQLiteLedger()
-    issue(led, "WX-1")
-    led.put(Row(id="board:WX-7", kind="step", state="filed", opened=ago(5), updated=ago(5), refs=["board:WX-1"],
-                data={"request": "WX-1"}))
-    assert found(pol, led, "stale_steps") == []
-    issue(led, "WX-1", state="done", closed=ago(1))
-    assert found(pol, led, "stale_steps") == [{"row": "board:WX-7", "for": "board:WX-1",
+    issue(led, "WX-1", state="done", closed=ago(1))             # the steps' board parent, closed
+    issue(led, "WX-2")                                          # the work they block, open
+    for key, closed in (("WX-3", ago(2)), ("WX-4", ago(1)), ("WX-5", NOW - health.SETTLE + timedelta(minutes=1)),
+                        ("WX-6", ago(6))):
+        issue(led, key, state="done", closed=closed)
+    led.put(Row(id="board:WX-20", kind="step", state="cancelled", opened=ago(5), updated=ago(4.9), closed=ago(4.9),
+                outcome="cancelled", data={"request": "WX-1", "blocks": "WX-2"}))
+    for key, opened, data in (
+            ("WX-7", ago(5), {"request": "WX-1", "blocks": "WX-2"}),    # (a) its parent closed, its work open
+            ("WX-8", ago(4.9), {"request": "WX-20", "blocks": "WX-2"}),  # (b) refiled under a step cancelled after
+            ("WX-9", ago(5), {"request": "WX-1"}),                      # (c) it blocks nothing
+            ("WX-10", ago(5), {"request": "WX-1", "blocks": "WX-3 and WX-4"}),  # (d) all it blocks closed after
+            ("WX-11", ago(5), {"request": "WX-1", "blocks": "WX-5"}),   # closed, SETTLE not yet past
+            ("WX-12", ago(5), {"request": "WX-1", "blocks": "WX-6"}),   # filed after: a later check (STK-3364)
+            ("WX-13", ago(5), {"request": "WX-1", "blocks": "live"})):
+        led.put(Row(id=f"board:{key}", kind="step", state="filed", opened=opened, updated=opened,
+                    refs=[f"board:{data['request']}"], data=data))
+    assert found(pol, led, "stale_steps") == [{"row": "board:WX-10", "for": "WX-3 and WX-4",
                                                "closed": ago(1).isoformat()}]
-    led = SQLiteLedger()
-    issue(led, "WX-1", state="done", closed=ago(1))
-    led.put(Row(id="board:WX-8", kind="step", state="filed", opened=ago(0.5), updated=ago(0.5), refs=["board:WX-1"],
-                data={"request": "WX-1"}))                      # filed after its work closed: a later check
-    assert found(pol, led, "stale_steps") == []                 # (STK-3364)
+    assert {i["row"] for i in found(pol, led, "stale_steps")} == {   # iff the closer's `over` and SETTLE past
+        s.id for s in led.rows(kind="step") if (o := closing.over(s, led)) and NOW - o[1] > health.SETTLE}
 
 
 # STK-4522, STK-4523 and repeat_ask (1f1b912d^:cp/steps/invariants.py:812-818): a question asked again while the
@@ -418,15 +284,15 @@ def test_stuck_a_wait_or_after_that_names_the_work_or_work_above_it(pol):
     issue(led, "WX-1")
     issue(led, "WX-2", parent="WX-1", md={"after": "WX-1, WX-7"})
     issue(led, "WX-7")
-    issue(led, "WX-3", parent="WX-1", md={"waiting_on": "WX-1's merge"}, wait_since=ago(4).isoformat())
-    issue(led, "WX-4", md={"waiting_on": "Ann, on WX-1"})                   # a person: it stands, WX-1 its context
+    issue(led, "WX-3", parent="WX-1", md={"waiting_on": "merged WX-1: its merge"}, wait_since=ago(4).isoformat())
+    issue(led, "WX-4", md={"waiting_on": "released WX-1: Ann, on WX-1"})    # WX-1's release ends it: it stands
     wait = "itself or work above it, open while it is, so Mandately reads that wait as nothing: take it out"
     assert found(pol, led, "stuck") == [{"row": "board:WX-2", "since": ago(10).isoformat(),
                                          "blocks": [f"its wait names WX-1, {wait}"]},
                                         {"row": "board:WX-3", "since": ago(4).isoformat(),
                                          "blocks": [f"its wait names WX-1, {wait}"]}]
     assert waits.held(led.get("board:WX-3"), pol, led, "2026-12-02") is None     # dispatch and the slots: nothing
-    assert waits.held(led.get("board:WX-4"), pol, led, "2026-12-02") == "waits on Ann, on WX-1"
+    assert waits.held(led.get("board:WX-4"), pol, led, "2026-12-02") == "waits on released WX-1: Ann, on WX-1"
     issue(led, "WX-2", parent="WX-1", md={"after": "WX-7"})
     issue(led, "WX-3", parent="WX-1")
     assert found(pol, led, "stuck") == []
@@ -487,7 +353,8 @@ def test_stuck_never_names_an_items_after_on_its_own_request_planned_onto_itself
     """STK-5390 (`after: STK-5169`, `after_kind: code`) was told to take out its `after` on its parent STK-5169, planned
     onto itself, though core.dispatch `_after_met` holds it until STK-5169's own build lands (and is live, for `code`):
     that wait ends (STK-5391). The same `after` under a request whose plan does not name itself, or on a grandparent,
-    never ends, and is still named; so is a person's wait on the parent. Intake's `_wait_above` reads it the same."""
+    never ends, and is still named; so is a wait only the parent's merge ends. Intake's `_wait_above` reads it the
+    same."""
     from types import SimpleNamespace
     from mandately.core import intake
     led = SQLiteLedger()
@@ -497,7 +364,7 @@ def test_stuck_never_names_an_items_after_on_its_own_request_planned_onto_itself
         {"key": "WX-2", "title": "Its reader", "role": "Lander", "order": 2, "after": ["WX-1"], "comment": "c1"}])
     issue(led, "WX-2", parent="WX-1", md=md)
     issue(led, "WX-3", parent="WX-2", md={"after": "WX-1"})                # its grandparent
-    issue(led, "WX-5", parent="WX-1", md={"waiting_on": "WX-1's merge"}, wait_since=ago(4).isoformat())
+    issue(led, "WX-5", parent="WX-1", md={"waiting_on": "merged WX-1: its merge"}, wait_since=ago(4).isoformat())
     wait = "itself or work above it, open while it is, so Mandately reads that wait as nothing: take it out"
     assert [i["row"] for i in found(pol, led, "stuck")] == ["board:WX-2", "board:WX-3", "board:WX-5"]  # no plan yet
     said(led, "board:WX-1", ago(9), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
@@ -938,12 +805,9 @@ def test_each_case_and_invariant_is_a_finding_row_on_a_made_team(pol):
     `keep`), resolved once it clears."""
     led = SQLiteLedger()
     pol.selection = {"params": {"standing": ["WX-79"]}}
-    issue(led, "WX-1", md={"waiting_on": "WX-2 (its build)"})
+    issue(led, "WX-1")
     issue(led, "WX-2", parent="WX-1", md={"after": "WX-1"})
-    issue(led, "WX-3", md={"waiting_on": "WX-5 (the export)"})
     issue(led, "WX-5", state="done", closed=ago(5))
-    issue(led, "WX-13", md={"waiting_on": "WX-5, then a day: 2026-12-20"})     # a day to come: dated, not stale
-    issue(led, "WX-4", state="in_progress", freed={"wait": None, "at": ago(5).isoformat(), "back": ago(1).isoformat()})
     issue(led, "WX-6", route={"kind": "request", "start": "release"}, assignee_type="agent",
           twins={"keys": ["WX-1"]}, reviews=[{"sha": "abc1234", "word": "pass", "at": ago(3).isoformat()}],
           review_repos={"abc1234": ""})
@@ -956,7 +820,7 @@ def test_each_case_and_invariant_is_a_finding_row_on_a_made_team(pol):
     led.record(Transition("board:WX-9", ago(7), "merged", ANN, "person", from_state="in_review", event="e9"))
     merged_change(led, "WX-9", ago(7), n=9)
     led.put(Row(id="board:WX-10", kind="step", state="filed", opened=ago(6), updated=ago(6), refs=["board:WX-5"],
-                data={"request": "WX-5"}))
+                data={"request": "WX-5", "blocks": "WX-5"}))
     led.put(Row(id="board:WX-5/asks/e3", kind="ask", state="open", opened=ago(6), updated=ago(6), refs=["board:WX-5"],
                 data={"who": [ANN]}))                           # its work closed since: `stale_asks`
     q = {"shape": {"what": "Which way?"}, "needs": "decide"}
@@ -973,7 +837,7 @@ def test_each_case_and_invariant_is_a_finding_row_on_a_made_team(pol):
                 data={"request": "WX-1", "command": "make it", "expected": "made"}))
     steps.ran(led, "WX-12", ANN, "lap", ago(30), "failed", 0, False)
     led.set_cursor("watch:board", ago(0.5))
-    flow = list(health.KINDS[health.KINDS.index("own_item_waits"):health.KINDS.index("untaken_words") + 1])
+    flow = list(health.KINDS[health.KINDS.index("stuck"):health.KINDS.index("untaken_words") + 1])
     assert [f.kind for f in health.check(pol, led, NOW, SINCE) if f.kind in flow] == flow     # in KINDS order
     health.keep(pol, led, NOW)
     kept = {r.data["kind"] for r in health.standing(led)}
@@ -1071,6 +935,19 @@ def test_unclear_names_open_work_nothing_moves_and_leaves_each_mover_out(pol):
                 data={"route": host}))
     said(led, "board:WX-8", ago(0.1), ANN, rule="host.taken", verdict="proceed")
     assert found(pol, led, "unclear") == []                     # quiet under lifecycle.yml `cracks.after_min`
+    # STK-6040: an item filed ahead of its request's release (core.intake `filed_ahead`) waits for that release, which
+    # nobody can name as a wait; once its request closes unreleased, or its plan no longer names it, nothing moves it
+    planned = {"route": {"kind": "request", "start": "release"},
+               "plan": [{"key": "WX-10", "title": "Its item", "role": "builder", "order": 1}]}
+    issue(led, "WX-9", state="backlog", **planned)
+    issue(led, "WX-10", state="backlog", parent="WX-9", route={"kind": "item", "start": "parent"})
+    assert found(pol, led, "unclear") == []
+    lost = [{"row": "board:WX-10", "since": ago(10).isoformat(),
+             "lacks": "Nobody holds it, and nothing gives it out; it names nothing it waits on."}]
+    issue(led, "WX-9", state="backlog", **{**planned, "plan": []})           # its plan no longer names it
+    assert found(pol, led, "unclear") == lost
+    issue(led, "WX-9", state="cancelled", closed=ago(9), **planned)           # closed without a release
+    assert found(pol, led, "unclear") == lost
 
 
 def change(led, issue_key: str, state: str = "open", closed: datetime | None = None) -> None:

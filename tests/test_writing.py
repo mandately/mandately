@@ -197,7 +197,8 @@ def dry_passes(tmp: Path, monkeypatch) -> dict[str, dict]:
     """Each variation's dry pass over the history, every write kept: {variation: {kept, recorded}}, `recorded` the
     digest of the transitions the pass recorded, each rule's version left out, and the findings' records left out too
     (core.health `keep`, STK-4539), with the requests filed for the kinds that keep coming back on the made week
-    (core.repeats, STK-4544, `refused` and `failed_runs`): they came after the pin."""
+    (core.repeats, STK-4544, `refused` and `failed_runs`) and intake's move back of the made week's two requests filed
+    in `todo` with no release, with its note (core.intake `_filed_back`, STK-4757): they came after the pin."""
     pol, path, board, forge, now = history(tmp)
     led = SQLiteLedger(path)
     out = {}
@@ -209,8 +210,9 @@ def dry_passes(tmp: Path, monkeypatch) -> dict[str, dict]:
         watch.run_once(pol, draft, kb, kf, now=now, writes=w, adopt=adopt, control_issue="CTL-1")
         recorded = VERSION.sub("@v", json.dumps([[t.row_id, t.rule, t.verdict, t.event, t.to_state]
                                                  for t in draft.recorded
-                                                 if not t.rule.startswith(metrics.FINDINGS)]))
-        kept = [k for k in kb.kept if k[1] != "file_issue" or not k[2].startswith(repeats.TITLE)]
+                                                 if not t.rule.startswith((metrics.FINDINGS, "intake.filed"))]))
+        kept = [k for k in kb.kept if (k[1] != "file_issue" or not k[2].startswith(repeats.TITLE)) and
+                k[1:3] not in (["move_issue", "WX-31"], ["move_issue", "WX-45"]) and not k[3].startswith("Moved back")]
         out[json.dumps([on, w.value(), state, adopt], sort_keys=True)] = {
             "kept": kept + kf.kept, "recorded": hashlib.sha256(recorded.encode()).hexdigest()}
     return out
@@ -268,8 +270,8 @@ def test_a_dry_pass_prints_each_write_and_makes_none(tmp_path):
     got = watch.preview(pol, led, board, forge, now)
     assert sent == [] and len(list(led.transitions())) == count       # nothing sent, nothing written
     kinds = {w.write for w in got.writes}
-    assert kinds == {"comment", "close_issue", "assign", "file_issue"}     # a request for a kind of finding that
-    #                                                                   keeps coming back (core.repeats, STK-4544)
+    assert kinds == {"comment", "close_issue", "assign", "file_issue", "move_issue"}   # a request for a kind of finding
+    #                     that keeps coming back (core.repeats, STK-4544), unreleased work in `todo` moved back (STK-4757)
     printed = adopt.lines(got.data())
     for kind in kinds:
         refs = [w.ref for w in got.writes if w.write == kind]

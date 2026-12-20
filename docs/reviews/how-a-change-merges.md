@@ -194,7 +194,9 @@ The check reads more than the words given. In this order, the first two only for
    waiting for a new `ok`. The `ok` stands when the change is only brought up to date with its base, whatever
    [`update_keeps`](../reference/rules/classes.md#update-keeps) says. A push that changes what it adds or removes waits for a
    new look. With [`look_paths`](the-owners-paths.md#look-paths) set, only a change that touches one of those paths
-   waits for its look. Any other change asks no look, and its check says so in one line naming `look_paths`. Read
+   waits for its look. Any other change asks no look, and its check says so in one line naming `look_paths`. The look
+   is then of those paths alone: the `ok` stands while the change adds and removes the same lines there, whatever
+   moved in its other files. A push that changes a line there waits for a new look. Read
    [`check`](../intake/consent.md#the-lines). The builder asks the look with its frames. For host-session work
    ([`hosts`](../reference/rules/lifecycle.md#hosts)) no agent can be woken to ask it, so the merge check asks it: one
    `test` ask to the person whose work it is, on the issue, once while the change's lines stand. Their `ok` passes it,
@@ -261,7 +263,8 @@ passed the change at that commit, from the ledger: the Reviewer, with the first 
 With a Reviewer in your rules and no review yet, it says so.
 
 A change gets one ask issue for each word it waits for. A push that changes its files asks again on that same issue.
-A closed one is opened again, it goes back to the person it asked, and one more comment opens with "Asked again". The
+A closed one is opened again, it goes back to the person it asked, and one more comment asks with a question that
+opens with "Asked again", the new commit and why. The
 ledger keeps each asking as its own ask, so each answer is on the record.
 
 A no, such as "not yet", closes the ask as declined. Closing its ask issue on your board answers nothing: the change

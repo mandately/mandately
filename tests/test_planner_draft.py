@@ -115,7 +115,7 @@ def test_a_draft_lifts_no_hold_and_waits_for_the_planners_free_slot(pol, reg, bo
     assert assigned(b) == [] and said(led)[0].verdict == "proceed"
     b.run("WX-8", "t-busy", "a-planner", done=True)
     pass_(pol, reg, b, led)
-    assert assigned(b) == [("WX-7", "a-planner", None)]
+    assert assigned(b) == [("WX-7", "a-planner", "todo")]          # back from backlog, where nobody's release left it
 
 
 def test_a_request_in_backlog_moves_to_todo_with_its_draft_and_a_build_is_never_drafted(pol, reg, board):

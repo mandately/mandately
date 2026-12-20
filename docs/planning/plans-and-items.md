@@ -24,9 +24,10 @@ by its key, such as `WX-12`. Both go into its `after` mark and on its plan line,
 With `after_kind: code`, it starts once their code is live where it runs. A key is refused, and nothing is filed, when
 it is no issue on your board, the request, an issue above it or the item itself. It is refused too when that issue
 waits back on the item, through its own `after` or a request's items, as a request closes only once its items do. The
-refusal names the chain, such as `WX-8 -> WX-40 -> WX-41 -> WX-8`: name the one item it waits on instead. Whom or what
-else it waits on goes in `waits_on`: a person, a day or a time. An issue's key there is refused, as an issue goes in
-`after`.
+refusal names the chain, such as `WX-8 -> WX-40 -> WX-41 -> WX-8`: name the one item it waits on instead. A day or a
+time it waits until goes in `waits_on`, such as `2026-11-19: the store's review`. An issue's key there is refused, as
+an issue goes in `after`. A person is refused too: a wait on a person is the ask to them, raised once the item is
+filed.
 
 An issue under an open request is an item of that request. An issue under work that plans nothing is a request. That
 is host-session work, an ask or a step, or an issue that was done or cancelled before it was filed and whose plan

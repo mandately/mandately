@@ -323,7 +323,8 @@ fixes:
 # it to the deputy) and `waited_<n>h` (it has been open n hours). One row posts every ask. The old `quiet: [release]` still
 # reads, as the row {when: [needs_release, not expedite], then: page} before these.
 # `status` is the board status an ask issue is filed in (your board's own default when it is left out, usually todo),
-# and `extra` more metadata it is filed with, such as {waiting_on: '{person}'} (`{person}` is who it waits on).
+# and `extra` more metadata it is filed with, such as {waiting_on: '{person}'} (`{person}` is who it waits on; the wait
+# mark is written `answered: <person>`, as the ask's own issue waits on its own answer).
 # What a person's reply does to an ask beside answering it. `closed_days`: an ask whose own issue a person closes or
 # cancels on the board is answered as closed (nothing moves, nobody is woken), when the close is this many days old at
 # most; 0 for never. `no_words`: the words that, in a reply's first line, say no to an ask for a `go`, which closes it
@@ -422,13 +423,13 @@ plans:
 
 # What a wait holds, as rows (the first that holds decides, the last catches all). Work a `holds` row holds is not
 # given to plan, admitted or given to an agent, and a wait that ends lets it go in the same pass. The waits are read
-# from the marks your playbooks.yml names and the first line (read Waits in the docs for each fact). `not
-# released_since_...`: a release said on the work after the wait was written ends a park or a person's wait; `not
-# named_closed`: so does a wait that names only issues, once all closed, and one a step or an ask it names (or a step
-# whose `blocks` names the work) answered by closing after it was written, whatever else its words name. `box`: a
-# change gets no test box while its issue waits so. `merge`: a change does not merge while its issue waits so
-# (`cancelled` fails it; `trial`, an issue that tries an outside pull request, keeps it pending at every head). Take a
-# row out and it holds nothing; a table left out takes the one below.
+# from the marks your playbooks.yml names, never the first line (read Waits in the docs for each fact). A `waits_on`
+# wait opens with what ends it (answered WX-9, released WX-7, closed WX-7, merged WX-7, live WX-7, or a day), and one
+# rule ends it when that happens; words that name nothing that ends it hold nothing. `not released_since_park`: a
+# release said on the work after the park was written ends the park; `not released_since_wait` and `not named_closed`
+# read the wait's end too. `box`: a change gets no test box while its issue waits so. `merge`: a change does not merge
+# while its issue waits so (`cancelled` fails it; `trial`, an issue that tries an outside pull request, keeps it pending
+# at every head). Take a row out and it holds nothing; a table left out takes the one below.
 waits:
   holds:
     - {when: [after_open], then: after, why: an issue its after mark names is still open}

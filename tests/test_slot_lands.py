@@ -19,7 +19,7 @@ from datetime import timedelta
 import pytest
 
 from fake_http import T0
-from mandately.core import dispatch, health, selection
+from mandately.core import dispatch, selection
 from mandately.core.ledger import Row, SQLiteLedger
 from test_plan_dispatch import (ASK_ITEM, ITEMS, assigned, pass_, planner_call, pol, released, request,  # noqa: F401
                                 rules, selecting, slot_moves)
@@ -126,13 +126,7 @@ def test_a_freed_request_with_an_item_to_give_takes_a_slot_back(rules, released)
     assert [k for k, _, _ in assigned(b)] == ["WX-31", "WX-32"]
 
 
-# --- freed_waits reads what the pass recorded (STK-4745) ----------------------------------------------------------
-def freed_found(pol, led, b) -> list[dict]:
-    """The `freed_waits` items `mand health` names now."""
-    f = next((f for f in health.check(pol, led, now(b), now(b) - health.WINDOW) if f.kind == "freed_waits"), None)
-    return f.data["items"] if f is not None else []
-
-
+# --- a freed request's slot, read as the pass recorded it (STK-4745; `freed_waits` went with STK-6056) -------------
 def mark(b, key: str, **metadata) -> None:
     """A person sets `metadata` on `key` on the board."""
     b.issues[key]["metadata"].update(metadata)
@@ -159,10 +153,10 @@ def test_stk_4407_a_request_whose_only_open_item_waits_for_its_land_after_day_is
     assert led.get("board:WX-7").data["freed"]["wait"] == wait
     b.tick(60)
     pass_(pol, reg, b, led)
-    assert freed_found(pol, led, b) == [] and "back" not in led.get("board:WX-7").data["freed"]
+    assert "back" not in led.get("board:WX-7").data["freed"]
     b.tick(4 * 24 * 60)                                   # the day came: the change is its agent's again
     pass_(pol, reg, b, led)
-    assert slot_moves(led, "WX-7") == ["admit", "freed", "retake"] and freed_found(pol, led, b) == []
+    assert slot_moves(led, "WX-7") == ["admit", "freed", "retake"]
 
 
 def test_stk_3669_a_request_with_every_item_closed_and_only_its_close_held_is_not_found(rules, released):
@@ -187,14 +181,13 @@ def test_stk_3669_a_request_with_every_item_closed_and_only_its_close_held_is_no
     assert req.closed is None and selection.lineage_wait("WX-7", now(b), pol, led) is None
     assert not dispatch._agents_work(req, pol, led, now(b)) and slot_moves(led, "WX-7") == ["admit", "freed"]
     assert req.data["freed"]["wait"] is None and "back" not in req.data["freed"]     # no stale wait is left
-    assert freed_found(pol, led, b) == []
 
 
 def test_a_freed_request_whose_wait_ended_while_every_slot_is_held_waits_unnamed_and_takes_one_back_when_free(rules,
                                                                                                              released):
-    """Its ask is answered while every slot is held: it asks for one back (`back`), and the `admit` table's
-    `wip_full` row blocks it. That is the WIP doing its job, so it is not named past SETTLE (STK-4844 and STK-5032,
-    which filed STK-5037); once a slot is free it takes it back on the next pass."""
+    """Its ask is answered while every slot is held: it asks for one back, and the `admit` table's `wip_full` row
+    blocks it. That is the WIP doing its job (STK-4844 and STK-5032, which filed STK-5037); once a slot is free it takes
+    it back on the next pass."""
     pol, reg = selecting(rules, {"wip": 1})
     b, led = released, SQLiteLedger()
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
@@ -202,16 +195,14 @@ def test_a_freed_request_whose_wait_ended_while_every_slot_is_held_waits_unnamed
     pass_(pol, reg, b, led, first=True)
     b.say("WX-7", ASK_ITEM, by=("agent", "a-builder"))    # about its one item, WX-31
     pass_(pol, reg, b, led)
-    assert slot_moves(led, "WX-7") == ["admit", "freed"] and freed_found(pol, led, b) == []
+    assert slot_moves(led, "WX-7") == ["admit", "freed"]
     b.say("WX-7", "widen")                                # answered: its Builder has work, and the slot is taken
     pass_(pol, reg, b, led)
     back = led.get("board:WX-7").data["freed"]
-    assert slot_moves(led, "WX-7") == ["admit", "freed", "block"] and back["wait"] is None and back["back"]
-    assert freed_found(pol, led, b) == []                 # the pass's own follow-up comes first
+    assert slot_moves(led, "WX-7") == ["admit", "freed", "block"] and back["wait"] is None
     b.tick(20)
     pass_(pol, reg, b, led)
     assert led.get("board:WX-7").data["admission"]["why"] == "A14: every WIP slot is held"
-    assert led.get("board:WX-7").data["freed"]["back"] == back["back"] and freed_found(pol, led, b) == []
     b.move(second, "done")
     pass_(pol, reg, b, led)
-    assert slot_moves(led, "WX-7") == ["admit", "freed", "block", "retake"] and freed_found(pol, led, b) == []
+    assert slot_moves(led, "WX-7") == ["admit", "freed", "block", "retake"]

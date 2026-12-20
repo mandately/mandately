@@ -56,4 +56,5 @@ named as unchecked, never left out.
 
 A run that finds nothing for it to do ends with no note and no comment. That is often a wake on work that waits for its
 merge or for a person, such as after its ask is answered. The board keeps the run's record. A time limit's wake on work
-that waits is the one exception: its `note` names what the work waits on in `waits_on`.
+that waits is the one exception: its `note` names what the work waits on in `waits_on`, opening with what ends it,
+such as `answered WX-9` or a day. A wait on a person is the ask to them: ask first, then name the ask's issue.

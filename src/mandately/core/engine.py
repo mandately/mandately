@@ -876,7 +876,7 @@ def echoes_at(row: Row | None, sha: str | None) -> list[str]:
 
 
 
-def change_of(change: dict, policy: PolicySet | None = None) -> str | None:
+def change_of(change: dict, policy: PolicySet | None = None, drawn: bool = False) -> str | None:
     """The fingerprint of what a change does to its base, as the forge lists it at its head (`files`: each path, its
     status, its `patch` against the merge base and its blob; `paths` also names a renamed file's earlier path). Two
     heads with the same fingerprint add and remove the same lines in the same files, beside the same neighbours,
@@ -887,14 +887,17 @@ def change_of(change: dict, policy: PolicySet | None = None) -> str | None:
     (`PolicySet.unbuilt`): a merge of main that only rebuilt them holds the same change (STK-4594). So is a file
     `MAIN_ECHOES` names: a copy of main at one of its recent commits that the Lander found at the head it landed
     (core.lander `_echoes`), so a look carries over a runtime copy of main though main changed it again since (K36,
-    STK-4979; the control plane's tools/runtime_commits.py:37-61 `main_echo`)."""
-    if len(change.get("files") or ()) >= LISTED_AT_MOST:
+    STK-4979; the control plane's tools/runtime_commits.py:37-61 `main_echo`). With `drawn`, only the files
+    sensitive.yml `look_paths` holds count (core.policy `looked`): what a look is of (`note_change`'s `same.drawn`,
+    STK-6081); None while it sets none."""
+    if len(change.get("files") or ()) >= LISTED_AT_MOST or drawn and (policy is None or policy.look_paths is None):
         return None                             # the list may be cut, built files or not
     change = policy.unbuilt(change) if policy is not None else change
-    if echo := set(change.get(MAIN_ECHOES) or ()):
+    if (echo := set(change.get(MAIN_ECHOES) or ())) or drawn:
+        out = lambda p: str(p) in echo or drawn and not policy.looked([str(p)], change.get("repo"))  # noqa: E731
         change = {**change, "files": [f for f in change.get("files") or () if not isinstance(f, dict)
-                                      or str(f.get("path")) not in echo],
-                  "paths": [p for p in change.get("paths") or () if str(p) not in echo]}
+                                      or not out(f.get("path"))],
+                  "paths": [p for p in change.get("paths") or () if not out(p)]}
     files = change.get("files")
     if not isinstance(files, list) or not files:
         return None
@@ -915,7 +918,7 @@ def change_of(change: dict, policy: PolicySet | None = None) -> str | None:
 
 
 def note_change(row: Row | None, sha: str | None, own: str | None, change: dict | None = None,
-                policy: PolicySet | None = None) -> bool:
+                policy: PolicySet | None = None, key: str = "same") -> bool:
     """Keep on a change's row which heads hold the same change as its head `sha`, whose fingerprint is `own` (None: the
     forge listed no blobs, so nothing is kept and nothing carries to it). True when the row changed. The run's `since` is
     when its first head came (`head_at`), or when the row opened for a row that holds a head and no time for it: the
@@ -933,16 +936,27 @@ def note_change(row: Row | None, sha: str | None, own: str | None, change: dict 
     `paths`; `own`, the fingerprint less them, read with `policy` as `own` is). Main's tip is never behind the head's
     merge base, so each is a copy of main at a commit after it, not a change. An update whose fingerprint is that one
     holds the same change, though main changed a copy again since the run took its `own` (STK-4635). A file whose
-    content main's tip never held while it was the head (an edit, a revert to an older main) stays in."""
-    if row is None or not sha or row.data.get("head_sha") != sha:
+    content main's tip never held while it was the head (an edit, a revert to an older main) stays in.
+
+    With sensitive.yml `look_paths` set, the run keeps a run of its own of what the change draws (`same.drawn`, `key`
+    `drawn`: the same rules, its fingerprint `change_of`'s `drawn`, its copies the drawn ones), which the look reads
+    (core.gate `look_since`): a move outside those paths keeps it, though the whole run begins again, and a new run of
+    the whole carries it over. A look is of what the change draws, so a non-drawn move kept no `ok`: runtime copies of
+    main left the diff (STK-5993, STK-6001) and main moved a docs file's own lines (STK-6081). A drawn run begun inside
+    a whole run that holds the head (a row kept before `drawn` was) takes that run's `since` and heads: the same whole
+    change draws the same lines, so an `ok` it carried stays; only a drawn fingerprint that differs begins at
+    `head_at`. Without `look_paths`, or with no drawn file, there is none, and the
+    look reads the whole run as before."""
+    if row is None or (on := row.data if key == "same" else row.data.get("same")) is None or not sha \
+            or row.data.get("head_sha") != sha:
         return False
     was = json.dumps(row.data.get("same"), sort_keys=True)
-    held = row.data.get("same")
+    held = on.get(key)
     prior = (held or {}).get("copied") or {}
     if held and sha in held.get("heads", ()) and own != held.get("own"):
         held["own"] = own or held["own"]
     elif own is None:
-        row.data.pop("same", None)
+        on.pop(key, None)
     elif held and (held.get("own") == own or (prior.get("at") != sha and prior.get("own") == own)):
         held["own"] = own
         if not held.get("since"):               # kept before this was read: no head of the row was dated, so its first
@@ -950,17 +964,21 @@ def note_change(row: Row | None, sha: str | None, own: str | None, change: dict 
         if sha not in held["heads"]:
             held["heads"] = [*held["heads"], sha][-HEADS:]
     else:
-        held = row.data["same"] = {"own": own, "since": row.data.get("head_at") or row.opened.isoformat(),
-                                   "heads": [sha]}
-    if own is not None and change is not None and held is row.data.get("same"):
-        _copies(held, sha, change, policy)
+        held = on[key] = {"own": own, "since": row.data.get("head_at") or row.opened.isoformat(), "heads": [sha],
+                          **({"drawn": held["drawn"]} if held and held.get("drawn") else {}),
+                          **({"since": on.get("since") or row.opened.isoformat(), "heads": [*on["heads"]]}
+                             if key == "drawn" and not held and sha in on.get("heads", ()) else {})}
+    if own is not None and change is not None and held is on.get(key):
+        _copies(held, sha, change, policy, key == "drawn")
+        if key == "same":
+            note_change(row, sha, change_of(change, policy, drawn=True), change, policy, "drawn")
     return json.dumps(row.data.get("same"), sort_keys=True) != was
 
 
-def _copies(held: dict, sha: str, change: dict, policy: PolicySet | None) -> None:
+def _copies(held: dict, sha: str, change: dict, policy: PolicySet | None, drawn: bool = False) -> None:
     """Keep on the run `held` the files its head `sha` held as main's tip held them, this pass's (`change`'s
     `same_as_base`) and the earlier passes' at the same head, with the fingerprint of `change` less them
-    (`note_change`). Nothing when there are none."""
+    (`note_change`; `drawn`: of the drawn files alone). Nothing when there are none."""
     prior = held.get("copied") or {}
     paths = set(change.get("same_as_base") or ()) | (set(prior.get("paths") or ()) if prior.get("at") == sha else set())
     if not paths:
@@ -968,7 +986,7 @@ def _copies(held: dict, sha: str, change: dict, policy: PolicySet | None) -> Non
         return
     files = [f for f in change.get("files") or () if str(f.get("path")) not in paths]
     bare = change_of({**change, "files": files, "paths": [p for p in change.get("paths") or () if p not in paths]},
-                     policy) if files else None
+                     policy, drawn) if files else None
     held["copied"] = {"at": sha, "paths": sorted(paths), "own": bare}
 
 
@@ -977,9 +995,8 @@ def kept(row: Row | None, head: str | None, what: str, policy: PolicySet) -> tup
     counts at its head `head` too: those that hold the same change. () when the rules keep none, or `head` is not the
     head the row's `same` was kept for."""
     same = row.data.get("same") if row is not None else None
-    if what not in policy.update_keeps or not same or head not in same.get("heads", ()):
-        return ()
-    return tuple(h for h in same["heads"] if h != head)
+    return () if what not in policy.update_keeps or not same or head not in same.get("heads", ()) else \
+        tuple(h for h in same["heads"] if h != head)
 
 
 def carried(r: dict, head: str | None) -> str:

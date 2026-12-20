@@ -84,9 +84,8 @@ def held(ref: str = "WX-1", n: float = 0, **marks) -> list[Event]:
             ev("issue.comment", n + 0.5, ref, f"{ref}:r", text="release")]
 
 
-def waited(n: float, ref: str = "WX-1", words: str = "Ann: the copy") -> Event:
-    """A person's wait on `ref` written at `n`, after its release: a release on the work answers only a wait written
-    before it (core.waits `released_since_wait`)."""
+def waited(n: float, ref: str = "WX-1", words: str = "answered WX-9: Ann's copy") -> Event:
+    """A wait on `ref` written at `n`, after its release, on an ask its answer ends (core.waits `ended_at`)."""
     return ev("issue.edited", n, ref, f"{ref}:w@{n}", Actor(ANN, "Ann"), action="metadata_updated",
               metadata={"waiting_on": words})
 
@@ -725,13 +724,13 @@ def test_stk_2531_a_persons_reply_on_work_that_waits_on_a_person_wakes_the_condu
     `person_wait`, STK-1616). Not an agent's comment, nor Mandately's own, nor an edit."""
     pol, led = pol_with(tmp_path, rows=REPLY), SQLiteLedger()
     board = Wakes([filed("WX-1", 0, "a1", "Waits on: Ann's pick of the two covers",
-                         metadata={"waiting_on": "Ann's pick of the two covers"})])
+                         metadata={"waiting_on": "answered WX-9: Ann's pick of the two covers"})])
     a_pass(pol, led, board, 1, first=True)
     board.said(reply("WX-1", 2, "The blue one."), reply("WX-1", 2.5, "Done there.", AGENT),
                reply("WX-1", 2.6, "Posted by Mandately.", MAND), reply("WX-1", 2.7, "The blue one!", edited=True))
     a_pass(pol, led, board, 3)
-    text = ("The owner replied on WX-1, which waits on Ann's pick of the two covers. Read the reply, then move "
-            "the work on or leave it waiting.")
+    text = ("The owner replied on WX-1, which waits on answered WX-9: Ann's pick of the two covers. Read the reply, "
+            "then move the work on or leave it waiting.")
     assert board.woken == [("WX-1", CONDUCTOR.id, text)]
     assert said(led, "WX-1", "waits.replied") == [f"Woke Conductor: {text}"]
     a_pass(pol, led, board, 4)
@@ -745,7 +744,7 @@ def test_stk_3335_a_reply_is_read_from_its_records_data_and_an_old_ledger_reads_
     with the record's id changed, and on a ledger recorded before schema 4, whose data is filled from the id."""
     pol, led = pol_with(tmp_path, rows=REPLY), SQLiteLedger()
     board = Wakes([filed("WX-1", 0, "a1", "Waits on: Ann's pick of the two covers",
-                         metadata={"waiting_on": "Ann's pick of the two covers"})])
+                         metadata={"waiting_on": "answered WX-9: Ann's pick of the two covers"})])
     a_pass(pol, led, board, 1, first=True)
     board.said(reply("WX-1", 2, "The blue one."))
     a_pass(pol, led, board, 3)
@@ -769,7 +768,7 @@ def test_stk_5358_a_reply_that_mentions_the_agent_it_would_wake_records_no_reply
     (cp/intake.py:1433-1437 `person_wait_reply`, :1528-1529 `waker`); a mention of another agent wakes only that one."""
     pol, led = pol_with(tmp_path, rows=REPLY), SQLiteLedger()
     board = Wakes([filed("WX-1", 0, "a1", "Waits on: Ann's pick of the two covers",
-                         metadata={"waiting_on": "Ann's pick of the two covers"})])
+                         metadata={"waiting_on": "answered WX-9: Ann's pick of the two covers"})])
     a_pass(pol, led, board, 1, first=True)
     links = "".join(f"[@{a.name}](mention://agent/{a.id}) " for a in mentions)
     board.said(reply("WX-1", 2, f"{links}The blue one, and add a dev switch.",
@@ -789,7 +788,7 @@ def test_a_reply_wakes_nobody_while_the_work_is_parked_or_after_open_work_an_ask
     on issues that all closed has ended (core.waits `closed`)."""
     pol, led = pol_with(tmp_path, rows=REPLY), SQLiteLedger()
     marks = {"parked": {"parked": "the launch moved"}, "after": {"after": "WX-2"}}
-    words = "WX-2" if case == "closed issue" else "Ann's pick"
+    words = "closed WX-2: its pick" if case == "closed issue" else "answered WX-9: Ann's pick"
     events = [filed("WX-2", 0, "a2", LINE), filed("WX-1", 0.1, "a1", f"Waits on: {words}",
                                                   metadata={"waiting_on": words, **marks.get(case, {})})]
     events += {"hold": [reply("WX-1", 0.5, "hold", Actor(BO, "Bo"))],

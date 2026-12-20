@@ -122,7 +122,9 @@ def test_a_changes_reply_keeps_it_waiting_and_a_push_with_new_lines_asks_the_loo
     board.say(17, "go")
     asked(pol, led, board, repo, forge, 18)
     assert [r.state for r in looks(led)] == ["answered", "open"]
-    assert board.posted[-1][1].startswith("ASK (test): Does [wx/api#21](https://github.com/wx/api/pull/21) at `bbbbbbb`")
+    first = board.posted[-1][1].splitlines()[0]                  # asked again: its question says so first (STK-6083)
+    assert first.startswith("ASK (test): Asked again at `bbbbbbb`: the change has a new commit") and \
+        "Does [wx/api#21](https://github.com/wx/api/pull/21) at `bbbbbbb`" in first
 
 
 def test_work_that_is_no_host_sessions_asks_no_look_and_its_builder_is_woken_as_before(pol):

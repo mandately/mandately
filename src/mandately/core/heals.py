@@ -42,10 +42,9 @@ verified a fix, and no agent was woken on a finding before a person.
 
 The doctor's hand (STK-4543): the agent of a role that may `heal` (core.roles MAY, the default pack's Doctor), woken on
 a finding that went on, sorts it through the `heal` tool (core.tools), which calls `sort`, never the board itself:
-- `wait`: a real wait, recorded in the issue's `waits_on` mark, so the finding clears on a later pass. A wait on a day
-  (one its words name, ISO or in prose, with no person and no open issue) is recorded with the day first, YYYY-MM-DD,
-  which core.waits reads as the day (`_dated`, STK-5060). It names what ends it, as core.health `stale_waits` reads a
-  wait: an issue by its key (its merge or its ask), a day still to come, or a person or agent of people.yml (`_wait`).
+- `wait`: a real wait, recorded in the issue's `waits_on` mark through the one writer (core.waits `write`), so the
+  finding clears on a later pass: an ask by its issue, an issue's release, close or merge, its code live, or a day or
+  a time still to come, which one rule ends when it closes (core.waits `ended_at`, STK-6056).
 - `upkeep`: one act its row lets a role do by hand (`by_hand`: the row's `by_hand`, else its own `then`), on the
   finding's subject as a heal does it (ACTIONS), or `wake <role>`, a role of the register told what the doctor says,
   on the finding's issue, else on the control issue (a finding about an agent, `idle_with_work`).
@@ -73,8 +72,9 @@ none is refused (STK-5238). A code or rules file with no key (lifecycle.yml `rep
 that names one is refused, saying what to add, and any other sort that names one records no class, so its spell counts
 under its finding's own kind and cause (STK-5622). A `wait` or an `upkeep` is a fix by hand, and is also recorded as a heal on the finding's
 spell (HEALING, `hand` in its data, as `healed` records a rule's heal, with its class), so core.repeats counts it as a
-time its class came back: only a heals.yml row's heal is a heal working. A `wait` on a day, a person of people.yml or
-open work other than the finding's own is a real wait (`real_wait`, REAL), which core.repeats leaves out. Before
+time its class came back: only a heals.yml row's heal is a heal working. A `wait` core.waits `write` takes, on a day
+or a time, an ask to a person (by its issue: a person alone is refused) or open work other than the finding's own, is
+a real wait (`real_wait`, REAL), which core.repeats leaves out. Before
 STK-5238 a spell fixed by hand counted as a heal working, and the same fix of one kind by hand again and again filed a
 request for a heals.yml row (STK-5011). New: the control plane had no agent for its findings (its hygiene script fixed
 by rule or told a person).
@@ -92,15 +92,8 @@ refused raises Failed, and the next pass tries again with nothing recorded (core
   the control issue the watch reads. A row kept before its kind gave a fact the text names (`finished_open`'s `holds`
   came with mandately#675) still wakes: on the finding and the row's `why`, saying which fact is not kept yet, never
   a raw `{name}` and never a KeyError that stops the pass's wake phase ahead of core.health `keep` (STK-5081).
-- clear wait: the issue's `waits_on` mark taken off (or the wait mark the finding's facts name, `mark`).
-- after own: the issue's own items (an issue below it) its `waits_on` mark names added to its `after`, and the mark
-  taken off when it names nothing else (no other issue, person or agent).
 - set date: the dates its `after` names (core.checks `dates_of`) moved to its `until` mark, the latest of them, unless
-  that mark holds a later day; its `after` keeps its issues. And a person's wait whose words name one day still to
-  come that no open work holds (core.waits `dated`) opened with that day, YYYY-MM-DD, which core.waits reads as the
-  day (`day_to_come`), as `wait_kinds` says this heal does (STK-5145). A wait that names several such days, or a person
-  of people.yml beside its one day, stays as it is, and the heal says so: the default pack's next row wakes the
-  Conductor on it, naming the days.
+  that mark holds a later day; its `after` keeps its issues.
 - close ask: an ask that closed whose own issue is still open has that issue closed (core.inboxes closes it as the ask
   closes; this is the one it missed): the finding's ask, or the ask its facts name when it is about the ask's own
   issue (core.health `ask_issues`). An open ask whose reason ended (core.health `stale_asks`) is ended by rule, never
@@ -168,7 +161,7 @@ from types import SimpleNamespace
 from typing import Sequence
 
 from mandately.adapters.base import PartlyFiled, offers
-from mandately.core import asks, checks, doctor, engine, intake, metrics, minter, queue
+from mandately.core import asks, checks, doctor, metrics, minter, queue
 from mandately.core import agents as core_agents
 from mandately.core import waits as core_waits
 from mandately.core.events import Actor, Event
@@ -190,7 +183,7 @@ QUEUED = "queued"                       # a finding row's data: the command a `r
 PLAIN = doctor.PLAIN                    # what `{subject}` leaves off a finding's subject: the issue, change or name
 SORTED = f"{metrics.FINDINGS}sorted"            # a role it went to sorted it by hand (`sort`, STK-4543)
 SORTS = ("wait", "upkeep", "person", "defect")
-HAND = ("clear wait", "after own", "set date", "close ask", "look again", "rerun check", "drop above")   # `wake <role>`
+HAND = ("set date", "close ask", "look again", "rerun check", "drop above")   # and `wake <role>`
 HELD = ("paused", "on_hold")                    # a hold a person set (core.reactions HOLDS): never lifted by hand
 ESCAPES = ("one-off", "repeated", "design")     # the escape triage's classes (a defect's `says` opens with one)
 HAND_FIX = "hand"                               # a heal's data: what a role did by hand (`hand`), its act or its sort
@@ -519,87 +512,33 @@ def _close(f, x, key: str, status: str | None = None) -> str | bool:
     return _write(x, key, "close an issue", lambda: bool(x.board.close_issue(key, status)))
 
 
-def clear_wait(f, x) -> str:
-    issue = _issue(f)
-    if not issue:
-        return _none(f)
-    name = str(f.data["facts"].get("mark") or "waits_on")
-    key = core_waits._marks(x.policy).get(name, core_waits._marks(x.policy)["waits_on"])
-    words = str(_md(f).get(key) or "").strip()
-    if not words:
-        return Nothing(f"{issue} has no `{key}` mark, so there is no wait to clear.")
-    why = _set(f, x, {key: ""})
-    return Nothing(f"{issue}'s `{key}` mark stays, as {why}.") if why else f"Took {issue}'s `{key}` mark off: {words}"
-
-
 def after_with(row: Row | None, policy: PolicySet, keys: Sequence[str]) -> str:
-    """The work's `after` (core.checks `after_of`) with `keys` added behind what it holds, each issue once: the one value
-    every writer that puts the work's own items in its `after` sets: `after own`, a wait that names an open ask under
-    the work (`_wait`, which core.tools `note` writes through), and the `ask` tool for the ask it files under the work
-    (core.tools `_ask_posted`). What it held stays as written, a day included, which `set date` moves (STK-5801)."""
+    """The work's `after` (core.checks `after_of`) with `keys` added behind what it holds, each issue once: the value the
+    `ask` tool sets for the ask it files under the work (core.tools `_ask_posted`). What it held stays as written, a day
+    included, which `set date` moves (STK-5801)."""
     have = checks.after_of(row, policy).strip().rstrip(",").strip() if row is not None else ""
     return ", ".join([*([have] if have else []), *(k for k in dict.fromkeys(k.upper() for k in keys)
                                                     if k not in checks.ISSUE.findall(have.upper()))])
-
-
-def own_items(issue: str, words: str, ledger: Ledger) -> list[str]:
-    """The issues `words` name that are under the work `issue`, each once: what `after own` moves into its `after`, and
-    of them the open asks a wait written through core.tools puts there as it is written (`_wait`, STK-5801)."""
-    return [k for k in dict.fromkeys(checks.ISSUE.findall(words)) if (r := ledger.get(f"board:{k}")) is not None
-            and f"board:{issue}" in engine.lineage(r.id, r.data.get("parent"), ledger)[1:]]
-
-
-def after_own(f, x) -> str:
-    issue = _issue(f)
-    if not issue:
-        return _none(f)
-    marks = core_waits._marks(x.policy)
-    key, after_key = marks["waits_on"], marks["after"]
-    words = str(_md(f).get(key) or "")
-    own = own_items(issue, words, x.ledger)
-    if not own:
-        return Nothing(f"{issue}'s `{key}` mark names none of its own items, so nothing is moved.")
-    rest = words
-    for k in own:
-        rest = rest.replace(k, "")
-    other = checks.ISSUE.findall(rest) or checks._people(rest, x.policy) or checks._agents(rest, x.policy, x.register)
-    values = {after_key: after_with(f.data["issue"], x.policy, own)}
-    if not other:
-        values[key] = ""
-    why = _set(f, x, values)
-    return Nothing(f"{issue}'s marks stay, as {why}.") if why else \
-        f"Made {', '.join(own)}, named in {issue}'s `{key}` mark, its `{after_key}`" + \
-        (", and took the mark off." if not other else "; the mark names more, so it stays.")
 
 
 def set_date(f, x) -> str:
     issue = _issue(f)
     if not issue:
         return _none(f)
-    marks, row, today = core_waits._marks(x.policy), f.data["issue"], checks.instant(x.now)    # as dispatch (STK-5555)
-    after_key, until_key, on_key = marks["after"], marks["until"], marks["waits_on"]
-    dates, values, said = checks.dates_of(row, x.policy), {}, []
-    days, words = core_waits.dated(row, x.policy, x.ledger, today), core_waits.person_words(row, x.policy)
-    if not dates and not days:
+    marks, row = core_waits._marks(x.policy), f.data["issue"]
+    after_key, until_key = marks["after"], marks["until"]
+    dates = checks.dates_of(row, x.policy)
+    if not dates:
         return Nothing(f"{issue}'s `{after_key}` names no date, so nothing is moved.")
-    if dates:
-        day = max(dates)
-        now = checks.DAY.findall(str(_md(f).get(until_key) or row.data.get("start_date") or ""))[:1]
-        values[after_key] = ", ".join(dict.fromkeys(checks.ISSUE.findall(checks.after_of(row, x.policy))))
-        if not now or now[0] < day:
-            values[until_key] = day
-        said.append(f"Moved {', '.join(dates)} from {issue}'s `{after_key}` to its `{until_key}`, " + (
-            f"{day}: it waits for that day." if until_key in values else f"which holds a later day, {now[0]}, already."))
-    who = checks._people(words, x.policy) if days else []
-    if len(days) == 1 and not who:
-        values[on_key] = f"{days[0]}: {words}"
-        said.append(f"Opened {issue}'s `{on_key}` mark with the day it names, {days[0]}: it waits for that day.")
-    elif days:
-        said.append(f"{issue}'s `{on_key}` mark names " + (
-            f"{and_list(who)} beside {days[0]}. It stays as it is, as it may wait on them." if len(days) == 1 else
-            f"{len(days)} days still to come, {and_list(days)}. It stays as it is, as Mandately picks no day."))
-    why = _set(f, x, values) if values else None
-    return Nothing(f"{issue}'s marks stay, as {why}.") if why else " ".join(said) if values else Nothing(" ".join(said))
+    day = max(dates)
+    now = checks.DAY.findall(str(_md(f).get(until_key) or row.data.get("start_date") or ""))[:1]
+    values = {after_key: ", ".join(dict.fromkeys(checks.ISSUE.findall(checks.after_of(row, x.policy))))}
+    if not now or now[0] < day:
+        values[until_key] = day
+    why = _set(f, x, values)
+    return Nothing(f"{issue}'s marks stay, as {why}.") if why else \
+        f"Moved {', '.join(dates)} from {issue}'s `{after_key}` to its `{until_key}`, " + (
+            f"{day}: it waits for that day." if until_key in values else f"which holds a later day, {now[0]}, already.")
 
 
 def close_ask(f, x) -> str:
@@ -903,7 +842,7 @@ def _answered(policy: PolicySet, row: Row, ledger: Ledger, now: datetime) -> int
     return 1
 
 
-ACTIONS = {"clear wait": clear_wait, "after own": after_own, "set date": set_date, "close ask": close_ask,
+ACTIONS = {"set date": set_date, "close ask": close_ask,
            "cancel step": cancel_step, "look again": look_again, "rerun check": rerun_check, "put back": put_back,
            "drop above": drop_above, "escalate": passed, "run": run}
 
@@ -1060,16 +999,16 @@ def triage(says: str) -> str:
 
 
 def real_wait(says: str, f, x) -> str:
-    """What a `wait` sorted by hand waits on, when it is a real wait: "a day" (one still to come it names, as `_dated`
-    reads it), "a person" (of people.yml) or "open work" (an issue it names, other than the finding's own, that is
-    not closed: a party outside the work); "" for none, a wait nothing outside the rules holds, which core.repeats
-    counts as a fix by hand (STK-5238)."""
-    own = _issue(f).upper()
-    if checks.DAY.match(words := _dated(says, x.policy, x.ledger, checks.instant(x.now))) or checks.opens_at(words):
-        return "a day"
-    return "a person" if checks._people(says, x.policy) else "open work" if any(
-        (r := x.ledger.get(f"board:{k}")) is None or r.closed is None for k in checks.ISSUE.findall(says.upper())
-        if k != own) else ""
+    """What a `wait` sorted by hand waits on, when it is a real wait, read as core.waits `write` reads it: "a day" (a
+    day or a time still to come), "a person" (an ask) or "open work" (another issue's release, close, merge or code,
+    not the finding's own); "" for none, a wait nothing outside the rules holds, which core.repeats counts as a fix by
+    hand (STK-5238)."""
+    try:
+        r = core_waits.ref_of(core_waits.write(says, None, x.policy, x.ledger, checks.instant(x.now)))
+    except core_waits.Unwritable:
+        return ""
+    return "a day" if r.kind == "day" else "a person" if r.kind == "answered" else \
+        "open work" if r.on != _issue(f).upper() else ""
 
 
 def _act(act: str, r: Reaction | None, kind: str) -> str:
@@ -1195,58 +1134,27 @@ def _wake(act: str, f, x, says: str) -> str:
 
 
 def _wait(f, x, says: str) -> str:
-    """A real wait, recorded in the issue's `waits_on` mark: a wait on a day or a time (`_dated`) opens with it. Never
-    one on the work itself or above it (core.waits `on_itself`, STK-5240). It names what ends it, as core.health
-    `stale_waits` reads a wait (core.waits `reason`, `_ended`): an issue by its key (its merge or its ask included), a
-    day or a time in UTC still to come, or a person or an agent of people.yml; else Refusal, as is one whose issues all
-    closed already. 11 of the doctor's waits from 2026-12-05 to 12-08 named nothing that ends them. An agent a time
-    limit woke records its answer the same way, through core.tools `note`'s `waits_on` (`f` there holds the issue's row
-    alone, STK-5309). A time is read to the minute: STK-5452's wait on a wakeup at 07:24Z could name only its day, so
-    it ended at midnight and the time limit fired before the wakeup ran (STK-5555)."""
+    """A real wait, recorded in the issue's `waits_on` mark through the one writer (core.waits `write`, STK-6056): it
+    opens with what ends it, an ask by its issue, an issue's release, close or merge, its code live, or a day or a time
+    in UTC still to come, so one rule ends it when that closes (core.waits `ended_at`); else Refusal, as is one that
+    only the close of the work itself or an issue above it ends (core.waits `on_itself`, STK-5240), one on a person
+    alone, which is the ask to them, raised first, and one whose end came already. 11 of the doctor's waits from
+    2026-12-05 to 12-08 named nothing that ends them. An agent a time limit woke records its answer the same way,
+    through core.tools `note`'s `waits_on` (`f` there holds the issue's row alone, STK-5309). A time is read to the
+    minute: STK-5452's wait on a wakeup at 07:24Z could name only its day, so it ended at midnight and the time limit
+    fired before the wakeup ran (STK-5555)."""
     issue = _issue(f)
     if not issue:
         raise Refusal(f"{_none(f)} Sort it `person` instead.")
-    if up := core_waits.on_itself(f.data["issue"], x.policy, x.ledger, says):
-        raise Refusal(f"the wait names {and_list(up)}: {issue} itself or work above it, open while {issue} is, so "
-                      "the wait never ends and Mandately reads it as nothing. Name what it waits on outside its own "
-                      "lineage.")
-    key, today = core_waits._marks(x.policy)["waits_on"], checks.instant(x.now)
-    words = _dated(says, x.policy, x.ledger, today)
-    if not checks.ISSUE.findall(words.upper()) and not core_waits.reason(words, x.policy, today):
-        raise Refusal("a wait names what ends it, as the watch reads one: an issue by its key, its merge or its ask "
-                      "(such as WX-7, or WX-7's merge), a day or a time in UTC still to come (2026-12-14, or "
-                      "2026-12-14T07:30Z), or a person of people.yml. Name one.")
-    if core_waits._ended(words, x.policy, x.ledger, today=today):
-        raise Refusal(f"every issue it names is closed, so the wait would end as it is written: "
-                      f"{and_list(checks.ISSUE.findall(words.upper()))}. Name what it waits on now.")
-    after_key, asked = core_waits._marks(x.policy)["after"], [     # the open asks it names its `after` does not hold
-        k for k in own_items(issue, words.upper(), x.ledger) if k not in checks.ISSUE.findall(
-            checks.after_of(f.data["issue"], x.policy).upper()) and (r := x.ledger.get(f"board:{k}")).closed is None
-        and intake.kind_of(r) == "ask"]
-    why = _set(f, x, {key: words, **({after_key: after_with(f.data["issue"], x.policy, asked)} if asked else {})})
+    key = core_waits._marks(x.policy)["waits_on"]
+    try:
+        words = core_waits.write(says, f.data["issue"], x.policy, x.ledger, checks.instant(x.now))
+    except core_waits.Unwritable as e:
+        raise Refusal(str(e)) from e
+    why = _set(f, x, {key: words})
     if why:
         raise Refusal(f"{issue}'s `{key}` mark stays as it was, as {why}.")
-    return f"Recorded what {issue} waits on, in its `{key}` mark: {words}" + (
-        f" It opens with the {'time' if (at := checks.opens_at(words)) else 'day'}, {at or words[:10]}, so the work "
-        "waits until then and goes on it." if words != says else "") + (
-        f" It names {and_list(asked)}, {'an open ask' if len(asked) == 1 else 'open asks'} under {issue}, now in its "
-        f"`{after_key}` too: it waits for the answer." if asked else "")
-
-
-def _dated(says: str, policy: PolicySet, ledger: Ledger, today: str) -> str:
-    """The words a `wait` records: the latest day to come they name (core.checks `days_in`, ISO or in prose) first, as
-    YYYY-MM-DD, or a time in UTC (`times_in`) as YYYY-MM-DDTHH:MMZ, read against `today` (an `instant` where the
-    caller has the clock), when they name one, no person of people.yml and no issue still open, so core.waits reads the wait as
-    that day (`day_to_come`) and lets the work go on it; as said else, a wait on a person or on open work. STK-4821's
-    wait of 2026-12-06, "Waits on a date: ... resets 10 Dec 00:00 UTC ... (STK-5045) ...", was read as a wait on a
-    person, its day unread, and found stale in the same minute as STK-5045 had closed (STK-5060)."""
-    if checks.DAY.match(says) or checks.opens_at(says) or checks._people(says, policy):
-        return says
-    if any((r := ledger.get(f"board:{k}")) is None or r.closed is None for k in checks.ISSUE.findall(says.upper())):
-        return says
-    day = max((d for d in (*checks.days_in(says, today), *checks.times_in(says)) if checks.to_come(d, today)),
-              default="").removesuffix("T00:00Z")      # a day's start is the day
-    return f"{day}: {says}" if day else says
+    return f"Recorded what {issue} waits on, in its `{key}` mark: {words}"
 
 
 def _person(how: str, e: dict, says: str, role: Role, kind: str, conf) -> str:

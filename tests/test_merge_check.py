@@ -954,7 +954,8 @@ def test_an_ask_another_ask_moved_is_asked_again_when_the_change_wants_it_back(t
     asked(pol, led, board, repo, forge, 16)                       # it still waits for the owner's go: asked again
     (again,) = ask_rows(led, "open")
     assert again.id == f"{go.id}{watch.AGAIN}1" and again.data["needs"] == "owner"
-    assert "Asked again: another ask about this change closed, and it still waits for a `go`." in board.posted[-1][1]
+    assert ("ASK (go): Asked again at `aaaaaaa`: another ask about this change closed, and it still waits for a `go`. "
+            "Merging") in board.posted[-1][1]
     asked(pol, led, board, repo, forge, 18)
     assert [r.id for r in ask_rows(led, "open")] == [again.id]   # once
     work = led.get("board:WX-21")                                 # its issue closes while the change stays open:
@@ -1906,10 +1907,22 @@ def test_stk_4724_a_visual_change_that_touches_no_look_path_merges_with_no_look_
     assert look_facts(pol, led, 60) == []
 
 
+def drawing(repo: Repo, screen: str = "v1", near: str = "intro", code: str = "g1", *more: str) -> None:
+    """The pull request's files: a screen under `look_paths` that sets its line to `screen`, a docs page whose own line
+    sits after `near`, a code file that sets its line to `code`, and each code file of `more`, none under them."""
+    patch = lambda f, body: {"filename": f, "status": "modified", "additions": 1, "patch": f"@@ -1 +1 @@\n{body}"}  # noqa: E731
+    repo.fake.routes["/repos/wx/api/pulls/21/files"] = lambda q: [
+        patch("ui/src/screens/overview.tsx", f"-x\n+{screen}"), patch("docs/rules/paths.md", f" {near}\n-x\n+d1"),
+        patch("src/mandately/core/gate.py", f"-x\n+{code}"), *(patch(f, "-x\n+y") for f in more)]
+
+
 def test_stk_4724_a_change_that_touches_a_look_path_waits_for_its_look_and_an_ok_passes_it(tmp_path):
+    """Once `ok`, the look carries over every head that adds and removes the same lines under `look_paths`, whatever
+    moved outside them (STK-6081: a runtime's copies of main entering or leaving the change, main moving a docs page's
+    own lines, an edit of code alone); a line moved under them, or a `changes` since, asks for a new look."""
     pol, board, led = looking(tmp_path), wide_visual_board(), SQLiteLedger()
     repo, forge = connect()
-    repo.paths = [*DRAWS_NOTHING, "ui/src/screens/overview.tsx"]
+    drawing(repo)
     run(pol, led, board, repo, forge, 10)
     board.say(11, "go")
     run(pol, led, board, repo, forge, 15)
@@ -1921,20 +1934,65 @@ def test_stk_4724_a_change_that_touches_a_look_path_waits_for_its_look_and_an_ok
     look(led, 16)
     run(pol, led, board, repo, forge, 20)
     assert judged(pol, led, forge).conclusion == "success"
+    repo.push(B, minutes=21)                                      # the same change at B, then its row as kept before
+    run(pol, led, board, repo, forge, 22)                         # `same.drawn` was: the `ok` it carried stays
+    row = led.get(ROW)
+    assert row.data["same"]["heads"] == [A, B] and row.data["same"].pop("drawn")
+    led.put(row)
+    run(pol, led, board, repo, forge, 23)
+    assert judged(pol, led, forge).conclusion == "success"
+    assert led.get(ROW).data["same"]["drawn"]["heads"] == [A, B]
+    moves = [("1" * 40, ("v1", "intro", "g1", "src/copy.py")),    # (a) a file outside them joins the change
+             ("2" * 40, ("v1", "intro", "g1")),                   # (b) and leaves it
+             ("3" * 40, ("v1", "moved", "g1")),                   # (c) main moves the docs page's own lines
+             ("4" * 40, ("v1", "moved", "g2"))]                   # (d) an edit of code alone, no merge of main
+    for n, (sha, files) in enumerate(moves):
+        drawing(repo, *files)
+        repo.push(sha, minutes=24 + 5 * n)
+        board.say(25 + 5 * n, "go")                               # the whole change moved: a go, as review and go
+        run(pol, led, board, repo, forge, 28 + 5 * n)             # carry over the whole change alone
+        assert judged(pol, led, forge).conclusion == "success", files
+    assert led.get(ROW).data["same"]["heads"] == ["4" * 40]
+    assert led.get(ROW).data["same"]["drawn"]["heads"] == [A, B, *(sha for sha, _ in moves)]
+    drawing(repo, "v2", "moved", "g2")                            # one line of the screen moved
+    repo.push("5" * 40, minutes=41)
+    board.say(42, "go")
+    run(pol, led, board, repo, forge, 45)
+    check = judged(pol, led, forge)
+    assert (check.conclusion, check.why) == ("pending", "look")
+    look(led, 46)
+    run(pol, led, board, repo, forge, 47)
+    assert judged(pol, led, forge).conclusion == "success"
+    look(led, 48, "changes")
+    drawing(repo, "v2", "moved", "g3")                            # a `changes` holds across a move outside them
+    repo.push("6" * 40, minutes=49)
+    board.say(50, "go")
+    run(pol, led, board, repo, forge, 55)
+    assert (judged(pol, led, forge).conclusion, judged(pol, led, forge).why) == ("pending", "look")
 
 
 @pytest.mark.parametrize("paths", [DRAWS_NOTHING, [*DRAWS_NOTHING, "ui/src/screens/overview.tsx"]])
 def test_stk_4724_without_look_paths_every_visual_change_waits_for_its_look_as_before(tmp_path, paths):
+    """With no `look_paths`, the look is of the whole change: an `ok` carries over a head that adds and removes the
+    same lines in all of it, and a move in any file asks for a new look (STK-6081 keeps that)."""
     pol, board, led = looking(tmp_path, None), wide_visual_board(), SQLiteLedger()
     assert pol.look_paths is None
     repo, forge = connect()
-    repo.paths = paths
+    listed(repo, {p: "1" for p in paths})
     run(pol, led, board, repo, forge, 10)
     board.say(11, "go")
     run(pol, led, board, repo, forge, 15)
     check = judged(pol, led, forge)
     assert (check.conclusion, check.why) == ("pending", "look")
     assert "look_paths" not in check.summary
+    look(led, 16)
+    run(pol, led, board, repo, forge, 20)
+    assert judged(pol, led, forge).conclusion == "success" and "drawn" not in led.get(ROW).data["same"]
+    listed(repo, {**{p: "1" for p in paths}, "docs/rules/paths.md": "2"})     # a docs line moved, nothing drawn
+    repo.push(B, minutes=21)
+    board.say(22, "go")
+    run(pol, led, board, repo, forge, 25)
+    assert (judged(pol, led, forge).conclusion, judged(pol, led, forge).why) == ("pending", "look")
 
 
 def test_stk_4724_a_repositorys_look_path_holds_in_it_alone_and_a_bare_one_in_every_one(tmp_path):

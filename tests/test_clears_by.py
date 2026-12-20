@@ -179,9 +179,7 @@ CASES: dict[str, Callable] = {"late": late}
 PACK = policy.load(policy.DEFAULT_PACK)
 # what `late` named that clears nothing (STK-5364), and why
 REFUSED = {("late", "look again"): "Mandately keeps no read of late work to drop: on 2026-12-10 05:03 it was taken on "
-                                   "STK-5027 as a fix by hand, and the finding went at 05:58 only as the run posted",
-           ("late", "clear wait"): "a wait the watch reads holds work from being late, so a wait it can clear never "
-                                   "hides late work"}
+                                   "STK-5027 as a fix by hand, and the finding went at 05:58 only as the run posted"}
 
 
 def pairs(cases: dict[str, Callable]) -> list[tuple[str, str]]:
@@ -223,8 +221,8 @@ OLD_LATE = """heals:
     why: work past its time limits that no rule moves
     after_min: 60
     escalate: [doctor, owner]
-    by_hand: [wake Conductor, clear wait, look again]
-    clears_by: [wake Conductor, clear wait, look again, wait]
+    by_hand: [wake Conductor, set date, look again]
+    clears_by: [wake Conductor, set date, look again, wait]
 """
 
 
@@ -247,23 +245,24 @@ def test_stk_5027_look_again_on_late_work_is_refused_naming_the_wait_that_clears
     got = sort(c, "late", "look again")
     assert got.error and got.text == (
         "Refused, nothing changed: `look again` changes nothing on `late`: Mandately keeps no read of it, so there is "
-        "nothing to look up again. Its row `late` clears it by `wake Conductor`, `clear wait` and `wait`. Sort it so, "
+        "nothing to look up again. Its row `late` clears it by `wake Conductor`, `set date` and `wait`. Sort it so, "
         "or `person` or `defect` when none of them fits.")
     assert not c.led.get(rid).data["escalated"].get("sorted") and c.board.meta == []
     assert not sort(c, "late", "wait").error and c.subject not in found(c, NOW + 2)
 
 
 def test_an_act_that_has_nothing_to_do_is_refused_and_never_recorded_as_a_fix(tmp_path):
-    """`clear wait` on work its row clears so, with no wait on it: the act changes nothing, so the tool refuses it,
-    naming the row's other acts, where until STK-5364 it was recorded as a fix by hand."""
+    """`drop above` on work its row clears so, whose `after` names nothing above it (its wait does): the act changes
+    nothing, so the tool refuses it, naming the row's other acts, where until STK-5364 it was recorded as a fix by
+    hand."""
     from test_clears_by_waits import stuck
-    c = stuck(tmp_path, "drop above")             # its `after` names the work above it, and it has no wait
+    c = stuck(tmp_path, "close")                  # its wait names the work above it, and its `after` nothing
     rid = went_on(c, "stuck")
-    got = sort(c, "stuck", "clear wait")
+    got = sort(c, "stuck", "drop above")
     assert got.error and got.text == (
-        "Refused, nothing changed: `clear wait` changes nothing on `stuck`: WX-2 has no `waiting_on` mark, so there is "
-        "no wait to clear. Its row `stuck` clears it by `wake Conductor` and `drop above`. Sort it so, or `person` or "
-        "`defect` when none of them fits.")
+        "Refused, nothing changed: `drop above` changes nothing on `stuck`: WX-2's `after` names no work above it, so "
+        "nothing is moved. Its row `stuck` clears it by `wake Conductor`. Sort it so, or `person` or `defect` when "
+        "none of them fits.")
     assert not [t for t in c.led.transitions(rid) if t.data.get("hand")]
 
 

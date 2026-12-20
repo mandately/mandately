@@ -46,7 +46,8 @@ consent block; intake checks what was filed and records it on the ledger.
   class and where the class was read, how it starts, and what it waits for. It starts on a `release` from the
   people who hold it, with its parent once a release covers the parent, as standing work, or alone when its class
   needs nobody's word. It waits on a date (a `waits_on` mark such as `2026-11-19`, or a `start_date` in its metadata), on
-  someone (the `waits_on` mark), or it is parked (the `parked` mark), never by its first line alone. A new route, or a
+  what else ends its wait (a `waits_on` mark such as `answered WX-9`), or it is parked (the `parked` mark), never by its
+  first line alone. A new route, or a
   changed one, is recorded once.
 - **The consent block.** A request or item whose class names the kinds it needs (`consent` in
   [classes.yml](../../reference/rules/classes.md#consent)) and lacks one is recorded once for each version

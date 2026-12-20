@@ -74,9 +74,9 @@ its last act, and no hold of the state stands, nor one the limit's own `unless` 
 stall), nor a wait above the work (`waits_above`: the request it is part of may not start, as dispatch reads it, on
 an `after`, a park, a day to come, a person's wait or a hold, or the item's own `after` on it); `item` and `request` are
 the route intake gave the work. The woken agent's answer is a wait it records (core.tools `note`'s `waits_on`, the
-`waits_on` mark, as the doctor's `wait`): on an issue or a day it holds the state (`waits_elsewhere`) until it ends,
-when the limit wakes again; one that opens with people of people.yml holds nothing, and they are asked in the owner's
-place (`named`). On `ask` the work has a wait of one round from that act, `after_min` long, keyed as a state's wait:
+`waits_on` mark, as the doctor's `wait`, core.waits `write`): on an ask, an issue or a day it holds the state
+(`waits_elsewhere`) until it ends (core.waits `ended_at`), when the limit wakes again; a wait on a person is the ask
+to them, raised first (STK-6056). On `ask` the work has a wait of one round from that act, `after_min` long, keyed as a state's wait:
 it asks whom the state's `ask` names, else its `owner`, with the state's `ask_replies`, else the request asks' three
 (STALLED), so its posting, its replies, its reminder and its close once the work leaves the state are those of the
 state's own asks. A reader without the clock reads such a wait once it is asked (`wait`). The control plane had none: its released build
@@ -115,7 +115,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from mandately.core import adoption, asks, checks, control, dispatch, intake, plans, reactions, selection, waits
 from mandately.core.events import Event
@@ -392,28 +392,10 @@ def limited(row: Row, policy: PolicySet) -> bool:
 def held_by(row: Row, x) -> str | None:
     """Why the open row's time limits in its state wait now, in a few words (core.reactions `standing`), or None when
     no hold of `holds` stands. `x`: one reading of what the holds read, for every row (core.reactions `reading`). A
-    wait that names a person (`named`) holds none of them: that person is asked in the owner's place."""
+    wait on a person is the ask to them (core.waits `write`, STK-6056), so it holds the limits as any wait does, and
+    nobody is asked a second time while it stands."""
     names = holds(row, x.policy) if row.closed is None else ()
-    names = names[1:] if names[:1] == ("waits_elsewhere",) and named(row, x.policy, x.ledger, checks.instant(x.now)) \
-        else names
     return reactions.standing(row, names, x) if names else None
-
-
-def named(row: Row, policy: PolicySet, ledger: Ledger, today: str = "") -> list[str]:
-    """The people of people.yml the work's own wait opens with (core.waits `person_words`, before its first colon, as a
-    `Waits on:` line names whom: `ann: the copy`; a person named after it is the wait's context, such as STK-4541's
-    "Mandately's merge check: CI at 4c6c07f7 ... (both looks answered ok by the owner)"), where the `stalled` table reads
-    the work (no state ask of its own does, `asked_after`) and a person's wait is the first of its own waits that holds
-    it (core.waits `read`, as core.reactions `waits_elsewhere` reads them): the `stalled` ask goes to them, never to the
-    owner in their place (`_owners`), and the wait holds none of the work's time limits (`held_by`), so they are asked
-    when the owner would have been. [] for any other wait, which holds them, so nobody is asked while it stands, and
-    the limits wake again once it ends (`note`'s lift). `today`: YYYY-MM-DD or an instant (core.checks `instant`), the
-    clock's instant when "", so a wait on a time holds until it (STK-5555). New (STK-5309): the control plane's stall asked nobody after its Conductor's wake (its policy/lifecycle.yml:524)."""
-    got = None if row.kind not in OTHERS or row.closed is not None or asked_after(row, policy) else waits.read(
-        policy.waits_holds, row, policy, ledger, today or checks.instant(datetime.now(timezone.utc)),
-        reactions.OWN_WAITS)
-    return sorted({policy.person(p) for p in checks._people(waits.person_words(row, policy).split(":", 1)[0],
-                                                            policy)}) if got is not None and got[0] == "person" else []
 
 
 def waits_above(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> str | None:
@@ -554,11 +536,8 @@ def owners(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[str, list[str]]
 
 
 def _owners(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[str, list[str]]:
-    """The state's `owner`, as the people it names, or as its `ask` names them; the people the work's wait names in
-    their place, where the `stalled` table reads it (`named`)."""
+    """The state's `owner`, as the people it names, or as its `ask` names them."""
     word = _word(row, policy)
-    if who := named(row, policy, ledger):
-        return word, who
     to = (states(policy, row.kind).get(row.state) or {}).get("ask")
     if to:
         return word, [p for p in asks.holders(policy, str(to)) if not policy.is_agent(p)]

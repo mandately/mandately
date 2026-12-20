@@ -294,7 +294,7 @@ work_classes: [expedite, fixed_date, standard, intangible]
 
 Optional, under a class. The kinds of line the `## Consent` block of an issue in the class must hold, so the work
 says what it may touch before it starts. The consent lines are one part of what a filing names, which Mandately's
-intake checks on each event of a request or item ([What a filing names](../../work-and-ships/who-starts-first.md#what-a-filing-names)). When a kind is
+intake checks on each event of a request or item, and on every pass from its release until it starts ([What a filing names](../../work-and-ships/who-starts-first.md#what-a-filing-names)). When a kind is
 missing, or the block is, it records that once for each version of the filing, and with writes on it posts one comment
 on the issue that names every missing part and mentions nobody. That comment waits for a pass of the watch that
 reads no change to the issue, so a part still being written is never named. With [`consent_fix`](#consent-fix) set, that text

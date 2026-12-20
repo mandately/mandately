@@ -28,7 +28,10 @@ state, without a `release`. Nobody plans it, and the ledger records the take wit
 ## From filing to work
 
 1. **Filed.** Mandately checks the request when it is filed and each time it is edited, and names every part it
-   lacks in one comment. The work waits until each part is there.
+   lacks in one comment. The work waits until each part is there. It waits in your board's backlog: once its filing
+   settles, work that landed in `todo`, the board's default, goes back to backlog with one note. So does a move to
+   `todo` before its `release`, by anyone. A plan's item filed ahead of its request's release goes back with no note
+   of its own: the request's note says it. Work a person holds stays where it is: it is theirs to do.
 2. **Drafted.** Someone who may release says `draft` on the request. The Planner proposes its playbook, class, kind
    of work and consent, each with what it was proposed from, in one comment. Read
    [The Planner's draft](write-a-request.md#the-planner-s-draft).

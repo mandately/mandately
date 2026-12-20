@@ -2677,7 +2677,7 @@ def _run_wakes(block: dict, of_kind: dict[str, dict], means: set[str]) -> tuple[
 # heals.yml (core.heals): the fact its rows read, the actions of the registry beside `wake <whom>` and `run <command>`,
 # and the names its `text` may give
 HEAL_FACT = "finding.open"
-HEAL_ACTIONS = ("clear wait", "after own", "set date", "close ask", "cancel step", "look again", "rerun check",
+HEAL_ACTIONS = ("set date", "close ask", "cancel step", "look again", "rerun check",
                 "put back", "drop above", "escalate")
 ESCALATED_FACT = "finding.escalated"    # the fact a role a finding goes to is woken on (`_escalations`)
 HEAL_TEXT = ("issue", "kind", "subject", "since", "attempt", "max")   # and the facts of the kinds read (TEXT_FACTS)

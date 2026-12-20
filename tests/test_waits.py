@@ -111,7 +111,7 @@ def test_stk_3303_a_request_after_one_filed_later_waits_for_it_and_an_after_nami
 # --- G6: a park, a person's wait or a day to come, on the work or above it -------------------------------------------
 @pytest.mark.parametrize("marks, why", [
     ({"metadata": {"parked": "the design comes first"}}, "parked: the design comes first"),
-    ({"metadata": {"waiting_on": "Ann's read of the copy"}}, "waits on Ann's read of the copy"),
+    ({"metadata": {"waiting_on": "answered WX-9: Ann's read"}}, "waits on answered WX-9: Ann's read"),
     ({"metadata": {"waiting_on": "2026-11-20, the store's review"}}, "waits until 2026-11-20"),
     ({"start_date": "2026-11-20"}, "starts on 2026-11-20"),
 ], ids=["parked mark", "waits_on mark", "dated mark", "start date"])
@@ -129,7 +129,7 @@ def test_an_item_its_parent_carried_is_held_by_its_own_park_wait_or_day(pol, mar
 def test_stk_5555_a_wait_on_a_time_in_utc_holds_until_that_minute_where_the_reader_has_the_clock(pol):
     """A `waits_on` mark that opens with a time in UTC holds the work until that minute for a reader with the clock
     (core.checks `instant`: dispatch, the slots, the time limits), and until its day for one with the day alone, as a
-    day did. T0 is 09:00Z on 2026-11-16, so 15:50Z is minute 410. Its words are no person's wait (`person_words`):
+    day did. T0 is 09:00Z on 2026-11-16, so 15:50Z is minute 410. It is a wait on a time (`ref`), no person's wait:
     STK-5452's wait on a 07:24Z wakeup could name only its day, so it ended at midnight (STK-5555)."""
     item = filed("WX-2", 0.1, "f2", D_LINE, parent="WX-1",
                  **{"first_line": D_LINE, "metadata": {"waiting_on": "2026-11-16T15:50Z: the Scout's wakeup"}})
@@ -138,7 +138,7 @@ def test_stk_5555_a_wait_on_a_time_in_utc_holds_until_that_minute_where_the_read
     assert waits.held(wx2, pol, led, checks.instant(mins(409))) == "waits until 2026-11-16T15:50Z"
     assert waits.held(wx2, pol, led, checks.instant(mins(410))) is None
     assert waits.held(wx2, pol, led, "2026-11-16") is None and waits.held(wx2, pol, led, "2026-11-15") is not None
-    assert waits.person_words(wx2, pol) == ""
+    assert waits.ref(wx2, pol).kind == "day"
     assert not dispatch.ready(wx2, "board:WX-1", pol, led, mins(409))
     assert dispatch.ready(wx2, "board:WX-1", pol, led, mins(410))
     assert selection.row_wait("WX-2", mins(409), pol, led) == "waits until 2026-11-16T15:50Z"
@@ -177,7 +177,7 @@ def test_stk_5555_every_reader_with_the_clock_holds_work_under_a_wait_on_a_time_
 
 
 @pytest.mark.parametrize("marks", [{"metadata": {"parked": "the design comes first"}},
-                                   {"metadata": {"waiting_on": "Ann's read of the copy"}},
+                                   {"metadata": {"waiting_on": "answered WX-9: Ann's read of the copy"}},
                                    {"start_date": "2026-11-20"}], ids=["park", "person", "day"])
 def test_a_park_a_persons_wait_or_a_day_to_come_on_open_work_above_holds_the_work_under_it(pol, marks):
     """An ancestor's park holds its family (cp/lineage.py:232 `inherited`); a closed ancestor holds nothing (STK-3449).
@@ -355,14 +355,13 @@ def test_stk_3231_an_open_row_intake_never_routed_is_read_from_the_board_once_or
 def test_stk_3238_and_stk_3237_a_wait_on_issues_that_all_closed_ends_through_closed_alone(pol):
     """STK-3237 and STK-3238 were filed with `Waits on: STK-3236`; STK-3236 closed at 08:29Z on 2026-11-13, and a
     person said `release` on STK-3238 at 08:55Z: nothing planned either. A wait that names only issues ends once they
-    all closed (`closed`, new: the control plane read a plain `Waits on: STK-N` as no wait at all,
-    tools/request_state.py:494). Read before Mandately dated waits, the wait counts from the filing, as a mark's
-    always did, so the release answers it too (STK-3280: the route's wait is the mark's, answered one way)."""
+    all closed (new: the control plane read a plain `Waits on: STK-N` as no wait at all, tools/request_state.py:494):
+    written as what ends it, `closed WX-6` (STK-6056), it ends at that close, whatever release came."""
     events = [filed("WX-6", 0, "f6", D_LINE),
               filed("WX-7", 0.1, "f7", "Waits on: WX-6", C_BLOCK, impact="C",
-                    metadata={"waiting_on": "WX-6 (the rulebook and test file in git)"}),
+                    metadata={"waiting_on": "closed WX-6: the rulebook and test file in git"}),
               filed("WX-8", 0.2, "f8", "Waits on: WX-6", C_BLOCK, impact="C",
-                    metadata={"waiting_on": "WX-6 (the rulebook in git)"})]
+                    metadata={"waiting_on": "closed WX-6: the rulebook in git"})]
     led = ledger_of(pol, [*events, close("WX-6", 1), release("WX-8", 2)], 3)
     r = row(led, "WX-8")
     r.data.pop("wait_since"), r.data.pop("wait_words")   # as the live row, read before a wait was dated: it stands
@@ -373,14 +372,16 @@ def test_stk_3238_and_stk_3237_a_wait_on_issues_that_all_closed_ends_through_clo
     assert unplanned(pol, led, "WX-8", 3)                              # `closed` alone ends it: WX-6 closed
     assert waits.held(row(led, "WX-7"), pol, led, "2026-11-16") is None   # it waits for its release alone now
     led = ledger_of(pol, events, 3)
-    assert waits.held(row(led, "WX-7"), pol, led, "2026-11-16") == "waits on WX-6 (the rulebook and test file in git)"
+    assert waits.held(row(led, "WX-7"), pol, led, "2026-11-16") == \
+        "waits on closed WX-6: the rulebook and test file in git"
 
 
-def test_a_line_naming_a_person_and_an_issue_stands_after_the_issue_closed(pol):
+def test_a_wait_stands_while_its_reference_is_open_whatever_issue_its_words_name(pol):
+    words = "answered WX-9: ann, once WX-6 is in"
     events = [filed("WX-6", 0, "f6", D_LINE), filed("WX-7", 0.1, "f7", D_LINE, C_BLOCK, impact="C",
-                                                    metadata={"waiting_on": "ann, once WX-6 is in"}), close("WX-6", 1)]
+                                                    metadata={"waiting_on": words}), close("WX-6", 1)]
     led = ledger_of(pol, events, 2)
-    assert waits.held(row(led, "WX-7"), pol, led, "2026-11-16") == "waits on ann, once WX-6 is in"
+    assert waits.held(row(led, "WX-7"), pol, led, "2026-11-16") == f"waits on {words}"
 
 
 def test_stk_1273_a_release_on_a_parked_item_answers_its_line_and_its_parents_release_does_not(pol):
@@ -397,15 +398,14 @@ def test_stk_1273_a_release_on_a_parked_item_answers_its_line_and_its_parents_re
 
 def test_stk_3216_a_wait_written_after_the_release_holds_until_a_release_after_it(pol):
     """STK-3216 and STK-3299, released on 2026-11-12, got `Waits on: a host session` on 2026-11-14 (the owner: no slot
-    until that session takes it), and gave their slots up at 12:32Z. A release answers the line it came after, never
-    one written later (cp/intake.py:463: "answered the routing line it was filed with")."""
+    until that session takes it), and gave their slots up at 12:32Z. A wait on the work's own release is answered by a
+    release it came after, never one written later (cp/intake.py:463: "answered the routing line it was filed with")."""
+    words = "released WX-1: a host session: this class is fixed once by one host session"
     events = [filed("WX-1", 0, "f1", D_LINE), release("WX-1", 1),
-              edit("WX-1", 2, first_line="Waits on: a host session: this class is fixed once by one host session",
-                   metadata={"waiting_on": "a host session: this class is fixed once by one host session"})]
+              edit("WX-1", 2, first_line="Waits on: a host session", metadata={"waiting_on": words})]
     led = ledger_of(pol, events, 3)
     assert not unplanned(pol, led, "WX-1", 3)
-    assert waits.held(row(led, "WX-1"), pol, led, "2026-11-16") == \
-        "waits on a host session: this class is fixed once by one host session"
+    assert waits.held(row(led, "WX-1"), pol, led, "2026-11-16") == f"waits on {words}"
     run(pol, led, Board([*events, release("WX-1", 4)]), 5)
     assert unplanned(pol, led, "WX-1", 5)
 
@@ -419,16 +419,17 @@ def undated(led, ref: str) -> None:
 
 def test_a_wait_found_standing_before_it_was_dated_counts_from_the_filing_as_a_marks_did(pol):
     """A wait on a row read before Mandately dated waits counts from the work's filing, so a release since answers it;
-    its next event dates it at its last route before (here the release's), which that release still answers (core.waits `_answered`,
-    core.intake `_waited`). Until STK-3280 a wait read off a first line stood instead until a release after its
-    dating (STK-1880 and STK-2286: a release that lifted Mandately's own appetite hold answered no `Waits on:` line);
+    its next event dates it at its last route before (here the release's), which that release still answers (core.waits
+    `ended_at`, core.intake `_waited`). Until STK-3280 a wait read off a first line stood instead until a release after
+    its dating (STK-1880 and STK-2286: a release that lifted Mandately's own appetite hold answered no `Waits on:` line);
     the route reads the marks alone now, so one wait is answered one way: the mark's, as the lead decided."""
     no_filing(pol)                 # not about the filing check (core.intake `filing`, STK-3605)
-    events = [filed("WX-1", 0, "f1", D_LINE, impact="D", metadata={"waiting_on": "Ann's numbers"}), release("WX-1", 1)]
+    events = [filed("WX-1", 0, "f1", D_LINE, impact="D", metadata={"waiting_on": "released WX-1: Ann's numbers"}),
+              release("WX-1", 1)]
     led = ledger_of(pol, events, 2)
     undated(led, "WX-1")
     assert row(led, "WX-1").data["route"]["wait"] == "person" and unplanned(pol, led, "WX-1", 2)
-    events.append(edit("WX-1", 3, impact="E", metadata={"waiting_on": "Ann's numbers"}))
+    events.append(edit("WX-1", 3, impact="E", metadata={"waiting_on": "released WX-1: Ann's numbers"}))
     run(pol, led, Board(events), 4)
     data = row(led, "WX-1").data
     assert (data["route"]["klass"], data["route"]["wait"], data["wait_since"]) == ("E", "person", mins(1).isoformat())
@@ -442,21 +443,22 @@ def test_a_wait_left_out_of_the_holds_row_holds_nothing_above_either(tmp_path):
     pol = intake_rules(tmp_path, OWN)
     pol = dataclasses.replace(pol, waits_holds=tuple(old_rules.rows_3("waits", ["after", "date", "parked", "above"])))
     events = [filed("WX-1", 0, "f1", D_LINE),
-              filed("WX-2", 0.1, "f2", D_LINE, parent="WX-1", metadata={"waiting_on": "Ann's read of the copy"}),
+              filed("WX-2", 0.1, "f2", D_LINE, parent="WX-1",
+                    metadata={"waiting_on": "answered WX-9: Ann's read of the copy"}),
               filed("WX-3", 0.2, "f3", D_LINE, parent="WX-2"), release("WX-1", 1)]
     led = ledger_of(pol, events, 2)
     assert waits.held(row(led, "WX-3"), pol, led, "2026-11-16") is None
     assert waits.held(row(led, "WX-3"), pol, led, "2026-11-16", ("person", "above")) is None
     pol = dataclasses.replace(pol, waits_holds=tuple(old_rules.rows_3("waits", policy.WAIT_HOLDS)))
     assert waits.held(row(led, "WX-3"), pol, led, "2026-11-16", ("person", "above")) == \
-        "WX-2 above it waits on Ann's read of the copy"
+        "WX-2 above it waits on answered WX-9: Ann's read of the copy"
 
 
 @pytest.mark.parametrize("mark", ["parked", "waiting_on"])
 def test_a_mark_written_after_the_release_holds_and_one_filed_with_the_work_is_answered_by_it(pol, mark):
     """The marks as the first line: a release answers the `parked` or `waiting_on` mark it came after, never one
     written later (the plan tool refuses a plan under such a park, STK-3449)."""
-    marks = {mark: "until the design is agreed"}
+    marks = {mark: "until the design is agreed" if mark == "parked" else "released WX-1: the design agreed"}
     events = [filed("WX-1", 0, "f1", D_LINE), release("WX-1", 1), edit("WX-1", 2, first_line=D_LINE, metadata=marks)]
     led = ledger_of(pol, events, 3)
     assert not unplanned(pol, led, "WX-1", 3)
@@ -468,7 +470,8 @@ def test_work_that_starts_alone_keeps_its_line(tmp_path):
     """Work no release on its own row started keeps its line (cp/intake.py:731 `person_wait`: an unreleased row, or
     one no person released): the default pack's class D starts alone."""
     pol = intake_rules(tmp_path, "default")
-    led = ledger_of(pol, [filed("WX-1", 0, "f1", D_LINE, impact="D", metadata={"waiting_on": "Ann's numbers"})], 1)
+    led = ledger_of(pol, [filed("WX-1", 0, "f1", D_LINE, impact="D",
+                                metadata={"waiting_on": "released WX-1: Ann's numbers"})], 1)
     assert row(led, "WX-1").data["route"]["start"] == "alone"
     assert not unplanned(pol, led, "WX-1", 1)
 
@@ -482,11 +485,11 @@ def test_stk_3457_a_persons_reply_on_an_ask_issue_is_no_reply_on_waiting_work_an
     With no open ask on it, nothing else holds the wake: the same reply on a request with the same mark wakes the
     Conductor."""
     marks = asks.filed_with(pol, ANN)
-    assert marks["waiting_on"] == ANN
+    assert marks["waiting_on"] == f"answered: {ANN}"
     board = Wakes([filed("WX-1", 0, "f1", D_LINE),
                    filed("WX-2", 0.1, "f2", "Ann, which cover goes on the box?", None, parent="WX-1",
                          title="WX-1 ask: which cover", metadata=marks),
-                   filed("WX-3", 0.2, "f3", D_LINE, metadata={"waiting_on": ANN})])
+                   filed("WX-3", 0.2, "f3", D_LINE, metadata={"waiting_on": f"answered WX-9: {ANN}"})])
     reg = roles.load(tmp_path / f".mandately-{OWN}")
     led = SQLiteLedger()
 
@@ -500,7 +503,7 @@ def test_stk_3457_a_persons_reply_on_an_ask_issue_is_no_reply_on_waiting_work_an
     a_pass(4)
     replied = {k: [t.reason for t in led.transitions(f"board:{k}") if t.rule == "intake.replied"]
                for k in ("WX-2", "WX-3")}
-    assert replied == {"WX-2": [], "WX-3": [f"{ANN} replied on WX-3, which waits on {ANN}."]}
+    assert replied == {"WX-2": [], "WX-3": [f"{ANN} replied on WX-3, which waits on answered WX-9: {ANN}."]}
     assert [w[:2] for w in board.woken] == [("WX-3", CONDUCTOR.id)]
 
 
@@ -552,8 +555,8 @@ def test_a_slot_holder_admitted_before_its_class_was_kept_reads_its_class_from_t
 
 @pytest.mark.parametrize("line, holds, got, wait", [
     ({"parked": "until the launch"}, None, "freed", "WX-1 above it parked: until the launch"),
-    ({"waiting_on": "Ann's read of the copy"}, None, "freed", "WX-1 above it waits on Ann's read of the copy"),
-    ({"waiting_on": "Ann's read of the copy"}, ("after", "date", "parked", "above"), "slot", None),
+    ({"waiting_on": "answered WX-9: Ann's read"}, None, "freed", "WX-1 above it waits on answered WX-9: Ann's read"),
+    ({"waiting_on": "answered WX-9: Ann's read"}, ("after", "date", "parked", "above"), "slot", None),
 ], ids=["park above", "person above", "person out of the holds row"])
 def test_a_slot_holder_under_work_that_waits_gives_its_slot_up_through_the_wait_above(pol, line, holds, got, wait):
     """A park or a person's wait on open work above a request that holds a slot frees the slot (cp/lineage.py:519

@@ -13,7 +13,7 @@ from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
 from test_timeouts import AGENT, ANN, REV, Board, ev, mins, pol, run, timeout_asks  # noqa: F401  pol: the fixture
 
-WAITS = {"waiting_on": "WX-9, the export read"}
+WAITS = {"waiting_on": "closed WX-9: the export read"}
 
 
 def in_review(**data) -> list[Event]:
@@ -40,8 +40,8 @@ def test_work_that_waits_on_another_issue_is_never_late(pol):
     assert timeouts.late(pol, led, mins(200)) == []
     assert health._late(pol, led, mins(200)) is None      # `mand health` names nothing late
     held = records(led, timeouts.HELD)
-    assert len(held) == 1 and held[0].reason == ("Its time limit in `in_review` waits: it waits on WX-9, the export "
-                                                 "read.")
+    assert len(held) == 1 and held[0].reason == ("Its time limit in `in_review` waits: it waits on closed WX-9: the "
+                                                 "export read.")
     run(pol, led, board, 260)
     assert len(records(led, timeouts.HELD)) == 1          # recorded once
 
@@ -61,7 +61,7 @@ def test_an_open_ask_closes_as_moved_once_the_work_waits_on_something_else(pol):
     ask = led.get(ask.id)
     assert ask.state == "moved" and ask.closed is not None
     [why] = [t.reason for t in led.transitions(ask.id) if t.rule == "ask.moved"]
-    assert why == ("Its time limit in `in_review` waits: it waits on WX-9, the export read. Nobody needs asking "
+    assert why == ("Its time limit in `in_review` waits: it waits on closed WX-9: the export read. Nobody needs asking "
                    "about it meanwhile.")
     run(pol, led, board, 300)
     assert len(board.posted) == 1 and [a.state for a in timeout_asks(led)] == ["moved"]
@@ -159,7 +159,7 @@ def test_stk_3237_a_wait_on_an_issue_that_closed_lifts_on_the_next_pass_as_the_w
                   + in_review(metadata=WAITS))
     run(pol, led, board, 30, first=True)
     assert [t.reason for t in records(led, timeouts.HELD)] == [
-        "Its time limit in `in_review` waits: it waits on WX-9, the export read."]
+        "Its time limit in `in_review` waits: it waits on closed WX-9: the export read."]
     board.held.append(ev("issue.status", 40, "x2", ref="WX-9", who=AGENT, **{"from": "todo", "to": "done"}))
     run(pol, led, board, 45)
     assert len(records(led, timeouts.LIFTED)) == 1 and board.posted == []

@@ -1,4 +1,5 @@
-"""The default pack's heal rows for STK-4538's case kinds that had none, the default for a kind no row reads, and the
+"""The default pack's heal rows for STK-4538's case kinds that had none (three of them, `own_item_waits`, `stale_waits`
+and `freed_waits`, went with STK-6056: a wait is written as what ends it), the default for a kind no row reads, and the
 doctor's three grant kinds (STK-4996): each case kind heals by its row or goes on to the doctor and one daily digest; a
 kind no row names goes on an hour after it was first seen, unless a person hears of it another way; `agents_differ`,
 `unpushed_lands` and a command that only reads each run as the doctor only under its grant, on the ledger with it; and
@@ -23,8 +24,7 @@ from test_doctor_grants import Ward, acts, by_rule
 from test_heals import CONTROL, found, issue, ledger
 from test_intake import T0, mins
 
-EIGHT = ("own_item_waits", "stale_waits", "finished_open", "idle_wakes", "ask_issues", "held_admissions",
-         "asked_again", "freed_waits")
+FIVE = ("finished_open", "idle_wakes", "ask_issues", "held_admissions", "asked_again")
 
 
 def granted(tmp_path, *lines: str):
@@ -41,14 +41,14 @@ def run(pol, reg, led, board, n: float) -> dict:
     return reactions.run(board, pol, led, reg, mins(n), "wake", control_issue=CONTROL).done
 
 
-# --- the eight case kinds ----------------------------------------------------------------------------------------------
+# --- the five case kinds ----------------------------------------------------------------------------------------------
 def test_each_case_kind_has_a_row_of_the_default_pack_that_heals_it_or_sends_it_on_to_the_doctor_and_the_owner():
     pack = policy.load(policy.DEFAULT_PACK)
-    rows = {k: r for r in pack.heals for k in r.kinds if k in EIGHT and not policy.catches(r)}
-    assert set(rows) == set(EIGHT)
+    rows = {k: r for r in pack.heals for k in r.kinds if k in FIVE and not policy.catches(r)}
+    assert set(rows) == set(FIVE)
     assert {k: r.heal for k, r in rows.items()} == {
-        "own_item_waits": "after own", "stale_waits": "clear wait", "finished_open": "wake", "idle_wakes": "escalate",
-        "ask_issues": "close ask", "held_admissions": "escalate", "asked_again": "escalate", "freed_waits": "escalate"}
+        "finished_open": "wake", "idle_wakes": "escalate", "ask_issues": "close ask", "held_admissions": "escalate",
+        "asked_again": "escalate"}
     assert all(r.escalate == ("doctor", "owner") and r.rows[0]["why"] for r in rows.values())
     assert rows["finished_open"].wake == "Conductor"
 
@@ -57,42 +57,34 @@ def test_each_case_kind_heals_by_its_row_and_what_did_not_hold_reaches_the_docto
     pol, reg = granted(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, CONTROL)
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
-    issue(led, "WX-2", metadata={"waiting_on": "WX-3 to land"})
-    issue(led, "WX-3", parent="WX-2")
-    for key in ("WX-4", "WX-5", "WX-6", "WX-7", "WX-8", "WX-40"):
+    for key in ("WX-4", "WX-6", "WX-7", "WX-8", "WX-40"):
         issue(led, key)
     led.put(Row(id="ask:WX-4:1", kind="ask", state="answered", opened=T0, updated=T0, closed=T0, refs=["board:WX-4"],
                 data={"child": "WX-40"}))
-    rids = {"stale_waits": found(led, "stale_waits", "board:WX-1"),
-            "own_item_waits": found(led, "own_item_waits", "board:WX-2"),
-            "finished_open": found(led, "finished_open", "board:WX-4", holds="Its close waits on this: a phase's exit."),
+    rids = {"finished_open": found(led, "finished_open", "board:WX-4", holds="Its close waits on this: a phase's exit."),
             "ask_issues": found(led, "ask_issues", "board:WX-40", ask_row="ask:WX-4:1"),
-            "freed_waits": found(led, "freed_waits", "board:WX-5"),
             "idle_wakes": found(led, "idle_wakes", "board:WX-6"),
             "held_admissions": found(led, "held_admissions", "board:WX-7"),
             "asked_again": found(led, "asked_again", "board:WX-8")}
-    assert run(pol, reg, led, board, 1) == {"finding.open": 4}              # the four with an action of their own
-    assert sorted(board.meta) == [("WX-1", {"waiting_on": ""}), ("WX-2", {"after": "WX-3", "waiting_on": ""})]
+    assert run(pol, reg, led, board, 1) == {"finding.open": 2}              # the two with an action of their own
     assert board.closed == [("WX-40", None)]
     assert board.woken == [("WX-4", CONDUCTOR.id, "WX-4's items are all closed, and the watch has found its close held "
                                                   "since 09:00 UTC on 16 November. Its close waits on this: a phase's "
                                                   "exit. Do what it names, or record what it waits on with your "
                                                   "`note`'s `waits_on`.")]
     assert {k: led.get(r).state for k, r in rids.items()} == {
-        **dict.fromkeys(("stale_waits", "own_item_waits", "finished_open", "ask_issues"), "verifying"),
-        **dict.fromkeys(("freed_waits", "idle_wakes", "held_admissions", "asked_again"), "open")}
-    assert run(pol, reg, led, board, 31) == {"finding.open": 2, "finding.escalated": 2}     # half an hour on: freed_waits
-    assert heals.verify(pol, led, reg, mins(32)) == (3, 3)                  # and idle_wakes; the 30-minute heals did not hold
-    assert run(pol, reg, led, board, 61) == {"finding.open": 2, "finding.escalated": 5}
+        **dict.fromkeys(("finished_open", "ask_issues"), "verifying"),
+        **dict.fromkeys(("idle_wakes", "held_admissions", "asked_again"), "open")}
+    assert run(pol, reg, led, board, 31) == {"finding.open": 1, "finding.escalated": 1}     # half an hour on: idle_wakes
+    assert heals.verify(pol, led, reg, mins(32)) == (1, 1)                  # the 30-minute heal did not hold
+    assert run(pol, reg, led, board, 61) == {"finding.open": 2, "finding.escalated": 3}
     assert heals.verify(pol, led, reg, mins(62)) == (1, 1)                  # finished_open's wake did not hold
     run(pol, reg, led, board, 63)
-    assert {k: led.get(r).state for k, r in rids.items()} == dict.fromkeys(EIGHT, "escalated")
-    assert sorted(ref for ref, who, _ in board.woken if who == MEDIC.id) == [
-        "WX-1", "WX-2", "WX-4", "WX-40", "WX-5", "WX-6", "WX-7", "WX-8"]
+    assert {k: led.get(r).state for k, r in rids.items()} == dict.fromkeys(FIVE, "escalated")
+    assert sorted(ref for ref, who, _ in board.woken if who == MEDIC.id) == ["WX-4", "WX-40", "WX-6", "WX-7", "WX-8"]
     _, text = notify.digest(pol, led, mins(24 * 60))
-    assert text.startswith("Mandately could not fix 8 findings by itself")
-    assert [k for k in EIGHT if f"`{k}` since 16 November 2026" not in text] == []
+    assert text.startswith("Mandately could not fix 5 findings by itself")
+    assert [k for k in FIVE if f"`{k}` since 16 November 2026" not in text] == []
 
 
 STUCK = ("It cannot close: its work landed and nothing holds its close, but no rule closes it: it closes by its items, "
@@ -135,42 +127,6 @@ def test_a_closed_ask_whose_issue_closed_since_has_nothing_to_close(tmp_path):
         "The ask is still open, so WX-40 stays open."]
 
 
-def own(pol, led, n: float) -> list[dict]:
-    """The `own_item_waits` items a pass at minute `n` finds."""
-    return next((f.data["items"] for f in health.check(pol, led, mins(n), T0) if f.kind == "own_item_waits"), [])
-
-
-def test_a_wait_on_an_open_ask_under_the_work_heals_by_its_row_and_the_next_pass_finds_nothing_stk_5206(tmp_path):
-    """STK-5141 waited on a person's reply to its open ask STK-5142, with nothing in its `after`: `after own` put the ask
-    there and left the mark, which names the person asked, and the next pass found the same item again, so the doctor
-    sorted it `wait` by hand. An open ask the work's `after` holds is a real wait, and the mark's words are context."""
-    pol, reg = granted(tmp_path)
-    led, board = ledger(), Clinic()
-    wait = "ann's reply on the open ask WX-3 (eight moulds this week)"
-    issue(led, "WX-2", metadata={"waiting_on": wait})
-    issue(led, "WX-3", parent="WX-2", route={"kind": "ask"})
-    assert own(pol, led, 1) == [{"row": "board:WX-2", "items": ["WX-3"]}]
-    rid = found(led, "own_item_waits", "board:WX-2")
-    assert run(pol, reg, led, board, 1) == {"finding.open": 1}
-    assert board.meta == [("WX-2", {"after": "WX-3"})]                     # the mark names Ann, so it stays
-    issue(led, "WX-2", metadata={"waiting_on": wait, "after": "WX-3"})    # the board's write, as the next pass reads it
-    assert own(pol, led, 2) == []
-    health.keep(pol, led, mins(2))
-    assert led.get(rid).state == health.RESOLVED and heals.verify(pol, led, reg, mins(32)) == (0, 0)
-
-    # STK-5129's shape: its `after` holds the ask already, and its mark names the ask and the person asked
-    issue(led, "WX-5", metadata={"waiting_on": "ann's look on WX-6 (an open ask)", "after": "WX-4, WX-6"})
-    led.put(Row(id="board:WX-4", kind="step", state="done", opened=T0, updated=T0, closed=T0, outcome="done"))
-    issue(led, "WX-6", parent="WX-5", route={"kind": "ask"})
-    assert own(pol, led, 3) == []
-
-    # an item that is no ask stays found with its `after` holding it, as does an ask its `after` does not hold
-    issue(led, "WX-7", metadata={"waiting_on": "ann, then WX-8 and WX-9", "after": "WX-8"})
-    issue(led, "WX-8", parent="WX-7")
-    issue(led, "WX-9", parent="WX-7", route={"kind": "ask"})
-    assert own(pol, led, 4) == [{"row": "board:WX-7", "items": ["WX-8", "WX-9"]}]
-
-
 def escalated(led, rid: str, by: str) -> None:
     """The finding row `rid` as the row `by` that sent it on leaves it."""
     led.put(Row(id=rid, kind="finding", state="escalated", opened=T0, updated=T0,
@@ -200,7 +156,7 @@ def test_look_again_on_agents_that_differ_drops_the_reading_so_the_next_pass_rea
     r = heal(pol, reg, led, board, 2, issue=CONTROL, sort="upkeep", act="look again", says="pushed by hand")
     assert not r.error, r.text
     assert reactions.DIFFER not in led.marks(reactions.DIFFER) and health._agents_differ(led) is None
-    r = heal(pol, reg, led, board, 3, issue=CONTROL, sort="upkeep", act="clear wait", says="x")
+    r = heal(pol, reg, led, board, 3, issue=CONTROL, sort="upkeep", act="set date", says="x")
     assert r.error and "clears it by `look again` and `run agents_push`" in r.text
 
 

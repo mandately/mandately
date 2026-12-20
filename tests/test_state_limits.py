@@ -71,7 +71,7 @@ def wake_text(ref: str, minutes: int, state: str, key: str, lifted: bool = False
     since = ", since the wait that held it ended," if lifted else ""
     return (f"{ref} has been `{state}` for {minutes} minutes{since} and has not moved (lifecycle.yml {key}). Move it "
             "on, ask a person, or park it with the reason. Or record what it waits on in your `note`'s `waits_on`, "
-            "naming the issue, day or person that ends it.")
+            "opening with what ends it: an ask by its issue, an issue's release, close or merge, or a day.")
 
 
 KEY = "request.states.in_review.limits.wake.60"
@@ -303,7 +303,8 @@ def quiet_days(led, fixed: bool = True) -> None:
     ({}, [], {}, lambda led: quiet_days(led, fixed=False), [CONDUCTOR.id], None),         # its work not done yet
     (TRIAL, [changes(150)], {}, None, [], "it waits on the contributor's next head on mandately/mandately#7"),
     (TRIAL, [passed(150)], {}, None, [CONDUCTOR.id], None),
-    ({}, [ev("step.opened", 0.8, "WX-8", "s1", **STEP), edit("WX-1", 1.5, metadata={"waiting_on": "WX-8 (Bo)"})],
+    ({}, [ev("step.opened", 0.8, "WX-8", "s1", **STEP),
+          edit("WX-1", 1.5, metadata={"waiting_on": "closed WX-8: Bo's step"})],
      {201: [ev("step.closed", 200, "WX-8", "s2", step_id="WX-8", request="WX-1", result="ok")],
       243: [started("WX-1", "t-1", 202)]}, None, [AGENT.id], None),                      # its holder woken at once
 ], ids=["nothing", "run", "after", "parked", "date", "quiet", "not-quiet", "trial", "trial-passed", "step"])
@@ -315,8 +316,7 @@ def test_building_work_is_woken_at_240_minutes_only_while_it_waits_on_nothing(tm
     row for any work: an `after`, a park, a day, a repeat request in its quiet days, which only Mandately closes
     (STK-5794), and a trial whose review asked for changes, which only the contributor's next head ends (STK-5757).
     A step its wait names that closes wakes the work's own agent in that pass (STK-5452, STK-5723), whose run then
-    holds the Conductor's wake: a person's wait gates that wake (`not person_waits`) but holds no clock (core.timeouts
-    `named`), so the wait's time counts towards the 240 minutes."""
+    holds the Conductor's wake."""
     pol = limited(tmp_path, in_progress=BUILDING)
     led, board = SQLiteLedger(), Wakes([*held(**marks), *early])
     if ledger:
@@ -556,7 +556,7 @@ def test_a_resolved_incident_wakes_the_agent_holding_its_issue_once_per_incident
     key = "incident.states.resolved.limits.wake.5"
     text = (f"The incident on WX-1 has been `resolved` for 6 minutes and has not moved (lifecycle.yml {key}). Move it "
             "on, ask a person, or park it with the reason. Or record what it waits on in your `note`'s `waits_on`, "
-            "naming the issue, day or person that ends it.")
+            "opening with what ends it: an ask by its issue, an issue's release, close or merge, or a day.")
     assert board.woken == [("WX-1", AGENT.id, text)]
     found = {f.kind: f.units for f in health.check(pol, led, mins(70), mins(70) - timedelta(hours=24))}
     assert INC in found["alerts"] and INC not in found.get("late", [])     # left open: Ops', never the doctor's
@@ -991,7 +991,7 @@ def test_an_item_with_a_run_going_is_not_asked_about_and_is_once_the_run_ended_a
 
 @pytest.mark.parametrize("wait, marks", [("after", {"after": "WX-7"}),
                                          ("parked", {"parked": "until the design is agreed"}),
-                                         ("person", {"waiting_on": "Bo's read of the copy"})])
+                                         ("person", {"waiting_on": "answered WX-7: Bo's read of the copy"})])
 def test_stk_3333_an_item_whose_request_waits_is_asked_about_only_once_that_wait_ends(tmp_path, wait, marks):
     """STK-3333, item 2 of STK-3297's plan, was asked about as STK-3617 on 2026-11-15, though STK-3297 waited on
     STK-3296 by an `after`: `wake_spent` read the holds of the item's own state and its limit's `unless`, and missed a
@@ -1020,12 +1020,12 @@ def test_stk_3333_an_item_whose_request_waits_is_asked_about_only_once_that_wait
     assert len(asked(board)) == 1
 
 
-@pytest.mark.parametrize("words, asks", [("WX-2, the 14-day read", True), ("WX-2 and WX-7", False)])
+@pytest.mark.parametrize("words, asks", [("closed WX-2: the 14-day read", True),
+                                         ("closed WX-7: WX-2 and WX-7", False)])
 def test_stk_2024_a_request_that_waits_on_the_item_itself_does_not_hold_it(tmp_path, words, asks):
-    """STK-1880's `Waits on: STK-2024, the 14-day read ...` waits on its own item, STK-2024, and ends once that closes
-    (lifecycle.yml `waits.answers` `closed`): it holds nothing for STK-2024 (core.waits `mine`), whose ask the owner
-    answered on 2026-11-15, or the item could not move until it moved. Naming another open issue too (WX-7), it
-    holds."""
+    """STK-1880's `Waits on: STK-2024, the 14-day read ...` waits on its own item, STK-2024, and ends once that closes:
+    it holds nothing for STK-2024 (core.waits `over`, `mine`), whose ask the owner answered on 2026-11-15, or the item
+    could not move until it moved. On another open issue (WX-7), it holds."""
     pol = limited(tmp_path, todo=ADMITTED)
     led, board = SQLiteLedger(), Wakes([*held("WX-4"), *held("WX-7", 0.1), *held("WX-2", 0.2, parent="WX-4"),
                                         edit("WX-4", 0.8, first_line=LINE, metadata={"waiting_on": words})])
@@ -1080,7 +1080,7 @@ def limit_woke(board: Wakes, ref: str = "WX-2") -> int:
 
 
 @pytest.mark.parametrize("words, held_, ends", [
-    ("WX-7's merge, then the copy", "it waits on WX-7's merge, then the copy", 410),
+    ("merged WX-7: its merge, then the copy", "it waits on merged WX-7: its merge, then the copy", 410),
     ("2026-11-17: the 2026-11-17 ledger export", "it waits until 2026-11-17", 900),
     ("2026-11-16T15:50Z: the Scout's wakeup", "it waits until 2026-11-16T15:50Z", 410)])
 def test_stk_5309_a_wait_the_woken_agent_records_asks_nobody_while_it_stands_and_its_end_wakes_the_limit_again(
@@ -1098,7 +1098,7 @@ def test_stk_5309_a_wait_the_woken_agent_records_asks_nobody_while_it_stands_and
     assert stalls(board) == [] and limit_woke(board) == 1
     assert said(led, "WX-2", timeouts.HELD) == [f"Its time limit in `todo` waits: {held_}."]
     assert timeouts.wait(led.get("board:WX-2"), pol, led, mins(400)) is None
-    if words.startswith("WX-7"):
+    if words.startswith("merged WX-7"):
         board.said(move("WX-7", ends, "done", "backlog"))
     for n in (ends + 1, ends + 100):
         a_pass(pol, led, board, n)
@@ -1108,31 +1108,6 @@ def test_stk_5309_a_wait_the_woken_agent_records_asks_nobody_while_it_stands_and
     for n in (ends + 202, ends + 203):
         a_pass(pol, led, board, n)
     assert stalls(board) == [("WX-2", [ANN])]
-
-
-def test_stk_5309_a_wait_that_names_a_person_asks_that_person_once_not_the_owner(tmp_path):
-    """A wait on a person of people.yml is theirs to end: one that opens with them holds none of WX-2's limits
-    (core.timeouts `named`), and the `stalled` ask goes to Bo when it would have gone to the owner, Ann: 100 minutes
-    after the wake, once. The owner is asked only when the wait names her, or when nobody answered the wake."""
-    pol, led, board = answered(tmp_path, "bo: the copy for the new page")
-    for n in (106, 202):
-        a_pass(pol, led, board, n)
-    assert timeouts.named(led.get("board:WX-2"), pol, led, "2026-11-16") == [BO]
-    assert stalls(board) == [] and said(led, "WX-2", timeouts.HELD) == []
-    for n in (204, 300, 500):
-        a_pass(pol, led, board, n)
-    assert stalls(board) == [("WX-2", [BO])] and limit_woke(board) == 1
-    assert said(led, "WX-2", pol.rule("timeout.request.todo"))[0].endswith(f"It is on {BO} (`team`).")
-
-
-def test_stk_5309_a_person_named_after_the_waits_first_colon_is_its_context_and_it_holds(tmp_path):
-    """STK-4541 waited on "Mandately's merge check: CI at 4c6c07f7 on mandately#594 (both looks answered ok by
-    the owner)": the owner is its evidence, not whom it waits on, so the wait holds WX-2 and nobody is asked."""
-    pol, led, board = answered(tmp_path, "the merge check: CI on wexby/app#4 (both looks answered ok by bo)")
-    for n in (106, 204, 400):
-        a_pass(pol, led, board, n)
-    assert timeouts.named(led.get("board:WX-2"), pol, led, "2026-11-16") == []
-    assert stalls(board) == [] and said(led, "WX-2", timeouts.HELD) != []
 
 
 def test_stk_5309_an_item_whose_after_names_its_own_requests_code_is_not_asked_about_while_it_waits_for_it(tmp_path):

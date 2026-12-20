@@ -266,12 +266,13 @@ CP_ROWS = "  status: backlog\n  extra: {host_session: false, waiting_on: '{perso
 def test_an_ask_issue_is_filed_in_the_status_and_with_the_metadata_the_rules_name_and_names_the_person(tmp_path):
     """The control plane filed an ask child in `backlog` with `ledger_kind`, `waiting_on` and `host_session` and
     "Waits on: <who>. The ask on KEY-N; reply here" (cp/asks.py:229); Mandately filed it in `todo`, with `ledger_kind`
-    only, and named the person by their login ("Mandately asks <login> for their word")."""
+    only, and named the person by their login ("Mandately asks <login> for their word"). Its wait is written as the
+    ask itself, `answered: <person>`, which its own answer ends (core.waits `write`, STK-6056)."""
     pol, board, led = rules(tmp_path, lifecycle=CP_ROWS), Filing(started()), SQLiteLedger()
     a_pass(pol, led, board, 3, first=True)
     (child,) = board.filed
     assert child["status"] == "backlog"
-    assert child["metadata"] == {"ledger_kind": "ask", "host_session": "false", "waiting_on": ANN}
+    assert child["metadata"] == {"ledger_kind": "ask", "host_session": "false", "waiting_on": f"answered: {ANN}"}
     assert child["description"] == ("Waits on: Ann. The ask on WX-1 is the comment below: reply here or on WX-1.")
     assert child["assignee"] == ANN and asks.is_issue(led.get("board:WX-30") or _row(child), pol)
 

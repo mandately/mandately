@@ -84,7 +84,7 @@ The board metadata keys Mandately reads from each item. Each one is optional and
 | `serves` | `serves` | the outcome item a request serves: its number in its project's outcome list, or a standing issue's key. Read [What a filing names](../../work-and-ships/who-starts-first.md#what-a-filing-names) |
 | `due` | `due` | its due date when the board's own due date is empty: the `class` fact `due_date` and the admission order read it |
 | `after` | `after` | the issues the item waits on. Each one owns the wait. A day here waits on nothing. Read [When the issues it comes after close](#when-the-issues-it-comes-after-close) |
-| `waits_on` | `waiting_on` | whom or what it waits on, or the day it waits until, such as `2026-11-19` |
+| `waits_on` | `waiting_on` | what it waits on, opening with what ends it: an ask answered, an issue released, closed or merged, its code live, or a day or a time, such as `answered WX-9: Ann's pick` or `2026-11-19`. Words on the board are written so on the next pass where they name what ends the wait (`WX-7's merge`); the rest hold nothing. Read [`waits`](lifecycle.md#waits) |
 | `parked` | `parked` | why it is parked |
 | `until` | `start_date` | the day the item may start. It dates a park, or a wait with nothing else to wait on |
 | `more_lands` | `more_lands` | another change of the item lands later, so its first merge does not close it: `true`, its land branch (`land/wx-12`), or that branch after the repository it lands in (`wexby/api:land/wx-12`). Read [`more_lands`](lifecycle.md#more-lands) |

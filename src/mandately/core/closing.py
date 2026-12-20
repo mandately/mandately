@@ -139,6 +139,7 @@ from mandately.core import (adoption, asks, consent, dispatch, engine, intake, l
                             reads, review, selection, steps, timeouts, waits)
 from mandately.core.checks import ISSUE
 from mandately.core.ledger import Ledger, Row, Transition
+from mandately.core.lines import and_list
 from mandately.core.policy import PolicySet
 from mandately.core.review import PASS
 from mandately.evidence import chain
@@ -889,25 +890,27 @@ def _close(board, write, policy: PolicySet, ledger: Ledger, now: datetime, res: 
                 ledger.put(row)
 
 
-def over(row: Row, ledger: Ledger) -> str | None:
-    """Why the open step on `row` is over, in a few words: the issues its `blocks` names (not `live`) all closed, the
-    last after the step was filed (the module docstring); None while any is open, when all had closed before, or when it
-    blocks nothing (its request closing is no reason: a step is often due after its request ships)."""
+def over(row: Row, ledger: Ledger) -> tuple[list[str], datetime] | None:
+    """Why the open step on `row` is over: the issues its `blocks` names (not `live`), all closed, and the last close,
+    after the step was filed (the module docstring); None while any is open, when all had closed before, or when it
+    blocks nothing (its request closing is no reason: a step is often due after its request ships). The watch's
+    stale_steps reads the same (core.health `_stale_steps`)."""
     blocks = str(row.data.get("blocks") or "").strip()
     keys = list(dict.fromkeys(k.upper() for k in ISSUE.findall(blocks)))
     work = [ledger.get(f"board:{k}") for k in keys]
     if row.closed is not None or blocks.lower() == "live" or not work or \
             any(w is None or w.closed is None for w in work) or max(w.closed for w in work) < row.opened:
         return None
-    return f"{', '.join(keys[:-1])} and {keys[-1]} closed" if len(keys) > 1 else f"{keys[0]} closed"
+    return keys, max(w.closed for w in work)
 
 
 def _steps(board, policy: PolicySet, ledger: Ledger, now: datetime, res: Result) -> None:
     """Cancel each open step whose work closed (`over`): on the board (its cancelled status), then on the ledger with one
     `close.step` transition, and a note on the step saying why. One the board holds closed already is recorded so; a
     write the board refused leaves it open, and the next pass tries again."""
-    due = [(row, why) for row in sorted(ledger.rows(kind="step"), key=lambda r: (r.opened, r.id))
-           if (why := over(row, ledger)) is not None]
+    due = [(row, f"{and_list(o[0])} closed")
+           for row in sorted(ledger.rows(kind="step"), key=lambda r: (r.opened, r.id))
+           if (o := over(row, ledger)) is not None]
     if not due:
         return
     cancelled = next((s["key"] for s in board.statuses() if s.get("category") == "cancelled"), None)

@@ -39,11 +39,7 @@ def every_finding():
     yield Finding("cracks", 1, at=at, data={"cracks": [{"issue": key, "why": "no rule"}]})
     yield Finding("dated_after", 1, data={"items": [{"row": "WEXBY-1", "dates": ["2026-11-20"]}]})
     row = "board:" + key                                    # the flow's checks (STK-4541): every wording of each item
-    for kind, items in {"own_item_waits": [{"items": [key]}],
-                        "stale_waits": [{"closed": [key]}, {"acted": "ann@wexby.example", "at": t}],
-                        "dated_waits": [{"dates": ["2026-12-13"]}],
-                        "freed_waits": [{"since": t, "why": "A14: every place in progress is held"}, {"since": t}],
-                        "stuck": [{"since": t, "blocks": ["its wait names WEXBY-1, itself or work above it, open "
+    for kind, items in {"stuck": [{"since": t, "blocks": ["its wait names WEXBY-1, itself or work above it, open "
                                                          "while it is, so Mandately reads that wait as nothing: take "
                                                          "it out"]}],
                         "unreleased_work": [{"holder": "agent"}, {"holder": "squad"}, {"holder": "nobody"}],
@@ -56,7 +52,7 @@ def every_finding():
                                         {"word": "ship", "also": row}],
                         "ask_issues": [{"ask": "over", "on": row}, {"ask": "open", "on": row}],
                         "stale_asks": [{"on": key, "ended": e, "at": t} for e in ("closed", "change", "carried", "train")],
-                        "stale_steps": [{"for": row, "closed": t}],
+                        "stale_steps": [{"for": key, "closed": t}],
                         "failed_steps": [{"request": "WEXBY-1", "exit": 1, "matched": None, "at": t},
                                          {"request": None, "exit": 0, "matched": False, "at": t}],
                         "idle_wakes": [{"reaction": "look", "wakes": 3, "since": t}],

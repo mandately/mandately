@@ -163,7 +163,7 @@ def test_a_first_line_with_no_mark_routes_no_wait(pol):
     for k in ("WX-1", "WX-2", "WX-3"):
         row = led.get(f"board:{k}")
         assert (route(led, k)["wait"], route(led, k)["on"]) == ("none", None), k
-        assert not checks.is_parked(row, pol) and waits.person_words(row, pol) == "", k
+        assert not checks.is_parked(row, pol) and waits.mark(row, pol) == "", k
         assert checks.wait_of(row, pol, led, "2026-11-16") is None, k
 
 
@@ -477,8 +477,8 @@ def test_stk_5240_a_wait_on_the_work_itself_or_above_it_is_refused_once_with_why
     """STK-5218 waited on "STK-5168's merge", its parent, which stays open while it is: such a wait never ends. Intake
     records it, once for the issues it names, as read as nothing; core.health `stuck` wakes the Conductor on it."""
     board = Board([filed("WX-1", 0, "a1"), filed("WX-2", 1, "a2", parent="WX-1"),
-                   ev("issue.edited", 2, "WX-2", "a3", metadata={"waiting_on": "WX-1's merge"}, parent="WX-1"),
-                   ev("issue.edited", 3, "WX-2", "a4", metadata={"waiting_on": "WX-1's merge", "x": "1"},
+                   ev("issue.edited", 2, "WX-2", "a3", metadata={"waiting_on": "merged WX-1: its merge"}, parent="WX-1"),
+                   ev("issue.edited", 3, "WX-2", "a4", metadata={"waiting_on": "merged WX-1: its merge", "x": "1"},
                       parent="WX-1")])
     led = SQLiteLedger()
     run(pol, led, board, 10, first=True)
@@ -968,18 +968,45 @@ def test_stk_5844_an_item_with_no_path_of_its_own_is_asked_no_check_and_nothing_
     assert parts(led, "WX-2") == [] and rules_of(led, "WX-2", intake.INCOMPLETE) == []
 
 
-def test_stk_5228_an_item_with_a_brief_scope_line_is_asked_the_check_it_reaches(pol):
-    """The same item with a brief `scope:` line for `pictures/x.py` is asked WX-91's check, as before (STK-5136)."""
+def test_stk_5228_an_item_with_a_brief_scope_line_is_asked_the_check_it_reaches_on_the_pass_it_appears(pol):
+    """The same item with a brief `scope:` line for `pictures/x.py` is asked WX-91's check, as before (STK-5136), and
+    on the pass the gap appears, with no event of its own (STK-6067). STK-5539 and STK-6009 were complete when filed;
+    another issue's box check came to cover their scope later, dispatch held them for it from that pass, and the notice
+    came only at the 100-minute limit. Here WX-91's box check opens, then its `shots` change, each with no event on
+    WX-2: one pass records and tells each new gap. After every pass, each released issue whose filing lacks a part, as
+    dispatch reads it, has that version recorded, so what dispatch holds on and what intake told are one."""
     from test_filing import parts, start, work          # test_filing reads this module's helpers
-    block = "scope: renderer:pictures/*\nkeys: none"
+    from mandately.core import dispatch
+    block, brief = "scope: renderer:pictures/*\nkeys: none", "scope: renderer:pictures/x.py"
     board = Board([work("WX-1", 1, "a1", block=block), ev("issue.comment", 2, "WX-1", "a2", Actor(ANN, "Ann"), text="release"),
-                   _item("WX-2", 3, "a3", block, brief_scope="scope: renderer:pictures/x.py")])
+                   _item("WX-2", 3, "a3", block, brief_scope=brief)])
     led = start(pol, board)
+
+    def after(n: float) -> list[str]:
+        """One pass at minute `n`: the filing comments on WX-2 it posted. Then the invariant, over every open row."""
+        told = len(board.posted)
+        run(pol, led, board, n)
+        for row in led.rows(kind="request", open_only=True):
+            f = intake.filing(row, pol, led)
+            if intake.released(row, pol, led) and f is not None and f.missing and f.needs != intake.BEFORE:
+                assert row.data[intake.CHECKED]["version"] == intake._version(f, row), row.id
+                assert dispatch.lacking(f, row, pol).startswith("it waits until it names")
+        return [t for r, t, _ in board.posted[told:] if r == "WX-2" and t.startswith("WX-2 is filed without")]
+    assert after(10) == [] and parts(led, "WX-2") == []                 # complete when filed
     _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh"}, "pictures/x.py")
-    run(pol, led, board, 10)
+    (text,) = after(20)                                                 # its box check opened: told on that pass
+    assert parts(led, "WX-2") == ["check"] and "`verify_with: WX-91`" in text
     f = intake.filing(led.get("board:WX-2"), pol, led)
-    assert parts(led, "WX-2") == ["check"]
     assert f.checks == (("WX-91", "`verify_with: WX-91`", "pictures/x.py"),)
+    assert after(30) == [] and len(rules_of(led, "WX-2", intake.INCOMPLETE)) == 1          # told once
+    board.held.append(ev("issue.edited", 35, "WX-2", "a4", AGENT, action="metadata_updated", parent="WX-1",
+                         metadata={"impact": "D", "verify_with": "WX-91"}, impact="D", labels=[], title="Item",
+                         first_line="Released with WX-1 (impact D)", consent_block=block, brief_scope=brief))
+    assert after(40) == [] and parts(led, "WX-2") == []
+    _other_check(led, 1, "WX-91", {"verify": "bash tests/box/a.sh", "shots": "/a @ 390"}, "pictures/x.py")
+    (text,) = after(50)                                                 # its `shots` changed: told on that pass
+    assert parts(led, "WX-2") == ["check"] and "`shots: /a @ 390`" in text
+    assert after(60) == [] and len(rules_of(led, "WX-2", intake.INCOMPLETE)) == 2
 
 
 def test_stk_5228_a_request_with_no_brief_scope_line_still_reads_its_consent(pol):
@@ -1150,6 +1177,12 @@ def test_stk_5343_a_filing_whose_metadata_lands_on_the_next_pass_is_told_nothing
     assert parts(led, "WX-1") == [] and _told(board, led) == ([], [], []) and led.marks(intake.MARK) == {}
     run(pol, led, board, 30)
     assert _told(board, led) == ([], [], [])
+    board = FBoard([work("WX-1", 1, "a1", by=AGENT), work("WX-2", 2, "a2", by=by)])   # an issue filed whole
+    led = start(pol, board)
+    for n in (10, 20):
+        run(pol, led, board, n)
+    assert parts(led, "WX-1") == parts(led, "WX-2") == [] and not rules_of(led, "WX-1", intake.INCOMPLETE)
+    assert _told(board, led) == ([], [], []) and led.marks(intake.MARK) == {}
 
 
 @pytest.mark.parametrize("by", [AGENT, Actor(BO, "Bo")], ids=["filed-by-an-agent", "filed-by-a-person"])
@@ -1178,11 +1211,61 @@ def test_stk_5343_a_part_that_never_lands_is_told_once_naming_only_it_once_the_i
     assert _told(board, led) == (posted, woken, asked)          # told once
 
 
-def test_stk_5343_an_issue_filed_whole_is_told_nothing(pol):
-    from test_filing import FBoard, parts, start, work          # test_filing reads this module's helpers
-    board = FBoard([work("WX-1", 1, "a1", by=AGENT), work("WX-2", 2, "a2")])
-    led = start(pol, board)
-    for n in (10, 20):
+def test_stk_4757_unreleased_work_in_todo_goes_back_to_backlog_once_its_filing_settles(pol):
+    """STK-6017 to STK-6024, STK-6004, STK-6005 and STK-6008 were filed on 19 December 2026 with no status, so the
+    board put them in its default, `todo`, which Mandately reads as admitted, and `unreleased_work` found them after
+    the fact. Intake moves such work back to backlog on the first pass its filing settled, with one note each (an item
+    filed ahead of its request's release too, as STK-4797 to STK-4810 were on 3 December, with none of its own: its
+    request's note says it, STK-3667), and a person's drag to `todo` goes back the same way, and a note the board
+    refused is posted on the next pass, once.
+    Released work (a plan's item under a released request), a standing issue and work a person holds stay where they
+    were filed, and an issue whose metadata lands on the next pass is read as it lands."""
+    class Moving(Board):
+        capabilities = frozenset({"issues"})
+        moves: list[tuple[str, str]] = []
+
+        def move_issue(self, ref, status, unassign=False):
+            self.moves.append((ref, status))
+
+    todo = {"status": "todo", "block": C_BLOCK}
+    board = Moving([*(filed(f"WX-{n}", n, f"a{n}", "Ready to release (impact C)", **todo) for n in (1, 2, 3)),
+                    filed("WX-4", 4, "a4", **todo),                                 # class D, the Reviewer's too
+                    filed("WX-5", 5, "a5", "Ready to release (impact C)", C_BLOCK),
+                    ev("issue.comment", 6, "WX-5", "a6", text="release"),
+                    filed("WX-6", 7, "a7", "Ready to release (impact C)", parent="WX-5", metadata={"plan": "WX-5"},
+                          **todo),                                                  # a plan's item, released with it
+                    filed("STK-353", 8, "a8", "Filed", None, status="todo"),        # standing work
+                    filed("WX-8", 9, "a10", "Ready to release (impact C)", parent="WX-1", metadata={"plan": "WX-1"},
+                          **todo),                                                  # filed ahead of WX-1's release
+                    filed("WX-9", 10, "a11", "Ready to release (impact C)", assignee=BO, assignee_type="person",
+                          **todo),                                                  # a person holds it: theirs
+                    filed("WX-7", 18, "a9", "Waits on: ann", None, status="todo")],  # an ask, its metadata to come
+                   refuse=[False, True])                                # WX-5's release told, WX-1's note refused
+    led = SQLiteLedger()
+    run(pol, led, board, 20, first=True)                        # each filing read, none settled yet
+    assert board.moves == []
+    board.held.append(ev("issue.edited", 22, "WX-7", "b1", metadata={"ledger_kind": "ask"}, first_line="Waits on: ann"))
+    run(pol, led, board, 25)                                    # settled, but for WX-7, whose metadata landed
+    assert sorted(board.moves) == [(f"WX-{n}", "backlog") for n in (1, 2, 3, 4, 8)]
+    assert list(led.marks(intake.MARK)) == [f"{intake.MARK}consent:WX-7", f"{intake.MARK}filed_back:WX-1"]
+    assert not any(ref == "WX-1" and text.startswith("Moved back") for ref, text, _ in board.posted)
+    board.held.append(ev("issue.status", 27, "WX-2", "b2", Actor(ANN, "Ann"), **{"from": "backlog", "to": "todo"}))
+    run(pol, led, board, 30)                                    # a person's drag, read where it landed
+    assert len(board.moves) == 5 and led.get("board:WX-2").state == "admitted"     # the own rules' `todo`
+    assert [ref for ref, text, _ in board.posted if text.startswith("Moved back")][-1] == "WX-1"   # its note, now
+    for n in (40, 50):
         run(pol, led, board, n)
-    assert parts(led, "WX-1") == parts(led, "WX-2") == [] and not rules_of(led, "WX-1", intake.INCOMPLETE)
-    assert _told(board, led) == ([], [], []) and led.marks(intake.MARK) == {}
+    assert board.moves[5:] == [("WX-2", "backlog")]             # back once, and nothing more
+    states = {ref: led.get(f"board:{ref}").state for ref in ("WX-1", "WX-2", "WX-4", "WX-6", "STK-353", "WX-7",
+                                                              "WX-9")}
+    assert states == {"WX-1": "filed", "WX-2": "filed", "WX-4": "filed", "WX-6": "admitted", "STK-353": "admitted",
+                      "WX-7": "admitted", "WX-9": "admitted"}   # the own rules' backlog and `todo`
+    assert [t.reason for t in rules_of(led, "WX-1", "intake.filed")] == [
+        "Nobody released WX-1, so it moved from `admitted` back to `filed`, where work waits for its release."]
+    notes = {ref: text for ref, text, _ in board.posted if text.startswith("Moved back")}
+    assert notes["WX-1"] == ("Moved back to `backlog`, as nobody released WX-1 yet. A move on the board is no release: "
+                             "it starts on a person's `release` on this issue.")
+    assert notes["WX-4"].endswith("on this issue, or once the Reviewer agrees to release it.")
+    assert "WX-8" not in notes                                  # WX-1's note says it: no run of the Planner
+    assert sum(text.startswith("Moved back") for _, text, _ in board.posted) == 5
+    assert not [f for f in health.check(pol, led, mins(300), mins(300) - health.WINDOW) if f.kind == "unreleased_work"]

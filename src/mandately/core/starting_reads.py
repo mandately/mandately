@@ -251,7 +251,7 @@ def place(req: Row, policy: PolicySet, ledger: Ledger, register: list[Role], sel
         name, why = got
         said = f"Waits on {why.removeprefix('after ')} to close first." if name == "after" else f"{_capital(why)}."
         kind = "agent" if name == "after" else wait_kinds.kind_of(key, now, policy, ledger) if name == "above" else \
-            wait_kinds.held_kind(name, req, policy, ledger, today)
+            wait_kinds.HOLDS.get(name, "person")
         return put("waits", kind, said, rule("lifecycle.yml", f"waits.holds {name}"))
     lacks = intake.filing(req, policy, ledger)
     if lacks is not None and lacks.missing and lacks.needs != intake.BEFORE:

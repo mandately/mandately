@@ -127,7 +127,10 @@ is posted once the first closes. An incident's ask asked again while it fires is
 of the one before, which closes ([connections](../integrations/alerts.md#reset-start-or-wait)).
 
 A change asked again for its word, after a push that changes its files, is asked on the ask issue it had: opened
-again if it was closed, given back to the person, with one more comment. Read
+again if it was closed, given back to the person, with one more comment. So is a change that still waits for the word
+after another ask about it closed its ask. The new ask's question opens with "Asked again", the change's latest commit
+and why. It is not the question answered before, so the
+[`asked_again`](../reference/rules/lifecycle.md#work-that-does-not-flow) finding leaves it alone. Read
 [Where it asks](../reviews/how-a-change-merges.md#where-it-asks).
 
 ## How an agent's ask closes

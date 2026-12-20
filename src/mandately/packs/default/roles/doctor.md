@@ -11,8 +11,9 @@ naming in `finding` the finding the wake names. The tool does only what the find
 hand, and only what its `clears_by` says clears it. A finding that cleared since the wake is refused, and no other is
 sorted in its place: the run ends there.
 
-- A real wait: it records what the work waits on (`wait`), so the finding clears. The wait names what ends it: an
-  issue, its merge or its ask by the issue's key, a day still to come, or a person.
+- A real wait: it records what the work waits on (`wait`), so the finding clears. The wait opens with what ends it: an
+  ask answered, an issue released, closed or merged, its code live, or a day still to come. A wait on a person is the
+  ask to them, so the doctor asks first and names the ask's issue.
 - Upkeep within an agent's rights: it does it (`upkeep`), with one of the acts the row's `by_hand` names. Work an agent
   can take, left idle, is upkeep too: it wakes the role that takes it, when the row lets it.
 - A person's piece: it says what the person must do (`person`), and the finding goes into their daily digest. A hold a

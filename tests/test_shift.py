@@ -274,16 +274,16 @@ def test_health_reports_the_shift_that_stands_raised_by_the_rules_or_a_person_an
     assert [r for r, _ in steps(led)] == ["shift.raised", "shift.ended"] and standing_shift(pol, b, led) == []
 
     b.say(CONTROL, "shift: the api is slow")                # a person's `shift`, then a new sev 1 raises it too
-    pass_(pol, reg, b, led, src)
+    pass_(pol, reg, b, led, src)                            # 09:11: unreleased WX-7's move back and note took 2 writes
     assert standing_shift(pol, b, led) == [
-        f"A shift stands on WX-1: {ANN} said `shift` at 09:09 UTC on 16 November 2026. Defects and risks start first, "
+        f"A shift stands on WX-1: {ANN} said `shift` at 09:11 UTC on 16 November 2026. Defects and risks start first, "
         "`expedite` keeps its place. Say `shift end` there to go back to the usual order."]
     src.now = [alert(), alert("disk{host=db1}", name="Disk full")]
     pass_(pol, reg, b, led, src)                            # a second incident untriaged: minutes old, so no request
     pass_(pol, reg, b, led, src)                            # of core.repeats yet (STK-5238), and no write for it
     (line,) = standing_shift(pol, b, led)
-    assert line == (f"A shift stands on WX-1: {ANN} said `shift` at 09:09 UTC on 16 November 2026; `sev1` raised it "
-                    "at 09:12 UTC on 16 November 2026. Defects and risks start first, `expedite` keeps its place. Say "
+    assert line == (f"A shift stands on WX-1: {ANN} said `shift` at 09:11 UTC on 16 November 2026; `sev1` raised it "
+                    "at 09:14 UTC on 16 November 2026. Defects and risks start first, `expedite` keeps its place. Say "
                     "`shift end` there to go back to the usual order.")
 
     b.say(CONTROL, "shift end")

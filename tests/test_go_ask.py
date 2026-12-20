@@ -4,7 +4,9 @@
    same issue: moved back out of done when it was closed, given to the one person again, with one more comment that
    says it is asked again and why (cp/asks.py:203-247 `open_child`, its reopen at :221-222 and :242-243;
    gate/gatekeeper.py:447-472 `ask_target`, :419-420 "Asked again: no `go` carries to this new head"). The ledger keeps
-   each asking as its own row, each pointing at that one issue. A commit that only brings the change up to date asks
+   each asking as its own row, each pointing at that one issue. Its question opens with that line and the new head, so
+   it is never the question a person answered at an earlier head, and core.health `_asked_again` passes it by
+   (STK-5112: STK-6009's `go` was asked at three heads and the third read as asked again). A commit that only brings the change up to date asks
    nothing (classes.yml `update_keeps`, mandately#267 and #275): the operating team's #1534 had eight heads of one
    change, asked once on main; its #1565 had four heads of two changes, asked twice.
 2. The ask names the change's latest commit, links its diff (the forge's `files_url`) and says who passed it there, from
@@ -24,6 +26,7 @@ files, closes and reopens ask issues as the board's own events, read on the next
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -31,7 +34,7 @@ import pytest
 
 from mandately.adapters import github
 from mandately.adapters.base import WritesOff
-from mandately.core import asks, control, engine, gate, inboxes, ledger, policy, review, watch
+from mandately.core import asks, control, engine, gate, health, inboxes, ledger, policy, review, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
 from fake_http import T0, Pages, board as multica_board, issue, multica_routes
@@ -45,8 +48,9 @@ HELD = ".mandately/connections.yml"   # #1534's one file: a path that always nee
 ASK_MD = {"ledger_kind": "ask"}
 DIFF = "https://github.com/wx/api/pull/21/files"
 FINDING = "Reads well: the alerts block holds the old numbers."
-AGAIN = ("Asked again: the change has a new commit, and no `go` carries to it. A `go` carries over only an update that "
-         "adds and removes the same lines.")
+AGAIN = ("Asked again at `bbbbbbb`: the change has a new commit, and no `go` carries to it. A `go` carries over only an "
+         "update that adds and removes the same lines.")
+ASKED = "Merging [wx/api#21](https://github.com/wx/api/pull/21) waits for the owner's `go`."
 
 
 def files(line: str) -> list[dict]:
@@ -55,7 +59,7 @@ def files(line: str) -> list[dict]:
              "patch": f"@@ -1,2 +1,3 @@\n board:\n+  {line}\n   writes: true"}]
 
 
-FIRST, SECOND = files("alerts: {down_after: 5}"), files("alerts: {down_after: 10}")
+FIRST, SECOND, THIRD = (files(f"alerts: {{down_after: {n}}}") for n in (5, 10, 15))
 
 
 @pytest.fixture
@@ -197,11 +201,11 @@ def test_stk_1565_a_new_diff_is_asked_again_on_the_same_ask_issue_reopened_and_a
     r = a_pass(pol, led, board, repo, forge, 16)
     assert (r.posted, len(board.filed), board.reopened) == (1, 1, [("WX-30", "ann", None)])
     once, again = board.comments("WX-30")
-    assert again.splitlines()[:2] == ["ASK (go): Merging [wx/api#21](https://github.com/wx/api/pull/21) waits for "
-                                      "the owner's `go`.", AGAIN]
+    assert again.splitlines()[0] == f"ASK (go): {AGAIN} {ASKED}" and again.count("Asked again") == 1
     old, new = rows(led)
     assert (old.state, new.state) == ("answered", "open")
     assert (new.data["child"], new.refs) == ("WX-30", ["board:WX-21", "board:WX-30"])
+    assert new.data["shape"]["what"] != old.data["shape"]["what"] and health._asked_again(led) is None
 
     head(repo, B2, SECOND)                                       # an update of the new diff: nothing more
     assert a_pass(pol, led, board, repo, forge, 17).posted == 0
@@ -210,6 +214,22 @@ def test_stk_1565_a_new_diff_is_asked_again_on_the_same_ask_issue_reopened_and_a
     assert repo.statuses()[-1][:2] == (B2, "success")
     assert [(r.state, r.data.get("word")) for r in rows(led)] == [("answered", "go"), ("answered", "go")]
     assert len(board.filed) == 1 and len(board.comments("WX-30")) == 2
+
+    head(repo, "f" * 40, THIRD)                                  # STK-6009's third head, asked after the second's go
+    assert a_pass(pol, led, board, repo, forge, 20).posted == 1 and health._asked_again(led) is None
+    asks.moot(rows(led)[-1], f"{REF} no longer waits for this.", T0 + timedelta(minutes=21), "another-ask", led)
+    a_pass(pol, led, board, repo, forge, 22)                     # moved by another ask: asked again at the same head
+    whats = [r.data["shape"]["what"] for r in rows(led)]
+    assert [r.state for r in rows(led)] == ["answered", "answered", "moved", "open"] and len(set(whats)) == 4
+    assert whats[3] == ("Asked again at `fffffff`: another ask about this change closed, and it still waits for a "
+                        "`go`. Merging wx/api#21 waits for the owner's `go`.")
+    assert health._asked_again(led) is None
+    a_pass(pol, led, board, repo, forge, 23)                     # nothing new: not asked again (`check.once`)
+    assert len(rows(led)) == 4 and len(board.comments("WX-30")) == 4
+    same = rows(led)[1]                                          # truly asked again, the question answered at B:
+    led.put(replace(same, id=f"{same.id}:same", state="open", opened=T0 + timedelta(minutes=24), closed=None))
+    assert health._asked_again(led).data["items"] == [{"row": "board:WX-21", "word": "owner", "reply": "go",
+                                                       "by": "ann", "at": same.closed.isoformat()}]
 
 
 def test_the_keeper_leaves_open_the_ask_issue_asked_on_again_in_the_same_pass(pol):
@@ -257,8 +277,8 @@ def test_the_ask_names_the_head_links_the_diff_and_says_who_passed_it(pol):
     head(repo, B, SECOND)                                        # a new diff nobody reviewed yet
     a_pass(pol, led, board, repo, forge, 14)
     again = board.comments("WX-30")[-1].splitlines()
-    assert again[3] == f"Its latest commit is `bbbbbbb`. Read the diff at {DIFF}."
-    assert again[4] == "No review passed it at bbbbbbb yet."
+    assert again[2] == f"Its latest commit is `bbbbbbb`. Read the diff at {DIFF}."
+    assert again[3] == "No review passed it at bbbbbbb yet."
 
 
 def judged(pol, led, forge):
@@ -417,7 +437,7 @@ def test_after_a_no_or_a_closed_ask_issue_the_change_is_asked_again_on_its_next_
     head(repo, B, SECOND)
     a_pass(pol, led, board, repo, forge, 16)
     assert board.reopened == [("WX-30", "ann", None)] and len(board.filed) == 1
-    assert board.comments("WX-30")[-1].splitlines()[1] == AGAIN
+    assert board.comments("WX-30")[-1].splitlines()[0] == f"ASK (go): {AGAIN} {ASKED}"
     assert [r.state for r in rows(led)] == (["held", "open"] if answer else ["moved", "open"])
 
 

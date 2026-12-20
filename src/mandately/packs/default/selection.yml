@@ -50,7 +50,7 @@ refused:
 #               does the request it is part of wait (an `after` on open work, a park, a day to come, a person's wait
 #               or a hold), nor the item's own `after` on it, as dispatch reads them before it gives an item: an item
 #               whose request waits is not stuck. A wait the woken agent recorded (its `note`'s `waits_on`, the
-#               `waits_on` mark) on an issue or a day holds it until that ends, and then the limit wakes again
+#               `waits_on` mark, opening with what ends it) holds it until that ends, and then the limit wakes again
 #   item        intake routed it an item: a sub-issue of work that plans it
 #   request     intake routed it a request
 # Verdicts: `ask` asks the person the state's `ask` names, else its `owner`, once in that spell, with the state's

@@ -24,7 +24,7 @@ DOCTOR_ROLE = roles.Role("roles/doctor.md", "Doctor", "sorts what no heal fixed"
 NO_DOCTOR = [r for r in REG if r.name != "Doctor"]       # the default register, its Doctor retired
 WITH_DOCTOR = [*NO_DOCTOR, DOCTOR_ROLE]
 ROWS = """heals:
-  wait: {when: [finding_open, finding is cracks], then: clear wait, why: a stale wait, max: 2,
+  wait: {when: [finding_open, finding is cracks], then: set date, why: a date in an after, max: 2,
          escalate: [doctor, owner]}
   late: {when: [finding_open, finding is late], then: escalate, why: late work, after_min: 30,
          escalate: [doctor, owner]}
@@ -69,7 +69,7 @@ def still_there(pol, led, n: float, register=WITH_DOCTOR) -> tuple[int, int]:
 
 def test_a_healed_finding_resolves_on_the_next_pass_with_no_person(tmp_path):
     pol, led, board = team(tmp_path), ledger(), Doctoring()
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
+    issue(led, "WX-1", metadata={"after": "2026-12-20"})
     rid = found(led, "cracks", "board:WX-1")
     assert heal(pol, led, board, 1).done == {"finding.open": 1}
     assert still_there(pol, led, 1) == (0, 0)                   # healed in this pass: the next one reads it
@@ -83,7 +83,7 @@ def test_a_healed_finding_resolves_on_the_next_pass_with_no_person(tmp_path):
 
 def test_a_heal_that_fails_max_times_escalates_once_a_spell(tmp_path, monkeypatch):
     pol, led, board = team(tmp_path), ledger(), Doctoring()
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
+    issue(led, "WX-1", metadata={"after": "2026-12-20"})
     rid = found(led, "cracks", "board:WX-1")
     heal(pol, led, board, 1)
     assert still_there(pol, led, 2) == (1, 0)                   # heal 1 of 2 did not hold: healed again
@@ -103,7 +103,7 @@ def test_a_heal_that_fails_max_times_escalates_once_a_spell(tmp_path, monkeypatc
                             "heals did not hold, the last `wait`. It has stood 5 min, with too little history for a "
                             "normal time. Sort it within your rights: record a real wait, do the upkeep, or say on it "
                             "what needs a person. Name it in the `heal` tool's `finding`: `finding:cracks:board:WX-1`. "
-                            "By hand, its row lets you `clear wait`.")]
+                            "By hand, its row lets you `set date`.")]
     assert heals.people_at(led.get(rid)) == mins(5)             # its people read it from the doctor's wake on
     for n in (6, 30, 90, 120):                                  # once a spell: no second escalation, and one more
         assert still_there(pol, led, n) == (0, 0) and heal(pol, led, board, n).done == (   # wake an hour on, as the
@@ -127,7 +127,7 @@ def test_a_heal_that_fails_max_times_escalates_once_a_spell(tmp_path, monkeypatc
 
 def test_a_register_with_no_doctor_passes_it_by_and_its_people_read_it_at_once(tmp_path):
     pol, led, board = team(tmp_path), ledger(), Doctoring()
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
+    issue(led, "WX-1", metadata={"after": "2026-12-20"})
     rid = found(led, "cracks", "board:WX-1")
     for n in (1, 3):
         heal(pol, led, board, n, NO_DOCTOR)
@@ -145,7 +145,7 @@ def test_the_default_packs_doctor_with_no_agent_on_the_board_is_passed_by_so_its
     """The default register names a Doctor (STK-4543): on a board with no agent of its name, the finding goes straight
     to its people, as with no doctor at all, never held behind a wake that fails on every pass."""
     pol, led, board = team(tmp_path), ledger(), Healing()
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
+    issue(led, "WX-1", metadata={"after": "2026-12-20"})
     rid = found(led, "cracks", "board:WX-1")
     for n in (1, 3):
         heal(pol, led, board, n, REG)
@@ -175,7 +175,7 @@ def test_a_row_that_does_escalate_sends_its_finding_on_after_its_minutes(tmp_pat
 def test_two_escalations_in_a_day_make_one_digest_through_notify(tmp_path):
     pol, led, board = team(tmp_path), ledger(), Doctoring()
     for key, n in (("WX-1", 0), ("WX-2", 300)):                # 09:00 and 14:00 on 16 November
-        issue(led, key, metadata={"waiting_on": "Ann: the copy"})
+        issue(led, key, metadata={"after": "2026-12-20"})
         found(led, "cracks", f"board:{key}", n)
         heal(pol, led, board, n + 1)
         still_there(pol, led, n + 2)

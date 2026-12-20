@@ -3,7 +3,8 @@
 named (STK-3605), and the owner's inbox is kept to asks (STK-2686). The watch calls `record` after each board event it
 records, whoever filed the issue: the agent that files work writes its first line and its consent block, and intake
 checks what was filed. Each record is dated at its event, so a history read in one pass or in many leaves the same
-ledger. With writes on, the watch then calls `post` once a pass for the comments.
+ledger, but for a filing read again on a pass (`refiled`), dated at that pass. With writes on, the watch then calls
+`post` once a pass for the comments.
 
 A route says how an issue runs, in four parts:
 
@@ -82,6 +83,9 @@ comment on the issue, mentioning nobody:
   the consent check at filing of STK-3326, one part of it: there is one place that decides what a filing lacks.
   Once per version (the set, the parts, the consent kinds and checks they read, and the description's block),
   recorded with every part in its reason and named in one comment on the issue with how to add each (`filing_text`).
+  The filing is read on each event of the issue, and again on every pass for open work that is released (`refiled`,
+  STK-6067), as dispatch reads it: a part that goes missing with no event of the issue (another issue's box check
+  opens or changes, an `after` lifts, its parent closes) is a new version, recorded and told on that pass.
   It is told once the filing has settled: on the first pass that records no event of the issue, while that version is
   still its last check, so a key a filing writes after its issue (Multica's metadata, one call a key) is read first
   and never named (`post`, STK-5343); until then nobody is woken or asked. Whoever filed it is told: with classes.yml
@@ -150,11 +154,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timezone
 
 from mandately.adapters.base import Board, offers
-from mandately.core import asks, commands, consent, delegation, engine, plans, reads, roles, selection
+from mandately.core import asks, commands, consent, control, delegation, engine, plans, reads, roles, selection
 from mandately.core import steps as core_steps
 from mandately.core.boxes import pages
 from mandately.core.events import NAMES_ISSUE, Actor, Event
@@ -412,6 +416,23 @@ def released(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
     return engine.released(row.id, row.data.get("parent"), policy, ledger)
 
 
+def standing_keys(policy: PolicySet) -> set[str]:
+    """The keys of the standing issues: selection.yml `params.standing`, and each classes.yml `standing` row that names
+    an issue (core.policy `Standing.issue`)."""
+    return {str(k).upper() for k in ((policy.selection or {}).get("params") or {}).get("standing") or []} | \
+        {s.issue.upper() for s in policy.standing if s.issue}
+
+
+def unreleased(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
+    """Is the work on `row` a routed request or item that nobody released (`released`), unless it is a standing issue
+    (`standing_keys`), the control issue (core.control `at_issue`, no work at all) or a `draft` gave it to the Planner
+    (core.plans `drafting`)? The one reading of work that waits for its release, which `post` moves back to the filed
+    state (`_filed_back`) and core.health `unreleased_work` names where that move missed it."""
+    return bool(row.data.get("route")) and kind_of(row) in ("request", "item") and \
+        row.id.removeprefix("board:").upper() not in standing_keys(policy) | {str(control.at_issue(ledger)).upper()} \
+        and not plans.drafting(row) and not released(row, policy, ledger)
+
+
 def released_at(row: Row, policy: PolicySet, ledger: Ledger) -> datetime | None:
     """When the work on `row` was released, as `released` reads it: at its filing for standing work and work that
     starts alone, else at the earliest release, take or start on its row or on an ancestor whose release covers it
@@ -448,9 +469,8 @@ def record(e: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, re
     not given), whose agents a reply's wake would wake (`_replied`)."""
     if t is not None and e.source == "board" and e.kind == "run.finished":
         _signin(e, policy, ledger, res)
-    if t is None or e.source != "board" or "/runs/" in e.ref:
-        return
-    if e.kind not in ISSUE_KINDS and not e.kind.startswith("step."):
+    if t is None or e.source != "board" or "/runs/" in e.ref or \
+            (e.kind not in ISSUE_KINDS and not e.kind.startswith("step.")):
         return
     row = ledger.get(f"board:{e.ref}")
     if row is None:
@@ -521,7 +541,7 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
         ref = mark.split(":", 2)[2].split("#", 1)[0]
         row = ledger.get(f"board:{ref}")
         held = json.loads(raw)
-        if row is None or not _applies(row, held["key"], held.get("of"), policy):
+        if row is None or not _applies(row, held["key"], held.get("of"), policy, ledger):
             ledger.set_mark(mark, None)
             continue
         if held.get(SETTLING) and ref in res.touched:
@@ -533,7 +553,7 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
             _ask_filer(row, held["of"], asker, policy, ledger, now or datetime.now(timezone.utc), res)
     for mark, ref, text, key, of in res.due:
         row = ledger.get(f"board:{ref}")
-        if row is None or not _applies(row, key, of, policy):
+        if row is None or not _applies(row, key, of, policy, ledger):
             continue
         if key == CHECKED and ref in res.touched:   # a filing's first notice waits for it to settle (above)
             if board is not None:
@@ -548,12 +568,60 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
         _write_class(mark.removeprefix(CLASS_OWED), held["class"], held["of"], board, ledger, res)
     for ref, klass, of in res.classes:
         _write_class(ref, klass, of, board, ledger, res)
+    from mandately.core import waits                    # it reads core.checks, which reads this module
+    res.uncommented += waits.rewrite(board, policy, ledger, now or datetime.now(timezone.utc))   # a wait in words
+    _filed_back(board, policy, ledger, res, now or datetime.now(timezone.utc))
 
 
-def _applies(row: Row, key: str, of: str | None, policy: PolicySet) -> bool:
+def _filed_back(board: Board | None, policy: PolicySet, ledger: Ledger, res: Result, now: datetime) -> None:
+    """Mandately alone decides that work starts: unreleased work (`unreleased`) that nobody holds, in the state the
+    board's `todo` means, goes back to the filed state (core.selection `_filed`, the board's backlog), on the board and
+    on the ledger, with one note saying what starts it (none on a plan's item filed ahead of its request's release:
+    the request's own note says it, and a note on each item would wake the Planner, STK-3667). A filer that leaves out
+    the status puts new work in the board's default, `todo` (Multica has no setting for it), and a person's drag there
+    is no release either, so each such move goes back the same way. Only once its filing has settled, on a pass that
+    records no event of the issue (`post`): a board writes a new issue's metadata after it, and that may route it an
+    ask. A move the board refused
+    is tried again on the next pass, as the row still reads `todo`, and a refused note waits as its mark while the work
+    stays there unreleased (`_applies`). Released work, standing issues, a plan's items under a released request and
+    work a person or an agent holds stay where they are.
+
+    Ported from the control plane's todo_leak (cp/steps/invariants.py:1116-1137 before STK-2582 deleted it, with
+    tools/release_guard.py:438-443 `todo_leak` at 1f1b912d^, STK-938), which moved unreleased work in `todo` that no
+    person held back to backlog once it found it; here intake moves it before admission or the watch reads it, and
+    core.health `unreleased_work` stays as the detector for any path this misses, an agent's hold included. The control
+    plane counted a person's assignment as a release (release_guard.py:419-431 `persons_assignment` at 1f1b912d^);
+    here only a `release` releases (STK-4757, the owner's word of 19 December 2026: a person's move is not a release),
+    so a person's assignment neither releases the work nor moves it: a person who holds it works it, and no agent is
+    given it."""
+    todo, filed = policy.state_for("todo"), policy.state_for("backlog")
+    for ref, seen in [(k, r) for r in (reads.peek(ledger, "request", True) if todo and filed and todo != filed and
+                                       offers(board, "issues") else ()) if r.state == todo and
+                      not r.data.get("assignee") and (k := r.id.removeprefix("board:")) not in res.touched and
+                      unreleased(r, policy, ledger)]:
+        try:
+            board.move_issue(ref, "backlog")
+        except Exception as err:  # noqa: BLE001 - its row still reads `todo`: tried again on the next pass
+            res.uncommented.append(f"{ref}: the move back to `backlog`: {err}")
+        else:
+            ledger.put(row := replace(ledger.get(seen.id), state=filed, updated=now))   # a copy: `seen` is the store's
+            ledger.record(Transition(row.id, now, filed, INTAKE.id, INTAKE.type, from_state=todo, rule="intake.filed",
+                                     event=f"{row.id}#filed@{now.isoformat()}", reason=f"Nobody released {ref}, so it "
+                                     f"moved from `{todo}` back to `{filed}`, where work waits for its release."))
+            if row.data["route"]["start"] != "parent":    # a plan's item filed ahead: its request's note says it,
+                _comment(f"{MARK}filed_back:{ref}", ref, f"Moved back to `backlog`, as nobody released {ref} yet. "
+                         "A move on the board is no release: " + (  # and one on each would wake the Planner (STK-3667)
+                             "it starts on a person's `release` on this issue, or once the Reviewer agrees to release "
+                             "it." if row.data["route"]["start"] == "review" else
+                             "it starts on a person's `release` on this issue."),
+                         row, "filed_back", now.isoformat(), board, ledger, res)
+
+
+def _applies(row: Row, key: str, of: str | None, policy: PolicySet, ledger: Ledger) -> bool:
     """Does a comment still say something true of the issue? A stray's (`of` its assignment's event) while that
-    assignment is the open stray; an incomplete block's (`of` its description version) while the issue's last check is
-    that version and found kinds missing."""
+    assignment is the open stray; a move back's (`_filed_back`) while the work is still in the filed state and nobody
+    released it; an incomplete block's (`of` its description version) while the issue's last check is that version
+    and found kinds missing."""
     if row.closed is not None:
         return False
     if key == "stray":
@@ -563,8 +631,8 @@ def _applies(row: Row, key: str, of: str | None, policy: PolicySet) -> bool:
     if key in (NEAR_MISS, RELEASE, REFUSED, UNMATCHED):     # its comment, while no reply or answer is posted
         missed = row.data.get(key) or {}
         return of in missed and missed[of] is None
-    check = row.data.get(CHECKED) or {}
-    return check.get("version") == of and bool(check.get("parts", check.get("missing")))
+    return row.state == policy.state_for("backlog") and unreleased(row, policy, ledger) if key == "filed_back" else \
+        (check := row.data.get(CHECKED) or {}).get("version") == of and bool(check.get("parts", check.get("missing")))
 
 
 PLANNED = "planned"                 # the `action` of the read of an item's filing when a plan names it (`named`)
@@ -785,8 +853,8 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
     STK-3237's routing line, edited a week after its release, filed two box-check asks; the control plane read a
     request only while its row was `filed`, cp/intake.py:1015 `consent_route`). An incident's
     issue is standing work (`_incident`). The one place that decides what a filing lacks:
-    intake's check on each event (`_filing`), a person's `release` (core.engine `filing_gaps`), the release by
-    delegation (core.delegation) and dispatch (core.dispatch) all read it. Ported from the control plane's consent check
+    intake's check on each event (`_filing`) and on each pass (`refiled`), a person's `release` (core.engine
+    `filing_gaps`), the release by delegation (core.delegation) and dispatch (core.dispatch) all read it. Ported from the control plane's consent check
     at filing (cp/intake.py `consent_route`, :539 `refusal_wake`, :983 `consent_refused`), which read the consent lines
     alone: the project, playbook, class, outcome and check parts and the templates are new (STK-3605, the owner
     2026-11-15)."""
@@ -1317,11 +1385,7 @@ def _filing(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) 
     if f.needs == BEFORE:
         _before(e, row, f, policy, ledger, res)
         return
-    version = hashlib.sha256(json.dumps([f.book, f.needs, list(f.missing), list(f.lacks), [list(c) for c in f.checks],
-                                         row.consent.get("description") or "", *([list(f.widens)] if f.widens else []),
-                                         *([[[w, list(h)] for w, h in f.wide]] if f.wide else []),
-                                         *([[list(c) for c in f.unasked]] if f.unasked else [])]
-                                        ).encode()).hexdigest()[:12]
+    version = _version(f, row)
     if (row.data.get(CHECKED) or {}).get("version") == version:
         return
     klass = str((row.data.get("route") or {}).get("klass") or policy.default_class)
@@ -1337,6 +1401,38 @@ def _filing(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) 
                                     f"(selection.yml `filing`: {f.why})."))
     res.incomplete += 1
     res.due.append((f"{MARK}consent:{e.ref}", e.ref, filing_text(e.ref, f, policy, ledger), CHECKED, version))
+
+
+def _version(f: Filing, row: Row) -> str:
+    """The version of a filing `_filing` records (`CHECKED`): its set, the parts it lacks, the consent kinds and the
+    box checks those parts read, and its description's consent block, as one digest."""
+    return hashlib.sha256(json.dumps([f.book, f.needs, list(f.missing), list(f.lacks), [list(c) for c in f.checks],
+                                      row.consent.get("description") or "", *([list(f.widens)] if f.widens else []),
+                                      *([[[w, list(h)] for w, h in f.wide]] if f.wide else []),
+                                      *([[list(c) for c in f.unasked]] if f.unasked else [])]
+                                     ).encode()).hexdigest()[:12]
+
+
+REREAD = "reread"                   # the `action` of a pass's read of released work's filing (`refiled`)
+
+
+def refiled(policy: PolicySet, ledger: Ledger, now: datetime, res: Result) -> None:
+    """Each pass, the filing of each open work issue that is released read again (`_filing`) where it is no longer the
+    version its row last recorded (`CHECKED`). Dispatch reads `filing` live on every pass and holds the work while it
+    lacks a part (core.dispatch `held_back`), and a part can go missing with no event of the issue: another issue's box
+    check opens or changes (its `verify`, `shots`, `verify_timeout`), a `cloud.parts` row, an `after` that lifts. Read
+    so, the gap is recorded and told on the pass dispatch starts holding the work for it, at once, as on any pass with
+    no event of the issue (`post`), and a gap that closed so leaves no notice standing (`_applies`). AGENTS.md "Keeping
+    the engine general and lean" item 9; STK-6067: STK-5539 and STK-6009 were held for another issue's box check with
+    no notice until the 100-minute limit, 18 hours on for STK-6009. Ported from the control plane, which read a
+    request's consent again on each board update and once `CONSENT_SETTLE` old (cp/intake.py:1004-1022); it had no
+    reader for gaps from other issues' checks, so this extends it. Old work (`BEFORE`) is read on its events alone."""
+    for row in ledger.rows(kind="request", open_only=True):
+        if row.closed is None and released(row, policy, ledger) and (f := filing(row, policy, ledger)) is not None \
+                and f.needs != BEFORE and (row.data.get(CHECKED) or {}).get("version") != _version(f, row):
+            key = row.id.removeprefix("board:")
+            _filing(Event("board", "issue.edited", now, key, INTAKE, {"action": REREAD},
+                          id=f"{REREAD}:{key}@{now.isoformat()}"), row, policy, ledger, res)
 
 
 def _before(e: Event, row: Row, f: Filing, policy: PolicySet, ledger: Ledger, res: Result) -> None:
@@ -1626,10 +1722,9 @@ def _kinds(kinds: list[str]) -> str:
 def _stray(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) -> None:
     """Record an assignment to the owner of an issue that is neither an ask nor a step, once."""
     who = e.data.get("assignee")
-    if not who or e.data.get("assignee_type") != "person" or policy.person(str(who)) not in policy.owner:
-        return
-    if row.kind != "request" or policy.is_ask({"metadata": e.data.get("metadata", row.data.get("metadata")),
-                                                "title": e.data.get("title", row.data.get("title"))}):
+    if not who or e.data.get("assignee_type") != "person" or policy.person(str(who)) not in policy.owner or \
+            row.kind != "request" or policy.is_ask({"metadata": e.data.get("metadata", row.data.get("metadata")),
+                                                    "title": e.data.get("title", row.data.get("title"))}):
         return
     owner = policy.person(str(who))
     if not ledger.record(Transition(row.id, e.at, row.state, INTAKE.id, INTAKE.type, from_state=row.state,
@@ -2117,9 +2212,9 @@ def _is_open_stray(row: Row, policy: PolicySet) -> bool:
 def open_strays(policy: PolicySet, ledger: Ledger, person: str | None = None) -> list[Row]:
     """The open issues still assigned to the owner (or to `person`, one of the owners) that intake recorded as strays,
     oldest assignment first."""
-    rows = [r for r in ledger.rows(kind="request", open_only=True) if _is_open_stray(r, policy)
-            and (person is None or r.data["stray"]["owner"] == person)]
-    return sorted(rows, key=lambda r: (r.data["stray"]["at"], r.id))
+    return sorted([r for r in ledger.rows(kind="request", open_only=True) if _is_open_stray(r, policy)
+                   and (person is None or r.data["stray"]["owner"] == person)],
+                  key=lambda r: (r.data["stray"]["at"], r.id))
 
 
 def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetime | None = None) -> list[Row]:
@@ -2146,5 +2241,4 @@ def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetim
             delegated |= {c[0].id for c in delegation.candidates(policy, ledger, now or datetime.now(timezone.utc))}
     delegated |= {r.id for r in review if any(a.data.get("rule") == selection.ASKED
                                               for a in asks.waiting(r.id.removeprefix("board:"), ledger))}
-    rows = [r for r in routed if r.id not in delegated]
-    return sorted(rows, key=lambda r: (r.opened, r.id))
+    return sorted([r for r in routed if r.id not in delegated], key=lambda r: (r.opened, r.id))

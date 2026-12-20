@@ -468,15 +468,15 @@ def test_stk_5309_a_note_with_waits_on_records_what_the_work_waits_on_in_its_mar
     b, fake = connect(timeline(), extra={("PUT", "/api/issues/WX-7/metadata/waiting_on"): {}})
     s = mcp.Server(tools.TOOLS, lambda: tools.Context(policy=pol, board=b, env=RUN, repo="wexby/api", on=True),
                    tools.INSTRUCTIONS, "0.0.0")
-    for words, says in (("the copy", "a wait names what ends it"), ("WX-7's merge", "the wait names WX-7: WX-7 itself")):
+    for words, says in (("the copy", "a wait names what ends it"), ("WX-7's merge", "it names WX-7, the work itself")):
         r = call(s, "note", {"issue": "WX-7", "summary": "It waits.", "waits_on": words})
         assert r["isError"] and text(r).startswith(f"Refused, nothing posted: {says}")
     assert [p for m, p, _, _ in fake.sent if m in ("PUT", "POST")] == []
     r = call(s, "note", {"issue": "WX-7", "summary": "Nothing to move: it waits on WX-9.", "waits_on": "WX-9's merge"})
-    did = "Recorded what WX-7 waits on, in its `waiting_on` mark: WX-9's merge"
+    did = "Recorded what WX-7 waits on, in its `waiting_on` mark: merged WX-9: WX-9's merge"
     assert not r["isError"] and text(r) == f"Your note is on WX-7. {did}"
     assert [(p, body) for m, p, _, body in fake.sent if m == "PUT"] == [
-        ("/api/issues/WX-7/metadata/waiting_on", {"value": "WX-9's merge", "type": "string"})]
+        ("/api/issues/WX-7/metadata/waiting_on", {"value": "merged WX-9: WX-9's merge", "type": "string"})]
     (body,) = posts(fake, "/api/issues/WX-7/comments")
     assert body["content"] == f"Note from claude: Nothing to move: it waits on WX-9.\n\n{did}"
 
@@ -484,7 +484,7 @@ def test_stk_5309_a_note_with_waits_on_records_what_the_work_waits_on_in_its_mar
 def test_stk_5555_a_note_s_wait_on_a_time_in_utc_is_recorded_opening_with_the_time(pol):
     """STK-5452's Scout armed a wakeup for 07:24Z on 2026-12-12, and `waits_on` could name only its day, which ended at
     midnight: the time limit woke the Conductor at 04:00Z, hours before the wakeup ran. A time in UTC still to come is a
-    wait now, recorded opening with the time as a day is (core.heals `_dated`); one gone by names nothing that ends
+    wait now, recorded opening with the time as a day is (core.waits `write`); one gone by names nothing that ends
     it and is refused, nothing written."""
     b, fake = connect(timeline(), extra={("PUT", "/api/issues/WX-7/metadata/waiting_on"): {}})
     now = datetime(2026, 12, 12, 4, 1, tzinfo=timezone.utc)
@@ -496,8 +496,7 @@ def test_stk_5555_a_note_s_wait_on_a_time_in_utc_is_recorded_opening_with_the_ti
     words = "the Scout's wakeup at 2026-12-12 07:24 UTC"
     r = call(s, "note", {"issue": "WX-7", "summary": "It waits for the wakeup.", "waits_on": words})
     assert not r["isError"] and text(r) == (
-        f"Your note is on WX-7. Recorded what WX-7 waits on, in its `waiting_on` mark: 2026-12-12T07:24Z: {words} It "
-        "opens with the time, 2026-12-12T07:24Z, so the work waits until then and goes on it.")
+        f"Your note is on WX-7. Recorded what WX-7 waits on, in its `waiting_on` mark: 2026-12-12T07:24Z: {words}")
     assert [(p, body) for m, p, _, body in fake.sent if m == "PUT"] == [
         ("/api/issues/WX-7/metadata/waiting_on", {"value": f"2026-12-12T07:24Z: {words}", "type": "string"})]
 

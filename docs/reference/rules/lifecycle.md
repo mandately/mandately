@@ -660,7 +660,8 @@ to write instead.
   A status your board lacks stops the ask from being filed, and Mandately names it.
 - `extra`: more metadata to file an ask issue with, beside its `metadata` mark, such as
   `{host_session: false, waiting_on: '{person}'}`. `{person}` is who the ask waits on, as `people.yml` names them. It
-  only fills in a field: no ask issue is found by it.
+  only fills in a field: no ask issue is found by it. Your wait mark, `waiting_on` by default, is written as a wait,
+  `answered: <person>`: the ask's own issue waits on its own answer.
 
 ```yaml title=".mandately/lifecycle.yml"
 asks:
@@ -884,6 +885,27 @@ What a wait holds. Work that waits is not given to plan, admitted or given to an
 on the next pass. Mandately reads each wait from the marks your [playbooks.yml](playbooks.md#marks) names, never from
 an issue's first line: a first line such as `Waits on: ...` or `Parked: ...` says it to people only.
 
+A wait in the `waits_on` mark opens with what ends it, then a colon and words for people, such as
+`answered WX-9: Ann's pick of the covers`:
+
+| it opens with | it ends when |
+|---|---|
+| `answered WX-9` | the ask on WX-9 is answered, on its own issue, on the work it asks about or on that work's parent, or WX-9 closes. On an ask's own issue, `answered` alone: its own answer |
+| `released WX-7` | WX-7 is released, by a word on it or on the work above it. On the work itself, by a release said on it after the wait was written |
+| `closed WX-7` | WX-7 closes, or its change merged and only its quiet days are left |
+| `merged WX-7` | a change of WX-7 merges, or WX-7 closes |
+| `live WX-7` | WX-7's code is live where it runs, or WX-7 closes with no change |
+| `2026-11-19` or `2026-11-19T07:30Z` | that day, or that minute in UTC, comes |
+
+Mandately writes every wait this way: the `note` tool's `waits_on`, the doctor's `wait`, a plan's `waits_on` and the
+mark an ask's own issue is filed with. Each reads what ends the wait in the words it is given, such as `WX-7's merge`
+or a day written as 10 Dec. It refuses a wait that names nothing that ends it. A wait on a person is the ask to them:
+ask them first, then name the ask's issue. One rule ends every wait when what it opens with happens, read from the
+record on every pass. A wait set on the board in words, with no reference, is read the same way on the next pass:
+one that names what ends it, such as `WX-7's merge`, is written back on the board as `merged WX-7: WX-7's merge` and
+holds; one that names nothing that ends it, such as `Ann's copy`, holds nothing. The `after` row of
+[Reactions](#reactions) says so once on the work and wakes whoever holds it.
+
 `waits` holds three tables of rows, each row `when` (facts that must all hold, each optionally `not`), `then` (what it
 decides) and `why`; the first row that holds decides, and the last row, with `when: []`, catches all. A reader that asks
 for some waits only, such as the test box asking whether an `after` holds, reads the rows whose `then` it asks for.
@@ -903,13 +925,13 @@ The facts, each with the words a person reads when its row decides:
 |---|---|---|
 | `after_open` | an open issue its `after` names. For work whose `after_kind` mark is `code`, also a closed issue whose merged code is not live yet: an issue closes at its merge, before any deploy. An issue above the work is left out, since it stays open while the work is. A key your ledger does not hold, and a day, hold nothing here | after WX-12 |
 | `after_live` | every issue `after_open` names has its code merged and live where it runs: each of its changes merged, none open, and each shipped by a deploy of its repository that came back, or in a commit your stack ran, which `mand up --follow` keeps for Mandately's own checkout under the repository its origin names (an origin that is a folder, by that folder's own origin). A change is live from the first time the stack ran a commit built with it, and a newer commit leaves that time as it was. A row reads it for work that waits for that code, such as work whose `after_kind` mark is `code` | |
-| `day_to_come` | a day still to come: its start date, the `until` mark, or a `waits_on` mark that starts with one, such as `2026-11-19`. A day gone by holds nothing. Mandately reads each day on every pass, so the first pass on that day lets the work go on with nothing new on your board. A `waits_on` mark that starts with a time in UTC, such as `2026-11-19T07:30Z`, holds the work until that minute. An open issue whose record holds no start date, because its last change came before your board connection sent one, is read from your board once | waits until 2026-11-19 |
+| `day_to_come` | a day still to come: its start date, the `until` mark, or a wait that opens with one, such as `2026-11-19`. A day gone by holds nothing. Mandately reads each day on every pass, so the first pass on that day lets the work go on with nothing new on your board. A wait that opens with a time in UTC, such as `2026-11-19T07:30Z`, holds the work until that minute. An open issue whose record holds no start date, because its last change came before your board connection sent one, is read from your board once | waits until 2026-11-19 |
 | `parked_mark` | the `parked` mark holds words | parked: its reason |
-| `person_wait` | the `waits_on` mark, unless it starts with a day or a time | waits on Ann |
+| `person_wait` | a wait that opens with an issue's end, `answered`, `released`, `closed`, `merged` or `live`, and its end has not come. A wait that only the close of the work itself or an issue above it ends never ends, so it holds nothing, and Mandately refuses to write one. A request's wait on one of its own items holds nothing for that item | waits on answered WX-9: Ann's pick |
 | `above_waits` | open work above it waits, as the `holds` rows asked for but `after` and `above` read that work. A closed issue above it holds nothing | WX-3 above it parked |
 | `released_since_park` | a release said on the work itself after the park was written: a person's `release`, a release by delegation, or a host session's take. A release of the work above it, or work that starts alone, does not count, and neither does a move into the start state. A wait Mandately found standing when it first dated it is not answered by a release from before | |
-| `released_since_wait` | the same, after the person's wait was written | |
-| `named_closed` | a person's wait whose words name issues and no person or agent, once all of them closed. The work itself and an issue above it count as closed, since they stay open while it is: such a wait never ends, so Mandately reads it as nothing, and the doctor's `heal` tool refuses to write one. A wait a step or an ask answered ends too, whatever else its words name (a person, a later part): a step or an ask it names by key, or a step whose `blocks` names the work, closed (done or cancelled) after the wait was written, once every issue it names and every step that blocks the work closed; the `after` reaction wakes its holder. One that closed before the wait was written is its evidence. New: a team's previous system read such a wait as no wait at all | |
+| `released_since_wait` | the wait's end came, as `named_closed` reads it: the name rows written before 20 December 2026 read beside `person_wait` | |
+| `named_closed` | the wait's end came, read by the one rule above. Rows written before 20 December 2026 read it beside `person_wait`, which holds only while the end has not come, so both read the same. New: a team's previous system read a wait that names only an issue as no wait at all | |
 | `ended_undone` | its issue ended in a state that is final and not done, such as cancelled | |
 | `land_after_to_come` | the day its `land_after` mark names is still to come. The mark is a day written `YYYY-MM-DD`, alone or as the date of a date-time. Any other mark, such as `Dec 20` or `12/20/2026`, holds the merge until it is written as a day, and the check says so | 2026-11-19 |
 
@@ -1134,8 +1156,9 @@ A review that waits an hour wakes the Reviewer, and one that still waits at 3 ho
 neither woken nor asked about while it waits for its merge; a new head the pass does not cover counts from where it
 came. The woken agent is
 told the issue, its state, how long it has been there, the rule, and what is expected: move it on, ask a person, or
-park it with the reason. Or it records what the work waits on in its `note`'s `waits_on`, naming the issue, day or
-person that ends it: read [Work that waits on something else](#work-that-waits-on-something-else). A limit on a change, an incident, a deploy or a budget's month acts
+park it with the reason. Or it records what the work waits on in its `note`'s `waits_on`, opening with what ends it:
+read [Work that waits on something else](#work-that-waits-on-something-else). A limit on a change, an incident, a
+deploy or a budget's month acts
 on the issue it names, and `assignee` is the agent that issue is given to; one that names no issue the ledger holds
 wakes nobody, and says why. Each row is a `state.entered` row of [Reactions](#reactions), named
 by its state, its action and its minutes (`in_review.wake.60`), so moving rows around the list changes nothing. Two
@@ -1217,7 +1240,7 @@ A request or a build that waits on something else is not late, so nobody is aske
 Its issue names the wait with:
 
 - an `after` on work that is still open,
-- the `waits_on` or `parked` mark,
+- the `parked` mark, or a `waits_on` mark that opens with what ends it ([`waits`](#waits)), until that ends,
 - a start date still to come.
 
 Two waits need no mark, as only Mandately or someone outside your board ends them:
@@ -1345,16 +1368,13 @@ admissions.
 
 `mand health` also names work whose waits, asks or steps no longer say what holds it. Each pass of the watch keeps
 each one as a [finding row](../ledger-kinds.md#findings) of its kind, and resolves the row once the thing is gone. Your rules
-set none of these: each reads the marks, asks and states your rules already name.
+set none of these: each reads the marks, asks and states your rules already name. A wait is no finding of its own:
+one rule ends it when what it opens with happens ([`waits`](#waits)).
 
 | kind | what it names | it goes when |
 |---|---|---|
-| `own_item_waits` | Open work whose person's wait (its `waits_on` mark) names an open issue under it, other than an open ask its `after` holds. | The wait names something else, the item closes, or the item is an open ask the work's `after` holds. |
-| `stale_waits` | A person's wait on a request, an item or host-session work whose reason ended. Every issue it names closed and its words give no reason of their own (a person, an agent, or a day still to come, written as 2026-12-10 or as 10 Dec), a person it names acted on the work since, or it names an issue filed after the wait. An ask's own issue waits on the person asked until they answer. | The wait is cleared or written again. |
-| `dated_waits` | A person's wait whose words hold a day still to come, written as 2026-12-10 or as 10 Dec, that no open work holds. It waits on a person, not on that day. Open work holds it when an issue it names or its `after` names is open, or an ask on the work is open: then the day is context, such as when an ask expires. | The wait opens with the day, the day comes, or open work holds it. Mandately's [`set date` heal](heals.md#work-that-does-not-flow) opens a wait with its one day. |
-| `freed_waits` | A request that gave its place in progress up for a wait, for 15 minutes after that wait ended with work an agent can take, and that has no place back though no row of your `admit` table holds it back. A full WIP, a higher class waiting, a closed window or the harness share is your rules' own wait, so it is not named. A request whose wait ended with no work for an agent, such as one whose close waits for a note, holds no place and is not named either. | It takes a place back, a row of your `admit` table holds it back, a new wait holds it, or the agent's work goes. |
 | `stuck` | An open request or item that would stay open even if every wait it names ended, with what blocks it. Its wait or `after` names the work itself or work above it, which stays open while it is, so Mandately reads that wait as nothing. An item's `after` on its own request planned onto itself is a real wait: the item starts once that request's own change lands, or once that change is live when its `after_kind` is `code`. Or its work landed, nothing holds its close and no rule of [Close on landing](#close-on-landing) closes it, counted from the end of its `quiet` time. Its finding names a missing pass from the reviewer only when no merged change of it carries one. Or it is work `machine_held` would count 6 hours past its limit with nothing it names holding it, and no time limit of its state reads it. Work that dispatch holds back is read with dispatch's own checks: a reason that a person, another issue or Mandately's own pass ends holds it, such as not released yet, a `pause`, not admitted yet, being planned, an `after` on its plan line still open, an open ask about the outcome item it serves, or a paid step not approved yet. A reason that only an agent's fix ends keeps it `stuck`, and its finding names that reason: a plan line with no role, a paid step that was declined, work that no one may release, or a planned item that [`holders`](#holders) keeps for the person who holds it on the board while its plan gives it to a role. A request [`repeats`](#repeats) holds open until its class is quiet is never `stuck`: Mandately closes it then. Its [heal](heals.md#work-that-does-not-flow) wakes your Conductor in the pass that finds it. | What blocks it goes, or it closes. |
-| `unreleased_work` | A request or an item that nobody released. An agent or a squad holds it, or nobody holds it in the state your board's `todo` means. A `draft` that gave it to the Planner and a standing issue are left out. | It is released, or a person holds it. |
+| `unreleased_work` | A request or an item that nobody released. An agent or a squad holds it, or nobody holds it in the state your board's `todo` means. A `draft` that gave it to the Planner and a standing issue are left out. Mandately moves such work that nobody holds in `todo` back to backlog itself, with one note (none on a plan's item filed ahead of its request's release), on the pass after its filing or move settles, so this names what that missed, such as work an agent holds. | It is released, or a person holds it. |
 | `twins` | Two open requests that read alike, as the note at an admission said, and that nothing tells apart now. | One of them closes, or they are told apart, such as by a different `signature` mark. |
 | `standing_closed` | A standing issue that closed. It is named in `selection.yml` `params.standing`, or by its key in a `standing` row of [classes.yml](classes.md). | It opens again, or leaves those lists. |
 | `blocked_unasked` | Work an agent or a squad holds in the state your board's `blocked` means, for 2 hours. No ask is open anywhere in its lineage, or in the lineage of an issue its `after` names. No day, park or person's wait holds it. Its [heal](heals.md#blocked-work-with-no-open-ask) wakes the agent that holds it. | An ask opens, or it moves on. |
@@ -1362,7 +1382,7 @@ set none of these: each reads the marks, asks and states your rules already name
 | `asked_again` | An open ask whose question a person answered before on the same issue, or that is open on another issue too. A time limit's and an incident's asks ask again by design. | The ask is answered or closed. |
 | `ask_issues` | An ask and its own issue out of step for 15 minutes: the ask is over and its issue is open, or the issue closed and the ask is open. | Both are over, or both are open. |
 | `stale_asks` | An open ask to a person, 15 minutes after its reason ended. The work it is about closed after it was asked, the change it waits on merged or closed, a change carries the commit it asks a person to land, or a departure's `ship` ask names nothing left to ship. Each place is read alone: a request its train names has nothing left there once each of its merged changes was reverted or shipped by that place's deploy, so an ask over two trains (cd-prod and eas-release) stands until both shipped. An ask over several trains that name no requests is left alone. An ask whose own issue closed is `ask_issues`. Its [heal](heals.md#work-that-does-not-flow) closes it with a note saying why. | The ask closes. |
-| `stale_steps` | A person's step filed while its work was open, and open for 15 minutes after that work closed. A step filed later is a later check. | The step is closed or cancelled. |
+| `stale_steps` | A person's step open 15 minutes after Mandately could cancel it and did not: every issue its `blocks` names closed, the last after the step was filed, as when your board refused the cancel. A step filed later is a later check. Its request closing counts nothing, and a step that blocks nothing is never found: a step is often due after its request ships. | The step is closed or cancelled. |
 | `failed_steps` | An open step whose last run on its person's machine did not work: its command exited other than 0, or its output lacked the text `expect` names. It counts while the step's command is the one that ran. It names the step's request, the exit code and when, never the output, which stays on the person's machine. Its [heal](heals.md#a-step-that-did-not-work) wakes the agent that filed it. It outlives the runner's 24-hour note on the step. | A run of it works, its command changes, or it closes. |
 | `idle_wakes` | A reaction that woke an agent again on one thing, where nothing but Mandately recorded anything on the work since the first wake. The note that a hold keeps a wake is no wake. | Anything else is recorded on the work, or it closes. |
 | `unfound_passes` | A passed commit the Lander found on none of its issue's agent branches. Each pass looks for it again. | An agent branch holds it, or a newer review replaces it. |
@@ -1459,8 +1479,7 @@ as 2 times. Things one pass finds together count once, and so do the times one t
 blocked twice is 1 time. A job is the exception, as it is its own class: one job that failed twice is 2 times.
 A time a heals.yml row cleared by rule does not count while the heal holds: that is a heal working. A heal holds
 when its finding stays away from the same subject for `hold_h` hours. Where its kind names what it found, a finding of
-something else is new, and the heal still held: `stale_waits` names the wait's words, and `agents_differ` each agent
-file at its version. A time that came back sooner counts for the row
+something else is new, and the heal still held: `agents_differ` names each agent file at its version. A time that came back sooner counts for the row
 instead, as the class `heals.yml:` and the row's name, such as `heals.yml: idle_with_work`. Each such time counts, one
 subject's included. They count while the row's heals held under its `heals_held` target over the last 7 days
 ([Running without a person](#running-without-a-person)). So the row's one request is filed, or takes them as a

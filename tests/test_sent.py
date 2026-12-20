@@ -97,8 +97,8 @@ def heard(pol, led, board, n: float, who: Actor = MEDIC, **data) -> bool:
 
 @pytest.mark.parametrize("sort,says,did,meta", [
     ("wait", "WX-4, the next daily copy of the ledger, at 00:00 UTC",
-     "Recorded what WX-1 waits on, in its `waiting_on` mark: WX-4, the next daily copy of the ledger, at 00:00 UTC",
-     [("WX-1", {"waiting_on": "WX-4, the next daily copy of the ledger, at 00:00 UTC"})]),
+     "Recorded what WX-1 waits on, in its `waiting_on` mark: closed WX-4: WX-4, the next daily copy of the ledger, at "
+     "00:00 UTC", [("WX-1", {"waiting_on": "closed WX-4: WX-4, the next daily copy of the ledger, at 00:00 UTC"})]),
     ("person", "Ann must point the doctor at the watch's ledger",
      "Doctor sorted `cracks` as a person's piece: Ann must point the doctor at the watch's ledger. It goes to the "
      "owner in the next digest.", []),
@@ -147,19 +147,19 @@ def test_a_write_the_board_refused_waits_for_the_next_pass_and_a_refusal_is_said
     issue(led, "WX-1", metadata={})
     issue(led, "WX-2", metadata={"waiting_on": "WX-4 to land"})
     one, two = went_on(pol, reg, led, board, "cracks", "WX-1"), went_on(pol, reg, led, board, "cracks", "WX-2", 2)
-    send(pol, reg, board, issue="WX-1", sort="wait", says="Ann's copy")
+    send(pol, reg, board, issue="WX-1", sort="wait", says="answered WX-4: Ann's copy")
     assert heard(pol, led, board, 12)
     board.refusals = 1                                                      # the board refuses the mark once
     assert tools.answer(board, pol, led, reg, CONTROL, mins(13)) == [] and len(board.posted) == 1
     assert sorts(led, one) == [] and len(led.marks(tools.SENT_MARK)) == 1   # kept: tried again on the next pass
     assert tools.answer(board, pol, led, reg, CONTROL, mins(14)) == []
-    assert len(sorts(led, one)) == 1 and board.meta == [("WX-1", {"waiting_on": "Ann's copy"})]
+    assert len(sorts(led, one)) == 1 and board.meta == [("WX-1", {"waiting_on": "answered WX-4: Ann's copy"})]
     send(pol, reg, board, issue="WX-2", sort="upkeep", act="look again", says="A cached miss.")
     assert heard(pol, led, board, 15)
     assert tools.answer(board, pol, led, reg, CONTROL, mins(16)) == []
     assert board.posted[-1][1] == ("Mandately's watch ran Medic's `heal` from the comment above. Refused, nothing "
                                    "changed: `look again` is not yours to do on `cracks`: its row `crack` lets a role "
-                                   "do `clear wait` and `wake Conductor`. Sort it `wait`, `person` or `defect` "
+                                   "do `set date` and `wake Conductor`. Sort it `wait`, `person` or `defect` "
                                    "instead.")
     assert sorts(led, two) == [] and led.marks(tools.SENT_MARK) == {}
 
@@ -174,7 +174,7 @@ def test_the_watchs_pass_hears_the_sent_call_and_sorts_the_finding(tmp_path):
     watch.run_once(pol, led, board, start=mins(11), now=mins(14), roles=reg, control_issue=CONTROL)
     [t] = sorts(led, rid)
     assert (t.actor, t.data["sort"]) == (MEDIC.id, "wait")
-    assert ("WX-1", {"waiting_on": "WX-4, the next daily copy of the ledger"}) in board.meta
+    assert ("WX-1", {"waiting_on": "closed WX-4: WX-4, the next daily copy of the ledger"}) in board.meta
     assert any(said.startswith("Mandately's watch ran Medic's `heal` from the comment above. Recorded what WX-1 "
                                "waits on") for _, said, _ in board.posted)
     assert led.marks(tools.SENT_MARK) == {}                                 # run once: nothing waits

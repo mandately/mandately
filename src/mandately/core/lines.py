@@ -230,17 +230,6 @@ HEALTH = {
     "dated_after": {"line": "Work with a date in its after list: {count} ({items}). A date in `after` holds nothing "
                             "back. To keep an item back until a day, give it a start date.", "each": "items",
                     "sep": "; ", "item": "{row:unit}, {dates:dates}"},
-    "own_item_waits": _flow("Work whose wait names its own item", "An item is part of its work, which waits on its "
-                            "items anyway. Take the item out of the wait, or write what the work waits on.",
-                            "{row:unit} names {items:commas}"),
-    "stale_waits": _flow("Waits that ended but still stand", "Clear each wait, or write what its work waits on now.",
-                         None),
-    "dated_waits": _flow("Waits with a day in their words", "Each is read as a wait on a person, never on the day, and "
-                         "no open work holds it. To keep work back until a day, open its wait with the day.",
-                         "{row:unit}, {dates:dates}"),
-    "freed_waits": _flow("Requests waiting for their place back", "Each gave its place in progress up for a wait. The "
-                         "wait ended, an agent has work on it and no row of your rules holds it back, yet no place "
-                         "came back.", {"line": "{row:unit} since {since:at}", "then": {"why": ": {why}"}}),
     "stuck": _flow("Work that cannot close", "Each would stay open even if every wait it names ended. Do what blocks "
                    "it, or close it.", "{row:unit}, since {since:at}: {blocks:semi}"),
     "unreleased_work": _flow("Work with no release", "An agent or a squad holds each, or nobody holds it while it "
@@ -257,7 +246,7 @@ HEALTH = {
                           {"line": "{row:unit}, in `{state}` since {since:at}",
                            "then": {"change": ", with no open change", "holds": ", its close waits on: {holds:semi}"}}),
     "unclear": _flow("Work with no mover", "Nobody holds it, nothing gives it out, and it names nothing it waits on. "
-                     "Write on each what it waits on, naming a day, an issue or a person, or move it on.",
+                     "Write on each what it waits on, opening with what ends it, or move it on.",
                      "{row:unit}, quiet since {since:at}. {lacks}"),
     "asked_again": _flow("Questions asked again", "Read the earlier answer, or the ask open on the other issue. Answer "
                          "the new ask the same way, or close its issue.", None),
@@ -699,10 +688,6 @@ _ITEMS = {
     "control_capacity": lambda r, f: f"the role in {r['role']} takes {_n(r['items'], 'item', 'items')} at once",
     "control_shift": lambda r, f: (f"{r['by']} said `shift`" if r["by"] else f"`{r['trigger']}` raised it")
                                   + f" at {_at(datetime.fromisoformat(r['at']))}",
-    "stale_waits": lambda i, f: f"{_unit(i['row'])}, every issue it names closed ({', '.join(i['closed'])})"
-                                if "closed" in i else
-                                f"{_unit(i['row'])}, {i['acted']} acted on it at {_when(i)}, after its "
-                                "wait was written",
     "unreleased_work": lambda i, f: f"{_unit(i['row'])}, held by " + {"agent": "an agent", "squad": "a squad"}.get(
         i["holder"], "nobody"),
     "asked_again": lambda i, f: f"{_unit(i['row'])}, `{i['word']}`, also open on {_unit(i['also'])}" if "also" in i

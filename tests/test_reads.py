@@ -3048,6 +3048,13 @@ def test_starting_reads_each_scenario_as_dispatch_kept_it(tmp_path, upto):
         first = next(r for r in out["rows"] if r["place"] == "slot")
         assert after["why"] == f"Waits on {first['key']} to close first."
         assert nxt["rule"]["key"] == "params.wip" and ", about " in nxt["why"]       # the closed request's 90 minutes
+        row = led.get(f"board:{nxt['key']}")            # a person's wait: the ask to them, by its issue (core.waits)
+        row.data["metadata"] = {**(row.data.get("metadata") or {}), "waiting_on": f"answered {nxt['key']}: Ann's pick"}
+        led.put(row)
+        (got,) = [r for r in starting_cli.data(pol, reads.read(led), register, STARTING_CONTROL, now)["rows"]
+                  if r["key"] == nxt["key"]]
+        assert (got["place"], got["waits_on"], got["rule"]["key"]) == ("waits", "person", "waits.holds person"), got
+        assert got["why"] == f"Waits on answered {nxt['key']}: Ann's pick.", got
     people = ["ann@wexby.test", "bo@wexby.test"]
     assert same_numbers(pol, tmp_path / ".mandately", path, now, people, []) == {}
 
@@ -3161,10 +3168,12 @@ def test_reports_reads_every_number_and_section_as_the_core_counts_them(made, tm
     assert [(r["key"], r["text"]) for r in lit["rows"]] == [("literacy.current", "0"), ("literacy.due", "0"),
                                                             ("literacy.no_record", "2")]   # Ann and Bo, no record
     assert d["baseline"]["recorded"] is False and d["watch"] is None
-    # this week, two days in, holds nothing: not measured, and the week before is the made week
-    later = reports_read(pol, reads.read(led), None, end + timedelta(hours=1))
+    # two weeks on, an hour in, nothing is recorded: not measured, and the week before is measured. That one holds
+    # what the made week's last pass recorded at its end, a filing read again (core.intake `refiled`)
+    later = reports_read(pol, reads.read(led), None, end + timedelta(days=7, hours=1))
     assert (later["week"]["recorded"], later["week"]["last_recorded"]) == (False, True)
-    assert next(x for x in later["measures"] if x["key"] == "merged_changes")["last"] == str(m["merged_changes"])
+    assert next(x for x in later["measures"] if x["key"] == "merged_changes")["last"] == str(
+        metrics.measure(pol, led, end, end + timedelta(days=7))["merged_changes"])
     # a baseline recorded: each number beside it, as Overview reads it (core.metrics `rebase`)
     state = tmp_path / "state"
     state.mkdir()

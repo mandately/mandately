@@ -1723,7 +1723,7 @@ def _task(f: Fact) -> str:
 def host_blocks(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> str | None:
     """The request host-session item `row` blocks, or None: the request is released and not on hold; the item is open,
     untaken (core.engine `started`, which a take note counts) and held by no person; it is not parked (metadata
-    `parked` or `waiting_on`, or a start date to come); what its `after` names (its metadata's and its plan item's) is
+    `parked`, a wait whose end has not come, core.waits `ended_at`, or a start date to come); what its `after` names (its metadata's and its plan item's) is
     closed; and no open item of the request that is not host work comes before it in the plan."""
     data, md = row.data, row.data.get("metadata") or {}
     req = ledger.get(f"board:{data['parent']}") if data.get("parent") else None
@@ -1732,8 +1732,8 @@ def host_blocks(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> s
         return None
     if engine.started(row.id, policy, ledger) or data.get("assignee_type") in ("person", "member"):
         return None
-    marks = selection.marks_of(policy)          # the wait marks, as the pack names them
-    if md.get(marks["parked"]) or md.get(marks["waits_on"]) or \
+    marks, on = selection.marks_of(policy), waits.ref(row, policy)    # a wait holds while its end has not come
+    if md.get(marks["parked"]) or on is not None and waits.ended_at(on, row, policy, ledger, checks.instant(now)) is None or \
             str(data.get("start_date") or md.get(marks["until"]) or "")[:10] > now.date().isoformat():
         return None
     if not intake.released(req, policy, ledger) or engine.held(engine.lineage(req.id, req.data.get("parent"), ledger),
@@ -1741,9 +1741,9 @@ def host_blocks(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> s
         return None
     key = _key(row).upper()
     mine = next((i for i in plans.items(req) if i.key.upper() == key), None)
-    waits = {k.upper() for k in ISSUE.findall(checks.after_of(row, policy))} | {k.upper() for k in (mine.after if mine
+    after = {k.upper() for k in ISSUE.findall(checks.after_of(row, policy))} | {k.upper() for k in (mine.after if mine
                                                                                                    else ())}
-    if any((r := ledger.get(f"board:{k}")) is None or r.closed is None for k in waits):
+    if any((r := ledger.get(f"board:{k}")) is None or r.closed is None for k in after):
         return None
     if mine is not None and any(i.order < mine.order and (r := ledger.get(f"board:{i.key}")) is not None and
                                 r.closed is None and (r.data.get("route") or {}).get("kind") != "host"
@@ -1880,10 +1880,10 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
     `for_code`) is lifted only by each issue's code live, or the close of one that merged no change (core.waits
     `code_met`), at the latest of those times: before STK-4305 a close lifted it, and an issue closes at its merge
     (STK-4279 was lifted at STK-4278's close, seq 151290, before its code ran).
-    A person's wait a step or an ask answered (core.waits `answered`: one its words name, or a step whose `blocks`
-    names the work, closed since the wait was written) is lifted the same way, whatever else its words name, once its
-    `after` holds nothing, under a fact of its own that names those steps (STK-5723: a wait on a step and a person
-    held STK-5263, STK-5301 and STK-5171 after the step closed, and nothing woke them)."""
+    Each issue's end is the one rule that ends a wait (core.waits `ended_at`): its close, or merged with only its quiet
+    days left, as dispatch reads it. A wait whose end came is lifted the same way, once its `after` holds nothing, under
+    a fact of its own (`_wait_answered`, STK-5723: a wait on a step and a person held STK-5263, STK-5301 and STK-5171
+    after the step closed, and nothing woke them), and a wait that names nothing that ends it is said once (STK-6056)."""
     for row in x.ledger.rows(kind="request", open_only=True):
         keys = list(dict.fromkeys(k.upper() for k in ISSUE.findall(checks.after_of(row, x.policy))))
         if row.closed is None and (wait := _wait_answered(row, x)) is not None:
@@ -1894,14 +1894,14 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
         up = {rid.removeprefix("board:").upper() for rid in lineage}
         deps, own = tuple(k for k in keys if k not in up), tuple(k for k in keys if k in up)
         rows = [x.ledger.get(f"board:{k}") for k in deps]
-        closes = [c.closed if c is not None else None for c in rows]
-        live: tuple[str, ...] = ()
         code = waits.for_code(row, x.policy)
+        closes = [waits.ended_at(waits.Ref("closed", k), row, x.policy, x.ledger) for k in deps]   # the one rule
+        live: tuple[str, ...] = ()
         if deps and None not in rows and (code or None in closes):
             if waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
                 continue
-            closes = [waits.code_met(k, x.ledger) if code else c.closed or waits.live_at(k, x.ledger)
-                      for k, c in zip(deps, rows)]
+            closes = [waits.ended_at(waits.Ref("live" if code else "closed", k), row, x.policy, x.ledger) or
+                      (None if code else waits.live_at(k, x.ledger)) for k in deps]
             live = tuple(k for k, c in zip(deps, rows) if (waits.merged(k, x.ledger) if code else c.closed is None))
         if deps and None not in closes and not _reply_woke([k for k, c in zip(deps, closes) if c == max(closes)],
                                                            row, x.ledger):
@@ -1924,27 +1924,38 @@ def _reply_woke(keys: list[str], row: Row, ledger: Ledger) -> bool:
 
 
 def _wait_answered(row: Row, x: _Pass) -> Fact | None:
-    """`_after`'s fact for open work whose person's wait a step or an ask answered (core.waits `answered`), once its
-    `after` holds nothing: work routed a request, an item or host-session work, as core.waits `replied_on` reads."""
-    words = waits.person_words(row, x.policy)
+    """`_after`'s fact for open work whose wait ended (core.waits `ended_at`, the one rule that ends a wait: its ask
+    answered, the issue it names released, closed or merged, its code live), once its `after` holds nothing; or whose
+    wait names nothing that ends it (core.waits `ref`), which holds nothing, said once for those words, from when they
+    were written (STK-6056): work routed a request, an item or host-session work, as core.waits `replied_on` reads. A
+    wait on a day ends with no wake, as a start date does."""
+    words = waits.mark(row, x.policy)
     if not words or intake.kind_of(row) not in ("request", "item", "host"):
         return None
-    said = waits.answered(row, x.policy, x.ledger, frozenset(waits.lineage(row, x.ledger)))
-    if not said or waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
+    r, data = waits.ref_of(words), {"own": (), "lineage": engine.lineage(row.id, row.data.get("parent"), x.ledger),
+                                    "live": (), "wait": words}
+    if r is None:
+        since = datetime.fromisoformat(row.data[waits.SINCE]) if row.data.get(waits.SINCE) else row.opened
+        return Fact(row, row, f"after:{_key(row)}:words:{since.isoformat()}", since, data={**data, "deps": ()})
+    at = waits.ended_at(r, row, x.policy, x.ledger, checks.instant(x.now)) if r.kind != "day" and r.on else None
+    if at is None or waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
         return None
-    last = max(x.ledger.get(f"board:{k}").closed for k in said)
-    return None if _reply_woke([k for k in said if x.ledger.get(f"board:{k}").closed == last], row, x.ledger) else \
-        Fact(row, row, f"after:{_key(row)}:wait:{','.join(said)}", last,       # else the answer's own wake was it
-             data={"deps": said, "own": (), "lineage": engine.lineage(row.id, row.data.get("parent"), x.ledger),
-                   "live": (), "wait": words})
+    return None if _reply_woke([r.on], row, x.ledger) else \
+        Fact(row, row, f"after:{_key(row)}:wait:{r.on}", at, data={**data, "deps": (r.on,), "end": r.kind})
+
+
+ENDED = {"answered": "ask was answered", "released": "release came", "closed": "closed", "merged": "change merged",
+         "live": "code is live where it runs"}       # how a wait's end came (core.waits `ENDS`), in `_after`'s words
+NO_END = ("names nothing that ends it, so it holds nothing: Mandately ends a wait when what it opens with happens "
+          "(answered WX-9, released WX-7, closed WX-7, merged WX-7, live WX-7, or a day)")
 
 
 def _after_ended(f: Fact) -> str:
     """How the issues an item came after ended: closed, or, for those still open, their fix live where it runs."""
     deps, live = f.data["deps"], f.data.get("live") or ()
     if f.data.get("wait"):
-        return (f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} closed, so its wait (\"{f.data['wait']}"
-                "\") is over")
+        return f"\"{f.data['wait']}\", which {NO_END}" if not deps else \
+            f"{', '.join(deps)}, whose {ENDED.get(f.data.get('end'), 'end came')}, so its wait (\"{f.data['wait']}\") is over"
     if not live:
         return f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} closed"
     done = [k for k in deps if k not in live]
@@ -1963,7 +1974,8 @@ def _after_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
 def _after_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x: _Pass,
                before: datetime | None = None) -> str:
     live = f.data.get("live") or ()
-    out = f"{', '.join(f.data['deps'])} closed, so {f.issue}'s wait on it is over." if f.data.get("wait") else \
+    out = (f"{f.issue}'s wait {NO_END}." if not f.data["deps"] else f"{', '.join(f.data['deps'])}'s "
+           f"{ENDED.get(f.data.get('end'), 'end came')}, so {f.issue}'s wait on it is over.") if f.data.get("wait") else \
         f"{', '.join(f.data['deps'])} closed, so {f.issue} waits on nothing." if not live else \
         f"{', '.join(live)} {'is' if len(live) == 1 else 'are'} merged and live, so {f.issue} waits on nothing."
     if f.data["own"]:
@@ -1986,8 +1998,8 @@ def _replied(r: Reaction, x: _Pass) -> Iterator[Fact]:
     stands (core.waits `replied_on`). The control plane woke its Conductor once per such reply, its line kept, the next
     reply waking it again (cp/intake.py:1433 `person_wait_reply`, :731 `person_wait`, STK-1616)."""
     for row in x.ledger.rows(kind="request", open_only=True):
-        if row.closed is not None or not waits.person_words(row, x.policy):
-            continue                                    # no person's wait: its history is not read
+        if row.closed is not None or not waits.mark(row, x.policy):
+            continue                                    # no wait: its history is not read
         hist = engine.history(row.id, x.ledger)
         said = [t for t in hist if t.rule == intake.REPLIED]
         words = waits.replied_on(row, x.policy, x.ledger) if said else ""
@@ -2372,8 +2384,8 @@ def _entered_text(r: Reaction, f: Fact, t: Target | None, x: _Pass) -> str:
         return (f"{f'The {what} on {f.issue}' if what else f.issue} has been `{f.row.state}` for "
                 f"{int((x.now - at).total_seconds() // 60)} minutes{since} "
                 f"and has not moved (lifecycle.yml {r.key}). Move it on, ask a person, or park it with the reason. Or "
-                f"record what it waits on in your `note`'s `waits_on`, naming the issue, day or person that ends "
-                f"it.{waits}")
+                f"record what it waits on in your `note`'s `waits_on`, opening with what ends it: "
+                f"an ask by its issue, an issue's release, close or merge, or a day.{waits}")
     owner = (timeouts.states(x.policy, f.row.kind).get(f.row.state) or {}).get("owner")
     heads = named(f.row, x.policy, x.ledger)
     one, which = len(heads) == 1, _which(heads)

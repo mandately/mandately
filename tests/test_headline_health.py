@@ -553,7 +553,7 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
         said.found(led, kind, [subject], f"hygiene: {kind}", "hygiene", NOW - timedelta(minutes=30))
 
     found = health.check(pol, led, NOW, NOW - timedelta(hours=24), register=roles.pack())
-    flow = health.KINDS[health.KINDS.index("own_item_waits"):health.KINDS.index("agents_differ") + 1]
+    flow = health.KINDS[health.KINDS.index("stuck"):health.KINDS.index("agents_differ") + 1]
     flow += ("idle_with_work", "unclear")   # tests/test_idle.py, tests/test_flow_findings.py; unpushed_lands,
     #                                         agents_differ: tests/test_heal_rows.py
     assert [f.kind for f in found] == [k for k in health.KINDS if k not in flow]    # tests/test_flow_findings.py

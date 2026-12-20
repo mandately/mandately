@@ -380,31 +380,37 @@ def _run_heads(run: Row) -> set[str]:
             for sha in branches.values() if sha}
 
 
+def _drawn_run(row: Row | None) -> dict:
+    """The run of heads of change `row` that its head is in and a look carries over (core.engine `note_change`): the
+    run of what it draws (`same.drawn`, kept while sensitive.yml `look_paths` is set), else the run of the whole
+    change (`same`), else {}."""
+    same = (row.data.get("same") or {}) if row is not None else {}
+    return next((r for r in (same.get("drawn"), same) if r and row.data.get("head_sha") in r.get("heads", ())), {})
+
+
 def look_since(row: Row | None, head: str | None) -> datetime | None:
-    """From when a look counts for change `row` at its head `head`: since what it adds and removes last moved
-    (core.engine `note_change`), so a head that is the looked head brought up to date with its base keeps the `ok`,
-    whatever classes.yml `update_keeps` says; else since its latest commit. The control plane asked the look once per
-    ship task and read no head (tools/shipper.py:971-991 `looked`), so it had no answer here."""
-    same = row.data.get("same") if row is not None else None
-    if same and same.get("since") and row.data.get("head_sha") in same.get("heads", ()) \
-            and head in (None, row.data.get("head_sha")):
-        return datetime.fromisoformat(same["since"])
-    return engine.head_at(row)
+    """From when a look counts for change `row` at its head `head`: since what it draws last moved (`_drawn_run`:
+    under sensitive.yml `look_paths`, what it adds and removes in those paths; without them, in all of it), so a head
+    that holds the looked head's drawn lines keeps the `ok`, whatever classes.yml `update_keeps` says and whatever moved
+    outside them (STK-6081); else since its latest commit. The control plane asked the look once per ship task and read
+    no head (tools/shipper.py:971-991 `looked`), so it had no answer here."""
+    run = _drawn_run(row)
+    return datetime.fromisoformat(run["since"]) if run.get("since") and head in (None, row.data.get("head_sha")) \
+        else engine.head_at(row)
 
 
 def same_heads(row: Row | None, head: str | None) -> set[str]:
-    """The commits that hold the change `row` makes at its head `head`, in lower case: the head, and while the head is
-    the looked head brought up to date with its base (`same`, as `look_since` reads it), the heads before it."""
+    """The commits that hold what the change `row` draws at its head `head`, in lower case: the head, and the heads
+    before it in its run (`_drawn_run`, as `look_since` reads it)."""
     head = head or (str(row.data.get("head_sha") or "") if row is not None else "")
-    same = row.data.get("same") if row is not None else None
-    kept = same.get("heads", ()) if same and row.data.get("head_sha") in same.get("heads", ()) else ()
-    return {str(h).lower() for h in (head, *kept) if h}
+    return {str(h).lower() for h in (head, *_drawn_run(row).get("heads", ())) if h}
 
 
 def _look(check: Check, ref: str, issue: str | None, sha: str | None, ledger: Ledger, policy: PolicySet,
           paths: list[str], repo: str | None) -> Check:
     """A change whose check is visual (`visual`: its issue's `check:` line, else its request's) waits until a person
-    said `ok` to the look (an `ASK (test)` on its issue or its request) since its head (`look_since`), the owner's
+    said `ok` to the look (an `ASK (test)` on its issue or its request) since what it draws last moved (`look_since`:
+    its lines under sensitive.yml `look_paths`, else all of them, STK-6081), the owner's
     decision of 2026-11-22 (STK-4019, STK-4012), or to a look asked at its head, whenever the change opened
     (`looked_at`, `same_heads`): a land opened from the commit the frames came from keeps the `ok` given before it
     (STK-4116). A later reply that is not `ok` (`changes`) keeps it waiting. A check

@@ -50,9 +50,9 @@
           "then": {
             "type": "string",
             "title": "Then",
-            "description": "The one action it takes. It is `wake <whom>` (a role of your register, `holder`, `assignee` or `filer`, the agent that filed the finding's issue, told the row's text), `run <command>` (a command of `commands`), `clear wait`, `after own`, `set date`, `close ask`, `cancel step`, `look again`, `rerun check`, `put back` (host-session work a session took and left, back on the Inbox of the person its host ask goes to, else the owner's, to take again), `drop above` (the work above it taken out of its after), or `escalate`: no heal of its own, the finding goes straight to who `escalate` names.",
-            "pattern": "^(?:wake \\S.*|run [A-Za-z0-9_\\-]+|clear wait|after own|set date|close ask|cancel step|look again|rerun check|put back|drop above|escalate)$",
-            "x-says": "{path}: `{value}` is no heal: wake <whom>, run <command>, clear wait, after own, set date, close ask, cancel step, look again, rerun check, put back, drop above or escalate"
+            "description": "The one action it takes. It is `wake <whom>` (a role of your register, `holder`, `assignee` or `filer`, the agent that filed the finding's issue, told the row's text), `run <command>` (a command of `commands`), `set date`, `close ask`, `cancel step`, `look again`, `rerun check`, `put back` (host-session work a session took and left, back on the Inbox of the person its host ask goes to, else the owner's, to take again), `drop above` (the work above it taken out of its after), or `escalate`: no heal of its own, the finding goes straight to who `escalate` names.",
+            "pattern": "^(?:wake \\S.*|run [A-Za-z0-9_\\-]+|set date|close ask|cancel step|look again|rerun check|put back|drop above|escalate)$",
+            "x-says": "{path}: `{value}` is no heal: wake <whom>, run <command>, set date, close ask, cancel step, look again, rerun check, put back, drop above or escalate"
           },
           "why": {
             "type": "string",
@@ -124,17 +124,17 @@
           "by_hand": {
             "type": "array",
             "title": "What a role may do by hand",
-            "description": "Optional: what a role it goes to may do by hand. It takes `wake <role>` (a role of your register, told what the doctor says), `clear wait`, `after own`, `set date`, `close ask`, `look again`, `rerun check` or `drop above`, through Mandately's heal tool. A person's step is never cancelled that way.",
+            "description": "Optional: what a role it goes to may do by hand. It takes `wake <role>` (a role of your register, told what the doctor says), `set date`, `close ask`, `look again`, `rerun check` or `drop above`, through Mandately's heal tool. A person's step is never cancelled that way.",
             "uniqueItems": true,
             "items": {
               "type": "string",
               "title": "Act",
               "description": "One act of the heals, done by hand.",
-              "pattern": "^(?:wake \\S.*|clear wait|after own|set date|close ask|look again|rerun check|drop above)$",
-              "x-says": "{path}: `{value}` is no act a role does by hand: wake <role>, clear wait, after own, set date, close ask, look again, rerun check or drop above"
+              "pattern": "^(?:wake \\S.*|set date|close ask|look again|rerun check|drop above)$",
+              "x-says": "{path}: `{value}` is no act a role does by hand: wake <role>, set date, close ask, look again, rerun check or drop above"
             },
             "x-unset": "The row's own action, when a role may do it by hand.",
-            "x-says": "{path} lists acts, such as [clear wait, wake Conductor]"
+            "x-says": "{path} lists acts, such as [set date, wake Conductor]"
           },
           "clears_by": {
             "type": "array",
@@ -145,11 +145,11 @@
               "type": "string",
               "title": "Sort or act",
               "description": "wait, or one act a role does by hand.",
-              "pattern": "^(?:wait|wake \\S.*|run [A-Za-z0-9_\\-]+|clear wait|after own|set date|close ask|look again|rerun check|drop above)$",
-              "x-says": "{path}: `{value}` clears nothing by hand: wait, wake <role>, run <command>, clear wait, after own, set date, close ask, look again, rerun check or drop above"
+              "pattern": "^(?:wait|wake \\S.*|run [A-Za-z0-9_\\-]+|set date|close ask|look again|rerun check|drop above)$",
+              "x-says": "{path}: `{value}` clears nothing by hand: wait, wake <role>, run <command>, set date, close ask, look again, rerun check or drop above"
             },
             "x-unset": "Any wait, and any act its row lets a role do by hand.",
-            "x-says": "{path} lists sorts and acts, such as [wait, clear wait]"
+            "x-says": "{path} lists sorts and acts, such as [wait, wake Conductor]"
           },
           "off": {
             "type": "boolean",

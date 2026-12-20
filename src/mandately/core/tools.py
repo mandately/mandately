@@ -14,8 +14,8 @@ STK-2684, STK-2685, STK-3053, STK-4543, STK-4843).
              once (core.reactions `step.blocks`)
     note     the agent's end note on its issue: what it did, what it checked, what is still unchecked; and, with
              `waits_on`, what the work waits on, in its waits_on mark as the doctor's `wait` records it (core.heals
-             `_wait`): the answer to a time limit's wake, which the `stalled` table reads (core.timeouts, STK-5309);
-             an open ask under the work that it names goes into the work's `after` with it (STK-5801)
+             `_wait`, core.waits `write`): the answer to a time limit's wake, which the `stalled` table reads
+             (core.timeouts, STK-5309)
     propose  a change to a skill or a doc (a file under skills/ or docs/), as a pull request naming the issue
     inbox    what waits on a person (the owner unless one is named): their open asks, each exception's marked with
              its kind (core.zoom), their open steps, the issues waiting for their release, and the issues in their
@@ -314,9 +314,8 @@ def _ask_posted(ctx: Context, key: str, row, ledger, ask: asks.Ask, role: str | 
         posted = asks.on_child(ctx.board, ctx.policy, key, person, ids[0], title or ask.what,
                                replace(ask, about=key).text(), deputy is not None)
         comment, on, nobody = posted.comment, posted.child, posted.unassigned
-        # the ask in the work's `after` in the same call (core.heals `after_with`, as `after own` writes it): a wait the
-        # agent writes naming it is context, no `own_item_waits` finding (core.health `_own_items`). Before, only that
-        # heal put it there, after the finding: 11 times in the 14 days to 2026-12-14 (STK-5801). A write the board
+        # the ask in the work's `after` in the same call (core.heals `after_with`), so the work waits for its answer
+        # (STK-5801: before, a heal put it there after a finding, 11 times in the 14 days to 2026-12-14). A write the board
         # refused is said in the answer and the ask stays posted, never lost or posted twice; the heal is its net
         try:
             ctx.board.set_metadata(key, {(mark := core_waits._marks(ctx.policy)["after"]):
@@ -324,8 +323,8 @@ def _ask_posted(ctx: Context, key: str, row, ledger, ask: asks.Ask, role: str | 
             after = Result(f" {on} is in {key}'s `{mark}` now ({value}): {key} waits for its answer.", {"after": value})
         except Exception as err:  # noqa: BLE001 - NotImplementedError included: a board that cannot set metadata
             after = Result(f" The board did not take {on} into {key}'s `{mark}` ("
-                           f"{(why := str(err) or 'this board cannot set metadata')}); Mandately's heal puts it "
-                           "there once a wait names it.", {"after_unset": why})
+                           f"{(why := str(err) or 'this board cannot set metadata')}); name it in your note's "
+                           f"`waits_on` (answered {on}), so {key} waits for its answer.", {"after_unset": why})
         if comment is None:
             raise Refused(f"Filed {on} for {person}, but the board did not take the ask on it"
                           f"{' or the assignment' if nobody else ''}. Tell the person you work with; do not call ask "
@@ -814,8 +813,15 @@ def _plan(ctx: Context, args: dict) -> Result:
                               "items listed above it, by their number, and on issues outside the plan, by their key.")
         if named := checks.ISSUE.findall(item.get("waits_on") or ""):
             raise Refused(f"Refused, nothing filed: item {n}'s `waits_on` names {and_list(named)}. Give an issue it "
-                          "waits on in `after`, by its key, so its close ends the wait. `waits_on` takes a person, a "
-                          "day or a time.")
+                          "waits on in `after`, by its key, so its close ends the wait. `waits_on` takes a day or a "
+                          "time; a wait on a person is an ask, raised once the item is filed.")
+        try:                                    # the one writer of a wait (core.waits `write`, STK-6056)
+            if item.get("waits_on"):
+                item["waits_on"] = core_waits.write(item["waits_on"], ledger.get(f"board:{item.get('key')}"),
+                                                    ctx.policy, ledger,
+                                                    checks.instant(ctx.now or datetime.now(timezone.utc)))
+        except core_waits.Unwritable as e:
+            raise Refused(f"Refused, nothing filed: item {n}'s `waits_on` is no wait: {e}") from e
         if item.get("after_kind") and not item.get("after"):
             raise Refused(f"Refused, nothing filed: item {n} waits for the code of no item. Give it `after` with "
                           "the items whose code it waits for, or leave `after_kind` out.")
@@ -899,7 +905,7 @@ def _plan(ctx: Context, args: dict) -> Result:
             try:
                 new = filer(item["title"].strip(), description, parent=key,
                             metadata={**meta, "role": r.name, intake.PLAN_MARK: key,     # its item from the filing
-                                      **({"after": ", ".join(after)} if after else {}),
+                                      **({selection.marks_of(ctx.policy)["after"]: ", ".join(after)} if after else {}),
                                       **({plans.CELL_MARK: cells[n]} if n in cells else {}),
                                       **({selection.marks_of(ctx.policy)["after_kind"]: item["after_kind"]}
                                          if after and item.get("after_kind") else {}),     # what of them it waits for
@@ -1967,15 +1973,16 @@ TOOLS = [
          "unchecked. A run that found nothing for it to do, such as a wake on work that waits for its merge or for a "
          "person, leaves no note. When a time limit woke you on work that waits, name what it waits on in `waits_on`. "
          "It goes into the work's waits_on mark, and nobody is asked about the work while it stands. Once it ends, the "
-         "time limit wakes you again. Name what ends it: an issue by its key (its merge or its ask), a day still to "
-         "come, a time in UTC still to come (such as 2026-12-14T07:30Z, for a wakeup later today), or a person of "
-         "people.yml. A person it opens with is asked in the owner's place. It refuses a wait that names none of "
-         "them, only the work or the issues above it, or only closed issues.",
+         "time limit wakes you again. Open it with what ends it: an ask answered (answered WX-9), an issue released, "
+         "closed or merged (released WX-7, merged WX-7), its code live (live WX-7), a day still to come, or a time "
+         "in UTC still to come (such as 2026-12-14T07:30Z, for a wakeup later today). A wait on a person is the ask "
+         "to them: ask them first, with `ask`, then name its issue. It refuses a wait that names none of them, one "
+         "that only the work or an issue above it closing ends, and one whose end came already.",
          _obj({"issue": _issue_arg(), "summary": {"type": "string", "minLength": 1, "maxLength": 1000},
                "changed": ITEMS, "checked": ITEMS, "unchecked": ITEMS,
                "waits_on": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": r"^[^\n]+$",
-                            "description": "what the work waits on, naming what ends it, like WX-7's merge, "
-                                           "2026-12-14, 2026-12-14T07:30Z, or ann"},
+                            "description": "what the work waits on, opening with what ends it, like answered "
+                                           "WX-9, merged WX-7, 2026-12-14 or 2026-12-14T07:30Z, then its words"},
                "class_fix": {"type": "string", "minLength": 1, "maxLength": 300, "pattern": r"^[^\n]+$",
                              "description": "work for a repeat request: which class fix it is (rule row, new kind, "
                                             "adapter, reply binding or verifier), then what it covers beyond the "
@@ -2099,12 +2106,11 @@ TOOLS = [
                                                                       "close. Leave it out when the merge is enough"},
                                         "waits_on": {"type": "string", "minLength": 1, "maxLength": 300,
                                                      "pattern": r"^[^\n]+$",
-                                                     "description": "whom or what else it waits on, like Ann: the "
-                                                                    "copy, or the day it waits until, like "
-                                                                    "2026-11-19: its waits_on mark, which holds it "
-                                                                    "until then. An issue goes in `after`: a key "
-                                                                    "here is refused. A brief's first line holds "
-                                                                    "nothing"},
+                                                     "description": "the day or the time in UTC it "
+                                                                    "waits until, like 2026-11-19: its waits_on "
+                                                                    "mark, which holds it until then. An issue goes "
+                                                                    "in `after`, and a person is asked once the item "
+                                                                    "is filed. A brief's first line holds nothing"},
                                         "serves": {"type": "string", "pattern": rf"^(?:{plans.SERVES})$",
                                                    "maxLength": 40,
                                                    "description": "what it serves: the outcome item of the "
@@ -2238,9 +2244,10 @@ TOOLS = [
          "`finding`. It refuses a finding that cleared or is not escalated now, never sorting another in its place, "
          "an act the row does not name, a "
          "wait or an act its row's clears_by says does not clear the kind (it names those that do), a wait that names "
-         "no issue, day or person that ends it, a run no grant names or past its cap, a person's step, any upkeep "
-         "while a hold a person set stands, and a word only a person says. A wait or an upkeep counts as a time the "
-         "finding's class came back, unless the wait is on a day, a person or open work: when a class keeps coming "
+         "nothing that ends it (an ask, an issue's release, close or merge, or a day), a run no grant names or past "
+         "its cap, a person's step, any upkeep while a hold a person set stands, and a word only a person says. A "
+         "wait or an upkeep counts as a time the finding's class came back, unless the wait is on a day, an ask or "
+         "open work: when a class keeps coming "
          "back, Mandately files one request for its cause (lifecycle.yml `repeats`).",
          _obj({"issue": _issue_arg(),
                "sort": {"type": "string", "enum": list(heals.SORTS), "description": "how you sort it"},
@@ -2248,7 +2255,7 @@ TOOLS = [
                         "description": "what you found, in a sentence: what it waits on, why the act, what the "
                                        "person must do, or the escape class first; its class after `->`"},
                "act": {"type": "string", "minLength": 1, "maxLength": 80,
-                       "description": "for upkeep: the act, as its row names it, like clear wait or wake Conductor; "
+                       "description": "for upkeep: the act, as its row names it, like set date or wake Conductor; "
                                       "or run <command>, a heals.yml command a grant of yours names"},
                "finding": {"type": "string", "minLength": 1, "maxLength": 300,
                            "description": "the finding your wake named, by its id as the wake gives it, or its kind; "

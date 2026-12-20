@@ -407,15 +407,19 @@ def test_an_item_names_what_it_serves_and_one_without_it_is_filed_all_the_same(p
 
 
 def test_an_item_that_waits_on_a_date_or_a_person_is_not_given(pol, reg, released):
-    """An item's `waits_on` sets its mark, which holds it (STK-3280); a brief's first line `Waits on:` holds nothing."""
+    """An item's `waits_on` sets its mark, which holds it (STK-3280); a brief's first line `Waits on:` holds nothing. A
+    wait on a person is the ask to them, raised once the item is filed, so the plan's `waits_on` takes a day or a time
+    (core.waits `write`, STK-6056)."""
     b, led = released, SQLiteLedger()
-    items = [{**ITEMS[0], "waits_on": "Ann: the copy for the form"},
+    assert "a wait on a person is the ask to them" in refused(planner_call(pol, reg, b, {"issue": "WX-7", "items": [
+        {**ITEMS[0], "waits_on": "Ann: the copy for the form"}]}))
+    items = [{**ITEMS[0], "waits_on": "2099-01-04: Ann's copy for the form"},
              {**ITEMS[1], "waits_on": "2099-01-05"},
              {**ITEMS[2], "brief": "Waits on: Ann: the copy.\n\nCopy the form from the old page."}]
     planner_call(pol, reg, b, {"issue": "WX-7", "items": items})
     pass_(pol, reg, b, led, first=True)
     assert [led.get(f"board:{k}").data["route"]["wait"] for k in ("WX-31", "WX-32", "WX-33")] == \
-        ["person", "date", "none"]
+        ["date", "date", "none"]
     assert [k for k, *_ in assigned(b)] == ["WX-33"]
 
 
@@ -525,7 +529,8 @@ def test_the_plan_is_refused_for_a_wait_on_nothing_before_it_a_secret_or_a_twice
                                                                                              "after": after}]}))
     r = planner_call(pol, reg, released, {"issue": "WX-7", "items": [{**ITEMS[0], "waits_on": "WX-40 merging"}]})
     assert refused(r) == ("Refused, nothing filed: item 1's `waits_on` names WX-40. Give an issue it waits on in "
-                          "`after`, by its key, so its close ends the wait. `waits_on` takes a person, a day or a time.")
+                          "`after`, by its key, so its close ends the wait. `waits_on` takes a day or a time; a wait on a person "
+                          "is an ask, raised once the item is filed.")
     leak = {**ITEMS[0], "brief": "Use ghp_" + "a" * 36 + " to read the repo."}
     assert refused(planner_call(pol, reg, released, {"issue": "WX-7", "items": [leak]})) == (
         "Refused, nothing filed: the plan holds what looks like a credential (github-token). Name a secret, never "
@@ -703,14 +708,14 @@ def test_stk_5737_a_sub_issue_named_by_key_takes_its_brief_and_marks_and_a_secon
            {"impact": "C"}, ("member", "u-ann"), key="WX-8", parent="id-WX-7", status="todo")
     b.file("Login copy", "The copy.", {}, ("member", "u-ann"), key="WX-40", status="todo")
     item = {"key": "WX-8", "role": "Builder", "brief": "Mirror the form.", "after": [1, "WX-40"], "after_kind": "code",
-            "waits_on": "Ann: the copy"}
+            "waits_on": "2099-01-04: Ann's copy"}
     call = {"issue": "WX-7", "items": [ITEMS[0], item]}
     r = planner_call(pol, reg, b, call)
     assert not r["isError"], text(r)
     assert b.issues["WX-8"]["description"] == (f"Filed by hand.\n\n## Brief\n\nMirror the form.\n\n{tools.BRIEF_END}\n\n"
                                                f"## Notes\nKeep me.\n\n## Consent\n{CONSENT}\n")
     assert b.issues["WX-8"]["metadata"] == {"impact": "C", "after": "WX-31, WX-40", "after_kind": "code",
-                                            "waiting_on": "Ann: the copy"}
+                                            "waiting_on": "2099-01-04: Ann's copy"}
     (plan,) = [d for m, p, _, d in b.sent if m == "POST" and p.endswith("/comments")]
     assert "\n2. WX-8 for Builder, after WX-31, WX-40: Login form\n" in plan["content"]
     sent = len(b.sent)

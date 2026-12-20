@@ -467,8 +467,12 @@ def _text(v) -> str:
 
 def filed_with(policy: PolicySet, person: str) -> dict[str, str]:
     """All the metadata an ask issue is filed with: `marks`, and lifecycle.yml `asks.extra` (`{person}` is `person`, who
-    it waits on, as people.yml names them)."""
-    return {**marks(policy), **{k: _text(v).replace("{person}", person) for k, v in policy.ask_extra.items()}}
+    it waits on, as people.yml names them). Its wait mark is written by the one writer of a wait (core.waits `text`,
+    STK-6056): the ask issue waits on its own answer, `answered: <person>`, which ends when it is answered or closed."""
+    from mandately.core import waits            # it reads core.checks, which reads this module
+    on = waits._marks(policy)["waits_on"]
+    return {**marks(policy), **{k: waits.text(waits.Ref("answered", "", w)) if k == on else w for k, v in
+                                policy.ask_extra.items() for w in [_text(v).replace("{person}", person)]}}
 
 
 def files(board, policy: PolicySet) -> bool:

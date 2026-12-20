@@ -576,6 +576,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         echoes += echo.heard(w, t, policy, ledger, control_issue)     # a word said here for other issues
         ships.append((w, t))
     intake.kept(policy, ledger, now, res.intake)        # a release kept for its filing, once that lacks nothing
+    intake.refiled(policy, ledger, now, res.intake)     # a released filing whose gap came from outside it (STK-6067)
     lap("control")
     words.taken(ledger, [name for name, _ in said])    # recorded: they wait no more
     core_steps.expire(ledger, now)                      # a step's Not now whose time came: back in its Inbox
@@ -1134,8 +1135,8 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
     that named no issue failed its check, gate/gatekeeper.py:3477-3500 `person_stray`). A word said on that ask issue
     is for that change alone (core.engine `_for`), and is read there, never on the control issue (`_heard_on`). With no
     control issue it keeps its ask in its check."""
-    want: dict[str, tuple[asks.Ask, Event, str, list[str]]] = {}    # change -> (its ask, on its issue; raised by;
-    #                                                                    rule; a consent ask's lines, gate `lines_of`)
+    want: dict[str, tuple[asks.Ask, Event, str, list[str], str | None]] = {}    # change -> (its ask, on its issue;
+    #                                               raised by; rule; a consent ask's lines, gate `lines_of`; its head)
     under = control.at_issue(ledger)
     for c, check in judged:
         issue = gate.counted(c.get("issue"), c.get("issue_from") or "title")
@@ -1146,7 +1147,8 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
                                         id=f"check:{c['ref']}:{hashlib.sha256(check.once.encode()).hexdigest()[:12]}"),
                            ledger)
             want[c["ref"]] = (replace(check.ask, ref=issue, merges=c["ref"]), raised,
-                              gate.CONSENT_RULE if check.conclusion == "failure" else CHECK_RULE, gate.lines_of(check))
+                              gate.CONSENT_RULE if check.conclusion == "failure" else CHECK_RULE, gate.lines_of(check),
+                              c.get("sha"))
     seen = {c["ref"] for c, _ in judged}
     for row in [r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and r.data.get("change")]:
         change = str(row.data["change"])
@@ -1154,7 +1156,7 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
         if change in open_refs and (change not in seen or stands) and not _held(row, policy, ledger):
             continue                            # still asked, or its change was not judged this pass
         _settle_check_ask(row, change, change in open_refs, policy, ledger, now)
-    for ref, (ask, raised, rule, lines) in want.items():    # a consent ask keeps its lines, for a `widen` to write
+    for ref, (ask, raised, rule, lines, sha) in want.items():    # a consent ask keeps its lines, for a `widen` to write
         got = ledger.get(asks.row_id(ask.ref, raised))
         if got is not None:
             if lines and got.closed is None and not got.data.get("lines"):     # asked before asks kept their lines
@@ -1167,8 +1169,6 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
             continue                            # one ask for the word on the issue is enough (under the control
             #                                     issue, one for each change)
         asked = raised.data.get("base") or raised.id       # the check's own asking, of which `raised` is anew
-        data = {"change": ref, **({"lines": lines} if lines else {}), **({"base": asked} if asked != raised.id else {}),
-                **({asks.LOOK: True, "replies": ask.replies, "what": ask.what} if ask.needs == "test" else {})}
         # the merge check's earlier askings of the word about the change that reached someone (posted, not
         # withdrawn), oldest first: each was at an earlier diff, since one at this diff is asked once (`check.once`)
         before = sorted((r for r in ledger.rows(kind="ask") if r.data.get("change") == ref
@@ -1178,9 +1178,13 @@ def _check_asks(judged: list[tuple[dict, gate.Check]], open_refs: set[str], boar
         if before:                              # asked before, at an earlier diff or moved by another ask: again, on
             child = next((str(r.data["child"]) for r in reversed(before) if r.data.get("child")    # the same ask issue
                           and r.refs[0] == f"board:{ask.ref}"), None)
+            # its question opens with why, naming the head, so core.health `_asked_again` never reads it as one a
+            # person answered at an earlier one (STK-5112), as the shipper's `_asked_before` and the ask tool's do
             same = any(asks.raised_by(r) == asked for r in before)
-            ask = replace(ask, why=f"{_again(ask, policy, same)}\n{ask.why}", again_on=child)
-            data.update({"again_on": child} if child else {})
+            ask = replace(ask, what=f"{_again(ask, policy, same, sha)} {ask.what}", again_on=child)
+        data = {"change": ref, **({"lines": lines} if lines else {}), **({"base": asked} if asked != raised.id else {}),
+                **({"again_on": ask.again_on} if ask.again_on else {}),
+                **({asks.LOOK: True, "replies": ask.replies, "what": ask.what} if ask.needs == "test" else {})}
         row, why = asks.post(ask, raised, rule, now, lambda key, text, who, a=None: _post(key, text, list(who), board,
                                                                                          policy, a, ledger),
                              ledger, data=data)
@@ -1205,18 +1209,20 @@ def _anew(issue: str, raised: Event, ledger: Ledger) -> Event:
     return ev
 
 
-def _again(ask: asks.Ask, policy: PolicySet, moved: bool = False) -> str:
-    """The line that opens a word's ask asked again on a new diff, after its first line: the control plane's "Asked
-    again: no `go` carries to this new head (a go carries over only a clean rebase with the same patch-ids)"
-    (gate/gatekeeper.py:419-420), by what classes.yml `update_keeps` carries; or, `moved`, at the same diff once the ask
-    another one moved is wanted again (`_anew`)."""
-    word = asks.word(ask.needs)
+def _again(ask: asks.Ask, policy: PolicySet, moved: bool = False, head: str | None = None) -> str:
+    """What a word's ask asked again on a new diff opens its question with (`shape.what`), naming the new head: the
+    control plane's "Asked again: no `go` carries to this new head (a go carries over only a clean rebase with the same
+    patch-ids)" (gate/gatekeeper.py:419-420, the line under its question, which named the head: :416 "at head
+    `ae51fce1`"), by what classes.yml `update_keeps` carries; or, `moved`, at the same diff once the ask another one
+    moved is wanted again (`_anew`). Each asking's question then differs from one a person answered before, so core.health
+    `_asked_again` passes it by (STK-5112); a row asked before this kept the line in its `why`."""
+    word, at = asks.word(ask.needs), f" at `{head[:7]}`" if head else ""
     if moved:
-        return f"Asked again: another ask about this change closed, and it still waits for a `{word}`."
+        return f"Asked again{at}: another ask about this change closed, and it still waits for a `{word}`."
     keeps = (f"A `{word}` carries over only an update that adds and removes the same lines." if word in
              policy.update_keeps else f"A `{word}` counts only at the commit it was given at (classes.yml "
                                       "`update_keeps`).")
-    return f"Asked again: the change has a new commit, and no `{word}` carries to it. {keeps}"
+    return f"Asked again{at}: the change has a new commit, and no `{word}` carries to it. {keeps}"
 
 
 def _heard_on(row: Row, ledger: Ledger) -> str | None:

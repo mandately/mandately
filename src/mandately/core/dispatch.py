@@ -69,8 +69,8 @@ which skip a request past its admission: STK-4013's request on 2026-11-22), so i
 `admit` rows find one free and never pushes another out (rule `selection.admit.retake`; until then its `block` is
 recorded as any other), and only with work an agent can take now (`_agents_work`: an item to give, its own build, or
 an item an agent was given whose work waits on nothing), never while it only waits out its own land or its items'
-checks (STK-4671). Each pass keeps `data.freed` as it read it (`_keep_freed`): the wait now, cleared once it ended, and
-since when it has asked for its slot back with none given (`back`), which core.health `freed_waits` reads (STK-4745).
+checks (STK-4671). Each pass keeps `data.freed` as it read it (`_keep_freed`): the wait now, cleared once it ended
+(STK-4745).
 Only `slot` keeps it: a `skip` (a task for a person, host-session work, a train, work no longer released: A1 to A4)
 gives it up as `freed` does, as the control plane counted only its `slot` verdicts (tools/release_guard.py:640
 `wip_slots`, policy/selection.yml A2: "host-session work waits in its queue for a session"); a fact that could not be
@@ -199,11 +199,12 @@ def _used(agent: str, policy: PolicySet, ledger: Ledger) -> int:
 
 def _after_met(key: str, rkey: str, code: bool, req: Row, policy: PolicySet, ledger: Ledger) -> bool:
     """Is the planned item's `after` on `key` met: on its own request `rkey`, its own land (core.plans `own_landed`: it
-    stays open while the item is); on another issue, core.waits `done`. With the `after_kind` mark `code` (core.waits
-    `for_code`, STK-4278), the code live where it runs: the request's once `live_at`, another's once `code_met`."""
+    stays open while the item is); on another issue, the one rule that ends a wait (core.waits `ended_at`): its close
+    (`done`), or with the `after_kind` mark `code` (core.waits `for_code`, STK-4278), its code live where it runs
+    (`live`: the request's once `live_at`, another's once `code_met`)."""
     if key.upper() == rkey.upper():
         return plans.own_landed(req, policy, ledger) and (not code or waits.live_at(rkey, ledger) is not None)
-    return waits.code_met(key, ledger) is not None if code else waits.done(key, ledger)
+    return waits.ended_at(waits.Ref("live" if code else "closed", key.upper()), req, policy, ledger) is not None
 
 
 def _givable(row: Row | None, policy: PolicySet, ledger: Ledger) -> bool:
@@ -301,7 +302,7 @@ def admit(policy: PolicySet, ledger: Ledger, now: datetime, levers: control.Leve
             if back:
                 cands.append(req)                           # waits on an agent again: it asks for a slot back
                 retaking.add(key)
-            _keep_freed(req, None if got == "slot" else wait or row["why"].split(": ", 1)[-1], back, now, ledger)
+            _keep_freed(req, None if got == "slot" else wait or row["why"].split(": ", 1)[-1], ledger)
         elif req.closed is None and ready(req, req.data.get("parent"), policy, ledger, now) and \
                 levers.may_start(_class_of(req, ledger)) and \
                 any(i.role and _givable(ledger.get(f"board:{i.key}"), policy, ledger) for i in plans.items(req)):
@@ -323,17 +324,11 @@ def admit(policy: PolicySet, ledger: Ledger, now: datetime, levers: control.Leve
     return set(held)
 
 
-def _keep_freed(req: Row, wait: str | None, back: bool, now: datetime, ledger: Ledger) -> None:
+def _keep_freed(req: Row, wait: str | None, ledger: Ledger) -> None:
     """Keep `data.freed` as this pass read the freed request (STK-4745), written only when it changed: `wait`, what its
-    work waits on now, None once that wait ended, so its items' wake and Overview never name an ended one; `back`, since
-    when it has asked for its slot back (its wait ended and an agent has work, `_agents_work`) and none came, kept until
-    it takes one (`_retake`) or that work goes. core.health `freed_waits` reads these alone: a request whose wait ended
-    with no work for an agent, such as STK-3669 on 2026-12-03 with every item closed and its close held for a note,
-    holds no slot by right and is no finding."""
+    work waits on now, None once that wait ended, so its items' wake and Overview never name an ended one."""
     was = req.data["freed"]
     kept = {**{k: v for k, v in was.items() if k != "back"}, "wait": wait}
-    if back:
-        kept["back"] = was.get("back") or now.isoformat()
     if kept != was:
         req.data["freed"] = kept
         ledger.put(req)

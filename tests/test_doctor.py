@@ -34,12 +34,12 @@ Our doctor, Medic.
 """
 ROWS = """heals:
   crack: {when: [finding_open, finding is cracks], then: escalate, why: work nobody moves,
-          escalate: [doctor, owner], by_hand: [clear wait, wake Conductor]}
+          escalate: [doctor, owner], by_hand: [set date, wake Conductor]}
   again: {when: [finding_open, finding is repeated_asks], then: escalate, why: a question asked again,
           escalate: [doctor, owner]}
 """
 IDLE = ROWS + """  idle_with_work: {when: [finding_open, finding is idle_with_work], then: escalate,
-                   why: work waits while agents are idle, escalate: [doctor, owner], by_hand: [wake Builder, clear wait]}
+                   why: work waits while agents are idle, escalate: [doctor, owner], by_hand: [wake Builder, set date]}
 """
 
 
@@ -108,37 +108,38 @@ def test_the_doctor_records_a_real_wait_and_does_the_upkeep_its_row_allows(tmp_p
     pol, reg = team(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-1", metadata={})
-    issue(led, "WX-2", metadata={"waiting_on": "WX-4 to land"})
-    issue(led, "WX-3", metadata={"waiting_on": "WX-5 to land"})
+    issue(led, "WX-2", metadata={"after": "WX-4, 2026-12-20"})
+    issue(led, "WX-3", metadata={"after": "WX-5, 2026-12-21"})
+    issue(led, "WX-7", metadata={})
     one, two, three = (went_on(pol, reg, led, board, "cracks", k, n)
                        for k, n in (("WX-1", 0), ("WX-2", 2), ("WX-3", 4)))
-    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says="Ann: the copy for the login page")
-    assert not r.error and r.text == ("Recorded what WX-1 waits on, in its `waiting_on` mark: Ann: the copy for the "
-                                      "login page")
-    assert board.meta == [("WX-1", {"waiting_on": "Ann: the copy for the login page"})]
-    r = heal(pol, reg, led, board, 11, issue="WX-2", sort="upkeep", act="Clear wait", says="WX-4 landed on Monday.")
-    assert r.text == "Took WX-2's `waiting_on` mark off: WX-4 to land"
-    r = heal(pol, reg, led, board, 12, issue="WX-3", sort="upkeep", act="clear wait", says="WX-5 landed too.")
-    assert r.text == "Took WX-3's `waiting_on` mark off: WX-5 to land"     # no hint: lifecycle.yml `repeats` counts it
+    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says="answered WX-7: Ann's copy for the login page")
+    assert not r.error and r.text == ("Recorded what WX-1 waits on, in its `waiting_on` mark: answered WX-7: Ann's copy for "
+                                      "the login page")
+    assert board.meta == [("WX-1", {"waiting_on": "answered WX-7: Ann's copy for the login page"})]
+    r = heal(pol, reg, led, board, 11, issue="WX-2", sort="upkeep", act="Set date", says="WX-2 starts on the 20th.")
+    assert r.text == "Moved 2026-12-20 from WX-2's `after` to its `start_date`, 2026-12-20: it waits for that day."
+    r = heal(pol, reg, led, board, 12, issue="WX-3", sort="upkeep", act="set date", says="WX-3 starts on the 21st.")
+    assert r.text == "Moved 2026-12-21 from WX-3's `after` to its `start_date`, 2026-12-21: it waits for that day."
     r = heal(pol, reg, led, board, 13, issue="WX-3", sort="upkeep", act="wake Conductor", says="WX-3 waits for you.")
     assert r.text == "Woke Conductor on WX-3: WX-3 waits for you." and board.woken[-1] == ("WX-3", CONDUCTOR.id,
                                                                                            "WX-3 waits for you.")
     [t] = sorts(led, one)
     assert (t.actor, t.actor_type, t.data["sort"], t.to_state) == (MEDIC.id, "agent", "wait", "escalated")
-    assert [s["act"] for s in led.get(three).data["escalated"]["sorted"]] == ["clear wait", "wake Conductor"]
+    assert [s["act"] for s in led.get(three).data["escalated"]["sorted"]] == ["set date", "wake Conductor"]
     assert len(sorts(led, two)) == 1 and heals.people_at(led.get(two)) == mins(3)    # upkeep moves no person's read:
     #                                                         the next pass resolves it, or its people read it as before
     hands = [t for rid in (one, two, three) for t in led.transitions(rid) if t.rule == heals.HEALING]
     assert [(t.row_id, t.data[heals.HAND_FIX], t.actor, t.to_state) for t in hands] == [
-        (one, "wait", MEDIC.id, "escalated"), (two, "clear wait", MEDIC.id, "escalated"),
-        (three, "clear wait", MEDIC.id, "escalated"), (three, "wake Conductor", MEDIC.id, "escalated")]
+        (one, "wait", MEDIC.id, "escalated"), (two, "set date", MEDIC.id, "escalated"),
+        (three, "set date", MEDIC.id, "escalated"), (three, "wake Conductor", MEDIC.id, "escalated")]
     assert not led.get(three).data["attempts"]          # a heal on the spell, not one of the rules' (STK-5011)
 
 
 def test_stk_5060_the_doctor_records_a_wait_on_a_day_with_the_day_first(tmp_path):
     """STK-4821's wait of 2026-12-06 named its day in prose, so it read as a wait on a person, and the closed issue it
-    cited made it stale at once. A wait on a day is recorded opening with the day, which core.waits reads as the day;
-    one that names a person or an open issue is recorded as said."""
+    cited made it stale at once. A wait is recorded opening with what ends it (core.waits `write`, STK-6056): the day,
+    where the issue it names closed already or it names none, and an open issue's close where it names one."""
     pol, reg = team(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-5", state="done")
@@ -149,29 +150,28 @@ def test_stk_5060_the_doctor_records_a_wait_on_a_day_with_the_day_first(tmp_path
         went_on(pol, reg, led, board, "cracks", k, n)
     dated = "Waits on a date: the Builder's seat hit its weekly limit (resets 10 Dec 00:00 UTC); WX-5 stands"
     r = heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says=dated)
-    assert r.text == (f"Recorded what WX-1 waits on, in its `waiting_on` mark: 2026-12-10: {dated} It opens with the day, "
-                      "2026-12-10, so the work waits until then and goes on it.")
+    assert r.text == f"Recorded what WX-1 waits on, in its `waiting_on` mark: 2026-12-10: {dated}"
     heal(pol, reg, led, board, 11, issue="WX-2", sort="wait", says="Ann's look, by 10 Dec")
     heal(pol, reg, led, board, 12, issue="WX-3", sort="wait", says="WX-6 lands, by 10 Dec")
     assert board.meta == [("WX-1", {"waiting_on": f"2026-12-10: {dated}"}),
-                          ("WX-2", {"waiting_on": "Ann's look, by 10 Dec"}),
-                          ("WX-3", {"waiting_on": "WX-6 lands, by 10 Dec"})]
+                          ("WX-2", {"waiting_on": "2026-12-10: Ann's look, by 10 Dec"}),
+                          ("WX-3", {"waiting_on": "closed WX-6: WX-6 lands, by 10 Dec"})]
 
 
 def test_stk_5240_the_doctor_s_wait_on_the_work_itself_or_above_it_is_refused(tmp_path):
     """STK-5216's `after` named its parent STK-5214, the doctor's wait on it held it, STK-5214 gave its slot up, and both
-    stood still five hours. A wait on the work's own lineage never ends: it is refused, and nothing is written. One that
-    names a person stands, the parent its context."""
+    stood still five hours. A wait that only the close of the work's own lineage ends never ends: it is refused, and
+    nothing is written. One on the parent's release stands: the work above it gives that."""
     pol, reg = team(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-1")
     issue(led, "WX-2", parent="WX-1", metadata={"waiting_on": "WX-4 to land"})
     went_on(pol, reg, led, board, "cracks", "WX-2")
     r = heal(pol, reg, led, board, 10, issue="WX-2", sort="wait", says="WX-1's merge")
-    assert r.error and "the wait names WX-1: WX-2 itself or work above it, open while WX-2 is" in r.text
+    assert r.error and "it names WX-1, the work itself or work above it, open while the work is" in r.text
     assert board.meta == []
-    heal(pol, reg, led, board, 11, issue="WX-2", sort="wait", says="Ann's look on WX-1")
-    assert board.meta == [("WX-2", {"waiting_on": "Ann's look on WX-1"})]
+    heal(pol, reg, led, board, 11, issue="WX-2", sort="wait", says="released WX-1: Ann's look on WX-1")
+    assert board.meta == [("WX-2", {"waiting_on": "released WX-1: Ann's look on WX-1"})]
 
 
 @pytest.mark.parametrize("why,run_as,args,refused", [
@@ -184,7 +184,7 @@ def test_stk_5240_the_doctor_s_wait_on_the_work_itself_or_above_it_is_refused(tm
      "Refused, nothing changed: a person's step is theirs: a role never cancels one by hand."),
     ("an act its row does not name", MEDIC, {"sort": "upkeep", "act": "look again", "says": "A cached miss."},
      "Refused, nothing changed: `look again` is not yours to do on `cracks`: its row `crack` lets a role do "
-     "`clear wait` and `wake Conductor`. Sort it `wait`, `person` or `defect` instead."),
+     "`set date` and `wake Conductor`. Sort it `wait`, `person` or `defect` instead."),
     ("a word only a person says", MEDIC, {"sort": "person", "says": "release"},
      "Refused, nothing changed: `release` is a word your board reads as a command, and the doctor says none"),
     ("a defect with no class", MEDIC, {"sort": "defect", "says": "The watch reads it wrong."},
@@ -221,7 +221,7 @@ def test_a_hold_a_person_set_is_never_lifted_by_hand_and_the_doctor_says_it_in_t
               ev("issue.comment", 1, "WX-1", "WX-1:h", who=Actor(ANN, "Ann", "person"), text="hold")):
         engine.apply(e, pol, led)
     rid = went_on(pol, reg, led, board, "cracks", "WX-1", 2)
-    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="upkeep", act="clear wait", says="WX-4 landed.")
+    r = heal(pol, reg, led, board, 10, issue="WX-1", sort="upkeep", act="set date", says="WX-4 landed.")
     assert r.error and r.text.startswith("Refused, nothing changed: a hold a person set stands on it: ")
     assert board.meta == []
     r = heal(pol, reg, led, board, 11, issue="WX-1", sort="person", says="Ann's hold on WX-1 stands, so Ann decides")
@@ -262,7 +262,7 @@ def test_a_sort_that_names_a_whole_file_records_no_class(tmp_path):
 
 
 def test_a_wait_by_hand_keeps_its_class_and_whether_something_real_holds_it(tmp_path):
-    """STK-5238: a fix by hand counts in its class unless it records a real wait: a day, a person or open work."""
+    """STK-5238: a fix by hand counts in its class unless it records a real wait: a day, an ask or open work."""
     pol, reg = team(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-6")
@@ -272,8 +272,8 @@ def test_a_wait_by_hand_keeps_its_class_and_whether_something_real_holds_it(tmp_
     heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says="WX-6 lands first")
     heal(pol, reg, led, board, 11, issue="WX-2", sort="wait", says="the seat resets on 2026-12-30")
     heal(pol, reg, led, board, 12, issue="WX-3", sort="wait",
-         says="agent-builder's run, no party outside: -> .mandately/lifecycle.yml: `request.states.built`")
-    # a wait names what ends it (STK-5255): an agent's run does, and is no real wait
+         says="released WX-3: agent-builder's run, no party outside: -> .mandately/lifecycle.yml: `request.states.built`")
+    # a wait names what ends it (STK-5255): its own release does, and is no real wait
     hand = {k: next(t for t in led.transitions(health.finding_id("cracks", f"board:{k}"))
                     if t.data.get(heals.HAND_FIX)).data for k in ("WX-1", "WX-2", "WX-3")}
     assert [hand[k].get(heals.REAL) for k in hand] == ["open work", "a day", None]
@@ -296,10 +296,10 @@ def test_by_hand_is_the_rows_own_act_unless_it_names_its_own_and_never_a_step(tm
                                    "  step: {when: [finding_open, finding is unposted_asks], then: cancel step, why: a "
                                    "step whose reason ended}\n")
     got = {r.name: heals.by_hand(r) for r in pol.heals}
-    assert (got["crack"], got["again"], got["date"], got["step"]) == (("clear wait", "wake Conductor"), (),
+    assert (got["crack"], got["again"], got["date"], got["step"]) == (("set date", "wake Conductor"), (),
                                                                        ("set date",), ())
     with pytest.raises(policy.PolicyError, match="cancel step"):
-        team(tmp_path / "x", ROWS.replace("by_hand: [clear wait, wake Conductor]", "by_hand: [cancel step]"))
+        team(tmp_path / "x", ROWS.replace("by_hand: [set date, wake Conductor]", "by_hand: [cancel step]"))
 
 
 def test_the_doctor_sorts_idle_work_within_its_rights(tmp_path):
@@ -309,7 +309,7 @@ def test_the_doctor_sorts_idle_work_within_its_rights(tmp_path):
     pol, reg = team(tmp_path, IDLE)
     led, board = ledger(), Clinic()
     issue(led, "WX-3")
-    issue(led, "WX-4", metadata={"waiting_on": "WX-2 to land"})
+    issue(led, "WX-4", metadata={"after": "WX-2, 2026-12-20"})
     for e in (filed("WX-5", 0, "WX-5:f"), ev("issue.comment", 1, "WX-5", "WX-5:h", who=Actor(BO, "Bo", "person"),
                                               text="hold")):
         engine.apply(e, pol, led)
@@ -318,8 +318,9 @@ def test_the_doctor_sorts_idle_work_within_its_rights(tmp_path):
     assert [w[:2] for w in board.woken] == [("WX-3", MEDIC.id), ("WX-4", MEDIC.id), ("WX-5", MEDIC.id)]
     r = heal(pol, reg, led, board, 10, issue="WX-3", sort="upkeep", act="wake Builder", says="WX-3 is yours to build.")
     assert r.text == "Woke Builder on WX-3: WX-3 is yours to build." and board.woken[-1][:2] == ("WX-3", BUILDER.id)
-    r = heal(pol, reg, led, board, 11, issue="WX-4", sort="upkeep", act="clear wait", says="WX-2 landed.")
-    assert r.text == "Took WX-4's `waiting_on` mark off: WX-2 to land" and board.meta == [("WX-4", {"waiting_on": ""})]
+    r = heal(pol, reg, led, board, 11, issue="WX-4", sort="upkeep", act="set date", says="WX-4 starts on the 20th.")
+    assert r.text == "Moved 2026-12-20 from WX-4's `after` to its `start_date`, 2026-12-20: it waits for that day." and \
+        board.meta == [("WX-4", {"after": "WX-2", "start_date": "2026-12-20"})]
     r = heal(pol, reg, led, board, 12, issue="WX-5", sort="upkeep", act="wake Builder", says="WX-5 waits.")
     assert r.error and "a hold a person set stands on it" in r.text and len(board.woken) == 4
     heal(pol, reg, led, board, 13, issue="WX-5", sort="person", says="Bo's hold on WX-5 keeps its slot")
@@ -376,32 +377,33 @@ def test_the_default_packs_idle_rows_send_the_finding_to_the_doctor_who_does_onl
 
 # --- what clears a finding (STK-5255) ---------------------------------------------------------------------------------
 def test_a_wait_or_an_act_its_row_does_not_name_in_clears_by_is_refused_naming_what_clears_it(tmp_path):
-    pol, reg = team(tmp_path, ROWS.replace("by_hand: [clear wait, wake Conductor]}",
-                                           "by_hand: [clear wait, wake Conductor], clears_by: [clear wait]}"))
+    pol, reg = team(tmp_path, ROWS.replace("by_hand: [set date, wake Conductor]}",
+                                           "by_hand: [set date, wake Conductor], clears_by: [set date]}"))
     led, board = ledger(), Clinic()
-    issue(led, "WX-1", metadata={"waiting_on": "WX-4 to land"})
+    issue(led, "WX-1", metadata={"after": "WX-4, 2026-12-20"})
     rid = went_on(pol, reg, led, board, "cracks", "WX-1")
-    assert board.woken[-1][2].endswith("What clears it: `clear wait`; else `person` or `defect`.")
+    assert board.woken[-1][2].endswith("What clears it: `set date`; else `person` or `defect`.")
     for args in ({"sort": "wait", "says": "WX-6 lands"}, {"sort": "upkeep", "act": "wake Conductor", "says": "Move"}):
         r = heal(pol, reg, led, board, 10, issue="WX-1", **args)
         assert r.error and r.text == (f"Refused, nothing changed: `{args.get('act') or 'wait'}` does not clear "
-                                      "`cracks`: its row `crack` clears it by `clear wait`. Sort it so, or `person` or "
+                                      "`cracks`: its row `crack` clears it by `set date`. Sort it so, or `person` or "
                                       "`defect` when none of them fits.")
     assert board.meta == [] and len(board.woken) == 1 and sorts(led, rid) == []
     assert not heal(pol, reg, led, board, 11, issue="WX-1", sort="person", says="Ann decides on WX-4.").error
-    assert heal(pol, reg, led, board, 12, issue="WX-1", sort="upkeep", act="clear wait", says="WX-4 landed.").text == \
-        "Took WX-1's `waiting_on` mark off: WX-4 to land"
+    assert heal(pol, reg, led, board, 12, issue="WX-1", sort="upkeep", act="set date", says="WX-4 lands.").text == \
+        "Moved 2026-12-20 from WX-1's `after` to its `start_date`, 2026-12-20: it waits for that day."
     with pytest.raises(policy.PolicyError, match="clears_by: `look again` is no act a role may do by hand on it"):
-        team(tmp_path / "x", ROWS.replace("by_hand: [clear wait, wake Conductor]}",
-                                          "by_hand: [clear wait], clears_by: [look again]}"))
+        team(tmp_path / "x", ROWS.replace("by_hand: [set date, wake Conductor]}",
+                                          "by_hand: [set date], clears_by: [look again]}"))
 
 
 @pytest.mark.parametrize("says,refused", [
-    ("Waits for the Builder to finish", "a wait names what ends it, as the watch reads one: an issue by its key"),
-    ("Waits on WX-5's merge", "every issue it names is closed, so the wait would end as it is written: WX-5."),
+    ("Waits for the Builder to finish", "a wait names what ends it: an ask answered"),
+    ("Waits on Ann", "a wait names what ends it: an ask answered, by its issue (answered WX-9: a wait on a person is"),
+    ("Waits on WX-5's merge", "what it names came already (merged WX-5), so the wait would end as it is written."),
     ("Waits until 2026-11-10", "a wait names what ends it"),          # a day gone by ends nothing
 ])
-def test_a_wait_names_what_ends_it_as_stale_waits_reads_one(tmp_path, says, refused):
+def test_a_wait_names_what_ends_it_as_the_one_rule_reads_it(tmp_path, says, refused):
     pol, reg = team(tmp_path)
     led, board = ledger(), Clinic()
     issue(led, "WX-5", state="done")
@@ -411,7 +413,7 @@ def test_a_wait_names_what_ends_it_as_stale_waits_reads_one(tmp_path, says, refu
     r = heal(pol, reg, led, board, 10, issue="WX-1", sort="wait", says=says)
     assert r.error and r.text.startswith(f"Refused, nothing changed: {refused}"), r.text
     assert board.meta == []
-    for ends in ("Waits on WX-6's merge", "Ann's look on the copy", "Waits until 2026-11-20"):
+    for ends in ("Waits on WX-6's merge", "answered WX-6: Ann's look on the copy", "Waits until 2026-11-20"):
         assert not heal(pol, reg, led, board, 11, issue="WX-1", sort="wait", says=ends).error
 
 
@@ -420,7 +422,9 @@ def test_a_wait_names_what_ends_it_as_stale_waits_reads_one(tmp_path, says, refu
 # only the sort's time is kept, so its wake is put a minute before it. Each finding is on the issue its wake went to (a
 # change's: the issue the change names), went on by the default pack's row that reads its kind, sorted as the Doctor
 # sorted it, its words cut to what decides: (woke, sorted, kind, issue, sort, act, says, what the tool says: None when
-# it takes the sort). `after_ancestor` is STK-5240's `stuck` now. Every issue a wait names is in that day's state.
+# it takes the sort). `after_ancestor` is STK-5240's `stuck` now. Every issue a wait names is in that day's state. Three
+# are no findings since STK-6056, as a wait is written as what ends it: `dated_waits` on STK-5027 (12-06 22:31) and
+# `own_item_waits` on STK-5141 (12-07 09:41) and STK-5129 (12-07 22:09); the 20 others are replayed.
 REPLAY = [
     ("12-05 22:21", None, "late", "STK-4959", None, "", "", None),
     ("12-05 22:58", None, "late", "STK-4971", None, "", "", None),
@@ -439,15 +443,10 @@ REPLAY = [
     ("12-06 17:01", None, "idle_wakes", "STK-4817", None, "", "", None),
     ("12-06 17:31", "12-06 17:32", "late", "STK-4817", "person", "", "A person must wake Lander on STK-4817 to frame "
      "/security at d6d56c26", None),
-    ("12-06 22:31", "12-06 22:31", "dated_waits", "STK-5027", "wait", "", "Waits until 2026-12-10 00:00 UTC, when the "
-     "Lander's weekly usage limit resets", None),
     ("12-07 00:24", "12-07 00:25", "asked_again", "STK-151", "upkeep", "wake Conductor", "A person already answered "
      "on this issue", None),
     ("12-07 07:02", "12-07 07:02", "slots", "STK-4992", "person", "", "A person should close STK-5010 (or re-pass it "
      "from a run on that issue)", None),
-    ("12-07 09:41", "12-07 09:42", "own_item_waits", "STK-5141", "wait", "", "The owner's reply on the open ask "
-     "STK-5142, by 2026-12-14", "`wait` does not clear `own_item_waits`: its row `own_item_waits` clears it by "
-     "`after own` and `clear wait`."),
     ("12-07 11:38", None, "refused", "STK-3672", None, "", "", None),
     ("12-07 11:59", "12-07 12:01", "held_merges", "STK-5143", "person", "", "A person must send the Lander back to "
      "merge main", None),
@@ -457,13 +456,10 @@ REPLAY = [
      "STK-5165's Stripe fixture", None),
     ("12-07 21:37", "12-07 21:37", "finished_open", "STK-5129", "wait", "", "Close waits on STK-5195 and STK-5184",
      "`wait` does not clear `finished_open`: its row `finished_open` clears it by `wake Conductor`."),
-    ("12-07 22:09", "12-07 22:10", "own_item_waits", "STK-5129", "wait", "", "Waits on a person's look on STK-5184",
-     "`wait` does not clear `own_item_waits`: its row `own_item_waits` clears it by `after own` and `clear wait`."),
     ("12-08 03:06", "12-08 03:07", "late", "STK-4677", "wait", "", "2026-12-08 09:00 UTC: waits on the factory's "
      "passes to share STK-5200's builds", None),           # a time still to come ends it (STK-5555), STK-5200 closed
     ("12-08 07:31", "12-08 07:32", "stuck", "STK-5216", "wait", "", "STK-5216 waits for STK-5214's change to merge "
-     "to main", "`wait` does not clear `stuck`: its row `stuck` clears it by `wake Conductor`, `clear wait` and "
-     "`drop above`."),
+     "to main", "`wait` does not clear `stuck`: its row `stuck` clears it by `wake Conductor` and `drop above`."),
     ("12-08 09:48", "12-08 09:49", "refused", "STK-4436", "upkeep", "look again", "The refusal is the 30 Nov release "
      "refusal", "`look again` does not clear `refused`: its row `refused` clears it by `wake Conductor`."),
     ("12-08 10:09", "12-08 10:10", "box_setup", "STK-4677", "upkeep", "wake Conductor", "The box check of the change "
@@ -472,7 +468,7 @@ REPLAY = [
      "STK-5227", None),
 ]
 READ_BY = {"seats": "other_kinds", "held_merges": "moves", "box_setup": "moves"}   # else its own row
-FIX = {"idle_wakes": "wake Conductor", "own_item_waits": "after own", "finished_open": "wake Conductor",
+FIX = {"idle_wakes": "wake Conductor", "finished_open": "wake Conductor",
        "stuck": "drop above", "refused": "wake Conductor", "late": "wake Conductor"}    # what clears it, sorted next
 CLOSED = {"STK-5200": "12-07 21:35"}                    # done on the board then; every other issue named is open
 
@@ -482,7 +478,7 @@ def at(day_time: str) -> float:
     return (datetime.fromisoformat(f"2026-{day_time.replace(' ', 'T')}:00+00:00") - mins(0)).total_seconds() / 60
 
 
-def test_the_records_23_doctor_wakes_each_take_a_sort_that_clears_or_are_refused_naming_one(tmp_path):
+def test_the_records_doctor_wakes_each_take_a_sort_that_clears_or_are_refused_naming_one(tmp_path):
     pol, reg = team(tmp_path, None)
     led, board = ledger(), Clinic()
     for key in (CONTROL, "STK-5214", "STK-5142", "STK-5184", "STK-5195", "STK-5010", "STK-5227", "STK-5235"):
@@ -490,9 +486,8 @@ def test_the_records_23_doctor_wakes_each_take_a_sort_that_clears_or_are_refused
     issue(led, "STK-5200", state="done")
     led.put(replace(led.get("board:STK-5200"), closed=mins(at(CLOSED["STK-5200"]))))
     issue(led, "STK-5216", parent="STK-5214", metadata={"after": "STK-5214"})   # its after names its parent
-    for key, item in (("STK-5141", "STK-5142"), ("STK-5129", "STK-5184")):     # each waits on an item of its own
-        issue(led, key, metadata={"waiting_on": f"{item}'s answer"})
-        issue(led, item, parent=key, metadata={})
+    issue(led, "STK-5129", metadata={})
+    issue(led, "STK-5184", parent="STK-5129", metadata={})
     rids = {}
     for woke, _, kind, key, *_ in REPLAY:
         if key and led.get(f"board:{key}") is None:
@@ -528,14 +523,11 @@ def test_the_records_23_doctor_wakes_each_take_a_sort_that_clears_or_are_refused
            "until what it produces is on the record." in said
     assert board.meta == [("STK-5027", {"waiting_on": "2026-12-10: Waits on the Lander's weekly usage limit, which "
                                                       "resets 10 December 00:00 UTC."}),
-                          ("STK-5027", {"waiting_on": "2026-12-10: Waits until 2026-12-10 00:00 UTC, when the "
-                                                      "Lander's weekly usage limit resets"}),
-                          ("STK-5141", {"after": "STK-5142", "waiting_on": ""}),      # its own item its after
-                          ("STK-5129", {"after": "STK-5184", "waiting_on": ""}),
-                          ("STK-4677", {"waiting_on": "2026-12-08 09:00 UTC: waits on the factory's passes to share "
+                          ("STK-4677", {"waiting_on": "2026-12-08T09:00Z: waits on the factory's passes to share "
                                                       "STK-5200's builds"}),
                           ("STK-5216", {"after": ""}),       # its parent out of its after
-                          ("STK-4677", {"waiting_on": "Waits on a person's `release` of STK-5235, then STK-5227"})]
+                          ("STK-4677", {"waiting_on": "released STK-5235: Waits on a person's `release` of STK-5235, "
+                                                      "then STK-5227"})]
     reactions.run(board, pol, led, reg, mins(at("12-08 23:00")), "wake", control_issue=CONTROL)
     again = [w for w in board.woken if w[2].startswith("No sort was recorded on it since your wake at ")]
     assert sorted(w[0] for w in again) == sorted([CONTROL, "STK-3672", "STK-4817", "STK-4959", "STK-4971"])
@@ -574,25 +566,26 @@ def test_stk_5340_the_doctor_s_sort_lands_on_the_finding_its_wake_named_never_on
     """STK-5255 on 2026-12-08: its `refused` finding went on at 15:31, its `stale_waits` one at 21:26, and the doctor,
     woken on that one, sorted it `upkeep` `clear wait` at 21:27, after it cleared. The tool took the `refused` finding,
     the one left on the issue, and refused: "`clear wait` is not yours to do on `refused`". It now refuses saying the
-    one the wake named cleared, named or not, and sorts the other only when that one is named."""
+    one the wake named cleared, named or not, and sorts the other only when that one is named. The second finding is
+    a `cracks` one here, sorted `set date`: `stale_waits` and `clear wait` went with STK-6056."""
     pol, reg = team(tmp_path, None)
     led, board = ledger(), Clinic()
     issue(led, CONTROL, metadata={})
-    issue(led, "STK-5255", metadata={"waiting_on": "STK-5200 to land"})
+    issue(led, "STK-5255", metadata={"after": "STK-5200, 2026-12-20"})
     refused = went_on_at(led, "refused", "STK-5255", "12-08 15:31")
     reactions.run(board, pol, led, reg, mins(at("12-08 15:31")), "wake", control_issue=CONTROL)
     reactions.run(board, pol, led, reg, mins(at("12-08 16:40")), "wake", control_issue=CONTROL)   # unsorted: again
-    stale = went_on_at(led, "stale_waits", "STK-5255", "12-08 21:26")
+    stale = went_on_at(led, "cracks", "STK-5255", "12-08 21:26")
     reactions.run(board, pol, led, reg, mins(at("12-08 21:26")), "wake", control_issue=CONTROL)
     assert [w[0] for w in board.woken] == ["STK-5255"] * 3
-    assert f"Name it in the `heal` tool's `finding`: `{stale}`. By hand, its row lets you `clear wait`." \
-        in board.woken[-1][2]
+    assert f"Name it in the `heal` tool's `finding`: `{stale}`. By hand, its row lets you `wake Conductor` and " \
+        "`set date`." in board.woken[-1][2], board.woken[-1][2]
     cleared(led, stale, at("12-08 21:27"))
-    for named in ({}, {"finding": "stale_waits"}, {"finding": stale}):
-        r = heal(pol, reg, led, board, at("12-08 21:27") + 0.5, issue="STK-5255", sort="upkeep", act="clear wait",
+    for named in ({}, {"finding": "cracks"}, {"finding": stale}):
+        r = heal(pol, reg, led, board, at("12-08 21:27") + 0.5, issue="STK-5255", sort="upkeep", act="set date",
                  says="STK-5200 landed, so the wait's reason ended.", **named)
         assert r.error and r.text == (
-            "Refused, nothing changed: the `stale_waits` finding on STK-5255 cleared at 21:27 UTC on 8 December: the "
+            "Refused, nothing changed: the `cracks` finding on STK-5255 cleared at 21:27 UTC on 8 December: the "
             "watch finds it no more, so nothing is left to sort on it. No other finding is sorted in its place: name "
             f"one in `finding` to sort it, `{refused}`."), (named, r.text)
     assert sorts(led, refused) == sorts(led, stale) == [] and board.meta == []
@@ -600,8 +593,8 @@ def test_stk_5340_the_doctor_s_sort_lands_on_the_finding_its_wake_named_never_on
     row.state, row.closed, row.outcome = "open", None, None
     row.data.pop("escalated")
     led.put(row)
-    r = heal(pol, reg, led, board, at("12-08 21:40"), issue="STK-5255", sort="upkeep", act="clear wait", says="Again.")
-    assert r.error and r.text.startswith("Refused, nothing changed: the `stale_waits` finding on STK-5255 is `open` "
+    r = heal(pol, reg, led, board, at("12-08 21:40"), issue="STK-5255", sort="upkeep", act="set date", says="Again.")
+    assert r.error and r.text.startswith("Refused, nothing changed: the `cracks` finding on STK-5255 is `open` "
                                          "now, not escalated: a heal of its row acts on it first"), r.text
     assert sorts(led, refused) == []
     r = heal(pol, reg, led, board, at("12-08 21:41"), issue="STK-5255", finding="refused", sort="upkeep",
@@ -621,7 +614,7 @@ heals:
   ci_kick: {when: [finding_open, finding is ci_unstarted, not paused, not on_hold], then: run pr_reopen, verify_min: 30,
             why: its CI never started, escalate: [doctor, owner], by_hand: [rerun check], clears_by: [run pr_reopen]}
   crack: {when: [finding_open, finding is cracks], then: escalate, why: work nobody moves, escalate: [doctor, owner],
-          by_hand: [clear wait, wake Conductor], clears_by: [clear wait]}
+          by_hand: [set date, wake Conductor], clears_by: [set date]}
 """
 
 
@@ -634,7 +627,7 @@ def test_stk_5340_no_wake_offers_a_by_hand_act_the_heal_tool_refuses(tmp_path):
         for act in heals.by_hand(row):
             assert heals._act(act, row, row.kinds[0] if row.kinds else "other") == act, (row.name, act)
     got = {r.name: heals.by_hand(r) for r in pol.heals}
-    assert (got["ci_kick"], got["crack"]) == ((), ("clear wait",))
+    assert (got["ci_kick"], got["crack"]) == ((), ("set date",))
     led, board = ledger(), Clinic()
     issue(led, CONTROL, metadata={})
     issue(led, "WX-1", metadata={})
@@ -648,5 +641,5 @@ def test_stk_5340_no_wake_offers_a_by_hand_act_the_heal_tool_refuses(tmp_path):
     assert r.error and "`rerun check` does not clear `ci_unstarted`" in r.text
     went_on_at(led, "cracks", "WX-1", "12-08 10:10", by="crack")
     reactions.run(board, pol, led, reg, mins(at("12-08 10:10")), "wake", control_issue=CONTROL)
-    assert board.woken[-1][2].endswith("By hand, its row lets you `clear wait`. What clears it: `clear wait`; else "
+    assert board.woken[-1][2].endswith("By hand, its row lets you `set date`. What clears it: `set date`; else "
                                        "`person` or `defect`.")      # `wake Conductor` clears nothing: not offered

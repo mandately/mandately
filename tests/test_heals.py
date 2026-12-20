@@ -24,8 +24,7 @@ from test_intake import rules as intake_rules
 
 CONTROL = "WX-9"
 ROWS = """heals:
-  wait: {when: [finding_open, finding is cracks], then: clear wait, why: a stale wait}
-  own: {when: [finding_open, finding is strays], then: after own, why: a wait on its own item}
+  date: {when: [finding_open, finding is cracks], then: set date, why: a date in an after}
   ask: {when: [finding_open, finding is repeated_asks], then: close ask, why: an answered ask's issue}
   step: {when: [finding_open, finding is unposted_asks], then: cancel step, why: a step whose reason ended}
   miss: {when: [finding_open, finding is held_admissions], then: look again, why: a cached miss}
@@ -109,9 +108,7 @@ def test_the_registry_is_the_rules_list_and_the_schema_takes_each_action():
 
 def test_each_action_heals_once_and_moves_its_finding_to_healing_then_verifying(tmp_path):
     pol, led, board = team(tmp_path), ledger(), Healing()
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
-    issue(led, "WX-2", metadata={"waiting_on": "WX-3 to land", "after": "WX-7"})
-    issue(led, "WX-3", parent="WX-2")
+    issue(led, "WX-1", metadata={"after": "WX-7, 2026-12-20"})
     issue(led, "WX-4")
     issue(led, "WX-5", kind="step", state="opened")
     issue(led, "WX-6", metadata={})
@@ -122,13 +119,12 @@ def test_each_action_heals_once_and_moves_its_finding_to_healing_then_verifying(
                 data={"issue": "WX-6", "head_sha": "a" * 40}))
     led.set_mark("board-read:WX-6", T0.isoformat())
     issue(led, "WX-8")
-    rids = [found(led, "cracks", "board:WX-1"), found(led, "strays", "board:WX-2"),
-            found(led, "repeated_asks", "ask:WX-4:1"), found(led, "unposted_asks", "board:WX-5"),
+    rids = [found(led, "cracks", "board:WX-1"), found(led, "repeated_asks", "ask:WX-4:1"), found(led, "unposted_asks", "board:WX-5"),
             found(led, "held_admissions", "board:WX-6"), found(led, "main", "git:wexby/api#31"),
             found(led, "late", "board:WX-8")]
     res = heal(pol, led, board, 1)
-    assert res.done == {"finding.open": 7} and not res.failed
-    assert board.meta == [("WX-1", {"waiting_on": ""}), ("WX-2", {"after": "WX-7, WX-3", "waiting_on": ""})]
+    assert res.done == {"finding.open": 6} and not res.failed
+    assert board.meta == [("WX-1", {"after": "WX-7", "start_date": "2026-12-20"})]
     assert board.closed == [("WX-40", None), ("WX-5", "cancelled")]
     assert "board-read:WX-6" not in led.marks("board-read:")
     assert json.loads(led.marks(minter.AGAIN)[f"{minter.AGAIN}wexby/api#31"]) == \
@@ -138,11 +134,11 @@ def test_each_action_heals_once_and_moves_its_finding_to_healing_then_verifying(
         row = led.get(rid)
         assert (row.state, row.data["attempts"], row.data["verify_at"]) == ("verifying", 1, mins(1).isoformat())
         assert moves(led, rid) == [("open", "healing", heals.HEALING), ("healing", "verifying", heals.VERIFYING)]
-    assert led.get(rids[-1]).data["escalate"] == ["owner"] and led.get(rids[0]).data["heal"] == "wait"
+    assert led.get(rids[-1]).data["escalate"] == ["owner"] and led.get(rids[0]).data["heal"] == "date"
     said = [t.reason for t in led.transitions(rids[0])]
-    assert said[0] == "Took WX-1's `waiting_on` mark off: Ann: the copy"
+    assert said[0] == "Moved 2026-12-20 from WX-1's `after` to its `start_date`, 2026-12-20: it waits for that day."
     assert heal(pol, led, board, 2).done == {}                   # once: a second pass heals nothing again
-    assert len(board.meta) == 2 and len(board.woken) == 1
+    assert len(board.meta) == 1 and len(board.woken) == 1
 
 
 def test_an_action_with_nothing_to_do_says_so_and_counts_as_its_heal(tmp_path):
@@ -151,17 +147,18 @@ def test_an_action_with_nothing_to_do_says_so_and_counts_as_its_heal(tmp_path):
     rid = found(led, "cracks", "board:WX-1")
     assert heal(pol, led, board, 1).done == {"finding.open": 1}
     assert board.meta == [] and led.get(rid).state == "verifying"
-    assert list(led.transitions(rid))[0].reason == "WX-1 has no `waiting_on` mark, so there is no wait to clear."
+    assert list(led.transitions(rid))[0].reason == "WX-1's `after` names no date, so nothing is moved."
 
 
 def test_a_write_the_board_refused_records_nothing_and_is_tried_again(tmp_path):
     pol, led, board = team(tmp_path), ledger(), Healing(refuse=1)
-    issue(led, "WX-1", metadata={"waiting_on": "Ann: the copy"})
+    issue(led, "WX-1", metadata={"after": "2026-12-20"})
     rid = found(led, "cracks", "board:WX-1")
     res = heal(pol, led, board, 1)
     assert res.done == {} and res.failed == {"finding.open": ["WX-1: 503 from the board"]}
     assert led.get(rid).state == "open" and moves(led, rid) == []
-    assert heal(pol, led, board, 2).done == {"finding.open": 1} and board.meta == [("WX-1", {"waiting_on": ""})]
+    assert heal(pol, led, board, 2).done == {"finding.open": 1} and \
+        board.meta == [("WX-1", {"after": "", "start_date": "2026-12-20"})]
 
 
 def test_max_heals_again_from_verify_at_and_no_more(tmp_path):
@@ -200,10 +197,9 @@ def test_a_team_row_replaces_the_default_packs_of_its_name_and_off_takes_it_out(
     assert [r.key for r in pack.heals] == ["heals.dated_after", "heals.slots", "heals.blocked_unasked", "heals.late",
                                            "heals.cracks", "heals.stuck", "heals.machine_held", "heals.unclear", "heals.unclear_host",
                                            "heals.failed_steps", "heals.unstarted", "heals.repeated_asks",
-                                           "heals.idle_with_work", "heals.own_item_waits", "heals.stale_waits",
-                                           "heals.dated_waits", "heals.dated_wait_days", "heals.finished_open", "heals.idle_wakes", "heals.ask_issues",
+                                           "heals.idle_with_work", "heals.finished_open", "heals.idle_wakes", "heals.ask_issues",
                                            "heals.stale_asks", "heals.held_admissions", "heals.asked_again",
-                                           "heals.freed_waits", "heals.agents_differ", "heals.unpushed_lands",
+                                           "heals.agents_differ", "heals.unpushed_lands",
                                            "heals.refused", "heals.moves", "heals.counts", "heals.other_kinds"]
     rows = ("heals:\n  dated_after: {when: [finding_open, finding is dated_after], then: wake Conductor,\n"
             "                why: a date in an after, text: \"{issue} names a date in its after.\"}\n"
@@ -231,16 +227,16 @@ def test_a_wake_about_a_finding_with_no_issue_goes_to_the_control_issue_else_nob
 
 
 @pytest.mark.parametrize("row, says", [
-    ("{when: [finding_open, finding is weather], then: clear wait, why: x}", "`weather` is no kind of finding"),
-    ("{when: [finding_open, not paused], then: clear wait, why: x}", "names the kind of finding it reads"),
-    ("{when: [finding is late, finding_open], then: clear wait, why: x}", "a heal's first term is finding_open"),
-    ("{when: [finding_open, finding is late], then: clear wait, why: x, text: hello}", "text is what a wake says"),
+    ("{when: [finding_open, finding is weather], then: set date, why: x}", "`weather` is no kind of finding"),
+    ("{when: [finding_open, not paused], then: set date, why: x}", "names the kind of finding it reads"),
+    ("{when: [finding is late, finding_open], then: set date, why: x}", "a heal's first term is finding_open"),
+    ("{when: [finding_open, finding is late], then: set date, why: x, text: hello}", "text is what a wake says"),
     ("{when: [finding_open, finding is late], then: wake Conductor, why: x, text: \"{who}\"}", "{who} is not one of"),
     ("{when: [finding_open, finding is late], then: wake Conductor, why: x, text: \"{holds}\"}", "{holds} is not one of"),
     ("{when: [finding_open, 'finding in [machine_held, late]'], then: wake Conductor, why: x, text: \"{holds}\"}",
      "{holds} is not one of"),
     ("{when: [finding_open, finding is late], then: close step, why: x}", "is no heal"),
-    ("{when: [finding_open, finding is late], then: clear wait}", "a heal is a row"),
+    ("{when: [finding_open, finding is late], then: set date}", "a heal is a row"),
 ])
 def test_a_row_the_rules_cannot_read_is_refused_naming_it(tmp_path, row, says):
     with pytest.raises(policy.PolicyError, match=re.escape(says)):
@@ -272,32 +268,6 @@ def test_a_made_team_with_the_default_pack_alone_heals_a_date_in_an_after_by_rul
                                               "it waits for that day.")
 
 
-@pytest.mark.parametrize("words, cleared", [
-    ("Waits on a date: the Builder's seat hit its weekly limit (resets 10 Dec 00:00 UTC), and the owner's ok on the "
-     "frames (WX-2) stands", False),
-    ("WX-2 (the frames)", True)])
-def test_stk_5060_clear_wait_leaves_a_wait_with_a_reason_of_its_own_and_clears_one_on_closed_issues(tmp_path, words,
-                                                                                                    cleared):
-    """The default pack's `stale_waits` row, through the watch's passes. STK-4821's wait of 2026-12-06, the names made
-    up, cites a closed issue as evidence and waits for a day written in prose: no finding, and its words stay. A wait
-    on that closed issue alone is found, and the next pass takes it off. The first is a wait on its day written in
-    prose, which the `dated_waits` row opens with that day (STK-5145)."""
-    pol = team(tmp_path, None)
-    board = Healing([filed("WX-1", 0, "WX-1:f", metadata={"waiting_on": words}), filed("WX-2", 0, "WX-2:f"),
-                     ev("issue.status", 0.5, "WX-2", "WX-2:c", to="done")])
-    led = SQLiteLedger()
-    run = lambda n, first=False: watch.run_once(pol, led, board, start=T0 - timedelta(minutes=5) if first else None,  # noqa: E731
-                                                now=mins(n), roles=REG, control_issue=CONTROL)
-    run(1, True)
-    run(2)
-    rid = health.finding_id("stale_waits", "board:WX-1")
-    assert led.get("board:WX-2").closed is not None
-    if cleared:
-        assert led.get(rid).state == "verifying" and board.meta == [("WX-1", {"waiting_on": ""})]
-    else:                                       # not stale; its day opens it, by the `dated_waits` row (STK-5145)
-        assert led.get(rid) is None and board.meta == [("WX-1", {"waiting_on": f"2026-12-10: {words}"})]
-
-
 def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_work_wakes_the_conductor(tmp_path):
     """The default pack's two `unclear` rows (STK-5191). Host-session work a session took and left (STK-3187, STK-2618)
     is put back on the owner's Inbox as host work nobody took, as the control plane's needs-you list kept it; the
@@ -317,7 +287,8 @@ def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_wor
     heal(pol, led, board, 61)
     assert board.woken == [("WX-2", CONDUCTOR.id, f"WX-2 is open with nobody to move it, as the watch has found since "
                             f"09:00 UTC on 16 November. {lacks} Record what it waits on with your `note`'s "
-                            "`waits_on`, naming a day, an issue or a person. Or move it on, or close it.")]
+                            "`waits_on`, naming what ends it: an ask by its issue, an issue's release, close or merge, or a "
+                            "day. Or move it on, or close it.")]
     assert led.get(host).state == "verifying" and led.get(other).state == "verifying"
     assert healed_said(led, host) == ("Put WX-1 back on the owner's Inbox as host work to take again: the session "
                                       "that took it left it.")
@@ -328,63 +299,9 @@ def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_wor
     assert needs_you.taken("board:WX-1", pol, led) and needs_you.hosts(pol, led, owner) == []
 
 
-def dated_wait(tmp_path, words: str):
-    """A team on the default pack alone with one request whose person's wait is `words`, and its watch's passes."""
-    pol = team(tmp_path, None)
-    board = Healing([filed("WX-1", 0, "WX-1:f", metadata={"waiting_on": words})])
-    led = SQLiteLedger()
-    run = lambda n, first=False: watch.run_once(pol, led, board, start=T0 - timedelta(minutes=5) if first else None,  # noqa: E731
-                                                now=mins(n), roles=REG, control_issue=CONTROL)
-    return board, led, run, health.finding_id("dated_waits", "board:WX-1")
-
-
 def healed_said(led, rid: str) -> str:
     """What the finding's first heal said it did."""
     return next(t.reason for t in led.transitions(rid) if t.rule == heals.HEALING)
-
-
-def test_stk_5145_a_seat_limit_written_in_prose_is_opened_with_its_day_by_rule(tmp_path):
-    """The default pack's `dated_waits` row, through the watch's passes. STK-5027's and STK-4818's waits of 2026-12-06,
-    the names made up: an agent's seat hit its weekly limit, which resets on a day written in prose. `set date` opens
-    the wait with that day, and the pass after the board's edit came back finds it no more."""
-    words = "The Builder's seat hit its weekly limit (\"resets Dec 10, 12am UTC\"); it resumes after the reset, 10 Dec 00:00 UTC."
-    board, led, run, rid = dated_wait(tmp_path, words)
-    run(1, True)
-    assert led.get(rid).state == "open" and led.get(rid).data["facts"] == {"dates": "2026-12-10"}
-    run(2)
-    assert board.meta == [("WX-1", {"waiting_on": f"2026-12-10: {words}"})]
-    assert healed_said(led, rid) == ("Opened WX-1's `waiting_on` mark with the day it names, "
-                                                     "2026-12-10: it waits for that day.")
-    board.said(ev("issue.edited", 2.5, "WX-1", "WX-1:e", Actor(ANN, "Ann"), action="metadata_updated",
-                  metadata={"waiting_on": f"2026-12-10: {words}"}))
-    run(3)
-    assert led.get(rid).state == "resolved"
-    assert [to for _, to, _ in moves(led, rid)] == ["open", "healing", "verifying", "resolved"]
-    run(40)
-    assert led.get(rid).state == "resolved" and len(board.meta) == 1
-    assert not [w for w in board.woken if w[1] == CONDUCTOR.id]
-
-
-def test_stk_5145_a_wait_with_two_days_to_come_wakes_the_conductor_once_and_stays_as_written(tmp_path):
-    """A wait that names two days still to come: `set date` picks none and says so, and half an hour on the next row
-    wakes the Conductor once on its issue, naming both days. Its words are never rewritten."""
-    words = "the read of the window, open from 10 Dec to 14 Dec"
-    board, led, run, rid = dated_wait(tmp_path, words)
-    run(1, True)
-    run(2)
-    assert board.meta == [] and led.get(rid).state == "verifying"
-    assert healed_said(led, rid) == ("WX-1's `waiting_on` mark names 2 days still to come, 2026-12-10 "
-                                                     "and 2026-12-14. It stays as it is, as Mandately picks no day.")
-    run(20)
-    assert not [w for w in board.woken if w[1] == CONDUCTOR.id]     # under half an hour
-    run(33)
-    run(50)
-    told = [w for w in board.woken if w[1] == CONDUCTOR.id]
-    assert told == [("WX-1", CONDUCTOR.id, "WX-1's wait on a person names 2026-12-10 and 2026-12-14, still to come, "
-                     f"and no open work holds it, as the watch has found since {mins(1):%H:%M} UTC on 16 November. "
-                     "Mandately picks no day for it. If it waits for a day, open the wait with that day, as "
-                     "2026-12-10: and its words. If it waits on a person, take the days out of its words.")]
-    assert board.meta == [] and led.get(rid).data["heal"] == "dated_wait_days"
 
 
 def test_a_slot_held_idle_wakes_the_conductor_once_a_spell_though_its_runs_come_and_go(tmp_path):
@@ -693,7 +610,7 @@ def test_stk_5216_drop_above_takes_only_the_work_above_out_of_the_after(tmp_path
     assert board.meta == [("WX-3", {"after": "WX-8, 2026-12-01"})]
 
 
-@pytest.mark.parametrize("act", [heals.clear_wait, heals.after_own, heals.set_date, heals.put_back, heals.drop_above])
+@pytest.mark.parametrize("act", [heals.set_date, heals.put_back, heals.drop_above])
 def test_a_heal_on_a_finding_about_no_issue_changes_nothing_and_says_so(act):
     """A finding whose subject is no issue (`work_of` found none): each act on an issue says so and touches nothing."""
     f = SimpleNamespace(data={"issue": None, "subject": "", "finding": "board:WX-1#ci"})

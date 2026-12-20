@@ -239,18 +239,15 @@ here. The doctor wakes nobody while a hold a person set stands.
 ## Work that does not flow
 
 Mandately's own rows read each kind of [work that does not flow](lifecycle.md#work-that-does-not-flow) that an
-action fixes, and send the rest on to the doctor, then the owner's digest:
+action fixes, and send the rest on to the doctor, then the owner's digest. A wait is no finding: one rule ends it
+when what it opens with happens ([`waits`](lifecycle.md#waits)).
 
 | kind | Mandately's row does |
 |---|---|
-| `own_item_waits` | `after own`: makes the items a wait names under the work its `after`, and takes the wait off when it names nothing else. A wait that also names a person stays. An open ask in the `after` is found no more, so a wait on the person it asked clears the finding on the next pass. The agents' `ask` tool puts the ask issue it files in the work's `after` itself. The tool `note` and the doctor's `wait` do the same for an open ask their wait names. This row is the net for any other writer, such as a mark set by hand. |
-| `stale_waits` | `clear wait`: takes off the wait whose reason ended: every issue it names closed, or a person it names acted on the work since it was written. A wait that names a person, an agent or a day still to come stays on, whatever the issues it cites say, until that person acts. Where a reply wakes your Conductor, a comment of that person's leaves the wait on for it to read, whether the reply row or the comment's own mention woke it, and only a word of theirs that took effect, such as a `release`, ends the wait; and a wait counts from when it was written, never from before an issue it names was filed. |
-| `dated_waits` | `set date`: opens a person's wait with the one day still to come it names, as `2026-12-10: <its words>`, so the work waits for that day. A wait that names several such days, or a person beside its day, stays as it is. Half an hour after it was first seen, the row `dated_wait_days` wakes your Conductor on it, naming the days. |
-| `stuck` | `wake Conductor`: tells your Conductor, in the pass that finds it, what blocks open work that would stay open even if every wait it names ended. By hand, the doctor clears it by `wake Conductor`, `clear wait` or `drop above`, which takes the work above out of the `after` |
+| `stuck` | `wake Conductor`: tells your Conductor, in the pass that finds it, what blocks open work that would stay open even if every wait it names ended. By hand, the doctor clears it by `wake Conductor` or `drop above`, which takes the work above out of the `after` |
 | `finished_open` | `wake Conductor`: tells your Conductor what holds the close of a request whose items are all closed |
 | `ask_issues` | `close ask`: closes the issue of an ask that is over. An open ask whose issue closed goes on. |
 | `stale_asks` | `close ask`: closes an open ask whose reason ended, with a note on its issue saying why. A `ship` ask ends as the departure ends one with nothing left to ship: its train issue gets that line. Nobody's word answers it, so no `hold` stands after it. |
-| `freed_waits` | sends it on half an hour after first seen. Each pass's admission gives the request a place back when your rules let it, so one still without a place waits on a rule or a person. |
 | `idle_wakes` | sends it on half an hour after first seen |
 | `held_admissions` | sends it on an hour after first seen |
 | `asked_again` | sends it on an hour after first seen |
@@ -258,7 +255,7 @@ action fixes, and send the rest on to the doctor, then the owner's digest:
 | `agents_differ` | `run agents_push`: pushes the agent files on main to your board as your doctor, under its grant. Its finding names each file at its version. A later merge of another version is a new difference, so the push before it held. |
 
 With no grant, the last two run nothing and ask nobody: a person was asked already. A heal that did not hold goes on
-30 minutes later, or 60 for `stuck`, `finished_open`, `unpushed_lands` and the Conductor's wake on `dated_waits`. Each row names `escalate: [doctor,
+30 minutes later, or 60 for `stuck`, `finished_open` and `unpushed_lands`. Each row names `escalate: [doctor,
 owner]`, and the doctor may do by hand what its `by_hand` names. Read each row under [The default](#the-default).
 
 By hand, the doctor may do this on the kinds that go straight on, or whose command needs its grant. Of that, only what
@@ -276,7 +273,7 @@ By hand, the doctor may do this on the kinds that go straight on, or whose comma
 | `other_kinds` | none | none | no one act clears every kind it reads, so the doctor sorts it `person` or `defect` |
 
 The `heal` tool also refuses an act that changes nothing, such as `look again` where Mandately keeps no read, or
-`clear wait` on work with no wait. It names the sorts that clear the finding instead. Each act a row of Mandately's
+`drop above` on work whose `after` names nothing above it. It names the sorts that clear the finding instead. Each act a row of Mandately's
 own names in `clears_by` is proven to clear its kind by a test, `tests/test_clears_by.py` and the files beside it.
 
 A `run` by hand is held to the doctor's [grant](#the-doctor-s-grants), not to `by_hand`. So the doctor may still
@@ -367,13 +364,13 @@ ask`, or another verb that only reads.
 The doctor is the default role that may `heal`: name your agent for it in your register ([The doctor](../../agents-and-automation/roles/doctor.md)).
 Woken on a finding, it sorts it with Mandately's `heal` tool, and the record shows each sort:
 
-- `wait`: a real wait. It writes what the work waits on in the issue's `waits_on` mark, so the finding clears. Its words
-  name what ends it, as the watch reads a wait: an issue by its key (its merge or its ask), a day or a time in UTC
-  still to come, or a person or agent of `people.yml`. A wait on a day (its words name one, such as 10 Dec, and no
-  person and no open issue) is written with the day first, as `2026-12-10: ...`, so the work waits until that day and
-  goes on it. A time in UTC is written the same way, as `2026-12-10T07:30Z: ...`, so a wait on a wakeup later in the
-  day ends at that minute, not at midnight.
-- `upkeep`: one act the row's [`by_hand`](#by-hand) names, such as `clear wait` or `wake Conductor`.
+- `wait`: a real wait. It writes what the work waits on in the issue's `waits_on` mark, so the finding clears. The
+  wait opens with what ends it ([`waits`](lifecycle.md#waits)): an ask answered, an issue released, closed or merged,
+  its code live, or a day or a time in UTC still to come. Its words may name it, such as `WX-7's merge` or 10 Dec, and
+  the wait is written opening with it, as `merged WX-7: ...` or `2026-12-10: ...`. A time in UTC is written as
+  `2026-12-10T07:30Z: ...`, so a wait on a wakeup later in the day ends at that minute, not at midnight. A wait on a
+  person is the ask to them: ask them first, then name the ask's issue.
+- `upkeep`: one act the row's [`by_hand`](#by-hand) names, such as `set date` or `wake Conductor`.
 - `person`: what a person must do. The next digest names the finding with the doctor's words.
 - `defect`: its escape class first, `one-off`, `repeated` with its two real instances, or `design`, then the class
   after `->`: the part that failed, a file and its rule key, such as
@@ -459,9 +456,7 @@ The one action it takes. `escalate` takes none of its own: the finding goes stra
 | `then` | what it does |
 |---|---|
 | `wake <whom>` | wakes a role of your register, `holder` (who holds the issue, else the issue above it), `assignee` or `filer` (the agent that filed the issue, such as a step's), on the finding's issue, and tells them the row's `text`. A finding with no issue wakes them on your control issue. |
-| `clear wait` | takes the issue's `waits_on` mark off, so those words hold it no more |
-| `after own` | makes the issue's own items, named in its `waits_on` mark, its `after`, and takes the mark off when it names nothing else |
-| `set date` | moves the dates the issue's `after` names to its `until` mark, the day it may start, unless that mark holds a later day. It also opens a person's wait that names one day still to come, with no open work holding it, with that day. |
+| `set date` | moves the dates the issue's `after` names to its `until` mark, the day it may start, unless that mark holds a later day |
 | `close ask` | closes the issue of an ask that is answered or moot. On a `stale_asks` finding, it closes the open ask itself, with a note saying why. |
 | `cancel step` | moves a person's step to your board's cancelled status, as its reason ended |
 | `look again` | drops a read Mandately keeps that found nothing, so the next pass reads it again |
@@ -526,7 +521,7 @@ goes to nobody and stays on `mand health`. A row that does `escalate` names it.
 ### `by_hand`
 
 What a role the finding goes to, such as the doctor, may do on it by hand with the `heal` tool: `wake <role>` (a role
-of your register, told what the doctor says, on the finding's issue or else your control issue), `clear wait`, `after own`, `set date`, `close ask`, `look again`,
+of your register, told what the doctor says, on the finding's issue or else your control issue), `set date`, `close ask`, `look again`,
 `rerun check` or `drop above`. Without it, the row's own `then`, when it is one of those. `cancel step` is never done by hand: a
 person's step is theirs to close. Of these, a row with [`clears_by`](#clears-by) lets a role do only those it names: the
 wake offers no other, and the `heal` tool refuses it. A row that does `escalate` with no `by_hand` lets a role do nothing by hand, so it
@@ -548,7 +543,7 @@ heals:
     then: escalate
     why: work nobody moves
     escalate: [doctor, owner]
-    by_hand: [clear wait, wake Conductor]
+    by_hand: [set date, wake Conductor]
     clears_by: [wake Conductor, wait]
 ```
 

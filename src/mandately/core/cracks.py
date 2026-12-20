@@ -48,7 +48,7 @@ nobody will move it: a machine's wait past its due, or work no rule routes"; `ro
   it is moving (an agent's run on it is live, or it moved within the grace), and not while it is a plan's item that
   dispatch has an agent for and has not given yet: a queue at its cap, not work nobody moves (needs_you.py:405-411).
 
-An issue whose marks say in words what it waits on (`waits_on`, or a park) is no `unplanned_parent`, `no_taker` or
+An issue whose marks say what it waits on (a wait that names what ends it, or a park) is no `unplanned_parent`, `no_taker` or
 `unmapped` crack: someone said why nothing gives it out yet (STK-4118: STK-2883's `waiting_on` named STK-2618 while
 `mand health` said no rule gives it out). The control plane read such an issue as parked, deliberately waiting, before
 it read any crack (cp/steps/needs_you.py:9, "parked ... metadata `parked`, `waiting_on` someone else").
@@ -123,10 +123,10 @@ def _moved(policy: PolicySet, ledger: Ledger, now: datetime):
 
 
 def _said_wait(row: Row, policy: PolicySet, ledger: Ledger, today: str) -> bool:
-    """Do the issue's marks say in words what it waits on (`waits_on`, or a park): someone said why nothing gives it out
-    yet, so it is a wait, not a crack (`SAID`)."""
-    wait = checks.wait_of(row, policy, ledger, today)
-    return wait is not None and bool(wait.text)
+    """Do the issue's marks say what it waits on (a park, or a wait that names what ends it, core.waits `ref`): someone
+    said why nothing gives it out yet, so it is a wait, not a crack (`SAID`). A wait in words alone holds nothing and
+    says nothing here (STK-6056)."""
+    return checks.is_parked(row, policy) or waits.ref(row, policy) is not None
 
 
 def _keep(found: dict[str, Crack], row: Row, why: str, case: str) -> None:

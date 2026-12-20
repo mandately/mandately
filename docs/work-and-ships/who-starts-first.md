@@ -305,15 +305,14 @@ gave the work). A hold the limit's own `unless` names counts too: an item with a
 its ask comes once the run ends. So does a wait above the work: an item is not asked about while its request waits on
 another issue (its `after`), is parked or on hold, has a day to come or waits on a person, since none of its items is
 given out then. The same holds while the item's own `after` names its request and that request's change is not
-landed, or not live for `after_kind: code`, as dispatch reads it. The ask comes once that wait ends. A request that
-waits on the item itself, whose `waits_on` mark names it, does not hold it. Mandately's own `selection.yml` holds them.
+landed, or not live for `after_kind: code`, as dispatch reads it. The ask comes once that wait ends. A request whose
+wait names the item itself does not hold it. Mandately's own `selection.yml` holds them.
 
 The woken agent answers by recording what the work waits on, in its `note`'s `waits_on`: the work's `waits_on` mark,
-as the doctor's `wait` writes it. It names what ends the wait: an issue by its key (its merge or its ask), or a day
-still to come. While that stands, the state's limits wait and nobody is asked. Once it ends, the limit wakes the agent
-again, and a wake that still moves nothing asks a person. A wait that opens with people of `people.yml`, before its
-first colon (`ann: the copy`), holds nothing: the ask goes to them, at the time it would have gone to the owner. So the
-owner is asked only when the wait names them, or when the agent recorded no wait. To change them, write the table into yours:
+as the doctor's `wait` writes it. It opens with what ends the wait: an ask answered, an issue released, closed or
+merged, its code live, or a day still to come. While that stands, the state's limits wait and nobody is asked. Once it
+ends, the limit wakes the agent again, and a wake that still moves nothing asks a person. A wait on a person is the ask
+to them: the agent asks first, and the wait names the ask's issue. So nobody is asked twice. To change them, write the table into yours:
 
 ```yaml title=".mandately/selection.yml"
 stalled:
@@ -328,7 +327,9 @@ To turn it off, keep only the last row. `mand health` still names work whose las
 Every work issue names what its kind of work needs, when it is filed and each time it is edited: its board project, its
 playbook, its class, the outcome item it serves, its consent lines, and a box check of its own where its scope covers
 files another issue's box check covers and that check's commands read. Mandately checks this on every event of the issue and names everything it
-lacks in one comment on it. The comment waits for the first pass of the watch that reads no change to the issue. A
+lacks in one comment on it. Once the work is released, it checks again on every pass of the watch until the work starts. A part can go
+missing with no change to the issue, such as when another issue's box check comes to cover its files: the pass that
+finds it names it. The comment waits for the first pass of the watch that reads no change to the issue. A
 board may write a new issue in several steps, such as its metadata one key at a time, so a part set seconds after
 the filing is read first and never named. The work waits until each part is there: a person's `release` of it is
 refused naming each part, no release by delegation proposes it, no agent is given it, and nobody is asked to plan it.

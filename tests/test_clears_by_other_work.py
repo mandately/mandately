@@ -132,12 +132,12 @@ def standing_closed(tmp_path, act: str) -> Case:
 
 
 def stale_steps(tmp_path, act: str) -> Case:
-    """Ann's step WX-7, filed for WX-1, is still open an hour after WX-1 closed."""
+    """Ann's step WX-7, filed blocking WX-1, is still open an hour after WX-1 closed (the closer's cancel refused)."""
     pol, reg, led, board = start(tmp_path)
     created(pol, led, "WX-1")
     move(pol, led, "WX-1", "done", mins(NOW - 60))
     led.put(Row(id="board:WX-7", kind="step", state="filed", opened=mins(0), updated=mins(0), refs=["board:WX-1"],
-                data={"request": "WX-1", "person": OWNER}))
+                data={"request": "WX-1", "blocks": "WX-1", "person": OWNER}))
     return Case(pol, reg, led, board, "stale_steps", "board:WX-7",
                 says={"wake Conductor": "WX-1 closed, and Ann's step WX-7 for it is open. Tell her it may close."},
                 then={"wake Conductor": lambda: board.comment("WX-7", "WX-1 closed: this step may close.")})

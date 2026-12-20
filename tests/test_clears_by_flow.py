@@ -1,6 +1,6 @@
 """What clears the flow's findings (STK-5364): each act the default pack's rows for work that does not flow name in
-`clears_by` (`slots`, `machine_held`, `finished_open`, `idle_with_work`, `freed_waits`, `idle_wakes`, `unstarted`
-and `failed_steps`) is sorted by hand on a made ledger where the watch finds the row's kind, and the next
+`clears_by` (`slots`, `machine_held`, `finished_open`, `idle_with_work`, `idle_wakes`, `unstarted` and
+`failed_steps`) is sorted by hand on a made ledger where the watch finds the row's kind, and the next
 pass finds it no more (tests/test_clears_by.py `proves`). The acts these rows named that clear nothing are out of
 them, and the tool refuses each (`REFUSED`).
 
@@ -90,18 +90,6 @@ def idle_with_work(tmp_path, act: str) -> Case:
                 then={"wake Conductor": lambda: assign(pol, led, "WX-31", BUILDER)})
 
 
-def freed_waits(tmp_path, act: str) -> Case:
-    """WX-30 gave its place up, its wait ended an hour ago with WX-31 for the Builder to take, and no place came back;
-    the admission's last word on it held nothing back."""
-    pol, reg, led, board = start(tmp_path)
-    planned(led, admission={"verdict": "admit", "at": mins(NOW - 400).isoformat()},
-            freed={"wait": None, "at": mins(NOW - 300).isoformat(), "back": mins(NOW - 60).isoformat()})
-    # the Conductor gives the work its place's agent would take: WX-31 to the Builder, on the board
-    return Case(pol, reg, led, board, "freed_waits", "board:WX-30",
-                says={"wake Conductor": "WX-30's wait ended an hour ago and it has no place back: give WX-31 out."},
-                then={"wake Conductor": lambda: assign(pol, led, "WX-31", BUILDER)})
-
-
 def idle_wakes(tmp_path, act: str) -> Case:
     """WX-1 in review, and the same row woke its Reviewer on it twice, two hours and one hour ago, with nothing but
     Mandately recording anything on it since."""
@@ -158,16 +146,13 @@ def failed_steps(tmp_path, act: str) -> Case:
 
 
 CASES = {"slots": slots, "machine_held": machine_held, "finished_open": finished_open, "idle_with_work": idle_with_work,
-         "freed_waits": freed_waits, "idle_wakes": idle_wakes, "unstarted": unstarted,
+         "idle_wakes": idle_wakes, "unstarted": unstarted,
          "failed_steps": failed_steps}
 
 
 # what these rows named that clears nothing (STK-5364), and why
-REFUSED = {("idle_with_work", "clear wait"): "its subject is an agent, with no issue whose wait to clear",
-           ("idle_with_work", "wait"): "its subject is an agent, with no issue to wait",
-           ("unstarted", "look again"): "the missed start is core.starts' record, which no read of the board drops",
-           ("freed_waits", "wake Conductor"): "it reads dispatch's own record of the place given up, which only "
-                                              "dispatch writes: each pass's admission is what clears it"}
+REFUSED = {("idle_with_work", "wait"): "its subject is an agent, with no issue to wait",
+           ("unstarted", "look again"): "the missed start is core.starts' record, which no read of the board drops"}
 
 
 @pytest.mark.parametrize("by,act", pairs(CASES))
