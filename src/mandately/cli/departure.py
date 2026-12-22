@@ -23,7 +23,7 @@ def cmd_departure(args) -> int:
     policy, rules = _rules(args, root)
     if not local.has_ledger(_state(args, root)):
         raise CliError("No ledger yet. Run mand baseline or mand watch first.")
-    ledger, state = _ledger(args, root)
+    ledger, state = _ledger(args, root, whole=True)  # read whole once, as the watch's pass (STK-6140)
     conns = local.load_connections(rules)
     writes = local.board_writes(conns)
     if not (writes.asks and writes.shipping):

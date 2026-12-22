@@ -179,7 +179,7 @@ HEALTH = {
              "item": {"line": "{row:unit}, {hours:g} h in `{state}`, limit {limit_h:g} h",
                       "then": {"why": ", not given out: {why}"}}},
     "failed_runs": {"line": "Agents' runs that failed, {last}: {count} ({items}).", "each": "issues"},
-    "failed_jobs": {"line": "Jobs that failed or missed their time: {count} ({items}). Each one's last run is in "
+    "failed_jobs": {"line": "Jobs that failed, missed or overran: {count} ({items}). Each one's last run is in "
                             "`mand schedule --list`.{again}", "each": "jobs", "sep": "; "},
     "failed_jobs:restarts": " The Hatchet worker reads the schedule as it starts, and its service starts it again by "
                             "itself after its next run with no other going. To do it sooner, once no job runs, run "
@@ -634,6 +634,8 @@ def _job(j: dict, f) -> str:
         who = "Hatchet worker" if j.get("by") == "hatchet" else "scheduler"
         how = "so it does not run it" if j["unheld"] == "new" else "so it runs it as it was"
         return f"{j['job']}, {j['unheld']} in the schedule since the {who} started at {due}, {how}"
+    if j.get("running"):                    # past schedule.yml's `limits.slow` (core.health `failed_jobs`)
+        return f"{j['job']}, running for {j['minutes']} minutes since {_at(datetime.fromisoformat(j['started']))}"
     if not j["failed"]:
         return f"{j['job']}, never run, due {due}" if j.get("never") else f"{j['job']}, not run for {due}"
     runs = f", {j['runs']} runs in a row" if (j.get("runs") or 0) > 1 else ""

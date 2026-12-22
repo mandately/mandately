@@ -136,6 +136,25 @@ def test_mand_health_and_the_inbox_make_each_lookup_once_as_a_pass_of_the_watch_
     assert cli.main(["-C", str(rules.parent), "inbox", "--write", "--dry-run", "--unmerged", "--state", str(state)]) == 0
     assert made == ["health", "inbox"]
 
+    # every command's ledger (cli/common.py `_ledger`, core.reads `held`, STK-6140) keeps each lookup until the ledger
+    # changes: a write of its own, or of another's, clears it whole, as `Shared` does, and the next call makes it again;
+    # a ledger with no change feed yet keeps nothing, as before
+    from types import SimpleNamespace
+    from mandately.cli import common
+    led, _ = common._ledger(SimpleNamespace(repo=None, state=str(state), unmerged=False), rules.parent)
+    lookups(led, "verb")
+    assert made == ["health", "inbox", "verb"]
+    led.set_mark("note:mine", "1")
+    lookups(led, "verb")
+    lookups(led, "early")
+    assert ("index", "early") in led._memo
+    SQLiteLedger(state / "ledger.db").set_mark("note:theirs", "1")
+    lookups(led, "verb")
+    assert made == ["health", "inbox", "verb", "verb", "early", "verb"]
+    assert list(led._memo) == [("index", "verb")]       # made before the other's write and not read since: dropped
+    bare = SQLiteLedger(tmp_path / "bare.db")
+    assert reads.held(bare) is bare and getattr(bare, "memo", None) is None
+
 
 def test_a_ledger_from_before_findings_takes_them_with_no_step(pol, tmp_path):
     """A finding row is a row of the ledger's one shape: no table changes, so a ledger at the schema before this

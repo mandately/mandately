@@ -12,14 +12,18 @@ nothing, the ask goes where it went. The control plane is the spec: tools/shippe
 policy/selection.yml:117-129 and shipper.py:908-932 (who boards). No test touches the network."""
 from __future__ import annotations
 
+import hashlib
 import json
+import time
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from mandately.adapters.base import WritesOff
 from mandately.core import minter, policy, selection, ship_summary, shipper
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import SQLiteLedger
+from mandately.core.ledger import Row, SQLiteLedger
 from mandately.core import lines as core_lines
 from fake_http import T0
 from test_candidate import verdict
@@ -199,8 +203,26 @@ def test_a_tables_rows_decide_with_every_fact_given():
     assert {"train_board", *selection.TRAIN_ISSUE} <= set(selection.EXECUTED)
 
 
+def grown(led, lands: int = 10_000, ships: int = 500) -> None:
+    """A history before the test's own: `lands` merges on wx/api, and `ships` deploys spread over its three places'
+    environments, the last of each at the newest merge, so all of it shipped."""
+    base, envs = T0 - timedelta(days=200), ("production", "app-store", "staging")
+    sha = lambda i: hashlib.sha1(str(i).encode()).hexdigest()  # noqa: E731
+    for i in range(lands):
+        t = base + timedelta(minutes=20 * i)
+        led.put(Row(f"git:wx/api#{5000 + i}", "land", "merged", t, t, closed=t, outcome="merged", impact="D", data={
+            "repo": "wx/api", "number": 5000 + i, "merged_sha": sha(i), "merged_at": t.isoformat(),
+            "title": "work", "paths": ["src/x.py"]}))
+    for k in range(ships):
+        i = min(lands - 1, (k // 3 + 1) * lands // (ships // 3) - 1)
+        t = base + timedelta(minutes=20 * i + 5)
+        led.put(Row(f"git:wx/api/deployments/{900000 + k}", "ship", "success", t, t, closed=t, data={
+            "repo": "wx/api", "state": "success", "sha": sha(i), "environment": envs[k % 3], "via": "deployment"}))
+
+
 # --- the departure files the trains and asks on the first ---------------------------------------------------------------
-def test_a_departure_files_each_places_train_issue_and_asks_on_the_first_with_its_list_above(rules):
+def test_a_departure_files_each_places_train_issue_and_asks_on_the_first_with_its_list_above(rules, tmp_path,
+                                                                                            monkeypatch):
     pol = rules(PIN)
     fake, gh = hub(flows=APP_AFTER_WEB)
     board, forge, led = Filing(), HubForge(gh), SQLiteLedger()
@@ -243,6 +265,28 @@ def test_a_departure_files_each_places_train_issue_and_asks_on_the_first_with_it
     assert depart(pol, led, board, forge, 8).stands and len(board.filed) == 2      # never a second train, nor ask
     go(pol, led, board, forge, 9)
     assert board.given == [("WX-901", "ann")] and len(board.comments) == 3
+
+    # STK-6140: behind 10,000 merges and 500 deploys, with three places, the ledger `mand departure` opens (cli/common.py
+    # `_ledger`, as the watch's pass reads it) reads every row once, never the merges again for each deploy and train:
+    # on 2026-12-21 the departure read them for 40 minutes, longer each day as merges came
+    from mandately.cli import common
+    fake, gh = hub(flows={"wx/api": [*APP_AFTER_WEB["wx/api"], {"workflow": "api.yml", "environment": "staging"}]})
+    board, forge = Filing(), HubForge(gh)
+    args = SimpleNamespace(repo=None, state=str(tmp_path / "state"), unmerged=False)
+    led, _ = common._ledger(args, tmp_path)
+    grown(led)
+    two_places(forge)
+    fake.routes["/repos/wx/api/git/ref/heads/main"] = {"object": {"sha": N}}
+    go(pol, led, board, forge, 6.5)
+    led.db.close()
+    kinds, every = [], SQLiteLedger.rows
+    monkeypatch.setattr(SQLiteLedger, "rows", lambda self, kind=None, *a: kinds.append(kind) or every(self, kind, *a))
+    led, _ = common._ledger(args, tmp_path, whole=True)
+    began = time.process_time()
+    got = depart(pol, led, board, forge, 7)
+    assert time.process_time() - began < 10
+    assert list(got.trains) == ["wx/api (web.yml)", "wx/api (api.yml)", "wx/api (app.yml)"] and got.asked
+    assert led.live.full_reads["rows"] == 1 and kinds == []                     # the store read whole once, and so
 
 
 def test_a_ship_on_the_train_issue_answers_its_ask_starts_the_trains_and_each_closes_with_its_proof(rules):

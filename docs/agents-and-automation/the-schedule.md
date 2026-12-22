@@ -38,12 +38,13 @@ which is a number of passes in a length of time. A key you leave out keeps the d
 |---|---|---|
 | `silent` | a job's run this late after its due time: the job is silent. A job that has not run since it joined your schedule counts from its first due time | `15 minutes` |
 | `failing` | a job whose runs have failed for this long, the last one too: the job is failing | `30 minutes` |
-| `slow` | the watch's passes longer than its cadence for this long: the pass is slow | `15 minutes` |
+| `slow` | the watch's passes longer than its cadence for this long: the pass is slow. A job's run still going this long after it started: the job overran | `15 minutes` |
 | `watch` | the watch's last pass this long ago: the watch is silent. The `notices` job tells it from outside the watch | `15 minutes` |
 | `watch_failing` | this many of the watch's passes failed whole within this long, good passes between them or not: the watch is failing, until that long passes with none failed | `3 passes in 30 minutes` |
 
 The watch times every step of its pass. When passes take longer than the `watch` job's cadence for `slow`, `mand health`
-names the slowest steps: give one of them an `every` of its own, or lengthen the watch's.
+names the slowest steps: give one of them an `every` of its own, or lengthen the watch's. A job's run still going `slow`
+after it started is named in `mand health` too, with its start and its minutes so far.
 
 A pass can also fail whole: your rules did not load, or the board gave no answer. One failed pass is retried at the next
 pass and nobody is told. Once `watch_failing` holds, three within 30 minutes by default, `mand health` and your team

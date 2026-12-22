@@ -16,7 +16,8 @@
 limits:
   silent: 15 minutes        # a job's run this late after its due time: the job is silent
   failing: 30 minutes       # a job whose runs have failed for this long, the last one too: the job is failing
-  slow: 15 minutes          # the watch's passes longer than its cadence for this long: the pass is slow
+  slow: 15 minutes          # the watch's passes longer than its cadence for this long: the pass is slow. A job's run
+  #                           still going this long after it started: the job overran
   watch: 15 minutes         # the watch's last pass this long ago: the watch is silent
   watch_failing: 3 passes in 30 minutes   # this many of the watch's passes failed whole within this long, good ones
   #                           between them or not: the watch is failing, until that long passes with none failed

@@ -654,13 +654,13 @@ def worded(rid: str, at: datetime, ledger, policy=None) -> str | None:
     Mandately's own lift of its appetite hold, core.engine `hold_word`), which releases the work again as the control
     plane's `unhold` did (cp/rollback.py:34 `release_of`, cp/intake.py:1850-1852: STK-3668, held by its appetite, read
     as not released after `appetite 70` and never took its slot back, STK-4171). A `hold` given as the reply to an ask
-    that its ask's own word lifted since (core.engine `answers`, STK-5335) is passed by, as `held` passes it. None when
-    there is none."""
+    for a `go` or a `ship` holds that merge or that deploy alone (core.engine `bound`, STK-5335, STK-6114), so it is
+    passed by, as `held` passes it for every reader but that word's. None when there is none."""
     from mandately.core import engine
     words = [t for t in engine.history(rid, ledger) if t.at <= at]
-    lifted, last = engine.answers(words, policy), None
+    asked, last = engine.bound(words), None
     for t in words:
-        if lifted.get(t.event):
+        if t.event in asked:
             continue
         if t.rule in ("command.release", "command.hold") and t.verdict == "proceed" or t.rule in RELEASES:
             last = t

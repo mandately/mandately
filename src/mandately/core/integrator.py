@@ -570,7 +570,7 @@ def _held(c: dict, policy: PolicySet, ledger: Ledger, now: datetime) -> str:
     if row is None:
         return ""
     tree = engine.lineage(row.id, row.data.get("parent"), ledger)
-    who = engine.held([f"git:{c['ref']}", *tree], ledger, policy, also=("go",))
+    who = engine.held([f"git:{c['ref']}", *tree], ledger, policy, also=("go",), for_word="go")
     if who:
         return f"{who} said `hold` on {issue} or an issue above it"
     for rid in tree:                            # a park the merge rows hold, on its issue or above it

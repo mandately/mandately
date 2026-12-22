@@ -226,7 +226,7 @@ def merge_check(ref: str, paths: list[str], policy: PolicySet, ledger: Ledger, i
     check = _word(ref, issue, head, v, policy, ledger, engine._lander(probe, policy, ledger), diff,
                   deputy_may(paths, read, author, policy, repo))
     rows = [f"git:{ref}"] + ([f"board:{issue}"] if issue else [])
-    who_held = engine.held(rows, ledger, policy, also=("go",))    # a `go` merges a change on hold, and starts nothing
+    who_held = engine.held(rows, ledger, policy, also=("go",), for_word="go")  # a `go` merges a held change, starts nothing
     if who_held:                # Mandately's own hold asks for that `go` (STK-3931: no ask named #416); a person's
         said = f"{who_held} said `hold`; it merges after a `go` or `release`."      # stands, asking nothing more
         own_hold = who_held == ASKER.id

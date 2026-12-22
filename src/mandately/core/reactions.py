@@ -991,7 +991,10 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
 def _person(f: Fact, x: _Pass) -> str | None:
     """`person_waits` (STK-4278): the key of an open step (a person's, core.steps) or of the issue an open ask to a person
     is on (core.asks: not one the plan checks raised, core.checks `own`, nor an agent's ask to a role), on the work or
-    on open work above it (its lineage), as core.selection `row_wait` reads a person's wait; None.
+    on open work above it (its lineage), as core.selection `row_wait` reads a person's wait; None. A step that waits
+    (core.steps `waiting`: its `after` or its day still to come) is no one's to do yet, as the Inbox reads it: one that
+    waits for this very change's merge held its wake for good (STK-6125: its step STK-6131 came after STK-6127 and
+    STK-6128, and the box FAILs of #2201, #2205, #2206 and #2208 woke nobody from 12:14Z on 2026-12-21).
 
     Why: on 2026-11-25 `reactions.box` woke STK-4233's builder at 22:08Z (seq 150084) on the FAIL the Conductor's pass
     at cc4921d expected until a person's step, STK-4266's re-record, ran; its request had given its slot up for that
@@ -1002,7 +1005,8 @@ def _person(f: Fact, x: _Pass) -> str | None:
     line = {rid.upper() for rid in engine.lineage(f.work.id, f.work.data.get("parent"), x.ledger)
             if (r := x.ledger.get(rid)) is not None and r.closed is None}
     on = lambda r: next((ref.removeprefix("board:") for ref in r.refs if ref.upper() in line), None)    # noqa: E731
-    step = next((r for r in x.ledger.rows(kind="step", open_only=True) if r.closed is None and on(r)), None)
+    step = next((r for r in x.ledger.rows(kind="step", open_only=True) if r.closed is None and on(r)
+                 and steps.waiting(r, x.policy, x.ledger, checks.instant(x.now)) is None), None)
     if step is not None:
         return step.id.removeprefix("board:")
     ask = next((r for r in x.ledger.rows(kind="ask", open_only=True) if r.closed is None and on(r) and not r.data.get("to_role")
@@ -2444,12 +2448,13 @@ def _stands(r: Reaction, x: _Pass) -> Iterator[Fact]:
     so a second `hold` on held work is no new fact, and a hold above it is that issue's own. The control plane's
     hold (tools/release_guard.py:1498 `hold`, cp/intake.py:1855, once per hold flag); one per hold, by its event. A
     `hold` given as the reply to an ask for a `go` or a `ship` holds that merge or that deploy alone (core.engine
-    `answers`, STK-5335), so it stops no tree."""
+    `bound`, STK-5335), so it stops no tree: `held` passes it by, and so does `own` where a hold above the request
+    stands."""
     for row in x.ledger.rows(kind="request", open_only=True):
         if row.closed is not None or not engine.held(_lineage(row, x), x.ledger, x.policy):
             continue
         lifted, mine = _lifts(row, x), engine.history(row.id, x.ledger)
-        bound = engine.answers(mine, x.policy)
+        bound = engine.bound(mine)
         own = [t for t in mine if t.rule == engine.HOLD and t.verdict != "refuse" and t.event not in bound
                and (not lifted or t.at >= lifted[-1].at)]
         if own:

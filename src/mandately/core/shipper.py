@@ -394,7 +394,7 @@ def _ready_at(said: datetime, policy: PolicySet, ledger: Ledger, forge=None,
         carried = _owns(units, repo, [c for c in unshipped(repo, ledger, forge, (pins or {}).get(repo))
                                       if _merged_at(c) <= said], forge, ledger)
         for r in _requests(carried, policy, ledger):
-            if engine.held([r["row"]], ledger, policy) is None:
+            if engine.held([r["row"]], ledger, policy, for_word="ship") is None:
                 out.setdefault(r["key"], r)
     return [out[k] for k in sorted(out)]
 
@@ -1191,7 +1191,8 @@ def waiting(policy: PolicySet, ledger: Ledger, forge=None, pins: dict[str, str] 
             continue
         carried = unshipped(repo, ledger, forge, pins[repo] if pins is not None else None)
         for r in _requests(carried, policy, ledger):
-            if r["waits"] and r["needs"] == "ship" and engine.held([r["row"]], ledger, policy) is None:
+            if r["waits"] and r["needs"] == "ship" and \
+                    engine.held([r["row"]], ledger, policy, for_word="ship") is None:
                 got = out.setdefault(r["key"], {**r, "repos": [], "changes": []})
                 got["repos"].append(repo)
                 got["changes"] += r["changes"]
@@ -1216,7 +1217,7 @@ def alone(policy: PolicySet, ledger: Ledger, forge=None) -> list[dict]:
             continue
         code = [c for c in unshipped(repo, ledger, forge) if _code(c, policy)]
         for r in _requests(code, policy, ledger):
-            if r["needs"] != ALONE or engine.held([r["row"]], ledger, policy) is not None:
+            if r["needs"] != ALONE or engine.held([r["row"]], ledger, policy, for_word="ship") is not None:
                 continue
             first = min(_merged_at(c) for c in code if request(c)[0] == r["key"])
             got = out.setdefault(r["key"], {**r, "repos": [], "since": first})
@@ -1778,7 +1779,7 @@ def _unit_due(pins: dict[str, str], units: list[str], forge, policy: PolicySet, 
     for repo, pin in sorted(pins.items()):
         carried = unshipped(repo, ledger, forge, pin)
         for r in _requests(_owns(units, repo, carried, forge, ledger), policy, ledger):
-            if r["needs"] == "ship" and engine.held([r["row"]], ledger, policy) is None:
+            if r["needs"] == "ship" and engine.held([r["row"]], ledger, policy, for_word="ship") is None:
                 got = out.setdefault(r["key"], {**r, "repos": [], "changes": []})
                 got["repos"].append(repo)
                 got["changes"] += r["changes"]
@@ -3127,7 +3128,7 @@ def _planes_pass(name: str, word: dict, repo: str, carried: list[Row], forge, po
             made.append({"check": PLANE + plane, "result": "passed",
                          "detail": f"{by}'s `go`" if own else f"{by}'s word"})
             continue
-        if engine.held(rows, ledger, policy):
+        if engine.held(rows, ledger, policy, for_word="ship" if needs == "ship" else "go"):    # its ask's word, below
             done[repo] = "held"
             _set_repo(word, repo, STOPPED, "shipper.held", f"The deploy of {repo} is held: its {plane} plane waited "
                       "for a word, and a person said `hold`.", now, ledger)
@@ -3643,7 +3644,8 @@ def _ship_ask(issue: str, repo: str, role: str, mine: list[dict], key: str, rais
     one comment and no mention."""
     keys = [r["key"] for r in mine]
     who = [p for p in asks.holders(policy, role) if not policy.is_agent(p)]
-    held = [(r["key"], h) for r in mine if (h := engine.standing([r["row"]], ledger, policy)) is not None]
+    held = [(r["key"], h) for r in mine
+            if (h := engine.standing([r["row"]], ledger, policy, for_word="ship")) is not None]
     lift = "release" if "release" in lifts_hold(policy) else lifts_hold(policy)[0]
     every = (EVERY, f"the deploy of {repo} starts, with all the merged work that waits when you answer"
              + (", once no hold keeps any of it out" if held else ""))

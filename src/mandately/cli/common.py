@@ -188,11 +188,14 @@ def _state(args, root: Path) -> Path:
     return d
 
 
-def _ledger(args, root: Path, copy=None):
+def _ledger(args, root: Path, copy=None, whole: bool = False):
     """(the ledger, the state folder), by `local.open_ledger`: Postgres when MANDATELY_LEDGER_URL is set, else the
-    SQLite file in the state folder. `copy` hears the line when the file is copied into an empty Postgres ledger."""
-    d = _state(args, root)
-    return local.open_ledger(d, copy), d
+    SQLite file in the state folder. `copy` hears the line when the file is copied into an empty Postgres ledger. It
+    keeps what the reports derive until the ledger changes (core.reads `held`), as the watch's pass does; `whole`, for a
+    verb that reads most of the ledger many times over (`mand departure`), reads it whole once as the pass does
+    (STK-6140)."""
+    from mandately.core import reads
+    return reads.held(local.open_ledger(d := _state(args, root), copy), whole), d
 
 
 def _rules(args, root: Path, fetch: bool = True, warn=None):

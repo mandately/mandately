@@ -1445,6 +1445,31 @@ class Shared:
         return None
 
 
+def held(ledger, whole: bool = False):
+    """`ledger` keeping what `memo`, `index` and `kept` make until the ledger next changes: a command's run (cli/common.py
+    `_ledger`), as a pass's `Shared` keeps its memo until a write. The memo is kept at the change feed's position
+    (`position`) and cleared whole once the feed has moved, by a write of the command's own or of anyone's, so the
+    command reads what it wrote and the long-lived watch keeps nothing an older position made; a mark a clock moves
+    (`BEATS`) moves no feed, as it moves no screen. Rows are read as before, one kind at a time: nothing is read whole.
+    Without a feed (a ledger no watch has read) it keeps nothing.
+    `whole`: a command that reads most of the ledger, and some kinds of it many times over, reads it as the watch's pass
+    does (`Shared`): once whole, then only the rows it wrote again. `mand departure` read every merge again for each
+    deploy, and every change again for each place it filed a train for: 40 minutes on 2026-12-21 (STK-6140)."""
+    if whole:
+        return Shared.of(ledger)
+    if getattr(ledger, "db", None) is None or "read_changes" not in _tables(ledger):
+        return ledger                           # no feed: nothing would clear what it kept (`position` reads 0)
+    kept, at = {}, [position(ledger)]
+
+    def keep(key, make: Callable[[], Any]):
+        if at[0] != (now := position(ledger)):  # the feed moved: what any of it read may have changed, as Shared's write
+            kept.clear()
+            at[0] = now
+        return kept[key] if key in kept else kept.setdefault(key, make())
+    ledger.memo, ledger._memo = keep, kept
+    return ledger
+
+
 def once(ledger):
     """`ledger` as one pass of the watch reads it (`Shared`, as cli/dashboards.py `write_rows`): a command that reads
     the findings or the cracks makes each lookup the waits build (`index`) once. On the bare ledger every call made it

@@ -112,7 +112,8 @@ def history(rid: str, ledger: Ledger) -> list[Transition]:
         # a snapshot holds each row's transitions by its id: read them, never the ledger's all (STK-4742: rebuilding
         # every row's list after each write of the pass was a fifth of its time)
         return [t for t in ledger.transitions(rid) if not chain.is_erasure(t)]
-    if getattr(ledger, "memo", None) is not None:   # another snapshot-like reader (core.reads): read once
+    if getattr(ledger, "memo", None) is not None and getattr(ledger, "db", None) is None:
+        # another snapshot-like reader (core.reads): read once; a store keeping a memo (`reads.held`) reads the row's own
         return list(reads.by_row(ledger).get(rid, ()))
     return [t for t in ledger.transitions(rid) if not chain.is_erasure(t)]
 
@@ -156,45 +157,53 @@ def given(row_ids: list[str], words: tuple[str, ...], role: str, policy: PolicyS
 
 
 def held(row_ids: list[str], ledger: Ledger, policy: PolicySet | None = None,
-         also: tuple[str, ...] = ()) -> str | None:
+         also: tuple[str, ...] = (), for_word: str | None = None) -> str | None:
     """Who put these rows on hold, when a `hold` stands: no word that lifts it came later on any of them. The words
     that lift it are lifecycle.yml `hold.lifted_by` (`lifts_hold`; the default pack's, `release` and `appetite`, without
     `policy`), and Mandately's own lift of its appetite hold (core.appetite `LIFTED`). Any other word, a `go`, a `ship`,
     a `draft` or a class word (`CLASS_WORD`), lifts none, as the control plane's hold was cleared only by `release` or
     `appetite` (policy/lifecycle.yml:431, cp/intake.py:1203 `unhold`). One `hold` is narrower: given as the reply to an
-    ask for a `go` or a `ship` (ANSWERS, core.asks `bind`), it holds what that ask asked, that merge or that deploy, and
-    a person's later word the ask asked for lifts it too (STK-5335: a deputy's `hold` on STK-5261's merge ask kept it
-    out of `ship all` a day after the owner's `go` merged it; the control plane's flagged the ask's child alone,
-    cp/intake.py:1853-1856, :1935-1946 `decline_go`). `also`: the commands that lift it for this reader alone
-    (the merge check's `go`, core.gate). Else None."""
-    t = standing(row_ids, ledger, policy, also)
+    ask for a `go` or a `ship` (ANSWERS, core.asks `bind`), it holds what that ask asked, that merge or that deploy: only
+    a reader that names that word (`for_word`: the merge's `go`, core.gate and core.integrator; the deploy's `ship`,
+    core.shipper) reads it, and a person's later word the ask asked for lifts it too (STK-5335: a deputy's `hold` on
+    STK-5261's merge ask kept it out of `ship all` a day after the owner's `go` merged it; STK-6114: one on its go ask
+    kept the Conductor's `changes` from waking its builder). The control plane flagged the ask's child alone,
+    cp/intake.py:1853-1856, :1935-1946 `decline_go`, and read no word. `also`: the commands that lift it for this reader
+    alone (the merge check's `go`, core.gate). Else None."""
+    t = standing(row_ids, ledger, policy, also, for_word=for_word)
     return t.actor if t is not None else None
 
 
 def standing(row_ids: list[str], ledger: Ledger, policy: PolicySet | None = None, also: tuple[str, ...] = (),
-             before: datetime | None = None) -> Transition | None:
+             before: datetime | None = None, for_word: str | None = None) -> Transition | None:
     """The `hold` that stands on these rows (`held`): its transition, so a reader sees who said it and why (its data's
-    HELD_BY); with `before`, the one that stood just before that time. A hold its ask's own word lifted since
-    (`answers`) is passed by, so a hold said on the work before it still stands. Else None."""
+    HELD_BY); with `before`, the one that stood just before that time. A hold given as the reply to an ask (`answers`)
+    is passed by unless this reader names that ask's word (`for_word`), and then once that word lifted it, so a hold
+    said on the work before it still stands. Else None."""
     words = [t for rid in row_ids for t in history(rid, ledger) if before is None or t.at < before]
-    lifted = answers(words, policy)
-    last = None
-    for t in words:
-        if hold_word(t, policy, also) and (last is None or t.at >= last.at) and not lifted.get(t.event):
-            last = t
+    lifted, asked = answers(words, policy), bound(words)
+    last = max(reversed([t for t in words if hold_word(t, policy, also) and (
+        t.event not in asked or asked[t.event] == for_word and not lifted.get(t.event))]),
+        key=lambda t: t.at, default=None)                     # the last of them, the later in `words` on a tie
     return last if last is not None and last.rule == HOLD else None
 
 
 def answers(words: list[Transition], policy: PolicySet | None = None) -> dict[str, Transition | None]:
     """Each `hold` among `words` (the history of the rows read) given as the reply to an ask for a `go` or a `ship`
     (ANSWERS, core.asks `bind`), by its event id, and the word that lifted it since: a person's word that ask asked,
-    said after it on these rows, that stood; None while none has. Every reader of a hold passes by a lifted one
-    (`standing`, core.selection `worded`, core.reactions `_lifted`)."""
-    asked = {t.data["hold"]: t.data[ASKED] for t in words if t.rule == ANSWERS and t.data and t.data.get(ASKED)}
+    said after it on these rows, that stood; None while none has. A reader of that word passes by a lifted one
+    (`standing`), and a stop kept for it is restored by it (core.reactions `_lifted`)."""
+    asked = bound(words)
     return {t.event: min((w for w in words if w.rule == f"command.{asked[t.event]}" and w.verdict == "proceed"
                           and w.at > t.at and w.actor_type == "person"
                           and (policy is None or not policy.is_agent(w.actor))), key=lambda w: w.at, default=None)
             for t in words if t.rule == HOLD and t.event in asked}
+
+
+def bound(words: list[Transition]) -> dict[str, str]:
+    """Each `hold` among `words` given as the reply to an ask for a `go` or a `ship` (ANSWERS), by its event id: that
+    ask's word, the one reader that hold holds (`standing`'s `for_word`)."""
+    return {t.data["hold"]: t.data[ASKED] for t in words if t.rule == ANSWERS and t.data and t.data.get(ASKED)}
 
 
 SAID_ON = re.compile(r" \(said on (?P<ref>[^()]+)\)$")     # `_forward`'s end of a copy's reason

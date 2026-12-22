@@ -172,7 +172,9 @@ def test_stk_4233_a_box_fail_while_a_persons_step_on_the_work_is_open_wakes_nobo
 
 def test_a_step_or_an_ask_to_a_person_above_the_work_holds_it_and_an_ask_to_a_role_does_not(tmp_path):
     """The lineage: a step on the request holds its item's change too. An open ask to a person on the work holds it; an
-    agent's ask to a role (the Conductor) is agent work, and a closed one holds nothing."""
+    agent's ask to a role (the Conductor) is agent work, and a closed one holds nothing. A step that waits (core.steps
+    `waiting`) is nobody's to do yet: STK-6125's step STK-6131 came after STK-6127 and STK-6128, and held the box wakes
+    of the four changes under STK-6125 from 12:14Z on 2026-12-21, while it waited for two of them to merge."""
     pol = box_rules(tmp_path)
     led = SQLiteLedger()
     work, change = stk_4233(led)
@@ -185,6 +187,15 @@ def test_a_step_or_an_ask_to_a_person_above_the_work_holds_it_and_an_ask_to_a_ro
     assert reactions.HOLDS["person_waits"](f, x)
     led.put(Row("board:STK-4101", "step", "done", T, T, closed=T, refs=["board:STK-4100"]))
     assert not reactions.HOLDS["person_waits"](f, x)
+    waits_for = Row("board:STK-4102", "step", "filed", T, T, refs=["board:STK-4100"],
+                    data={"metadata": {"ledger_kind": "step", "after": "STK-4233"}})
+    led.put(waits_for)
+    assert not reactions.HOLDS["person_waits"](f, x)                # it comes after this very work
+    waits_for.data = {"metadata": {"ledger_kind": "step"}}
+    led.put(waits_for)
+    assert reactions.HOLDS["person_waits"](f, x)                    # offered: its person's to do
+    waits_for.closed = T
+    led.put(waits_for)
     asked = Row("board:STK-4233/asks/a1", "ask", "open", T, T, refs=["board:STK-4233"],
                 data={"to_role": "Conductor", "who": ["Conductor"]})
     led.put(asked)

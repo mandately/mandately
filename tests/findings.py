@@ -15,11 +15,12 @@ def every_finding():
     yield Finding("late", 1, data={"waits": [{"row": "request:wexby/api#WEXBY-1", "hours": 30, "state": "in_review",
                                               "limit_h": 24, "why": "no slot"}]})
     yield Finding("failed_runs", 2, data={"issues": [key, None]})
-    yield Finding("failed_jobs", 4, data={"jobs": [
+    yield Finding("failed_jobs", 5, data={"jobs": [
         {"job": "watch", "due": t, "failed": True, "exit": 1, "runs": 3},
         {"job": "baseline", "due": t, "failed": False, "never": True},
         {"job": "report", "due": t, "unheld": "new", "by": "hatchet", "restarts": True},
-        {"job": "leaks", "due": t, "failed": True, "empty": True}]})
+        {"job": "leaks", "due": t, "failed": True, "empty": True},
+        {"job": "departure", "due": t, "failed": False, "running": True, "started": t, "minutes": 40}]})
     yield Finding("said", 1, data={"said": [{"job": "import", "text": "3 rows could not be read", "count": 2, "last": t}]})
     yield Finding("unstarted", 1, data={"starts": [{"row": "request:WEXBY-1", "agent": "Builder", "via": "assignment",
                                                     "retried": True, "tries": 2}], "retries": 2})

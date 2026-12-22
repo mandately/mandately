@@ -544,7 +544,7 @@ def off(policy: PolicySet, ledger: Ledger, now: datetime, jobs, register: list[R
     """What needs a person, as `mand health` says it, each with the one action that clears it (`ACTIONS`) and its rule
     (`health.<kind>`); and how much moves on time. A `job` action opens its job's page on Flows > Loops only where it
     lists the job (`listed`, `loop_jobs`), else Loops itself. `late` are the late units, for where work sits, and
-    `failed_jobs` how many of the schedule's jobs failed or missed their time, for the link to Hatchet."""
+    `failed_jobs` how many of the schedule's jobs failed, missed their time or overran, for the link to Hatchet."""
     found = health.check(policy, ledger, now, now - timedelta(hours=HOURS), jobs=jobs, register=register)
     kept = repeats.normals(ledger)
 
@@ -636,7 +636,7 @@ def links(ledger: Ledger, jobs, failed_jobs: int, open_n: int) -> dict:
     rows = sum(1 for _ in ledger.rows())
     return {"board": _n(open_n, "open issue", "open issues"),
             "hatchet": "a mistake in the schedule" if jobs is None else
-            _n(failed_jobs, "job failed or missed", "jobs failed or missed") if failed_jobs else
+            _n(failed_jobs, "job failed, missed or overran", "jobs failed, missed or overran") if failed_jobs else
             _n(len(jobs), "job", "jobs"),
             "grafana": _n(len(titles), "dashboard", "dashboards") if (titles := dashboard_titles()) else None,
             "ledger": _n(rows, "row", "rows")}

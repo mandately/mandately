@@ -567,7 +567,7 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
     assert lines.splitlines() == [
         "Work past its time limit: 1 (WX-2, 3 h in `in_review`, limit 1 h).",
         "Agents' runs that failed, last 24 h: 1 (on WX-2).",
-        "Jobs that failed or missed their time: 1 (report, failed with exit 2 for 08:00 UTC on 18 November "
+        "Jobs that failed, missed or overran: 1 (report, failed with exit 2 for 08:00 UTC on 18 November "
         "2026). Each one's last run is in `mand schedule --list`.",
         "What your jobs said in the last day: 2 (hygiene: Hygiene, urgent: the disk is 91% full (5 times, last at "
         "08:00 UTC on 18 November 2026); facts-check: facts check: nothing to check (at 06:00 UTC on 18 November 2026)).",
@@ -737,7 +737,7 @@ def test_a_job_that_failed_or_missed_its_time_needs_a_person_and_one_that_ran_do
         {"job": "facts", "failed": False, "due": NOW.replace(hour=5, minute=55).isoformat(), "exit": None}]
     assert f.at == NOW.replace(hour=5, minute=55)                   # the oldest
     assert core_lines.health_line(f, NOW, 24) == (
-        "Jobs that failed or missed their time: 2 (hygiene, failed with exit 1 for 09:00 UTC on 18 November "
+        "Jobs that failed, missed or overran: 2 (hygiene, failed with exit 1 for 09:00 UTC on 18 November "
         "2026; facts, not run for 05:55 UTC on 18 November 2026). Each one's last run is in `mand schedule --list`.")
     ran("hygiene", NOW.replace(minute=0), 0)
     ran("facts", NOW.replace(hour=5, minute=55), 0)
@@ -745,6 +745,21 @@ def test_a_job_that_failed_or_missed_its_time_needs_a_person_and_one_that_ran_do
     # without the schedule, the failed runs of every mark: the job no longer in it too
     (f,) = [f for f in health.check(pol, led, NOW, NOW - timedelta(hours=24)) if f.kind == "failed_jobs"]
     assert f.units == ["gone"]
+    # STK-6140: a run that started more than schedule.yml's `limits.slow` ago (15 minutes) and has not finished is named
+    # with its start and its minutes so far, its cause its job as the others'; a run inside the limit is not
+    started = lambda job, at: led.set_mark(f"schedule:{job}", queue.Run(job, at, at).mark())  # noqa: E731
+    started("facts", NOW.replace(hour=5, minute=55))                # today's 05:55 still runs, 185 minutes on
+    started("hygiene", NOW - timedelta(minutes=10))                 # 10 minutes: within its 15
+    (f,) = [f for f in health.check(pol, led, NOW, NOW - timedelta(hours=24), jobs=jobs) if f.kind == "failed_jobs"]
+    assert (f.units, f.at, f.data[health.CAUSE]) == (["facts"], NOW.replace(hour=5, minute=55), {"facts": "facts"})
+    assert f.data["jobs"] == [{"job": "facts", "failed": False, "running": True, "minutes": 185, "exit": None,
+                               "due": NOW.replace(hour=5, minute=55).isoformat(),
+                               "started": NOW.replace(hour=5, minute=55).isoformat()}]
+    assert core_lines.health_line(f, NOW, 24) == (
+        "Jobs that failed, missed or overran: 1 (facts, running for 185 minutes since 05:55 UTC on 18 November 2026). "
+        "Each one's last run is in `mand schedule --list`.")
+    ran("facts", NOW.replace(hour=5, minute=55), 0)                 # it finished
+    assert "failed_jobs" not in {f.kind for f in health.check(pol, led, NOW, NOW - timedelta(hours=24), jobs=jobs)}
 
 
 def test_mand_health_shows_a_failed_job_of_the_teams_own_schedule(rules, tmp_path, capsys):
@@ -761,7 +776,7 @@ def test_mand_health_shows_a_failed_job_of_the_teams_own_schedule(rules, tmp_pat
     led.db.commit()
     assert cli.main(["-C", str(rules.parent), "health", "--unmerged", "--state", str(state)]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Jobs that failed or missed their time: 1 (hygiene, failed with exit 2 for ")
+    assert out.startswith("Jobs that failed, missed or overran: 1 (hygiene, failed with exit 2 for ")
     assert "watch" not in out.splitlines()[0]          # the watch's silence is the `watch` line's, never this one's
 
 

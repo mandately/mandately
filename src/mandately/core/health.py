@@ -15,8 +15,10 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
 - failed_jobs: the schedule's jobs (core.schedule) whose last run failed, or ended with the exit code its row names
   under `empty` (it had nothing to do though it should have), or whose latest due time passed `job_after` ago with no
   run for it, read from their `schedule:<job>` marks (core.queue), in the schedule's order; `at` is the oldest one's
-  failure or missed due time. Given no schedule, the failed runs of every mark. A job that never ran is counted once a
-  due time has passed since it joined the schedule (core.queue `seen`, kept by the watch's pass); before any pass saw
+  failure, missed due time or start. A job whose last run started more than `limits.slow` ago and has not finished is
+  named too, with its start and its minutes so far (`running`), until a later due time passes with no run, which names
+  it as missed. Given no schedule, the failed runs of every mark. A job that never ran is counted once a due time has
+  passed since it joined the schedule (core.queue `seen`, kept by the watch's pass); before any pass saw
   it, nothing says the schedule runs on this ledger. A job the running scheduler does not hold as the schedule has it
   (core.queue `unheld`: new since it started, or with another cron or command) is named for that, at once, in place of
   its missed or never run: it read the schedule when it started (STK-4126). The caller leaves out the jobs the stack
@@ -615,6 +617,9 @@ def failed_jobs(ledger: Ledger, now: datetime, jobs: Sequence[schedule.Job] | No
                 tz=None) -> Finding | None:
     """The jobs whose last run failed or had nothing to do, or whose latest due time passed `after` ago with no run for
     it, in `tz` (people.yml's): one never run once a due time passed since it joined the schedule (core.queue `seen`).
+    So is a job whose last run started more than schedule.yml's `limits.slow` ago and has not finished, with its start
+    and its minutes so far (`running`): `departure` ran 40 minutes past its 17:30 start on 2026-12-21, and no finding
+    named it (STK-6140).
     `mand health` and the setup check's schedule (cli/ready.py `_ledger_runs`, STK-3765) read this one rule. A job the
     running scheduler lacks, or holds with another cron or command (core.queue `unheld`), is named for that instead.
     Each job's cause (CAUSE) is its name, so core.repeats counts each job apart; how it failed stays in its facts
@@ -644,6 +649,10 @@ def failed_jobs(ledger: Ledger, now: datetime, jobs: Sequence[schedule.Job] | No
                                          **({"said": run.said} if run.said else {})}))
         elif job is not None and (due := schedule.last_due(job, now - after, tz)) > run.due:
             found.append((due, {"job": name, "failed": False, "due": due.isoformat(), "exit": None}))
+        elif run.finished is None and (ran := now - run.started) > schedule.limits_of(jobs).slow:   # still running
+            found.append((run.started, {"job": name, "failed": False, "running": True, "due": run.due.isoformat(),
+                                        "started": run.started.isoformat(), "minutes": int(ran.total_seconds() // 60),
+                                        "exit": None}))
     return Finding("failed_jobs", len(found), [j["job"] for _, j in found], min(at for at, _ in found),
                    {"jobs": [j for _, j in found], CAUSE: {j["job"]: j["job"] for _, j in found}}) if found else None
 

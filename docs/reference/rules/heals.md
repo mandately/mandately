@@ -90,7 +90,7 @@ Each alert Mandately raises about its own work is a finding, so a row may heal i
 
 | kind | what it finds |
 |---|---|
-| `failed_jobs` | a job of your schedule that failed, had nothing to do, or missed its time |
+| `failed_jobs` | a job of your schedule that failed, had nothing to do, missed its time, or still runs `limits.slow` after it started |
 | `watch`, `failing_passes`, `slow_pass`, `unconnected` | the watch gone quiet, failing, slow, or without a source |
 | `broken_chain` | the ledger's hash chain breaks, as the watch's last pass found: the seq where it breaks, and why |
 | `push_missed` | changes on your board in the last day that the board's push did not tell the watch of, which it read on its next pass |
