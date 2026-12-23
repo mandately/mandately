@@ -885,7 +885,8 @@ def row_wait(ref: str, at: datetime, policy, ledger, mine: frozenset = frozenset
     who = engine.held([rid], ledger, policy)
     if who:
         return f"on hold by {who}"
-    why = waits.held(row, policy, ledger, now, ("date", "parked", "person")) or no_agent(row, policy, state=not mine)
+    why = waits.held(row, policy, ledger, now, ("date", "parked", "person"), waits.own_work(row)) or \
+        no_agent(row, policy, state=not mine)
     if why:
         return why
     work = any(k is not None and not asks.is_issue(k, policy) for k in (ledger.get(f"board:{m}") for m in mine))
@@ -1023,7 +1024,7 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
     planned onto itself, and held its slot for the 7 days). One reading for the `lineage_waits` fact of the comparison
     and the live slot count (core.dispatch), so the two never differ."""
     from mandately.core import asks, checks, engine, plans, reads, repeats
-    from mandately.core.waits import held as waits_held
+    from mandately.core.waits import held as waits_held, own_work
     kids = _open_kids(policy, ledger)
     last: datetime | None = None                # when the newest sub-issue of `ref` that closed, closed
     items = False                               # one of them is work: not an ask's own issue
@@ -1056,7 +1057,7 @@ def lineage_wait(ref: str, at: datetime, policy, ledger) -> str | None:
             why = f"{rid.removeprefix('board:')} on hold by {who}" if who else why
         if why is None:     # a date, a park or a person's wait above, as the holds rows read them; the row's own were
             # read by `row_wait` just before, and its `after` there is less `mine`
-            why = waits_held(row, policy, ledger, today, ("date", "parked", "person", "above"))
+            why = waits_held(row, policy, ledger, today, ("date", "parked", "person", "above"), own_work(row))
         if why is None and kids.get(key) and depth < 20 and not own:
             each = [(k, waits(k, depth + 1)) for k in kids[key]]
             if all(w for _, w in each):

@@ -582,8 +582,11 @@ def wait_of(row: Row, policy: PolicySet, ledger: Ledger, today: str,
     came, the route's or the start date's, read against `today` on each call (STK-3457). The `until` mark (the board's
     start date) is when the issue may start: it dates a park, or a wait with no other event (a date route, or the
     start date alone), never a wait on an `after` issue or on `waits_on` words, which keep the days their own words
-    name, a time's day among them (`TIME`). `today` is a day, YYYY-MM-DD, never an instant: its readers read whole
-    days, and `dead` finds a day gone by from the day after it (STK-5555)."""
+    name, a time's day among them (`TIME`). A `waits_on` on an issue's end holds nothing once that end came (core.waits
+    `ended_at`, the one rule that ends a wait): the Inbox, the checks, the cracks and the projects read it so as the
+    passes do (STK-6124's release stayed off Needs you for 9 hours after STK-6123 closed, on "closed STK-6123").
+    `today` is a day, YYYY-MM-DD, never an instant: its readers read whole days, and `dead` finds a day gone by from
+    the day after it (STK-5555)."""
     marks = policy.playbooks.waits if policy.playbooks else WAIT_MARKS
     md = _md(row)
     after = after_of(row, policy)
@@ -591,6 +594,10 @@ def wait_of(row: Row, policy: PolicySet, ledger: Ledger, today: str,
                   if (r := ledger.get(f"board:{k.upper()}")) is None or r.closed is None]
     after_days = [d for d in DAY.findall(after) if d > today]
     on = str(md.get(marks["waits_on"]) or "").strip()
+    from mandately.core import waits            # it reads this module: read at the call
+    if on and (r := waits.ref(row, policy)) is not None and r.kind != "day" and \
+            waits.ended_at(r, row, policy, ledger) is not None:
+        on = ""                                 # its end came: core.waits `ended_at`, the one rule (STK-6124)
     parked = str(md.get(marks["parked"]) or "").strip()      # parked: `is_parked`
     until = DAY.findall(str(md.get(marks["until"]) or row.data.get("start_date") or ""))[:1]
     if not (after_open or after_days or on or parked or any(d > today for d in until)):

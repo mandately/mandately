@@ -250,13 +250,36 @@ def test_stk_4536_a_more_lands_mark_that_names_its_repository_lifts_only_on_that
     assert run(pol, led, board, forge, 45).landed[:1] == ["WX-7"]
 
 
-def test_a_bare_more_lands_mark_lifts_on_its_land_branchs_merge_in_any_repository(pol):
-    """A bare `land/<key>` keeps its reading: the first merge of the item's land branch, in any repository, lifts it."""
-    tl = [*filed("WX-7"), ev("issue.edited", 6, "m1", "WX-7", metadata={"more_lands": "land/wx-7"})]
-    board, forge = Board(tl), Forge(land_in("wexby/app", 51, "WX-7", 10, 20))
+def test_a_more_lands_mark_that_names_its_repository_lifts_at_the_next_merge_when_that_repository_merged_first(pol):
+    """The change the mark names merged first, beside the one it was set for: the item's next merge lifts it, as it
+    lifted at that merge before the first merge counted for nothing (STK-6016), so it is never held for good."""
+    tl = [*filed("WX-7"), ev("issue.edited", 6, "m1", "WX-7", metadata={"more_lands": "wexby/api:land/wx-7"})]
+    fl = land_in("wexby/api", 51, "WX-7", 10, 20)
+    board, forge = Board(tl), Forge(fl)
     led = SQLiteLedger()
     run(pol, led, board, forge, 15, first=True)
-    assert run(pol, led, board, forge, 25).landed[:1] == ["WX-7"]
+    assert run(pol, led, board, forge, 25).landed == [] and led.get("board:WX-7").closed is None
+    fl += land_in("wexby/app", 52, "WX-7", 30, 40)
+    assert run(pol, led, board, forge, 45).landed[:1] == ["WX-7"]
+
+
+@pytest.mark.parametrize("second", ["wexby/app", "wexby/api"])
+def test_stk_6016_a_bare_more_lands_mark_holds_its_first_merge_and_lifts_at_the_next_in_any_repository(pol, second):
+    """STK-6016 (ST8): the Conductor set `more_lands: land/STK-6016` before it passed the first of two changes in one
+    repository, as its role file says, and the first merged from that branch, as every change of an item does (the
+    Lander's `land/<key>`): the mark lifted and the item closed with its prod switch still to come (12-21 23:52), so
+    the `after` of the work waiting for it was met. The item's first merge never lifts the mark; the next on its land
+    branch does, in either repository."""
+    tl = [*filed("WX-7"), ev("issue.edited", 6, "m1", "WX-7", metadata={"more_lands": "land/wx-7"})]
+    fl = land_in("wexby/app", 51, "WX-7", 10, 20)
+    board, forge = Board(tl), Forge(fl)
+    led = SQLiteLedger()
+    run(pol, led, board, forge, 15, first=True)
+    assert run(pol, led, board, forge, 25).landed == [] and led.get("board:WX-7").closed is None
+    held = [t.reason for t in led.transitions("board:WX-7") if t.rule == closing.HELD]
+    assert held == ["Not closed after wexby/app#51 merged: its `more_lands` mark says another change lands later."]
+    fl += land_in(second, 52, "WX-7", 30, 40)
+    assert run(pol, led, board, forge, 45).landed[:1] == ["WX-7"]
 
 
 def test_a_reopened_request_stays_open(pol):

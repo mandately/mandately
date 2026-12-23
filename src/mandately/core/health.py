@@ -185,10 +185,12 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     maps no `blocked`, the engine keeps the word as the state: core.engine `_next_state`) for BLOCKED_AFTER, with no
     open ask in its lineage (its top issue and every issue under that) or in the lineage of an issue its `after`
     names, and no day, park or person's wait holding it (:680-706 `blocked_no_ask`); an open `after` holds nothing,
-    as there. The control plane counted from the board's last activity, which no row keeps: here from entering the
-    state. Its finding was a report that told the agent to ask or unblock it (:702-704, the paused Conductor sweep's
-    case), and nothing woke anyone on it: the default pack's heals.yml `blocked_unasked` row wakes the assignee with
-    those ways out (STK-4929: three items blocked after a `to: Conductor` ask the Conductor answered within minutes).
+    as there. The control plane counted from the board's last activity (:85 BLOCKED_MIN), which an answer or a wait's
+    end moved; no row keeps it, so here from the latest of entering the state and the end of each hold: an ask in
+    either lineage closed, its wait's end, an issue its `after` names met (STK-6181). Its finding was a report that
+    told the agent to ask or unblock it (:702-704, the paused Conductor sweep's case), and nothing woke anyone on it:
+    the default pack's heals.yml `blocked_unasked` row wakes the assignee with those ways out (STK-4929: three items
+    blocked after a `to: Conductor` ask the Conductor answered within minutes).
     No heal moves the work out of the state: the mirror never did (cp/intake.py:2618-2621, STK-879).
   - machine_held, open work in a state no person moves, MACHINE_AFTER past its `timeout_h` there or past the time it
     last moved (the Grafana rule `cp-row-over-6h`, dashboards/provisioning/alerting/ledger-rules.yml:15-70 at
@@ -1203,21 +1205,23 @@ def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: d
     """Work an agent or the squad holds in the state the board's `blocked` means, for longer than BLOCKED_AFTER, with
     no open ask anywhere in its lineage (`_tree`) or in the lineage of an issue its `after` names, and no day, park or
     person's wait that holds it (core.waits, BLOCKED_HOLDS: an open `after` widens where an ask counts, as it did in
-    the control plane, and holds nothing here). The state is the one the engine moves it to: where `board_status` maps
-    no `blocked`, the board's own word (core.engine `_next_state`)."""
-    state = policy.state_for("blocked") or "blocked"
-    asked = {x for a in ledger.rows(kind="ask", open_only=True) if a.closed is None for x in a.refs}
-    items = []
+    the control plane, and holds nothing here). BLOCKED_AFTER counts from the latest of entering the state and the end
+    of each hold: an ask in either lineage closed, its wait's end (core.waits `ended_at`) and an issue its `after` names
+    met (`_after_met_at`), so a hold's end gives the woken agent BLOCKED_AFTER to move it (STK-6181: STK-5438 and
+    STK-6154 were found within a minute of an answer and a wait's end). The state is the one the engine moves it to:
+    where `board_status` maps no `blocked`, the board's own word (core.engine `_next_state`)."""
+    state, asks, gates, items = policy.state_for("blocked") or "blocked", peek(ledger, "ask"), {}, []
+    asked = {x for a in asks if a.closed is None for x in a.refs}
     for r in (r for r in work if r.state == state and r.data.get("assignee_type") in ("agent", "squad")):
-        entered = timeouts.entering(r, ledger)
-        since = entered.at if entered else r.opened
-        if now - since < BLOCKED_AFTER or waits.held(r, policy, ledger, checks.instant(now), BLOCKED_HOLDS):
-            continue
-        family = _tree(r, ledger, kids)
+        entered, family, on = timeouts.entering(r, ledger), _tree(r, ledger, kids), waits.ref(r, policy)
         for k in _named(checks.after_of(r, policy)):
             if (x := ledger.get(f"board:{k}")) is not None:
                 family |= _tree(x, ledger, kids)
-        if not family & asked:
+        since = max([entered.at if entered else r.opened, *_after_met_at(r, policy, ledger, gates),
+                     *(a.closed for a in asks if a.closed is not None and family & set(a.refs)),
+                     *filter(None, [on and waits.ended_at(on, r, policy, ledger, checks.instant(now))])])
+        if now - since >= BLOCKED_AFTER and not family & asked and \
+                not waits.held(r, policy, ledger, checks.instant(now), BLOCKED_HOLDS):
             items.append({"row": r.id, "since": since.isoformat()})
     return _found("blocked_unasked", items)
 

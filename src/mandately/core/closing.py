@@ -353,10 +353,15 @@ def owed(row: Row, ix: _Index) -> list[str]:
 def _more_lands(row: Row, ix: _Index) -> list[str]:
     """The row's `more_lands` mark (playbooks.yml `marks`), while it holds: the Reviewer's word that another change of
     the item lands later. Ported from the control plane (its cp/lineage.py `more_lands`): the item's own land branch
-    (`land/<key>`) holds until a change on that branch merged since the row was last reopened, in any repository; the
-    same branch after a repository, `<owner/repo>:land/<key>`, until one merged in that repository (the change row's
-    `repo`); any other word holds until it is taken off; `false`, `0`, `no` or nothing marks nothing. Case does not
-    count.
+    (`land/<key>`) holds until a change on that branch merged since the row was last reopened, in any repository, and
+    the item has merged twice since then; the same branch after a repository, `<owner/repo>:land/<key>`, until one
+    merged in that repository and the item twice (the change row's `repo`); any other word holds until it is taken off;
+    `false`, `0`, `no` or nothing marks nothing. Case does not count.
+
+    Why not the first merge: the Lander lands every change of an item from `land/<key>`, so the mark that says another
+    lands later, set before the first passes (the Conductor's role file), lifted at that first merge. 13 items closed so
+    with their mark still on and one merge, among them STK-6016 (ST8), closed at its compose line with its prod switch
+    still to come: the `after` of the work that waited for it was met, and the switch was filed as STK-6169.
 
     Why: work with changes in two repositories lifted the bare mark at the first repository's merge, or held when the
     second change's branch had another name (STK-4536 open 12 hours, STK-4628 4.4 hours; STK-5014 K38). New: the
@@ -370,12 +375,12 @@ def _more_lands(row: Row, ix: _Index) -> list[str]:
     repo, _, branch = mark.rpartition(":")
     if branch == f"land/{key.lower()}" and (not repo or "/" in repo):
         back = reopened_at(row, ix.policy, ix.ledger)
-        for x in ix.lands.get(key, ()):
-            on = str(x.data.get("branch") or (x.data.get("landed_for") or {}).get("branch") or "").lower()
-            where = str(x.data.get("repo") or _name(x).rpartition("#")[0]).lower()
-            if ix.is_merged(x) and on == branch and (not repo or where == repo) and \
-                    (back is None or _merged_at(x) > back):
-                return []
+        merged = [x for x in ix.lands.get(key, ()) if ix.is_merged(x) and (back is None or _merged_at(x) > back)]
+        if len(merged) > 1 and any(     # never at its first merge: that is the change the mark was set beside
+                str(x.data.get("branch") or (x.data.get("landed_for") or {}).get("branch") or "").lower() == branch
+                and (not repo or str(x.data.get("repo") or _name(x).rpartition("#")[0]).lower() == repo)
+                for x in merged):
+            return []
         if repo:
             return [f"its `more_lands` mark says another change lands later in {repo}"]
     return ["its `more_lands` mark says another change lands later"]

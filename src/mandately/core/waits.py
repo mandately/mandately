@@ -31,7 +31,8 @@ some waits reads the rows whose verdict it names (selection `only`). The facts (
                         come (`ended_at`, the one rule); its words. A wait whose words name nothing that ends it holds
                         nothing (`ref`), and core.reactions `_wait_answered` says so once on the work.
     above_waits         the rows of the waits asked for but `after` and `above`, read on each open issue above it in
-                        turn: a closed issue above holds nothing, and neither does its `after`.
+                        turn: a closed issue above holds nothing, and neither does its `after`, nor its wait on an
+                        item of its own plan (`own_work`).
     released_since_park a release on the work itself after the park was written (`ended_at` of `released` on itself): a
                         person's `release`, the Reviewer's agreed release, or a host session's take (core.engine
                         `_release_word`, `TAKEN`). A release only of the work above it, or work that starts alone, keeps
@@ -170,6 +171,17 @@ def mark(row: Row, policy: PolicySet) -> str:
 def ref(row: Row, policy: PolicySet) -> Ref | None:
     """The reference the work's wait opens with (`ref_of`), None with no wait or with words alone."""
     return ref_of(mark(row, policy))
+
+
+def own_work(row: Row | None) -> frozenset:
+    """The keys of the work's own plan, upper-case (as core.plans `names_itself` reads them): the readers that give its
+    work out or count its slot read a wait or an `after` of it that names one as `mine` (core.dispatch `ready`,
+    `_above`, core.selection `row_wait` and `lineage_wait`), so it holds none of its items, while its close still
+    waits for it. STK-6169 waited 15 hours on STK-6003, whose close the Conductor's `note` recorded as waiting on
+    STK-6169's merge, the item it planned that minute: the item waited on the request and the request on the item's
+    merge (12-21 23:55 to 12-22 14:44). An ask under it is no item, and a wait on one still holds (STK-5801)."""
+    return frozenset(str(i["key"]).upper() for i in (row.data.get("plan") or []) if i.get("key")) \
+        if row is not None else frozenset()
 
 
 def ended_at(r: Ref, row: Row, policy: PolicySet, ledger: Ledger, today: str = "",
@@ -434,12 +446,15 @@ def runs(repo: str, ledger: Ledger) -> list[tuple[str, datetime]]:
 
 
 def _shipped(ledger: Ledger) -> dict:
-    """Each repository's deploys that came back and shipped, a train's left out, each read with the cut of the commit
-    it built (core.shipper `_cuts`): a rollback ships nothing it took out (`change_live`)."""
+    """Each repository's deploys that came back and shipped, a train's left out, and a deployment its run created
+    beside a pinned deploy before it is linked (core.shipper `unlinked`), each read with the cut of the commit it built
+    (core.shipper `_cuts`): a rollback ships nothing it took out (`change_live`)."""
     from mandately.core import shipper           # core.shipper reads this module
     out: dict = {}
-    for d in reads.peek(ledger, "ship"):
-        if d.data.get("state") == "success" and d.data.get("via") != "train":
+    every = [d for d in reads.peek(ledger, "ship") if d.data.get("via") != "train"]
+    heads = shipper.ran_past(every)
+    for d in every:
+        if d.data.get("state") == "success" and not shipper.unlinked(d, heads):
             out.setdefault(d.data.get("repo"), []).append(d)
     return {repo: shipper._cuts(ds, ledger) for repo, ds in out.items()}
 
@@ -546,7 +561,7 @@ def _above(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None) 
     for rid in engine.lineage(row.id, row.data.get("parent"), ledger)[1:] if upper else ():
         up = ledger.get(rid)
         if up is not None and up.closed is None and (got := read(policy.waits_holds, up, policy, ledger, today,
-                                                                   upper)) is not None:
+                                                                   upper, own_work(up))) is not None:
             return f"{rid.removeprefix('board:')} above it {got[1]}"
     return None
 

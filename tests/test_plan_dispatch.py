@@ -1674,3 +1674,27 @@ def test_stk_3868_a_release_ask_its_release_left_open_closes_and_its_requests_it
         assert admitted(led, key)[-1] == ("selection.admit.admit", f"Admitted {key}, class standard: A14: a slot is free.")
     assert [k for k in keys if given(b, k)] == keys[:2]     # the Builder's two slots, in plan order: no more
     assert sum(1 for i, a, _ in assigned(b) if a == "a-builder") == 2
+
+
+def test_stk_6169_a_requests_wait_or_after_on_its_own_items_holds_none_of_them(pol, reg, released):
+    """STK-6169: the Conductor's `note` recorded STK-6003's close as waiting on "merged STK-6169", the item it planned
+    that minute, and dispatch read the request as waiting (`shut_why`) and the item as held by the wait above it
+    (lifecycle.yml `waits.holds` `above`): the item waited on the request, and the request on the item's merge, 15 hours
+    (12-21 23:55 to 12-22 14:44) until the Conductor took the mark off by hand. A request's wait or `after` that names
+    an item of its own plan is a wait for its own work (core.waits `own_work`): each item is given as if it were not
+    there, its slot stays, and its close still waits for it."""
+    from mandately.core import checks, waits
+    b, led = released, SQLiteLedger()
+    planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS})
+    b.issues["WX-7"]["metadata"].update(waiting_on="merged WX-33: WX-33's merge", after="WX-32")
+    b._log("WX-7", ("member", "u-ann"), "metadata_updated")
+    pass_(pol, reg, b, led, first=True)
+    assert assigned(b) == [("WX-31", "a-builder", None), ("WX-32", "a-tester", None)]
+    now = T0 + timedelta(minutes=b.clock)
+    row = led.get("board:WX-7")
+    assert waits.held(row, pol, led, checks.instant(now)) is not None       # its close still waits for its items
+    assert selection.lineage_wait("WX-7", now, pol, led) is None            # its items are agents' work: it keeps a slot
+    b.run("WX-31", "t-b1", "a-builder")
+    b.run("WX-31", "t-b1", "a-builder", done=True)
+    pass_(pol, reg, b, led)
+    assert assigned(b)[-1] == ("WX-33", "a-builder", None)                  # the item its wait names, given too

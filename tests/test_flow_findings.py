@@ -36,10 +36,10 @@ def said(led, rid: str, at: datetime, actor: str, kind: str = "person", event: s
                           event=event or f"{rid}@{at.isoformat()}", **kw))
 
 
-def found(pol, led, kind: str) -> list[dict]:
-    f = next((f for f in health.check(pol, led, NOW, SINCE) if f.kind == kind), None)
+def found(pol, led, kind: str, now: datetime = NOW) -> list[dict]:
+    f = next((f for f in health.check(pol, led, now, SINCE) if f.kind == kind), None)
     if f is not None:
-        assert ": " in core_lines.health_line(f, NOW, 24)       # its line reads
+        assert ": " in core_lines.health_line(f, now, 24)       # its line reads
     return f.data["items"] if f is not None else []
 
 
@@ -523,7 +523,8 @@ def test_standing_closed_a_standing_issue_that_closed(pol):
 
 def test_blocked_unasked_blocked_with_no_open_ask(pol):
     """blocked_no_ask: agent-held work blocked 2 hours with no open ask to a person in its lineage, or in the lineage of
-    an issue its `after` names."""
+    an issue its `after` names. An ask closed in either holds it BLOCKED_AFTER from its close, as the control plane's
+    clock on last activity did (STK-6181)."""
     led = SQLiteLedger()
     issue(led, "WX-1")
     issue(led, "WX-2", parent="WX-1")
@@ -534,30 +535,41 @@ def test_blocked_unasked_blocked_with_no_open_ask(pol):
     led.record(Transition("board:WX-3", ago(3), "blocked", "agent-claude", "agent", from_state="in_progress",
                           event="e-blocked"))
     assert found(pol, led, "blocked_unasked") == [{"row": "board:WX-3", "since": ago(3).isoformat()}]
-    for on in ("board:WX-2", "board:WX-8"):     # an ask on its sibling, or under the issue its `after` names
+    # an ask on its sibling, or under the issue its `after` names
+    for on, end in (("board:WX-2", ago(0.75)), ("board:WX-8", ago(0.5))):
         ask = Row(id=f"{on}/asks/e1", kind="ask", state="open", opened=ago(1), updated=ago(1), refs=[on],
                   data={"needs": "decide"})
         led.put(ask)
         assert found(pol, led, "blocked_unasked") == []
-        ask.closed, ask.state = ago(0.5), "answered"
+        ask.closed, ask.state = end, "answered"
         led.put(ask)
-    assert len(found(pol, led, "blocked_unasked")) == 1
+        assert found(pol, led, "blocked_unasked") == []             # answered: BLOCKED_AFTER from its end
+        assert found(pol, led, "blocked_unasked", end + health.BLOCKED_AFTER) == [
+            {"row": "board:WX-3", "since": end.isoformat()}]
     issue(led, "WX-3", state="blocked", parent="WX-1", assignee=ANN, assignee_type="person")
     assert found(pol, led, "blocked_unasked") == []             # a person's own blocked work
 
 
 def test_blocked_unasked_after_a_to_ask_the_role_answered_until_the_work_moves(pol):
     """STK-4762, STK-4864 and STK-4677 (STK-4929): blocked with an ask `to: Conductor` that the Conductor answered
-    minutes later. The answered ask holds nothing, so it is found 2 hours after it was blocked; with the issue it
-    now waits on in its `after` and moved to `todo`, it is found no more."""
+    minutes later. The answered ask holds nothing, so it is found 2 hours after it was answered; with the issue it
+    now waits on in its `after` and moved to `todo`, it is found no more. STK-6154 (STK-6181): its wait's end, or an
+    issue its `after` names closing, holds it BLOCKED_AFTER from that end, as an answer does."""
     led = SQLiteLedger()
     issue(led, "WX-3", state="blocked", assignee="agent-claude", assignee_type="agent")
     issue(led, "WX-7")
-    led.record(Transition("board:WX-3", ago(3), "blocked", "agent-claude", "agent", from_state="built",
+    led.record(Transition("board:WX-3", ago(5), "blocked", "agent-claude", "agent", from_state="built",
                           event="e-blocked"))
-    led.put(Row(id="board:WX-3/asks/e1", kind="ask", state="answered", opened=ago(3), updated=ago(2.9),
+    led.put(Row(id="board:WX-3/asks/e1", kind="ask", state="answered", opened=ago(5), updated=ago(2.9),
                 closed=ago(2.9), refs=["board:WX-3"], data={"needs": "decide", "to": "agent-conductor"}))
-    assert found(pol, led, "blocked_unasked") == [{"row": "board:WX-3", "since": ago(3).isoformat()}]
+    assert found(pol, led, "blocked_unasked") == [{"row": "board:WX-3", "since": ago(2.9).isoformat()}]
+    for md, end in (({"waiting_on": "closed WX-9: its fix"}, ago(0.5)), ({"after": "WX-8"}, ago(0.25))):
+        issue(led, "WX-3", state="blocked", assignee="agent-claude", assignee_type="agent", md=md,
+              wait_since=ago(4).isoformat())
+        issue(led, md.get("after", "WX-9"), state="done", closed=end)
+        assert found(pol, led, "blocked_unasked") == []             # its wait ended, or its `after` was met
+        assert found(pol, led, "blocked_unasked", end + health.BLOCKED_AFTER) == [
+            {"row": "board:WX-3", "since": end.isoformat()}]
     issue(led, "WX-3", state="todo", assignee="agent-claude", assignee_type="agent", md={"after": "WX-7"})
     assert found(pol, led, "blocked_unasked") == []
 

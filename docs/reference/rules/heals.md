@@ -176,6 +176,10 @@ role's answer closes the ask within minutes. If that answer leaves the work wait
 holds it, and nobody moves it. The row wakes the agent that holds the work, with the ways out. An hour on, a finding
 still there goes to the doctor, then the owner's digest.
 
+The watch finds such work 2 hours after its last hold ended: an ask answered, its wait's end, or an issue its `after`
+names closing. Work that sat blocked under a hold for hours is found 2 hours after that hold ends, never in the minute
+Mandately wakes its agent about the end.
+
 Mandately never moves work out of `blocked` itself: the agent or the role that answered moves it.
 
 ## A step that did not work

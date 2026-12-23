@@ -1051,11 +1051,12 @@ class PolicySet:
 
     def boxless(self, repo: str | None, paths: list[str]) -> bool:
         """Does a change in `repo` that touches `paths` touch only paths no box check reads (connections.yml
-        `cloud.unboxed`, each read as `go_paths` are, `holds`)? Such a change asks no box check, and its paths ask no
-        other issue's (core.minter `wanted`, core.intake `_covered`). False with no paths, or none named. The entries
-        read in order and the last that holds a path decides, as gitignore reads them: one that starts with `!` puts
-        back a path an earlier one took out, so a pattern can unbox every doc page but the few a check reads
-        (STK-5742). A path in a repository not known is held by every entry, so a `!` entry keeps it boxed."""
+        `cloud.unboxed`, each read as `go_paths` are, `holds`)? Such a change adds no part by its paths, though its
+        issue's own check still runs, and its paths ask no other issue's (core.minter `wanted`, core.intake
+        `_covered`). False with no paths, or none named. The entries read in order and the last that holds a path
+        decides, as gitignore reads them: one that starts with `!` puts back a path an earlier one took out, so a
+        pattern can unbox every doc page but the few a check reads (STK-5742). A path in a repository not known is
+        held by every entry, so a `!` entry keeps it boxed."""
         return bool(self.unboxed) and bool(paths) and all(self._unboxes(repo, str(p)) for p in paths)
 
     def _unboxes(self, repo: str | None, path: str) -> bool:
@@ -1486,8 +1487,8 @@ def _box_rows(d: Path) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
 
 def _unboxed(d: Path) -> tuple[str, ...]:
     """connections.yml `cloud.unboxed`: the paths no box check reads (read as `go_paths` are), so a change that touches
-    only those asks none and is asked none (`boxless`, STK-5021), in their order: a `!` entry puts a path back
-    (STK-5742). Read here, beside the rules, as `cloud.parts` is."""
+    only those adds no part and asks none of others, its issue's own check apart (`boxless`, STK-5021), in their
+    order: a `!` entry puts a path back (STK-5742). Read here, beside the rules, as `cloud.parts` is."""
     return tuple(str(g) for g in _cloud(d)[1].get("unboxed") or ())
 
 

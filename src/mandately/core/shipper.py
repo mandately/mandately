@@ -4007,9 +4007,7 @@ def _same_run(ledger: Ledger, now: datetime, forge=None) -> None:
     forge without it, or a read that fails, leaves the row for the next pass."""
     every = [r for r in ledger.rows(kind="ship") if r.data.get("repo") and r.data.get("via") != "train"]
     ask = offers(forge, "deployment_run")
-    heads = {(str(r.data["repo"]), str(r.data.get("environment") or "").lower(), r.data.get("sha")) for r in every
-             if (r.data.get("shipped") or {}).get("sha") and not r.data["shipped"].get("with")
-             and r.data.get("sha") and r.data.get("sha") != built(r)}
+    heads = ran_past(every)
     for r in every if ask and heads else []:
         found = DEPLOYMENT.match(r.id)
         if "run" in r.data or found is None or \
@@ -4036,6 +4034,23 @@ def _same_run(ledger: Ledger, now: datetime, forge=None) -> None:
                                  verdict="record", rule="shipper.same_run",
                                  reason=f"Created by the run of {first.id.removeprefix('git:')}, so it is that deploy: "
                                         f"it carried what that one carried, built at {str(built(first))[:7]}."))
+
+
+def ran_past(rows: list[Row]) -> set[tuple]:
+    """(repository, environment, head) where a deploy Mandately linked ran from a head past what it built."""
+    return {(str(r.data.get("repo")), str(r.data.get("environment") or "").lower(), r.data.get("sha")) for r in rows
+            if (r.data.get("shipped") or {}).get("sha") and not r.data["shipped"].get("with") and r.data.get("sha")
+            and r.data.get("sha") != built(r)}
+
+
+def unlinked(r: Row, heads: set[tuple]) -> bool:
+    """Is deployment `r` at a head a linked deploy ran from past what it built (`ran_past`), with no `shipped` of its
+    own and a run the forge did not answer as none (`run` ""): one its run created beside it, not linked yet? It ships
+    nothing until `_same_run` links it. STK-6023 was given out at 19:47 on 22 December, in the 39 seconds between the
+    forge's deployment of train STK-6200's run at main's head 1b87d2f9 (STK-6169's prod switch) and its link to the
+    deploy pinned at 4dfcde2: core.waits read the switch as live, and lifted the `after` that waited for it."""
+    return not r.data.get("shipped") and r.data.get("run") != "" and \
+        (str(r.data.get("repo")), str(r.data.get("environment") or "").lower(), r.data.get("sha")) in heads
 
 
 def _unreturned(name: str, d: dict, forge, policy: PolicySet, ledger: Ledger, now: datetime,

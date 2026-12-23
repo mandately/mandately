@@ -62,8 +62,10 @@ cloud:
   unboxed: ["docs/*", "*.md"]
 ```
 
-A pull request that touches only these paths gets no box check, even when its issue asks for one, and its merge check
-waits for none. A filing is asked for no other issue's check by these paths.
+A pull request that touches only these paths adds no check by its paths: no [`cloud.parts`](../integrations/cloud-for-test-boxes.md#its-settings)
+row runs, and no check its issue's `verify_with` names. Its issue's own `verify`, `fixture` or `shots` still runs, and
+its merge check waits for that verdict. An issue that asks none of its own gets no box check. A filing is asked for no
+other issue's check by these paths.
 
 The entries read in order, as a `.gitignore` reads them: the last entry that matches a path decides. An entry that
 starts with `!` puts back a path an earlier entry took out, so one pattern can cover every doc page and still keep the
@@ -74,7 +76,8 @@ cloud:
   unboxed: ["*docs/*.md", "*AGENTS.md", "!api:docs/box-setup.md"]
 ```
 
-Here a change to any doc page or `AGENTS.md` gets no box check, but one to `docs/box-setup.md` in `api` still does. A
+Here a change to any doc page or `AGENTS.md` adds no box check by its paths, but one to `docs/box-setup.md` in `api`
+still does. A
 plain entry after the `!` entry takes the path out again. A `!` entry for another repository puts nothing back here.
 
 ### A check a pot pays for

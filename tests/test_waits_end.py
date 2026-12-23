@@ -212,7 +212,8 @@ def test_our_own_rules_read_every_end_through_the_one_rule(tmp_path):
     """Our own rules at main (their copy, tests/own/rules) name the waits `person_wait`, `released_since_wait`,
     `named_closed`, `parked_mark` and `released_since_park` (lifecycle.yml `waits.holds`), file an ask's own issue with
     `waiting_on: '{person}'` (`asks.extra`) and name the mark `waiting_on` (playbooks.yml). Each still reads, through
-    the one rule, so this lands before their rows move (STK-6072)."""
+    the one rule, so this lands before their rows move (STK-6072). core.checks `wait_of` reads the same end: STK-6124's
+    release stayed off the Inbox for 9 hours after STK-6123 closed, its mark "closed STK-6123" read as a wait."""
     from conftest import OWN
     from test_intake import rules as intake_rules
     pol = intake_rules(tmp_path, OWN)
@@ -223,9 +224,12 @@ def test_our_own_rules_read_every_end_through_the_one_rule(tmp_path):
         row.data["metadata"], row.data[waits.SINCE] = {"waiting_on": says}, mins(WRITTEN).isoformat()
         led.put(row)
         assert waits.held(row, pol, led, checks.instant(mins(BEFORE))) is not None, end
+        assert checks.wait_of(row, pol, led, "2026-11-16").on == says, end
         if close is not None:
             close(led)
         assert waits.held(led.get(f"board:{WORK}"), pol, led, DAYS.get(end) or checks.instant(mins(AFTER))) is None, end
+        if close is not None:           # the Inbox, the checks, the cracks read it through `wait_of`: over there too
+            assert checks.wait_of(led.get(f"board:{WORK}"), pol, led, "2026-11-16") is None, end
     row.data["metadata"] = {"parked": "the launch moved"}           # a park ends at a release on the work after it
     led.put(row)
     assert waits.held(row, pol, led, checks.instant(mins(BEFORE))) == "parked: the launch moved"

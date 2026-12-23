@@ -42,8 +42,8 @@ intake and the merge check.
 A change that touches a path a row of `cloud.parts` names runs the own part of each issue the row names, as if its
 issue's `verify_with` named them, but never what their own `verify_with` names (STK-4783): read through core.policy
 `box_parts`, by the Minter, intake and the merge check alike, and nothing in a repository no box readies. A change that
-touches only paths `cloud.unboxed` names (docs, say) asks no box check, and its paths ask no other issue's (core.policy
-`boxless`, STK-5021).
+touches only paths `cloud.unboxed` names (docs, say) adds no part by its paths, and its paths ask no other issue's
+check (core.policy `boxless`, STK-5021); its issue's own `verify`, `fixture` or `shots` still runs (STK-6196).
 
 A failed check that is the box's, not the change's, runs again (`cloud.reruns`, STK-3459; none unless the team names
 them): each row is a `name`, a `match` (a regular expression over `verify`'s output, read line by line as Python's

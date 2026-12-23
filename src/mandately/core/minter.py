@@ -21,13 +21,14 @@ replay, and only the release candidate's replay found the miss); the paths are r
 merge check reads them, so both name the same parts. A part `verify_with` names is left out at a head when no change
 of its issue touched a file the change touches (`apart`, STK-5021), and the verdict names it and says why; the merge
 check reads the same paths, so it waits for no such part. A change that touches only paths connections.yml
-`cloud.unboxed` names asks no check (core.policy `boxless`). A check whose command a pot's `box_checks` row in prices.yml
-prices starts neither its box nor its run past the pot's month or task cap, and says why once a month on its issue
-(`_refused`); each run that starts is one `spend` row against the pot (core.spend `box_pot`, `box_run`). A pass
-(`run_once`, which core.watch runs once the cloud connection is given) checks each open change whose issue asks, once
-per (head commit, `verify`, `shots`, `recheck`): that key is kept on the ledger as the event of the verdict's
-transition, so a second pass, a restart or a re-read posts nothing new. Only a change whose title or branch names the
-issue counts: anyone can name one in a description.
+`cloud.unboxed` names (core.policy `boxless`) adds no part by its paths or `verify_with`, but its issue's own `verify`,
+`fixture` or `shots` still runs, and the merge check waits for it (STK-6196). A check whose command a pot's
+`box_checks` row in prices.yml prices starts neither its box nor its run past the pot's month or task cap, and says why
+once a month on its issue (`_refused`); each run that starts is one `spend` row against the pot (core.spend `box_pot`,
+`box_run`). A pass (`run_once`, which core.watch runs once the cloud connection is given) checks each open change whose
+issue asks, once per (head commit, `verify`, `shots`, `recheck`): that key is kept on the ledger as the event of the
+verdict's transition, so a second pass, a restart or a re-read posts nothing new. Only a change whose title or branch
+names the issue counts: anyone can name one in a description.
 
 Each pass is short, because the watch runs it every minute: nothing waits for a box. For each such change, one pass
 asks the cloud for the change's box, which boots on its own (the cloud's `create` returns at once). A later pass reads
@@ -333,7 +334,8 @@ AGAIN = "boxagain:"              # a FAIL run again once after a fix landed: {sh
 def wanted(change: dict, ledger: Ledger, policy=None) -> Want | None:
     """The box check the change's issue asks for, from the issue's metadata on the ledger, with the own part of each
     issue connections.yml `cloud.parts` names for the change's `paths` (core.policy `box_parts`, STK-4783); None when
-    it asks none and no row names one. Its `recheck` takes Mandately's own after the issue's when a FAIL at this head
+    it asks none and no row names one, and only the issue's own check when every path is one no box check reads
+    (`boxless`). Its `recheck` takes Mandately's own after the issue's when a FAIL at this head
     runs again after a fix (`again`). `policy`: the team's rules, whose `built` rows its `own` leaves out (`own_of`)."""
     issue, sha = change.get("issue"), change.get("sha")
     if not issue or not sha or (change.get("issue_from") or "title") not in NAMES_ISSUE:
@@ -341,9 +343,11 @@ def wanted(change: dict, ledger: Ledger, policy=None) -> Want | None:
     row = ledger.get(f"board:{issue}")
     meta = (row.data.get("metadata") if row else None) or {}
     repo = str(change.get("repo") or change["ref"].split("#", 1)[0])
-    if policy is not None and not cut(change) and policy.boxless(repo, [str(p) for p in change.get("paths") or []]):
-        return None                             # only paths no box check reads (connections.yml `cloud.unboxed`)
-    ruled = policy.box_parts(repo, list(change.get("paths") or [])) if policy is not None else ()
+    paths = [str(p) for p in change.get("paths") or []]
+    # only paths no box check reads (connections.yml `cloud.unboxed`): no part a path or `verify_with` adds, but the
+    # issue's own `verify`, `fixture` and `shots` still run (STK-6196)
+    boxless = policy is not None and not cut(change) and policy.boxless(repo, paths)
+    ruled = policy.box_parts(repo, paths) if policy is not None and not boxless else ()
     got = asks_of(meta)
     if got is None and not ruled:
         return None
@@ -351,7 +355,7 @@ def wanted(change: dict, ledger: Ledger, policy=None) -> Want | None:
                                                        VERIFY_TIMEOUT)
     mine = parts_of(str(issue), meta, ledger, ruled)  # a named part whose command is the issue's own runs as its own
     own = next((p for p in mine if p.name == str(issue).upper()), None)
-    named, left = apart(tuple(p for p in mine if p is not own), repo, change, ruled, ledger)
+    named, left = ((), ()) if boxless else apart(tuple(p for p in mine if p is not own), repo, change, ruled, ledger)
     if not (verify or fixture or named or shots):
         return None                             # `verify_with` names no issue with a check of its own
     timeout = summed(([own.timeout if own else timeout] if verify or fixture else []) + [p.timeout for p in named])
@@ -644,7 +648,7 @@ def _netted(want: Want, change: dict, forge, tips: dict[str, str | None], res: B
     same. A check with parts a `cloud.parts` row named (`ruled`) or `verify_with` named (`apart`), or under rules that
     name paths no box check reads (`cloud.unboxed`), is read again from those paths, as the merge check reads them
     (core.watch `_net`), so both name the same parts and the same key: None when only echoes named them, or the rest
-    is paths no box check reads."""
+    is paths no box check reads and the issue asks no check of its own."""
     again = bool(want.ruled or want.parts or want.left or (policy is not None and policy.unboxed))
     if not (want.own or again) or not offers(forge, "same_as_base") or not offers(forge, "main_checks"):
         return want

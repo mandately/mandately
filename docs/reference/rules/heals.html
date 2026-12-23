@@ -115,6 +115,7 @@ heals:
     by_hand: [wake Conductor, set date]
     clears_by: [wake Conductor, set date, wait]</code></pre></figure>
 <p>Work most often stands like this after a builder asked a role, such as <code>to: Conductor</code>, and set its work <code>blocked</code>. The role's answer closes the ask within minutes. If that answer leaves the work waiting on another issue or a run, nothing holds it, and nobody moves it. The row wakes the agent that holds the work, with the ways out. An hour on, a finding still there goes to the doctor, then the owner's digest.</p>
+<p>The watch finds such work 2 hours after its last hold ended: an ask answered, its wait's end, or an issue its <code>after</code> names closing. Work that sat blocked under a hold for hours is found 2 hours after that hold ends, never in the minute Mandately wakes its agent about the end.</p>
 <p>Mandately never moves work out of <code>blocked</code> itself: the agent or the role that answered moves it.</p>
 <h2 id="a-step-that-did-not-work">A step that did not work</h2>
 <p>One of Mandately's rows reads <a href="/reference/rules/lifecycle#work-that-does-not-flow"><code>failed_steps</code></a>:</p>

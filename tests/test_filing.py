@@ -335,22 +335,29 @@ def test_stk_5021_an_open_change_is_asked_only_the_checks_whose_change_shares_a_
 
 
 def test_stk_5021_a_change_of_paths_no_box_check_reads_asks_none_and_is_asked_none(pol):
-    """connections.yml `cloud.unboxed`: a change that touches only paths no box check reads (docs) asks no box check of
-    its own and is asked no other issue's, though WX-90's change touched `docs/notes.md` too."""
+    """connections.yml `cloud.unboxed`: a change that touches only paths no box check reads (docs) adds no part by its
+    paths (`cloud.parts`) or `verify_with`, and is asked no other issue's, though WX-90's change touched `docs/notes.md`
+    too; its issue's own `verify` still runs, and the merge check waits for it (STK-6196: STK-6169's own `verify` on a
+    doc-only head was dropped, and the change merged with no verdict). An issue that asks none of its own gets none."""
     block = "scope: renderer:docs/*\nkeys: none"
     board = Board([work("WX-1", 1, "a1", block=block, brief_paths=["docs/notes.md"]),
                    work("WX-2", 2, "a2", block=block, metadata={"verify": "bash tests/box/docs.sh"})])
     change = {"ref": "acme/renderer#12", "repo": "acme/renderer", "sha": "f" * 40, "issue": "WX-2",
               "paths": ["docs/notes.md"]}
-    for unboxed, asked in (((), ["check"]), (("renderer:docs/*",), [])):
+    for unboxed, asked, names in (((), ["check"], ["WX-2", "WX-90"]), (("renderer:docs/*",), [], ["WX-2"])):
         led = start(dataclasses.replace(pol, unboxed=unboxed), board)
         seed(led)
         led.put(Row(id="git:acme/renderer#12", kind="land", state="open", opened=T0, updated=T0,
                     data={**change, "ref": None}))
         run(dataclasses.replace(pol, unboxed=unboxed), led, board, 10)
         assert parts(led, "WX-1") == asked and parts(led, "WX-2") == asked
-        want = minter.wanted(change, led, dataclasses.replace(pol, unboxed=unboxed))
-        assert (want is None) == bool(unboxed)
+        row = led.get("board:WX-2")             # WX-90 named by `verify_with` and by a `cloud.parts` row
+        meta = {**row.data["metadata"], "verify_with": "WX-90"}
+        led.put(dataclasses.replace(row, data={**row.data, "metadata": meta}))
+        ruled = dataclasses.replace(pol, unboxed=unboxed, box_rows=((("renderer:docs/*",), ("WX-90",)),))
+        want, waits = minter.verdict_of(change, led, ruled)
+        assert want.verify == "bash tests/box/docs.sh" and want.names == names and waits is None
+        assert (minter.wanted({**change, "issue": "WX-1"}, led, ruled) is None) == bool(unboxed)
 
 
 def test_stk_5742_a_bang_entry_puts_a_path_back_and_the_last_entry_that_holds_it_decides(pol):

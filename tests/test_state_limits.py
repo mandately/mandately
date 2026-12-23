@@ -1035,7 +1035,9 @@ def test_stk_2024_a_request_that_waits_on_the_item_itself_does_not_hold_it(tmp_p
         a_pass(pol, led, board, n)
     assert timeouts.waits_above(led.get("board:WX-2"), pol, led, mins(204)) == (None if asks else "WX-4")
     assert [a[0] for a in asked(board)] == (["WX-2"] if asks else [])
-    assert not dispatch.ready(led.get("board:WX-4"), None, pol, led, mins(204))     # dispatch's own reading keeps it
+    # dispatch reads it as the stall rows do: a wait on its own item gives that item out (core.waits `own_work`,
+    # STK-6169: read the other way, the item waited on the request and the request on the item for 15 hours)
+    assert dispatch.ready(led.get("board:WX-4"), None, pol, led, mins(204)) is asks
 
 
 def test_an_issue_above_the_request_counts_only_as_dispatch_reads_it_so_an_umbrella_never_released_holds_nothing(

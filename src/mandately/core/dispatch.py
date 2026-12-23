@@ -168,9 +168,11 @@ def ready(row: Row, parent: str | None, policy: PolicySet, ledger: Ledger, now: 
           mine: frozenset = frozenset()) -> bool:
     """May work on `row` start now (at `now`, the clock's without it): released, waiting on nothing lifecycle.yml
     `waits.holds` names (core.waits) and not on hold? `mine`: the keys of the work a reader asks for, whose own wait it
-    would be (core.waits `own`): core.timeouts `waits_above` reads an item's request so."""
+    would be (core.waits `own`): core.timeouts `waits_above` reads an item's request so; the items of its own plan are
+    always (core.waits `own_work`, STK-6169)."""
     today = checks.instant(now or datetime.now(timezone.utc))     # a wait on a time holds until it (STK-5555)
-    return intake.released(row, policy, ledger) and waits.held(row, policy, ledger, today, mine=mine) is None and \
+    return intake.released(row, policy, ledger) and \
+        waits.held(row, policy, ledger, today, mine=mine | waits.own_work(row)) is None and \
         not engine.held(engine.lineage(row.id, parent, ledger), ledger, policy)
 
 
