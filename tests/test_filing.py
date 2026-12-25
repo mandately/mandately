@@ -647,7 +647,7 @@ def test_a_release_is_refused_naming_every_missing_part(pol):
         "that class D needs, which it names before it starts (selection.yml `filing`). The Conductor is asked to add "
         "them; say `release` again once they are there.")
     assert engine.filing_gaps("board:WX-1", pol, led) == ["project", "playbook", "consent"]
-    assert engine.consent_gaps("board:WX-1", pol, led) == ["project", "playbook", "consent"]     # cli/inbox's name
+    assert engine.release_refused("board:WX-1", pol, led) == (said[0].reason, False)     # the Inbox's read
 
 
 def test_stk_4739_a_release_refused_only_for_its_playbook_takes_effect_once_the_conductor_sets_it(pol):

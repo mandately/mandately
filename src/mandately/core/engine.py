@@ -1576,16 +1576,23 @@ def exit_waits(rid: str, word: str, policy: PolicySet, ledger: Ledger) -> str | 
     return phases.refusal(rid.removeprefix("board:"), word, found, policy) if found is not None else None
 
 
-def consent_gaps(rid: str, policy: PolicySet, ledger: Ledger, at: datetime | None = None) -> list[str]:
-    """`filing_gaps`, by the name cli/inbox and cli/waiting read it (STK-3605 changed no command-line module): every
-    part a person's `release` of the work on `rid` would be refused for, the consent lines among them."""
-    return filing_gaps(rid, policy, ledger, at)
+def release_refused(rid: str, policy: PolicySet, ledger: Ledger, at: datetime | None = None,
+                    word: str = "release") -> tuple[str | None, bool]:
+    """(why a person's `word` of the work on `rid` would be refused now, in the note its refusal says, None when
+    nothing refuses it; whether its phase's exit check refused it): the parts its filing lacks first (`filing_gaps`,
+    `refusal`), then the rows of the phase it would end (`exit_waits`), in the order the word's rows read them. The
+    one read the word said for other work (`_refused_for`) and the Inbox's Release item, its batch and what it would
+    be refused for (core.inbox_reads `consent_line`) take, so a refusal added here reaches the Inbox with no second
+    edit."""
+    gaps = filing_gaps(rid, policy, ledger, at)
+    return (refusal(rid.removeprefix("board:"), gaps, policy, ledger), False) if gaps else \
+        ((waits := exit_waits(rid, word, policy, ledger)), waits is not None)
 
 
 def lacking(ref: str, gaps: list[str], policy: PolicySet, ledger: Ledger) -> str:
     """What a person's `release` of `ref` is refused for, as one clause: the parts its filing lacks (`filing_gaps`),
-    the consent lines by kind with the class that needs them. `refusal` says it after the word; the Inbox written as
-    text before it (cli/waiting.py)."""
+    the consent lines by kind with the class that needs them. `refusal` says it after the word, and the Inbox before
+    it (`release_refused`)."""
     from mandately.core import intake           # it reads this module
     row = ledger.get(f"board:{ref}")
     klass = str(((row.data.get("route") or {}).get("klass") if row else None) or policy.default_class)
@@ -1644,15 +1651,13 @@ def _refused_for(event: Event, t: Transition, row: Row, policy: PolicySet, ledge
         eid, data = copy_for(event.id, rid.split(':', 1)[1], t)
         if target is None or rid == t.row_id or any(x.event == eid for x in ledger.transitions(rid)):
             continue
-        gaps = filing_gaps(rid, policy, ledger, t.at)
-        waits = None if gaps else exit_waits(rid, cmd.word, policy, ledger)     # its phase's rows, as on its own
-        if not gaps and waits is None and t.verdict == "proceed":
+        why = release_refused(rid, policy, ledger, t.at, cmd.word)[0]       # its filing, then its phase's rows
+        if why is None and t.verdict == "proceed":
             continue                            # the forward records it as it stood
-        why = refusal(rid.removeprefix("board:"), gaps, policy, ledger) if gaps else waits or \
-            f"{t.actor} said `{cmd.word}`."
         ledger.record(Transition(row_id=rid, at=t.at, to_state=target.state, from_state=target.state, actor=t.actor,
-                                 actor_type=t.actor_type, event=eid, verdict="refuse" if gaps or waits else "proceed",
-                                 rule=t.rule, reason=f"{why} (said on {event.ref})", agrees=None, data=data))
+                                 actor_type=t.actor_type, event=eid, verdict="refuse" if why else "proceed",
+                                 rule=t.rule, reason=f"{why or f'{t.actor} said `{cmd.word}`.'} (said on {event.ref})",
+                                 agrees=None, data=data))
 
 
 CONSENT_ASK = "consent.ask"     # the rule the merge check's consent ask is kept under (core.gate `CONSENT_RULE`)

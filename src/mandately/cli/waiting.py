@@ -29,8 +29,8 @@ How it shows them is the control plane's page (cp/steps/needs_you.py:610-689 at 
 - an ask on its own ask issue is listed once, as that issue, with its question as its title (:648); an ask issue is
   answered (:627, "Answer"), its title its question without the `<KEY> ask: ` that core.asks `title` gives it (:648);
   an ask with no issue of its own (one posted on the work, or on the stack's Inbox alone) is its work's row;
-- Coming to you (:664-672, :685-688) holds, before the word, each release whose `release` would be refused, with what
-  its block lacks (core.engine `consent_gaps` and `lacking`, the check the word meets), and the Inbox's `coming`:
+- Coming to you (:664-672, :685-688) holds, before the word, each release whose `release` would be refused, with the
+  note the word's refusal would say (the Inbox's `refused`, core.engine `release_refused`), and the Inbox's `coming`:
   work whose wait is the person's from a start date to come, on that day, which the Inbox leaves off Needs you as the
   control plane's bucket() parked it (:431-432, :447) before it read its wait (:449; core.needs_you `off_needs`);
 - the first line links what waits on others where people.yml `waiting_link` gives the page's address (:77, :678).
@@ -129,7 +129,7 @@ def text(found: dict, policy: PolicySet, cracks: list[core_cracks.Crack] | None 
     needs = [i for i in found["now"] if i["kind"] not in PROBLEMS]
     needs.sort(key=lambda i: (order.get(_move(i)[0], len(order)), -len(_shown(i)[2])))    # stable: the Inbox's order
     problems = [i for i in found["now"] if i["kind"] in PROBLEMS]
-    coming = sorted([("", i, "release would be refused: " + str(i["refused"])) for i in needs if i.get("refused")] +
+    coming = sorted([("", i, str(i["refused"])) for i in needs if i.get("refused")] +
                     [(i["coming"]["day"], i, i["coming"]["then"]) for i in found.get("coming") or ()],
                     key=lambda c: (c[0], _shown(c[1])[0]))
     head = lambda first, detail: [f"| {first} | Issue | Title | {detail} | Holds | Idle since |",     # noqa: E731
@@ -151,7 +151,7 @@ def text(found: dict, policy: PolicySet, cracks: list[core_cracks.Crack] | None 
         out += [row("Stuck", i, WHAT_IS_WRONG.get(i["kind"], "")) for i in problems]
     if coming:
         out += ["", f"## Coming to you ({len(coming)}), what becomes yours later"] + head("When", "Then")
-        out += [row(_day(day, year), i, then) if day else row("Before `release`", i, then, 300)
+        out += [row(_day(day, year), i, then) if day else row("Before `release`", i, then, 500)
                 for day, i, then in coming]
     if cracks is not None:
         out += ["", f"## Cracks ({len(cracks)}), nobody will move these"]

@@ -379,7 +379,8 @@ def test_enforce_off_lets_the_release_stand(tmp_path):
     td.run(pol_, led, b, 10, first=True)
     b.add("issue.comment", 15, "WX-1", BO, text="release")
     td.run(pol_, led, b, 20)
-    assert intake.released(led.get("board:WX-1"), pol_, led) and engine.consent_gaps("board:WX-1", pol_, led) == []
+    assert intake.released(led.get("board:WX-1"), pol_, led)
+    assert engine.release_refused("board:WX-1", pol_, led) == (None, False)
 
 
 def test_stk_4739_a_filing_names_its_playbook_and_the_outcome_item_it_serves_so_a_release_finds_it_complete(pol, reg):

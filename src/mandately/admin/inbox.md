@@ -57,7 +57,7 @@ off and names who may:
 |---|---|
 | An ask for `release`, `go` or `ship` | the ask's own replies, the recommended one first, and `hold`. An ask for `ship` shows what the ship deploys above them: the requests and changes in it, each change's looks and who gave them, a person or their deputy, each change to a path that always needs the owner's go or to a workflow, and the changes that came back in the last 30 days |
 | An agent's ask | the replies it offers, such as `widen` or `keep it out`, and `hold`. Only a person it asks may answer. A look (an ask of the kind `test`) also has Open the look kit: read [The look kit](#the-look-kit). |
-| A request ready for your release | `release` or `hold`. With 2 or more whose consent has every line its class needs, one card on top names them all, such as "Release 3 ready: WX-1, WX-2, WX-3: each confirmed by the Planner's draft.", and its one `release` starts each. |
+| A request ready for your release | `release` or `hold`. A request whose `release` would be refused now is not ready: it says the note the word would say, and one its phase's exit check refuses, while the Planner may still draft it, offers `draft` instead. With 2 or more that nothing would refuse, one card on top names them all, such as "Release 3 ready: WX-1, WX-2, WX-3: each confirmed by the Planner's draft.", and its one `release` starts each. |
 | Past its appetite | a number of agent runs, then Allow; or `release`, or `hold` |
 | The quiet period | `project` or `debt`, on your control issue |
 | Rework past its line, or a shift that started or ended | the ask's own replies, such as `zoom` and `ok`, or `ok` and `shift end` on your control issue. Only a person who may `release` can answer. |

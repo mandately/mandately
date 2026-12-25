@@ -14,7 +14,7 @@ lists, as the board's three tabs:
   (core.asks, the whole ask from its row's `shape`: what, why, each reply with what it does, what happens with no
   answer), an agent's ask with its own replies, the quiet period's (core.shift), an appetite's (core.appetite), a late
   wait's (core.timeouts); the requests that wait for their release (core.intake `waiting_release`), and one `release`
-  for those whose consent passes; the person's steps (kind `step`), handed to `mand runner steps` on their own machine,
+  for those that are ready; the person's steps (kind `step`), handed to `mand runner steps` on their own machine,
   where the secret stays, with Done for a step with no command and Not now (core.steps, STK-3110); ask issues and
   strays assigned to them (core.intake `open_strays`); host-session work nobody took yet (the owner's); and work
   whose `Waits on:` words name them (core.needs_you `waits`, STK-3042 B46). A step and host-session work are rows
@@ -28,11 +28,13 @@ lists, as the board's three tabs:
 - the rules forming are the page's own read (GET /api/forming, core.proposals), joined to an item by its word and class.
 
 Each item names the open issues that wait on it (`holds`, `waiting_on`); an ask its own ask issue (`child`), an ask
-issue the work it asks about (`parent`); and `ahead` marks what the Inbox written as text (cli/waiting.py) reads beside
-it: what a `release` of it would be refused for (`refused`, core.engine `consent_gaps` and `lacking`) and the open
-work an ask's row holds (`about`). Work whose wait is the person's from a start date to come is off `now` until that
-day, as the control plane's bucket() parked it (core.needs_you `off_needs`), and listed in `coming` with the day
-(`dated`), which `shown` keeps among what waits on them. The page reads none of these yet.
+issue the work it asks about (`parent`); and `ahead` marks beside an ask what the Inbox written as text (cli/waiting.py)
+reads: the open work its row holds (`about`). A release item says what a `release` of it would be refused for now
+(`refused`, its sub-line, core.engine `release_refused`: the word's own read and note, its filing's gaps then its
+phase's exit check), is never ready nor in the batch while it would be, and offers `draft` first while the exit check
+refuses it and the Planner may still shape it. Work whose wait is the person's from a start date to come is off `now`
+until that day, as the control plane's bucket() parked it (core.needs_you `off_needs`), and listed in `coming` with the
+day (`dated`), which `shown` keeps among what waits on them. The page reads none of these yet.
 
 Every reply is a word given through the page's word path (`/api/word`, core.words), kept on the ledger as the person;
 nothing here writes. An ask the board did not take offers Try again now (`/api/ask-retry`, core.watch `retry`,
@@ -305,17 +307,17 @@ def _ask(row: Row, issue: str, policy: PolicySet, ledger: Ledger, now: datetime,
     return item
 
 
-def _release(row: Row, key: str, policy: PolicySet) -> dict:
-    ready, consent = inbox_reads.consent_line(row, policy, row.impact)
+def _release(row: Row, key: str, policy: PolicySet, ledger: Ledger) -> dict:
+    ready, consent, refused, word = inbox_reads.consent_line(row, policy, ledger)
     review = row.data["route"].get("start") == "review"
     item = _item("release", "Release", "word", key, row.data.get("title") or f"{key} waits for a release.",
-                 since=row.opened.isoformat(), ready=ready, drafted=plans.draft(row) is not None,
+                 since=row.opened.isoformat(), ready=ready, refused=refused, drafted=plans.draft(row) is not None,
                  rule=rule("classes.yml", f"{row.impact or policy.default_class}.start"),
                  on=list(row.data["route"].get("holders") or []),
                  sub=consent + (" The Reviewer may release it too." if review else ""),
                  none="If no answer: it waits for your release.",
-                 words=[_w("release", key, f"Work on {key} starts, within its consent.", primary=True),
-                        _hold(key)],
+                 words=[_w(word, key, f"The Planner drafts {key} once, before its release." if word == "draft" else
+                           f"Work on {key} starts, within its consent.", primary=True), _hold(key)],
                  acts=[{"label": "Edit", "form": key}])
     _about(item, policy, row)
     item["forming"] = {"word": "release", "klass": item["klass"]}
@@ -323,9 +325,10 @@ def _release(row: Row, key: str, policy: PolicySet) -> dict:
 
 
 def batch(items: list[dict]) -> dict | None:
-    """One `release` for every release item whose consent passes, said on the first of them, when there are 2 or
-    more (core.commands: a word that names issues is said for each); "each confirmed by the Planner's draft" when the
-    Planner drafted each (core.plans `draft`)."""
+    """One `release` for every release item that is ready (core.inbox_reads `consent_line`: nothing would refuse its
+    `release` and its consent passes), said on the first of them, when there are 2 or more (core.commands: a word that
+    names issues is said for each); "each confirmed by the Planner's draft" when the Planner drafted each (core.plans
+    `draft`)."""
     ready = [i for i in items if i["kind"] == "release" and i.get("ready")]
     if len(ready) < 2:
         return None
@@ -724,7 +727,7 @@ def items(policy: PolicySet, ledger: Ledger, person: str, now: datetime, control
         if kind == "ship_failed":
             return _ship(row, n["ask"], policy, ledger)
         if kind == "release":
-            return _release(row, key, policy)
+            return _release(row, key, policy, ledger)
         if kind == "signin":
             return _signin(row, key, policy, ledger, person)
         if kind == "step":

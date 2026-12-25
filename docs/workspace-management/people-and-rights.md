@@ -313,16 +313,19 @@ not this year's. `Quiet since` is the day of the issue's last event. A long titl
 on its own ask issue is one row: that issue, with the ask's question as its title and, under `Holds`, the work it asks
 about. An ask issue's title is its question, without the `WX-12 ask: ` it opens with.
 
-`Coming to you` lists two things. A release whose `release` would be refused now has `` Before `release` `` as its
-`When`, and why in `Then`: its `## Consent` block lacks a line its [class](../reference/rules/classes.md) needs. Work whose wait names
-you and that starts on a day to come has that day as its `When`, and its wait in `Then`. It is off `Needs you`, here
-and on the [Inbox](the-app.md#inbox), until that day.
+`Coming to you` lists two things. A release whose `release` would be refused now has "Before `release`" as its
+`When`. Its `Then` is the note the word's refusal would say, read the way the word reads it: first a part its filing
+lacks, such as a `## Consent` line its [class](../reference/rules/classes.md) needs; then its phase's exit check, such
+as an epic's shape before its matrix is full ([Playbooks](../planning/playbooks.md)). Work whose wait names you and
+that starts on a day to come has that day as its `When`, and its wait in `Then`. It is off `Needs you`, here and on the
+[Inbox](the-app.md#inbox), until that day.
 
 ```text title="The Coming to you section"
-## Coming to you (2), what becomes yours later
+## Coming to you (3), what becomes yours later
 | When | Issue | Title | Then | Holds | Idle since |
 |---|---|---|---|---|---|
-| Before `release` | [WX-64](/acme/issues/WX-64) | Clips from the build page | release would be refused: the `## Consent` block on WX-64 lacks `visual` and `copy`, which class C needs before it starts (classes.yml `consent_enforce`) |  | Nov 8 |
+| Before `release` | [WX-64](/acme/issues/WX-64) | Clips from the build page | Release refused: WX-64 is filed without the `## Consent` lines `visual` and `copy` that class C needs, which it names before it starts (selection.yml `filing`). The Conductor is asked to add them; say `release` again once they are there. |  | Nov 8 |
+| Before `release` | [WX-70](/acme/issues/WX-70) | Shared builds | `release` refused: WX-70's shape phase does not end until what it produces is on the record. Its breakdown is a full matrix: every cell an item's key, or n/a with a reason (no matrix is on it yet: the `plan` tool's `matrix` maps the 2 rows of outcome 1). (playbooks.epic.shape.exit_check@3f2a9c1e) Say `release` again once it is there. |  | Nov 9 |
 | Dec 8 | [WX-23](/acme/issues/WX-23) | Read the cloud credit limit | 2026-12-08, then ann: read the credit limit in the portal |  | Oct 28 |
 ```
 

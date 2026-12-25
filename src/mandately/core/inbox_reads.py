@@ -6,11 +6,12 @@ core.needs_you's):
   a `<file>.yml: <key>` line, a timeout's line or a first part `FILES` names, each held to its file's schema
   (`in_file`); else lifecycle.yml `asks` (`ASKS`): no file is ever made up from the line.
 - `deadline`: when an open ask stops waiting quietly, with the rule that sets it.
-- `consent_line`: whether a release may go in one word with others, and what its consent says.
+- `consent_line`: whether a release may go in one word with others, and what it says: the note a person's `release`
+  of it would be refused with now (core.engine `release_refused`, the word's own read), else what its consent says.
 - `failed_run`: a step's last run that did not work, while the watch's finding on it is open.
 - `holds`: whether a person may release a row; `delegated` and `after_waits`, what settles on its own for them (work
   put to the Reviewer, work after open issues), in `settled_order`.
-- `ahead`: what a `release` of an item would be refused for now, and the open work an ask is about.
+- `ahead`: the open work an ask is about.
 - `coming`: the work whose wait is the person's from a day to come, an issue once, by that day.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from mandately.core import (appetite, checks, delegation, engine, gate, health, incidents, intake, needs_you, phases,
-                            projects, reactions, selection, steps, timeouts, watch)
+                            plans, projects, reactions, selection, steps, timeouts, watch)
 from mandately.core import schema as core_schema
 from mandately.core.checks import ISSUE
 from mandately.core.ledger import Ledger, Row
@@ -126,16 +127,26 @@ def deadline(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> dict
 
 
 # --- releases -----------------------------------------------------------------------------------------------------------
-def consent_line(row: Row, policy: PolicySet, klass: str | None) -> tuple[bool, str]:
-    """(it may be released in one word with others, what its consent says)."""
-    if not policy.consent_of(klass or policy.default_class):
-        return True, "Its class needs no consent lines."
+def consent_line(row: Row, policy: PolicySet, ledger: Ledger) -> tuple[bool, str, str | None, str]:
+    """(it may be released in one word with others, what its sub-line says, what a person's `release` of it would be
+    refused for now, the word it offers first). The refusal is the word's own read and note (core.engine
+    `release_refused`: its filing's gaps, then the exit check of the phase it would end), so the Inbox never offers a
+    `release` the word refuses; one its exit check refuses offers `draft` while the Planner may still shape it
+    (core.plans `undraftable`, STK-3669), and `release` again once the check holds. With nothing refusing it, what
+    its consent says. The control plane's Release row read its intake's `release_refused`
+    (cp/steps/needs_you.py:664-665); it had no playbooks, so no exit check."""
+    why, by_exit = engine.release_refused(row.id, policy, ledger)
+    if why is not None:
+        return False, why, why, "draft" if by_exit and plans.undraftable(row, policy, ledger) is None else "release"
+    if not policy.consent_of(row.impact or policy.default_class):
+        return True, "Its class needs no consent lines.", None, "release"
     check = row.data.get("consent_check")
     if check is None:
-        return False, "Mandately has not read its consent yet."
+        return False, "Mandately has not read its consent yet.", None, "release"
     if check.get("missing"):
-        return False, f"Its consent lacks {', '.join(check['missing'])}. Add them to its description first."
-    return True, "Its consent has every line its class needs."
+        return False, f"Its consent lacks {', '.join(check['missing'])}. Add them to its description first.", None, \
+            "release"
+    return True, "Its consent has every line its class needs.", None, "release"
 
 
 def failed_run(ledger: Ledger, key: str) -> dict | None:
@@ -157,15 +168,10 @@ def settled_order(items: list[dict]) -> list[dict]:
 
 
 def ahead(items: list[dict], policy: PolicySet, ledger: Ledger, control_issue: str | None) -> None:
-    """Mark on each item what the Inbox written as text reads beside it: `refused`, what a person's `release` of the
-    work would be refused for now (core.engine `consent_gaps`, the check the word meets, in its `lacking` words;
-    the control plane's cp/steps/needs_you.py:664-665, from its intake's `release_refused`); and `about`, the work an
-    ask on its own issue (`child`), or an ask issue (`parent`), asks about, while that work is open and not standing,
-    which the control plane's row held (:654-657)."""
+    """Mark on each item what the Inbox written as text reads beside it: `about`, the work an ask on its own issue
+    (`child`), or an ask issue (`parent`), asks about, while that work is open and not standing, which the control
+    plane's row held (cp/steps/needs_you.py:654-657). A release item carries its own `refused` (`consent_line`)."""
     for i in items:
-        gaps = engine.consent_gaps(f"board:{i['issue']}", policy, ledger) if i["kind"] == "release" else []
-        if gaps:
-            i["refused"] = engine.lacking(i["issue"], gaps, policy, ledger)
         work = i["issue"] if i.get("child") else i.get("parent") if i["kind"] == "ask_issue" else None
         row = ledger.get(f"board:{work}") if work else None
         if row is not None and row.closed is None and not needs_you.standing(row, control_issue):

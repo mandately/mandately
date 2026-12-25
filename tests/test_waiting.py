@@ -312,7 +312,7 @@ def test_an_open_ask_on_its_own_issue_is_listed_once_as_that_issue_with_its_ques
 def test_coming_to_you_says_before_a_release_why_it_would_be_refused_and_lists_work_that_becomes_yours_on_a_day(
         tmp_path):
     """cp/steps/needs_you.py:664-672 and :685-688: a release whose filing lacks a part (its consent lines among them)
-    says so before the word, in the engine's own words for what it lacks (core.engine `consent_gaps` and `lacking`), and
+    says so before the word, in the note the word's refusal says (core.engine `release_refused`), and
     work whose wait is the person's from a start date to come (:431-432, :447, read before its wait, :449) is listed on
     that day, off Needs you on the stack's Inbox too (cli/inbox.py `off_needs`), still shown to the person there."""
     text = live_text(tmp_path)
@@ -320,13 +320,14 @@ def test_coming_to_you_says_before_a_release_why_it_would_be_refused_and_lists_w
     assert "## Coming to you (3), what becomes yours later\n| When | Issue | Title | Then | Holds | Idle since |\n" in text
     assert rows(text, "coming to you") == [
         ["Before `release`", link("WX-3064"), "Follow-ups: Build-along clips and stills …",
-         "release would be refused: WX-3064 is filed without its board project, its playbook and the `## Consent` "
-         "lines `scope`, `keys`, `visual`, `copy` and `check` that class C needs, which it names before it starts "
-         "(selection.yml `filing`)", "", "Nov 8"],
+         "Release refused: WX-3064 is filed without its board project, its playbook and the `## Consent` lines "
+         "`scope`, `keys`, `visual`, `copy` and `check` that class C needs, which it names before it starts "
+         "(selection.yml `filing`). The Conductor is asked to add them; say `release` again once they are there.", "",
+         "Nov 8"],
         ["Before `release`", link("WX-3529"), "API 5xx alert misses the first burst of a …",
-         "release would be refused: WX-3529 is filed without its board project, its playbook and the `## Consent` "
-         "lines `visual`, `copy` and `check` that class C needs, which it names before it starts (selection.yml "
-         "`filing`)", "", "Nov 14"],
+         "Release refused: WX-3529 is filed without its board project, its playbook and the `## Consent` lines "
+         "`visual`, `copy` and `check` that class C needs, which it names before it starts (selection.yml `filing`). "
+         "The Conductor is asked to add them; say `release` again once they are there.", "", "Nov 14"],
         ["Dec 8", link("WX-2312"), "Azure Startups milestones: read the credit …",
          "2026-12-08, then ann: read the Azure credit limit in the …", "", "Oct 28"]]
     assert link("WX-2312") not in [r[1] for r in rows(text, "needs you")]

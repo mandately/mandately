@@ -13,11 +13,12 @@ from datetime import timedelta
 import pytest
 import yaml
 
+from mandately.cli import inbox
 from mandately.core import checks, closing, delegation, engine, intake, phases, plans, playbooks, policy, reactions
 from mandately.core import roles, schema
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger, Transition
-from test_outcomes import PERSON, PLANNER, rules
+from test_outcomes import ANN, PERSON, PLANNER, rules
 from test_phases import APP, T0, at
 
 PLAN_AGENT = Actor("agent-planner", "Planner", "agent")
@@ -130,29 +131,82 @@ def test_the_schema_takes_box_asked_and_refuses_an_unknown_fact(tmp_path, table)
                             "before this one")
 
 
-# --- an epic's shape: a full matrix before its release ------------------------------------------------------------------
-def test_an_epics_release_is_refused_until_its_matrix_is_full_and_then_ends_its_shape(pol):
-    led = SQLiteLedger()
+# --- an epic's shape: a full matrix before its release; the Inbox offers no word the word refuses ---------------------
+QUESTION = [{"when": ["before_rule"], "then": "end", "why": "It began before these rows first ran"},
+            {"when": ["not box_asked"], "then": "wait", "why": "Its question names the check that answers it"},
+            {"when": [], "then": "end", "why": "Its check is named"}]
+
+
+def request(pol, led, key: str, h: float, **meta) -> None:
+    """A request filed whole (a `None` in `meta` leaves its part out)."""
+    named = {"ledger_kind": "request", "playbook": "change", "serves": "1", **meta}
+    apply(pol, led, "issue.created", h, key, title=f"{key}: a change", status="todo", impact="C", project=APP,
+          metadata={k: v for k, v in named.items() if v is not None})
+
+
+def releases(pol, led) -> tuple[dict, list[str]]:
+    """The Inbox's Release items by issue, and the issues its one release for several names."""
+    d = inbox.data(pol, led, person=ANN, control_issue=None, now=at(9))
+    return {i["issue"]: i for i in d["now"] if i["kind"] == "release"}, (d["batch"] or {}).get("issues") or []
+
+
+@pytest.mark.parametrize("why", ["matrix", "phase", "filing"])
+def test_a_release_the_word_refuses_is_not_ready_in_the_inbox_and_says_why_until_nothing_refuses_it(tmp_path, why):
+    """A person's `release` is refused for each reason the engine has: a part its filing lacks, or the rows of the phase
+    it would end, an epic's shape until its matrix is full and a phase of this test's own pack (a measurement's
+    question, until it names its check). The Inbox's Release item reads the word's own refusal: it is not ready, the
+    release for several leaves it out, and it says the note the word says; one an exit check refuses offers `draft`
+    first, as the Planner shapes it. Once nothing refuses it, it is ready and its `release` ends the phase. APP-8 and
+    APP-9 have nothing refusing them."""
+    d = rules(tmp_path)
+    doc = yaml.safe_load((d / "playbooks.yml").read_text())
+    doc["playbooks"]["measurement"]["phases"][0]["exit_check"] = QUESTION
+    (d / "playbooks.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
+    pol, led = policy.load(d), SQLiteLedger()
     ran_before(led)
+    intake.first_ran(pol, led, T0 - timedelta(hours=1))
     project(led)
-    epic(pol, led)
-    item(pol, led, "APP-2")
-    item(pol, led, "APP-3")
+    request(pol, led, "APP-8", 0.05)
+    request(pol, led, "APP-9", 0.06)
+    if why == "matrix":
+        epic(pol, led)
+        item(pol, led, "APP-2")
+        item(pol, led, "APP-3")
+    else:
+        request(pol, led, "APP-1", 0.1, playbook="measurement" if why == "phase" else None)
+    items, batch = releases(pol, led)
+    held = items["APP-1"]
+    assert not held["ready"] and "APP-1" not in batch and {"APP-8", "APP-9"} <= set(batch)
+    assert items["APP-9"]["ready"] and items["APP-9"]["refused"] is None
+    assert [(w["word"], w["primary"]) for w in held["words"]] == [("release" if why == "filing" else "draft", True),
+                                                                   ("hold", False)]
     t = apply(pol, led, "issue.comment", 1, "APP-1", text="release")
-    assert t.verdict == "refuse" and t.rule == "command.release"
-    assert t.reason.startswith("`release` refused: APP-1's shape phase does not end until what it produces is on the "
-                               "record. Its breakdown is a full matrix: every cell an item's key, or n/a with a reason "
-                               "(no matrix is on it yet: the `plan` tool's `matrix` maps the 2 rows of outcome 1)")
-    assert phases.where(led.get("board:APP-1"), pol, led).now == "shape"
-    matrix(pol, led, {**full("APP-2", "APP-3"), "screen Inbox": {"tests": "APP-3", "check": "APP-3", "states": ""}})
-    assert phases.matrix_gaps(led.get("board:APP-1"), pol, led) == [
-        "2 blank cells: `screen Inbox`: docs; `screen Inbox`: states"]
-    assert apply(pol, led, "issue.comment", 2, "APP-1", text="release").verdict == "refuse"
-    matrix(pol, led, full("APP-2", "APP-3"), h=2.5)
-    assert phases.matrix_gaps(led.get("board:APP-1"), pol, led) == []
-    t = apply(pol, led, "issue.comment", 3, "APP-1", text="release")
-    assert t.verdict == "proceed"
-    assert phases.where(led.get("board:APP-1"), pol, led).now == "plan"
+    assert t.verdict == "refuse" and t.rule == "command.release" and held["sub"] == held["refused"] == t.reason
+    assert t.reason.startswith({
+        "matrix": "`release` refused: APP-1's shape phase does not end until what it produces is on the record. Its "
+                  "breakdown is a full matrix: every cell an item's key, or n/a with a reason (no matrix is on it yet: "
+                  "the `plan` tool's `matrix` maps the 2 rows of outcome 1)",
+        "phase": "`release` refused: APP-1's question phase does not end until what it produces is on the record. Its "
+                 "question names the check that answers it.",
+        "filing": "Release waits: APP-1 is filed without its playbook, which it names before it starts"}[why])
+    if why == "matrix":
+        assert phases.where(led.get("board:APP-1"), pol, led).now == "shape"
+        matrix(pol, led, {**full("APP-2", "APP-3"), "screen Inbox": {"tests": "APP-3", "check": "APP-3", "states": ""}})
+        assert phases.matrix_gaps(led.get("board:APP-1"), pol, led) == [
+            "2 blank cells: `screen Inbox`: docs; `screen Inbox`: states"]
+        assert apply(pol, led, "issue.comment", 2, "APP-1", text="release").verdict == "refuse"
+        matrix(pol, led, full("APP-2", "APP-3"), h=2.5)
+        assert phases.matrix_gaps(led.get("board:APP-1"), pol, led) == []
+    else:
+        named = {"ledger_kind": "request", "playbook": "change", "serves": "1"}
+        apply(pol, led, "issue.updated", 2, "APP-1", metadata={
+            **named, **({"playbook": "measurement", "verify": "pytest -q"} if why == "phase" else {})})
+    items, batch = releases(pol, led)
+    assert items["APP-1"]["ready"] and items["APP-1"]["refused"] is None and "APP-1" in batch
+    assert [w["word"] for w in items["APP-1"]["words"]] == ["release", "hold"]
+    assert apply(pol, led, "issue.comment", 3, "APP-1", text="release").verdict == "proceed"
+    if why != "filing":
+        assert phases.where(led.get("board:APP-1"), pol, led).now == {"matrix": "plan", "phase": "measure"}[why]
 
 
 def test_a_refused_word_is_said_on_its_issue_once(pol):

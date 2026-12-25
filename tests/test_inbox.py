@@ -256,11 +256,15 @@ def test_releases_are_one_word_together_and_each_has_its_own(seeded):
                           "does": "One release naming WX-10, WX-11 and WX-12, given as you. Each starts within its "
                                   "consent.", "rule": {"file": "people.yml", "key": "roles.release"}}
     strict = dataclasses.replace(pol, consent_kinds={"C": ("scope", "keys")})  # class C needs consent lines now
-    row = led.get("board:WX-11")
-    row.data["consent_check"] = {"version": "v2", "missing": ["keys"], "comment": None}
-    led.put(row)
+    for ref in ("WX-10", "WX-12"):                                            # theirs has them; WX-11's has none
+        row = led.get(f"board:{ref}")
+        row.consent = {"description": "## Consent\nscope: shop:api/*\nkeys: none"}
+        led.put(row)
     d = read(strict, led, at)
-    assert by_id(d["now"], "WX-11")["sub"] == "Its consent lacks keys. Add them to its description first."
+    assert by_id(d["now"], "WX-11")["sub"] == (     # the note its `release` would be refused with
+        "Release refused: the `## Consent` block on WX-11 lacks `scope` and `keys`, which class C needs before it "
+        "starts (classes.yml `consent_enforce`). The Planner is asked to write them into its description; say "
+        "`release` again once they are there.")
     assert d["batch"]["issues"] == ["WX-10", "WX-12"]
     assert inbox.batch([i for i in d["now"] if i["issue"] != "WX-12"]) is None   # one alone is no batch
 

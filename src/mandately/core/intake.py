@@ -958,9 +958,10 @@ def _incident(row: Row, ledger: Ledger) -> bool:
 def _lacks(row: Row, klass: str, policy: PolicySet, ledger: Ledger) -> list[str]:
     """The consent kinds class `klass` needs (classes.yml `consent`) that the issue's consent has no line of: its own
     blocks, and under classes.yml `consent_with_parent` each parent's above it, as the merge check reads them
-    (core.engine `consent_of`), the reading a person's `release` met before STK-3605 (`consent_gaps`). None once the
-    work started: its description's block no longer changes what binds (core.engine `_take_consent`), so no edit could
-    add a line, and the merge check asks for a held path itself. The control plane read the consent lines at filing
+    (core.engine `consent_of`), the reading a person's `release` met before STK-3605 (core.engine `consent_gaps` until
+    STK-6252, now part of `release_refused`). None once the work started: its description's block no longer changes
+    what binds (core.engine `_take_consent`), so no edit could add a line, and the merge check asks for a held path
+    itself. The control plane read the consent lines at filing
     only while the issue was filed (cp/intake.py:1015); STK-3432 and STK-3442 were asked for a block written after
     their release (STK-3747)."""
     required = policy.consent_of(klass)
