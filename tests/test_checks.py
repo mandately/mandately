@@ -1,8 +1,7 @@
-"""STK-2761: three checks on every plan change. Each case from the record gives exactly one ask from its own check, and
-a second pass gives none: the control plane's self-made work (STK-1361's shape, 246 of 633 issues), the 3 November
-drift (the outcome list narrowed with no person's word), STK-1604's dead trigger, and STK-2543's build held on a ship. A
-plan that passes asks nothing. The control plane deletes `after` once it comes true, so each case is rebuilt here from
-the brief, not read from the live board. Against a board in memory: no test touches the network."""
+"""The check on every plan change (STK-2761): every item serves the outcome. Each case from the record gives exactly one
+ask, and a second pass gives none: the control plane's self-made work (STK-1361's shape, 246 of 633 issues) and the 3
+November drift (the outcome list narrowed with no person's word). A plan that passes asks nothing, and so does a wait,
+whatever it waits on. Against a board in memory: no test touches the network."""
 from __future__ import annotations
 
 import shutil
@@ -14,9 +13,9 @@ import yaml
 
 from conftest import FakeBoard, OWN, OWN_RULES
 from mandately.adapters import multica
-from mandately.core import checks, playbooks, plans, policy, repeats, watch
+from mandately.core import checks, plans, policy, watch
 from mandately.core.events import Actor, Event
-from mandately.core.ledger import Row, SQLiteLedger
+from mandately.core.ledger import SQLiteLedger
 from mandately.evidence import chain
 
 PACKS = Path(__file__).resolve().parents[1] / "src" / "mandately" / "packs"
@@ -81,6 +80,7 @@ def pol(tmp_path: Path) -> policy.PolicySet:
                 "  - {issue: WX-353, class: E}\n")
     doc = yaml.safe_load((d / "playbooks.yml").read_text())
     doc["marks"].update(ship={"ledger_kind": "ship"}, host={"ledger_kind": "host"})     # the operating team's marks
+    doc["checks"] = ["serves_outcome", "live_path", "build_waits_on_building"]          # an older file's key: read no more
     (d / "playbooks.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
     return policy.load(d)
 
@@ -90,9 +90,8 @@ def run(pol, led, board, hours: float, first: bool = False) -> watch.PassResult:
                           now=T0 + timedelta(hours=hours))
 
 
-def found(led, check: str | None = None) -> list:
-    return [t for t in led.transitions() if t.verdict == "ask" and t.rule.startswith("checks.")
-            and (check is None or t.rule.startswith(f"checks.{check}@"))]
+def found(led) -> list:
+    return [t for t in led.transitions() if t.verdict == "ask" and t.rule.startswith("checks.")]
 
 
 def request(b: Board, key: str, at: float = 0, project: str = "Mandately", first_line: str = "Ready to release",
@@ -114,7 +113,7 @@ def plan(b: Board, req: str, at: float, lines: list[str]) -> None:
           f"\n\n{plans.FOOT}\n\n{plans.MARK}")
 
 
-# --- the four cases from the record ---------------------------------------------------------------------------------
+# --- the cases from the record --------------------------------------------------------------------------------------
 def test_an_agents_own_work_that_serves_nothing_asks_once_when_it_starts(pol):
     """246 of 633 issues were the control plane fixing itself. STK-1361's shape: the Squad Lead files a class fix in
     its own project, no parent, `kind: defect`, class D so it starts alone, and starts it."""
@@ -136,11 +135,11 @@ def test_an_agents_own_work_that_serves_nothing_asks_once_when_it_starts(pol):
         "If no answer: WX-1361 goes on as it is. Nobody is asked again about it.\nReply: `hold` or `release`.")
     (t,) = found(led)
     assert (t.row_id, t.verdict, t.actor_type, t.at) == ("board:WX-1361", "ask", "bot", T0 + timedelta(hours=1))
-    assert t.rule.startswith("checks.serves_outcome@") and found(led, "live_path") == []
+    assert t.rule.startswith("checks.serves_outcome@")
     run(pol, led, b, 3)
     run(pol, led, b, 30)
     assert len(b.posted) == 1 and len(found(led)) == 1
-    assert [t.row_id for t in found(led)] == ["board:WX-1361"] and found(led, "build_waits_on_building") == []
+    assert [t.row_id for t in found(led)] == ["board:WX-1361"]
     assert chain.verify(led.chain()) == []
 
 
@@ -245,7 +244,7 @@ def test_stk_493_items_cancelled_as_duplicates_of_open_work_that_serves_their_ou
 
 def test_the_3_november_drift_asks_once_naming_every_outcome_item_left_unserved(pol):
     """The outcome narrowed to the first rollout week while time and cost looked fine: a later plan defers Postgres and
-    Hatchet with no person's word. Every remaining item still has a path, so check 2 stays quiet."""
+    Hatchet with no person's word."""
     b, led = Board(), SQLiteLedger()
     drift(b)
     run(pol, led, b, 2, first=True)
@@ -254,7 +253,7 @@ def test_the_3_november_drift_asks_once_naming_every_outcome_item_left_unserved(
     item(b, "WX-18", "WX-2697", 3.5, title="hosted core, deferred")
     plan(b, "WX-2697", 4, ["8. WX-18 for Planner, serves 1: The first rollout week on Multica"])
     r = run(pol, led, b, 5)
-    assert r.posted == 1 and found(led, "live_path") == [] and found(led, "build_waits_on_building") == []
+    assert r.posted == 1
     (t,) = found(led)
     assert (t.row_id, t.at) == ("board:WX-2697", T0 + timedelta(hours=4)), "found at the plan change itself"
     assert t.reason == ("No item of the plan for WX-2697 serves these 2 outcome items: Postgres as the ledger store; "
@@ -309,38 +308,6 @@ def test_stk_4116_drop_said_on_the_asks_own_issue_drops_the_items_of_the_work_it
     assert (ask.state, ask.data["word"]) == ("answered", "drop")
 
 
-def test_stk_1604_a_park_whose_day_went_by_asks_once(pol):
-    """Parked until a day, then Ann's read when n >= 30: the day passes and it is still parked, as STK-1604's read could
-    not run on 4 November. A wait with an owner passes until its day."""
-    b, led = Board(), SQLiteLedger()
-    park = "until 2026-11-04, then Ann's read when n >= 30"
-    request(b, "WX-1604", first_line=f"Parked: {park}", metadata={"parked": park}, start_date="2026-11-04")
-    run(pol, led, b, 1, first=True)
-    run(pol, led, b, 40)                        # 3 November: the day is still to come
-    assert found(led) == [] and b.posted == []
-    r = run(pol, led, b, 50)                    # 4 November, 11:00: the day itself still counts
-    assert found(led) == []
-    r = run(pol, led, b, 72)                    # 5 November: gone by, and it is still parked
-    assert r.posted == 1 and found(led, "serves_outcome") == [] and found(led, "build_waits_on_building") == []
-    (t,) = found(led, "live_path")
-    assert t.reason == (f"WX-1604 still waits (\"{park}\"), and the day it should pass, 4 November 2026, has gone by.")
-    ((ref, text, _),) = b.posted
-    assert ref == "WX-1604" and text.startswith("ASK (release): WX-1604 waits, and its wait has no live path.\n")
-    assert ("Options:\n- give the wait an owner and the day it should pass: this ask closes (recommended)\n"
-            "- `release`: WX-1604 waits as it is, and nobody is asked again about this wait\n"
-            "- `hold`: WX-1604 stays where it is until someone says otherwise\n\n"
-            "If no answer: WX-1604 stays as it is. Nobody is asked again about this wait.\n") in text
-    run(pol, led, b, 73)
-    run(pol, led, b, 200)
-    assert len(b.posted) == 1 and len(found(led)) == 1
-    (ask,) = led.rows(kind="ask")
-    assert ask.state == "open", "its own ask is no owner of the wait: it stays open until the wait changes"
-    b.add("issue.created", "WX-1604", 201, first_line="Ready to release", impact="D", project="Mandately",
-          creator=ANN, metadata={"ledger_kind": "request"}, start_date="2026-11-04")    # the park is lifted
-    run(pol, led, b, 202)
-    assert led.get(ask.id).state == "moved" and len(b.posted) == 1
-
-
 def section(b: Board, key: str = "WX-2619") -> None:
     """A section above the requests, as STK-2619 holds the operating team's plan to ready: Ann filed it, class C, and nobody
     released it."""
@@ -366,38 +333,11 @@ def test_a_released_request_under_a_section_nobody_released_is_the_request_its_c
     assert checks.request_of(led.get("board:WX-2619"), pol, led) is None
     assert led.get("board:WX-2697").data["outcomes"]["shaped"] == SHAPED, "shaped under the section"
     assert found(led) == []
-    b.add("issue.status", "WX-12", 3, PLANNER, **{"from": "todo", "to": "cancelled"})      # check 1(b)
+    b.add("issue.status", "WX-12", 3, PLANNER, **{"from": "todo", "to": "cancelled"})      # (b)
     plan(b, "WX-2697", 4, ["8. WX-18 for Planner, serves 1: The first rollout week on Multica"])
-    run(pol, led, b, 72)                                                                    # 5 November: check 2
-    assert sorted((t.row_id, t.rule.split("@")[0]) for t in found(led)) == [
-        ("board:WX-1604", "checks.live_path"), ("board:WX-2697", "checks.serves_outcome")]
+    run(pol, led, b, 72)
     run(pol, led, b, 73)
-    assert len(found(led)) == 2 and len(b.posted) == 2
-
-
-@pytest.mark.parametrize("named,asks_at", [
-    ("", 1),                                    # no owner: it asks at once, its day still ahead
-    (", then the Planner reads it", 448),       # an agent's role owns it: it asks once its day has gone by
-    (", then Ann reads it", 448),               # a person of people.yml
-    (" or once WX-60 lands", 448),              # an open issue
-    (" or once api#5 merges", 448),             # an open pull request: its merge check moves it (STK-5800)
-])
-def test_a_park_with_only_a_day_asks_at_once_and_an_owned_one_after_its_day(pol, named, asks_at):
-    """A day is when a wait should pass, never its owner (08_outcome_layer.md: wait on an owned event, never a date)."""
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-60")
-    led.put(Row(id="git:wx/api#5", kind="land", state="opened", opened=T0, updated=T0, data={"number": 5}))
-    park = f"until 2026-11-20{named}"
-    request(b, "WX-7", first_line=f"Parked: {park}", metadata={"parked": park}, start_date="2026-11-20")
-    asked: list[float] = []
-    for hours in (1, 2, 400, 440, 448, 449):    # 20 November is hours 423 to 446, the day itself
-        run(pol, led, b, hours, first=hours == 1)
-        asked += [hours] * (len(found(led)) - len(asked))
-    assert asked == [asks_at] and len(b.posted) == 1
-    (t,) = found(led, "live_path")
-    why = ("it names no owner, only the day it should pass, 20 November 2026" if not named else
-           "the day it should pass, 20 November 2026, has gone by")
-    assert t.reason == f"WX-7 still waits (\"{park}\"), and {why}."
+    assert [t.row_id for t in found(led)] == ["board:WX-2697"] and len(b.posted) == 1
 
 
 @pytest.mark.parametrize("start", ["2026-11-02", "2026-11-03"])    # today at the first pass, and a day ahead of it
@@ -426,160 +366,7 @@ def test_a_waits_on_a_person_with_a_past_start_date_asks_nothing(pol):
     assert (w.people, w.days) == ((ANN,), ())
 
 
-def test_a_park_with_an_owner_and_a_past_start_date_still_asks_once(pol):
-    """A park's day is its start date: Ann owns it, and once the day has gone by it asks once, as STK-1604's did."""
-    b, led = Board(), SQLiteLedger()
-    park = "Ann's read when n >= 30"
-    request(b, "WX-63", first_line=f"Parked: {park}", metadata={"parked": park}, start_date="2026-11-02")
-    asked: list[float] = []
-    for hours in (1, 2, 100, 200, 400):         # 2 November is hours 0 to 14, the day itself
-        run(pol, led, b, hours, first=hours == 1)
-        asked += [hours] * (len(found(led)) - len(asked))
-    assert asked == [100] and len(b.posted) == 1
-    (t,) = found(led, "live_path")
-    assert t.reason == f"WX-63 still waits (\"{park}\"), and the day it should pass, 2 November 2026, has gone by."
-
-
-def test_stk_2543_a_build_held_on_a_ship_asks_once(pol):
-    """The app side waits until the server ships: a build whose `after` names a ship."""
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-2542", metadata={"ledger_kind": "ship"})
-    request(b, "WX-2543", metadata={"after": "WX-2542"})
-    r = run(pol, led, b, 1, first=True)
-    assert r.posted == 1 and found(led, "live_path") == [] and found(led, "serves_outcome") == []
-    (t,) = found(led, "build_waits_on_building")
-    assert (t.row_id, t.reason) == ("board:WX-2543", "WX-2543 builds, and it waits on WX-2542, which is a ship.")
-    ((ref, text, _),) = b.posted
-    assert ref == "WX-2543" and text.startswith(
-        "ASK (release): WX-2543 waits on the ship WX-2542. Should it build now instead?\n")
-    assert "- build it now and keep it switched off until the ship: this ask closes (recommended)\n" in text
-    run(pol, led, b, 2)
-    assert len(b.posted) == 1 and len(found(led)) == 1
-
-
-def test_a_ship_held_behind_a_ship_asks_for_its_builds_and_passes_once_they_are_built(pol):
-    """STK-2543's real shape: a ship whose builds wait behind another ship's switch-on."""
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-2542", metadata={"ledger_kind": "ship"})
-    request(b, "WX-2543", metadata={"ledger_kind": "ship", "after": "WX-2542"})
-    item(b, "WX-2544", "WX-2543", 0.5, who=PERSON)
-    run(pol, led, b, 1, first=True)
-    (t,) = found(led)
-    assert t.rule.startswith("checks.build_waits_on_building@") and t.row_id == "board:WX-2543"
-    assert t.reason == "WX-2543 is a ship that waits on WX-2542, another ship, and its build WX-2544 is not built."
-    assert len(b.posted) == 1
-
-    b.add("issue.status", "WX-2544", 2, **{"from": "todo", "to": "done"})
-    run(pol, led, b, 3)                         # built: the order of the ships is the rollout's
-    assert len(found(led)) == 1 and len(b.posted) == 1
-    (ask,) = led.rows(kind="ask")
-    assert ask.state == "moved", "the finding no longer holds, so its ask closes"
-
-
 # --- what passes ------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("md,first_line", [
-    ({"after": "WX-2607"}, "Ready to release"),                             # a build
-    ({"waiting_on": "WX-2607 merged"}, "Waits on: WX-2607 merged"),         # a build's merge (STK-2868)
-    ({"waiting_on": "main: a stale branch after the conflict"}, "Ready"),   # main's state counts as building
-    ({}, f"Waits on: {ANN}: the design look"),                             # a person's exit word
-    ({"after": "WX-1880"}, "Ready to release"),                             # a measurement with its bar (STK-1880)
-])
-def test_a_build_that_waits_on_building_a_person_or_a_measured_read_passes(pol, md, first_line):
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-2607")
-    request(b, "WX-1880", metadata={"playbook": "measurement"})
-    request(b, "WX-2868", metadata=md, first_line=first_line)
-    run(pol, led, b, 1, first=True)
-    run(pol, led, b, 500)
-    assert found(led) == [] and b.posted == []
-
-
-@pytest.mark.parametrize("md,first_line,reason", [
-    ({"waiting_on": "Apple's review"}, "Waits on: Apple's review",
-     "WX-2868 builds, and it waits on \"Apple's review\", which names no person of people.yml, no agent and "
-     "no issue."),
-    ({"after": "WX-1881"}, "Ready to release",
-     "WX-2868 waits on WX-1881, a measurement whose bar is not set: it is not released."),
-])
-def test_a_build_that_waits_on_an_outside_party_or_an_unset_bar_asks_once(pol, md, first_line, reason):
-    b, led = Board(), SQLiteLedger()
-    b.add("issue.created", "WX-1881", 0, title="A read", status="backlog", impact="C", project="Mandately",
-          creator=ANN, metadata={"playbook": "measurement"})        # class C: it waits for a release, unset
-    request(b, "WX-2868", metadata=md, first_line=first_line)
-    run(pol, led, b, 1, first=True)
-    run(pol, led, b, 2)
-    (t,) = found(led)
-    assert t.rule.startswith("checks.build_waits_on_building@") and t.reason == reason
-
-
-def test_a_wait_nobody_owns_asks_once_and_one_on_a_closed_issue_too(pol):
-    """STK-1913 and STK-2207: named, and still a drop in disguise."""
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-1913", first_line="Parked: until a measurement needs it", metadata={"parked": "until a "
-                                                                                       "measurement needs it"})
-    request(b, "WX-50")
-    request(b, "WX-51", first_line="Parked: until WX-50 lands", metadata={"parked": "until WX-50 lands"})
-    run(pol, led, b, 1, first=True)
-    (t,) = found(led)
-    assert t.reason == ("WX-1913 still waits (\"until a measurement needs it\"), and it names no owner and no day it "
-                        "should pass.")
-    b.add("issue.status", "WX-50", 2, **{"from": "todo", "to": "done"})
-    run(pol, led, b, 3)
-    assert [t.reason for t in found(led)][1] == ("WX-51 still waits (\"until WX-50 lands\"), and it waits on WX-50, "
-                                                 "which closed.")
-
-
-def _held_open(led, key: str, at: float, state: str = repeats.OPEN, fixed: bool = True) -> None:
-    """A class's request (lifecycle.yml `repeats`) whose work closed done at `at` and was refused: core.repeats holds
-    it open for its class's quiet days (`held_quiet`), with `fixed` its close kept."""
-    when = (T0 + timedelta(hours=at)).isoformat()
-    led.put(Row(id=f"repeat:escape src/{key}.py/1", kind=repeats.KIND, state=state, opened=T0, updated=T0 + timedelta(
-        hours=at), data={"class": f"escape src/{key}.py", "kind": "escape", "round": 1, "issue": key, "told": when,
-                         "told_at": when, **({repeats.FIXED: when} if fixed else {})}))
-
-
-@pytest.mark.parametrize("state, fixed", [(repeats.OPEN, True), (repeats.OPEN, False), (repeats.CLOSED, True)])
-def test_stk_5425_a_request_held_open_for_its_class_s_quiet_days_waits_on_mandately(pol, state, fixed):
-    """STK-5303, STK-5378 and STK-5393, each a class's request whose work closed done, were held open for their class's
-    7 quiet days, and the Conductor wrote the day it ends as their wait ("2026-12-17"); check 2 read that as naming no
-    owner and asked the owner (STK-5317, STK-5416, STK-5421). core.repeats closes such a request, so its wait is
-    Mandately's: nothing is asked, and an ask raised before closes as moved. Not once its class row is closed, nor
-    before its work closed done."""
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-5393", metadata={"waiting_on": "2026-11-09"})
-    run(pol, led, b, 1, first=True)
-    (t,) = found(led, "live_path")
-    assert t.reason == "WX-5393 still waits (\"2026-11-09\"), and it names no owner, only the day it should pass, " \
-        "9 November 2026."
-    (ask,) = led.rows(kind="ask")
-    _held_open(led, "WX-5393", 1.5, state, fixed)
-    run(pol, led, b, 2)
-    held = state == repeats.OPEN and fixed
-    assert led.get(ask.id).state == ("moved" if held else "open")
-    request(b, "WX-5394", at=2.5, metadata={"waiting_on": "2026-11-09"})
-    if held:
-        _held_open(led, "WX-5394", 2.5, state, fixed)
-    run(pol, led, b, 3)
-    assert [x.row_id for x in found(led, "live_path")] == ["board:WX-5393", *(() if held else ["board:WX-5394"])]
-
-
-def test_the_plan_checks_rows_say_which_check_asks_where_two_find_something(pol, tmp_path):
-    """A build that waits on an outside party has no live path either: the core's rows ask check 3 there, and rows
-    that order live_path first ask check 2 (playbooks.yml `checks`, read by core.selection `decide`)."""
-    def asked(p) -> list[str]:
-        b, led = Board(), SQLiteLedger()
-        request(b, "WX-2868", metadata={"waiting_on": "Apple's review"}, first_line="Waits on: Apple's review")
-        run(p, led, b, 1, first=True)
-        return [t.rule.split("@")[0] for t in found(led)]
-    assert asked(pol) == ["checks.build_waits_on_building"]
-    d = tmp_path / ".mandately"
-    doc = yaml.safe_load((d / "playbooks.yml").read_text())
-    serves, builds, live, last = doc["checks"]
-    doc["checks"] = [serves, live, builds, last]
-    (d / "playbooks.yml").write_text(yaml.safe_dump(doc, sort_keys=False))
-    assert asked(policy.load(d)) == ["checks.live_path"]
-
-
 def test_standing_work_starts_without_an_ask(pol):
     """STK-353's weekly check and an alert poller's incident are standing: they serve without a release."""
     b, led = Board(), SQLiteLedger()
@@ -615,37 +402,35 @@ def test_with_writes_off_the_asks_are_recorded_and_none_is_posted(pol):
     b.add("issue.created", "WX-1361", 0, LEAD, title="Squad Lead: class fix", status="todo", impact="D",
           project="Agentic control plane", creator=LEAD.id)
     b.add("issue.status", "WX-1361", 1, LEAD, **{"from": "todo", "to": "in_progress"})
-    request(b, "WX-2542", metadata={"ledger_kind": "ship"})
-    request(b, "WX-2543", metadata={"after": "WX-2542"})
     r = run(pol, led, b, 2, first=True)
-    assert (r.plan_checks, r.posted, b.posted, list(led.rows(kind="ask"))) == (2, 0, [], [])
+    assert (r.plan_checks, r.posted, b.posted, list(led.rows(kind="ask"))) == (1, 0, [], [])
     run(pol, led, b, 3)
-    assert (len(found(led, "serves_outcome")), found(led, "live_path")) == (1, [])
-    assert [t.row_id for t in found(led, "build_waits_on_building")] == ["board:WX-2543"]
+    assert [t.row_id for t in found(led)] == ["board:WX-1361"]
 
-    # once writes come on, each finding recorded while they were off is asked once, then nothing more
+    # once writes come on, the finding recorded while they were off is asked once, then nothing more
     b.writes = True
     r = run(pol, led, b, 4)
-    assert (r.plan_checks, r.posted) == (0, 2)
-    assert sorted(ref for ref, _, _ in b.posted) == ["WX-1361", "WX-2543"]
-    assert sorted(a.refs[0] for a in led.rows(kind="ask")) == ["board:WX-1361", "board:WX-2543"]
+    assert (r.plan_checks, r.posted) == (0, 1)
+    assert [ref for ref, _, _ in b.posted] == ["WX-1361"]
+    assert [a.refs[0] for a in led.rows(kind="ask")] == ["board:WX-1361"]
     run(pol, led, b, 5)
     run(pol, led, b, 30)
-    assert len(b.posted) == 2 and len(found(led)) == 2
+    assert len(b.posted) == 1 and len(found(led)) == 1
 
 
 def test_the_asks_post_under_the_asks_write_alone_and_not_under_any_other(pol):
     def pass_with(w):
         b, led = Board(), SQLiteLedger()
-        request(b, "WX-2542", metadata={"ledger_kind": "ship"})
-        request(b, "WX-2543", metadata={"after": "WX-2542"})
+        b.add("issue.created", "WX-1361", 0, LEAD, title="Squad Lead: class fix", status="todo", impact="D",
+              project="Agentic control plane", creator=LEAD.id)
+        b.add("issue.status", "WX-1361", 1, LEAD, **{"from": "todo", "to": "in_progress"})
         watch.run_once(pol, led, b, start=T0 - timedelta(minutes=5), now=T0 + timedelta(hours=2), writes=w)
         for hours in (3, 30):
             watch.run_once(pol, led, b, now=T0 + timedelta(hours=hours), writes=w)
         return b, led
 
     b, led = pass_with(watch.Writes(asks=True))
-    assert [ref for ref, _, _ in b.posted] == ["WX-2543"] and len(found(led)) == 1
+    assert [ref for ref, _, _ in b.posted] == ["WX-1361"] and len(found(led)) == 1
     b, led = pass_with(watch.Writes(intake=True, dispatch=True, timeouts=True, shipping=True))
     assert b.posted == [] and len(found(led)) == 1
 
@@ -761,21 +546,25 @@ def test_a_list_put_back_closes_its_one_ask_and_hold_leaves_the_list_as_agreed(p
     assert len(found(led)) == 2 and len(posts(b)) == 2      # the same change never asks twice
 
 
-def waits(b: Board, key: str, at: float = 0) -> None:
-    """A request of Mandately with the 3 November list that waits on an outside party: check 3 asks on it."""
-    request(b, key, at=at, outcomes=SHAPED, metadata={"waiting_on": "Apple's review"},
-            first_line="Waits on: Apple's review")
+def unserved(b: Board, key: str) -> None:
+    """A request of Mandately with the 3 November list whose plan served outcome item 2 and dropped it: it is asked
+    about on that request (b)."""
+    request(b, key, outcomes=SHAPED)
+    item(b, "WX-31", key, 0.1)
+    item(b, "WX-32", key, 0.1)
+    plan(b, key, 0.2, [f"1. WX-31 for Planner, serves 1: {SHAPED[0]}", f"2. WX-32 for Planner, serves 2: {SHAPED[1]}"])
+    b.add("issue.status", "WX-32", 0.3, PLANNER, **{"from": "todo", "to": "cancelled"})
 
 
 def agreed_lists(led, keys: list[str]) -> list[list[str]]:
     return [led.get(f"board:{k}").data["outcomes"]["agreed"] for k in keys]
 
 
-def test_stk_5765_a_list_is_asked_where_no_other_check_asks_so_a_release_for_a_wait_agrees_no_list(pol):
-    """The oldest request that carries the list waits on an outside party, and check 3 asks there (`release`: it
-    waits as it is). The list is asked on the next one, and the `release` said for the wait agrees no list."""
+def test_stk_5765_a_list_is_asked_where_no_other_ask_stands_so_a_release_for_that_one_agrees_no_list(pol):
+    """The oldest request that carries the list has an unserved item, asked about there (`release`: the plan goes on).
+    The list is asked on the next one, and the `release` said for the plan agrees no list."""
     b, led = Board(), SQLiteLedger()
-    waits(b, "WX-5700")
+    unserved(b, "WX-5700")
     request(b, "WX-5701", at=0.01, outcomes=SHAPED)
     request(b, "WX-5702", at=0.02, outcomes=SHAPED)
     run(pol, led, b, 1, first=True)
@@ -786,7 +575,7 @@ def test_stk_5765_a_list_is_asked_where_no_other_check_asks_so_a_release_for_a_w
     ((ref, text, _),) = posts(b)[1:]
     assert ref == "WX-5701" and text.startswith("ASK (release): The outcome list of Mandately changed.")
     assert "3 open requests carry the list as agreed before: WX-5700, WX-5701 and WX-5702." in \
-        found(led, "serves_outcome")[0].reason
+        found(led)[1].reason
     b.add("issue.comment", "WX-5700", 4, text="release")
     run(pol, led, b, 5)
     assert agreed_lists(led, ["WX-5700", "WX-5701", "WX-5702"]) == [SHAPED] * 3
@@ -796,25 +585,25 @@ def test_stk_5765_a_list_is_asked_where_no_other_check_asks_so_a_release_for_a_w
     run(pol, led, b, 7)
     assert agreed_lists(led, ["WX-5700", "WX-5701", "WX-5702"]) == [added] * 3
     run(pol, led, b, 30)
-    assert len(posts(b)) == 2 and len(found(led, "serves_outcome")) == 1
+    assert len(posts(b)) == 2 and len(found(led)) == 2
 
 
 def test_stk_5765_a_list_whose_every_request_has_another_ask_is_asked_once_one_is_clear(pol):
-    """The one request that carries the list waits, with check 3's ask on it: the list waits too, and is asked there
-    once, when the wait is lifted."""
+    """The one request that carries the list has an ask on its unserved item: the list waits, and is asked there once,
+    when an item serves that one again."""
     b, led = Board(), SQLiteLedger()
-    waits(b, "WX-5700")
+    unserved(b, "WX-5700")
     run(pol, led, b, 1, first=True)
     added = [*SHAPED, "Runs without a person"]
     b.add("issue.comment", "WX-5700", 2, PLANNER, text="Started.", project="Mandately", outcomes_block=block(added))
     run(pol, led, b, 3)
     run(pol, led, b, 4)
-    assert len(posts(b)) == 1 and found(led, "serves_outcome") == []
-    b.add("issue.comment", "WX-5700", 5, text="release")             # for the wait: it agrees no list
+    assert len(posts(b)) == 1 and len(found(led)) == 1
+    b.add("issue.comment", "WX-5700", 5, text="release")             # for the plan: it agrees no list
     run(pol, led, b, 6)
-    assert agreed_lists(led, ["WX-5700"]) == [SHAPED] and found(led, "serves_outcome") == []
-    b.add("issue.created", "WX-5700", 7, first_line="Ready to release", impact="D", project="Mandately",
-          creator=ANN, metadata={"ledger_kind": "request"})           # the wait is lifted
+    assert agreed_lists(led, ["WX-5700"]) == [SHAPED] and len(found(led)) == 1
+    item(b, "WX-33", "WX-5700", 6.5)
+    plan(b, "WX-5700", 7, [f"3. WX-33 for Planner, serves 2: {SHAPED[1]}"])      # served again
     run(pol, led, b, 8)
     run(pol, led, b, 9)
     ((ref, text, _),) = posts(b)[1:]
@@ -986,19 +775,8 @@ DEFAULT = yaml.safe_load((PACKS / "default" / "playbooks.yml").read_text())
     (lambda d: d["marks"].update(after=""), "playbooks.yml: marks.after is a board metadata key, such as after"),
     (lambda d: d["marks"].update(ship="rollout"), "playbooks.yml: marks.ship maps a board metadata key to the value"),
     (lambda d: d["marks"].update(host={"ledger_kind": True}), "playbooks.yml: marks.host.ledger_kind is the value"),
-    (lambda d: d.update(checks=["serves_outcome", "live_path"]),
-     "playbooks.yml: checks: `build_waits_on_building` is missing"),
-    (lambda d: d.update(checks=[*checks.CHECKS, "budget"]), "playbooks.yml: checks: `budget` is not a check"),
-    (lambda d: d.update(checks="all"), "playbooks.yml: `checks` lists the checks every plan change runs"),
-    (lambda d: d.update(checks=d["checks"][1:]), "playbooks.yml: checks: each of the 3 checks has one row"),
-    (lambda d: d["checks"][0].update(when=["not live_path"]), "playbooks.yml: checks: each of the 3 checks has one row"),
-    (lambda d: d["checks"].insert(0, {"when": [], "then": "none", "why": "nothing"}),
-     "playbooks.yml: checks: each of the 3 checks has one row"),
-    (lambda d: d["checks"].pop(), "playbooks.yml: checks: each of the 3 checks has one row"),
-    (lambda d: d["checks"][0].update(when=["not budget"]), "playbooks.yml: checks[0].when"),
-    (lambda d: d["checks"].insert(0, "live_path"), "playbooks.yml: checks: each of the 3 checks has one row"),
 ])
-def test_a_mistake_in_the_marks_or_the_checks_names_the_file_and_the_key(tmp_path, edit, needle):
+def test_a_mistake_in_the_marks_names_the_file_and_the_key(tmp_path, edit, needle):
     import copy
     d = tmp_path / ".mandately"
     shutil.copytree(PACKS / "default", d)
@@ -1010,7 +788,7 @@ def test_a_mistake_in_the_marks_or_the_checks_names_the_file_and_the_key(tmp_pat
     assert e.value.args[0].startswith(needle), e.value.args[0]
 
 
-def test_both_packs_name_the_three_checks_and_their_wait_marks():
+def test_both_packs_name_their_wait_marks():
     for pack, ship in (("default", {"playbook": ("rollout",)}), (OWN, {"ledger_kind": ("ship",)})):
         folder = OWN_RULES if pack == OWN else PACKS / pack
         if not folder.is_dir():
@@ -1020,7 +798,6 @@ def test_both_packs_name_the_three_checks_and_their_wait_marks():
                                                 "until": "start_date", "more_lands": "more_lands",
                                                 "land_after": "land_after", "after_kind": "after_kind",
                                                 "public_pr": "public_pr"}
-        assert pb.checks == playbooks.PLAN_CHECKS        # the default pack's rows; a list of the names reads as them
 
 
 def test_a_plan_whose_every_item_is_cancelled_asks_whether_its_request_closes(pol):

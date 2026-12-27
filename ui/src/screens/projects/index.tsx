@@ -210,29 +210,24 @@ function Lane({ r }: { r: GraphRequest }) {
   );
 }
 
-const CHECKS: [string, string, string | null][] = [["serves_outcome", "Work that serves no outcome", "none"], ["live_path", "Every outcome item has a path", null],
-  ["build_waits_on_building", "Building waits only on building", "yes"]];
 function Checks({ p }: { p: ProjectRead }) {
-  const n = p.items.length, ok = n - p.flagged;
+  const n = p.items.length, ok = n - p.flagged, ks = p.findings;
+  const rows: [string, string, boolean, React.ReactNode][] = [
+    ["serves_outcome", "Work that serves no outcome", !ks.length, ks.length ? <>{pluralOf(ks.length, "issue", "issues")}: {keys(ks)}</> : "none"],
+    ["path", "Every outcome item has a path", ok === n, ok === n ? `all ${n}` : `${ok} of ${n}`]];
   return (
     <div className="grid min-w-0 gap-gap" data-checks="">
-      <Label>The checks on this plan</Label>
+      <Label>Its plan and its outcome items</Label>
       <div className="pj-checks grid gap-gap">
-        {CHECKS.map(([key, label, fine]) => {
-          const ks = p.findings[key] || [];
-          const said = key === "live_path" ? <>{ok === n ? `all ${n}` : `${ok} of ${n}`}{ks.length ? <>: the watch asked on {keys(ks)}</> : null}</>
-            : ks.length ? <>{pluralOf(ks.length, "issue", "issues")}: {keys(ks)}</> : fine;
-          const holds = key === "live_path" ? ok === n : !ks.length;
-          return (
-            <div key={key} className="pj-check-r flex min-w-0 flex-wrap items-center gap-gap">
-              <Badge tone={holds ? "ok" : "warn"}>{holds ? "holds" : "found"}</Badge>
-              <p className="pj-check m-0" data-plan-check={key}>{label}: <b>{said}</b></p>
-            </div>
-          );
-        })}
+        {rows.map(([key, label, holds, said]) => (
+          <div key={key} className="pj-check-r flex min-w-0 flex-wrap items-center gap-gap">
+            <Badge tone={holds ? "ok" : "warn"}>{holds ? "holds" : "found"}</Badge>
+            <p className="pj-check m-0" data-plan-check={key}>{label}: <b>{said}</b></p>
+          </div>
+        ))}
       </div>
-      <Hint>The watch runs these checks on every plan change, and asks the people who hold release when one fails.</Hint>
-      <RuleRefs rules={CHECKS.map(([key]) => p.rules?.checks?.[key])} />
+      <Hint>The watch checks every plan change for work that serves no outcome, and asks the people who hold release about it.</Hint>
+      <RuleRefs rules={[p.rules?.checks, p.rules?.item]} />
     </div>
   );
 }

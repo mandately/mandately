@@ -46,7 +46,9 @@
 # hand clears the kind: `held_admissions` waits on a rule or a person, and `other_kinds` reads kinds no one act clears.
 # A wake clears a kind when the role it wakes can clear it with one write on the board. A wait names what ends it, as
 # Mandately writes every wait: an ask by its issue, an issue's release, close or merge, its code live, or a day or a
-# time still to come. Each act a row here names is proven to clear its kind by a test (tests/test_clears_by.py).
+# time still to come. Each act a row here names is proven to clear its kind by a test (tests/test_clears_by.py). Every
+# kind that says work stands still passes by work whose recorded wait still stands, so its row names `wait`
+# (tests/test_wait_gate.py reads every kind).
 #
 # A kind that counts what happened in the last day (`word_runs`, `failed_runs`, `push_missed`) is cleared by no act,
 # only by the day's end: the row `counts` sends it to the owner's daily digest as a notice, and wakes no doctor.
@@ -223,9 +225,9 @@ heals:
     verify_min: 60
     escalate: [doctor, owner]
     by_hand: [wake Conductor]
-    clears_by: [wake Conductor]
+    clears_by: [wake Conductor, wait]
     title: Finished, still open
-    does: Wakes the Conductor on a request whose items are all closed, with what holds its close.
+    does: Wakes the Conductor on a request whose items are all closed, with what holds its close. One whose recorded wait still stands is left alone until that wait ends.
   idle_wakes:
     when: [finding_open, finding is idle_wakes, not paused]
     then: escalate
@@ -263,7 +265,7 @@ heals:
     after_min: 60
     escalate: [doctor, owner]
     by_hand: []
-    clears_by: []
+    clears_by: [wait]
     title: Start held on an unread fact
     does: Sends a request held for a fact Mandately cannot read on to the doctor an hour on, then the owner's daily digest.
   asked_again:

@@ -2220,7 +2220,8 @@ def open_strays(policy: PolicySet, ledger: Ledger, person: str | None = None) ->
 
 def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetime | None = None) -> list[Row]:
     """The open requests and items whose route waits for a release `person` may give, not released or started yet
-    (`released`: an item released with its request needs no word of its own), oldest first. Work that waits for the
+    (`released`: an item released with its request needs no word of its own), or waiting for a new release of their own
+    since (core.waits `own_release`), oldest first. Work that waits for the
     Reviewer (`review`) is listed too, unless Mandately puts it to the Reviewer (core.delegation): a proposal of its
     own waits on it, the rows make it a candidate at `now` and the `auto_pass` rows let a pass propose (the next pass
     proposes it), or its release ask is open (the person has it as that ask).
@@ -2228,9 +2229,11 @@ def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetim
     waits here for a person's `release`, never unseen. Where people.yml `ask_to` names `filer`, it is listed only to
     the holder a `release` ask about it goes to (core.asks `for_work`), so the row and the ask agree; every holder may
     still say `release` (STK-5344: STK-5293 was listed to its filer and the owner)."""
+    from mandately.core.waits import own_release        # it reads this module
     routed = [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None
               and (r.data.get("route") or {}).get("start") in ("release", "review")
-              and person in r.data["route"].get("holders", []) and not released(r, policy, ledger)
+              and person in r.data["route"].get("holders", [])
+              and (not released(r, policy, ledger) or own_release(r, policy, ledger))
               # a holder already: listed to the one its ask goes to, where `ask_to` says
               and asks.for_work(policy, "release", r.id.removeprefix("board:"), ledger,
                                 r.data["route"]["holders"]) in (None, person)]

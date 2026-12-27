@@ -74,8 +74,8 @@ Progress shows its outcome items over time week by week, and:
   each stands, such as "2 of 3 requests done", and when it is done. One whose requests are all closed, one of them
   done, says Reached with the day the last of them closed
   ([milestones](../planning/stages-and-milestones.md#milestones));
-- the checks on its plan, from the watch's last pass: work that serves no outcome, whether every item has a path, and
-  building that waits on a ship or an outside party, each saying whether it holds;
+- its plan and its outcome items, from the watch's last pass: work that serves no outcome, and whether every item has a
+  path, each saying whether it holds;
 - the matrix of each epic as a grid, where the project's block names an inventory: a row for each inventory line of
   the outcome item the epic serves, a column for each part of its definition of done (its playbook's `done`, with the
   block's own), and in each cell the item that does it, `n/a` with its reason, or blank. A matrix with a gap says
@@ -89,7 +89,7 @@ Changes lists the changes to its list and its moves in the last 90 days, with wh
 zoom.
 
 Each part names the rules that decide it and the files they are read from, on one line at its foot, by file, such as
-`playbooks.yml projects.stages, checks.live_path` under the facts; an opened item names its playbook's, such as
+`playbooks.yml projects.stages` and `core/projects.py _no_path` under the facts; an opened item names its playbook's, such as
 `playbooks.yml playbooks.change`, and a matrix `core/phases.py phases.matrix_full`. If you may change nothing here, the
 screen says so at the top.
 

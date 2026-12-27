@@ -138,14 +138,9 @@ export function PlanCard() {
       <IpRule r={p.rule} />
       <p className="m-0 text-small" data-planners="">{who ? `Who may plan: ${who}.` : "No role of yours may plan."}</p>
       <IpRule r={p.planners_rule} />
-      <p className="m-0 text-small">The three checks on every plan change:</p>
-      <ul className={LIST}>
-        {p.checks.map((c) => (
-          <li key={c.check} data-plan-check={c.check} data-found={c.found.length}>
-            <Said text={`${c.why[0]?.toUpperCase() || ""}${c.why.slice(1)}: ${c.found.length ? c.found.join(" ") : "nothing found here."}`} />
-          </li>
-        ))}
-      </ul>
+      <p className="m-0 text-small" data-plan-check="" data-found={p.found.length}>
+        <Said text={`Every item serves the outcome: ${p.found.length ? p.found.join(" ") : "nothing found here."}`} />
+      </p>
       <IpRule r={p.checks_rule} />
     </Card>
   );

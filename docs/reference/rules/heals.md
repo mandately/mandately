@@ -262,12 +262,17 @@ With no grant, the last two run nothing and ask nobody: a person was asked alrea
 30 minutes later, or 60 for `stuck`, `finished_open` and `unpushed_lands`. Each row names `escalate: [doctor,
 owner]`, and the doctor may do by hand what its `by_hand` names. Read each row under [The default](#the-default).
 
+A finding that says work stands still passes by work that waits on something recorded: `late`, `held_admissions`,
+`finished_open`, `cracks`, `machine_held`, `unclear` and `blocked_unasked`. It comes back once that wait ends, if the
+work still stands still. A wait on an issue Mandately does not know hides nothing. A fault, such as a failed run or a
+refused word, is named whatever the work waits on.
+
 By hand, the doctor may do this on the kinds that go straight on, or whose command needs its grant. Of that, only what
 [`clears_by`](#clears-by) names clears the kind, so the `heal` tool takes only that:
 
 | kind | `by_hand` | `clears_by` | what it is for |
 |---|---|---|---|
-| `held_admissions` | none | none | the fact its selection row needs comes from a person's word or a change to the row, so the doctor sorts it `person` |
+| `held_admissions` | none | `wait` | the fact its selection row needs comes from a person's word or a change to the row, so the doctor sorts it `person`, or records what the request waits on |
 | `asked_again` | `wake Conductor` | `wake Conductor` | tell your Conductor the answer a person gave before, so it closes the ask's own issue |
 | `agents_differ` | `look again` | `look again`, `run agents_push` | read your board's agents again after a push by hand, rather than wait for the next timed read |
 | `unpushed_lands` | none | `run land_push` | only landing the commit clears it, and only `run land_push` under the doctor's grant does that |

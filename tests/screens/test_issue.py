@@ -586,9 +586,9 @@ def _known(pol, led, now) -> None:
                           "text": "WX-92's checks run `pytest tests/test_admin.py`, narrower than your test command, "
                                   "`python -m pytest tests -q`.", "at": at(170).isoformat(), "posted": None}]},
                       intake.CHECKED: {"version": "k1", "set": "request", "parts": [], "missing": []},
-                      checks.OPEN: {"checks:live_path:WX-90:outcomes:1": {
-                          "check": "live_path", "subject": "outcomes", "request": "WX-90",
-                          "found": "Outcome item 2 has no item that puts it live."}}})
+                      checks.OPEN: {"checks:serves_outcome:WX-90:outcomes:1": {
+                          "check": "serves_outcome", "subject": "outcomes", "request": "WX-90",
+                          "found": "No item serves outcome item 2."}}})
     req.consent = {"description": "scope: wexby/api:api/refunds/*\nkeys: none",
                    "comments": [{"by": OWNER.id, "at": at(100).isoformat(), "event": "known:block",
                                  "text": "scope: wexby/web:admin/refunds/*"}]}
@@ -666,13 +666,11 @@ def test_each_row_the_commands_and_the_engine_know_is_read_with_its_rule_and_fil
     assert [x["by"] for x in c["comments"]] == ["Ann Smith"] and len(c["filing"]) == 1
     assert c["filing"][0]["rule"] == {"file": "core/intake.py", "key": "intake.incomplete", "rule": "intake.incomplete"}
     assert (item["consent_read"]["block"], item["consent_read"]["parent"]) == (None, "WX-90")
-    # 2.96 the plan: its items in order with their state, the item's place, who may plan, the three checks
+    # 2.96 the plan: its items in order with their state, the item's place, who may plan, what the plan's check found
     p = req["plan"]
     assert [(i["key"], i["closed"]) for i in p["items"]] == [("WX-91", True), ("WX-92", False)]
     assert {x["role"] for x in p["planners"]} == {"Planner", "Chief of staff"}
-    assert [(x["check"], x["found"]) for x in p["checks"]] == [
-        ("serves_outcome", []), ("live_path", ["Outcome item 2 has no item that puts it live."]),
-        ("build_waits_on_building", [])]
+    assert p["found"] == ["No item serves outcome item 2."]
     assert after["plan"]["of"] == {"request": "WX-90", "order": 2, "items": 2}
     # 2.98 kind and playbook, where each was read, and the re-typed history
     t = req["typed"]
@@ -734,7 +732,7 @@ def test_what_an_agent_hears_on_the_page_is_mand_brief_word_for_word(known):
 KNOWN_SEEN = {  # what each of the three draws, by its hook: (tab, selector, the text it holds)
     "WX-90": [("overview", "[data-brief-words]", "Mandately: this session works on WX-90"),
               ("overview", "[data-consent-binds]", "It binds files wexby/api:api/refunds/*, wexby/web:admin/refunds/*"),
-              ("overview", "[data-plan-check=live_path]", "Every outcome item has a live path: Outcome item 2"),
+              ("overview", "[data-plan-check]", "Every item serves the outcome: No item serves outcome item 2."),
               ("overview", "[data-host-covers]", "The take covers WX-91 and WX-92."),
               ("overview", "[data-twins]", "At its admission it read like WX-60."),
               ("overview", "[data-typed-of=kind]", "Kind of work: feature, from the board's kind mark."),

@@ -312,16 +312,16 @@ PLANNED = ("plan.filed", "plan.adopted")        # a plan change on a request's r
 
 
 def _plan_checks(policy, ledger) -> Iterator[dict]:
-    """playbooks.yml `checks` (core.checks `evaluate`), read as the watch reads them: on each plan change (a
+    """The plan check (core.checks `evaluate`), read as the watch reads them: on each plan change (a
     `plan.filed` or `plan.adopted` transition, core.plans), at its time and for its request (`only`), as core.checks
     `track` reads them then (`AsOf`); at each finding the ledger recorded (a `checks.<check>` transition), for its
     request, at its time; and once over every open request at the export's last change, as a pass's `sweep` does. A
-    record is the plan change, the recorded finding or the pass: its verdict the asks the checks raise there (each one's
-    check, request and subject, `none` for none), its row the checks that ask, its holds how many each found. The
+    record is the plan change, the recorded finding or the pass: its verdict the asks it raises there (each one's
+    check, request and subject, `none` for none), its row the checks that ask, its holds how many each found (an older
+    engine ran three). The
     export holds no marks but `runs:` and `idle:`, so no project's outcome list reads as the board sent it (core.checks `outcome_list` is
-    None): the list a request keeps on its row (`data.outcomes`) is read, a change to it (check 1 (c)) never. The
-    register is not read (`register` None): an agent is one people.yml names. Before the checks were rows, `evaluate`
-    decided in its own code which check asks on an issue."""
+    None): the list a request keeps on its row (`data.outcomes`) is read, a change to it never. The
+    register is not read (`register` None): an agent is one people.yml names."""
     from mandately.core import checks
 
     def read(found: list) -> dict:

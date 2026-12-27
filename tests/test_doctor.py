@@ -455,7 +455,7 @@ REPLAY = [
     ("12-07 18:47", "12-07 18:48", "late", "STK-5165", "upkeep", "wake Conductor", "Its box check failed in "
      "STK-5165's Stripe fixture", None),
     ("12-07 21:37", "12-07 21:37", "finished_open", "STK-5129", "wait", "", "Close waits on STK-5195 and STK-5184",
-     "`wait` does not clear `finished_open`: its row `finished_open` clears it by `wake Conductor`."),
+     None),                     # refused that day: `finished_open` read no wait (tests/test_wait_gate.py)
     ("12-08 03:06", "12-08 03:07", "late", "STK-4677", "wait", "", "2026-12-08 09:00 UTC: waits on the factory's "
      "passes to share STK-5200's builds", None),           # a time still to come ends it (STK-5555), STK-5200 closed
     ("12-08 07:31", "12-08 07:32", "stuck", "STK-5216", "wait", "", "STK-5216 waits for STK-5214's change to merge "
@@ -468,7 +468,7 @@ REPLAY = [
      "STK-5227", None),
 ]
 READ_BY = {"seats": "other_kinds", "held_merges": "moves", "box_setup": "moves"}   # else its own row
-FIX = {"idle_wakes": "wake Conductor", "finished_open": "wake Conductor",
+FIX = {"idle_wakes": "wake Conductor",
        "stuck": "drop above", "refused": "wake Conductor", "late": "wake Conductor"}    # what clears it, sorted next
 CLOSED = {"STK-5200": "12-07 21:35"}                    # done on the board then; every other issue named is open
 
@@ -523,6 +523,7 @@ def test_the_records_doctor_wakes_each_take_a_sort_that_clears_or_are_refused_na
            "until what it produces is on the record." in said
     assert board.meta == [("STK-5027", {"waiting_on": "2026-12-10: Waits on the Lander's weekly usage limit, which "
                                                       "resets 10 December 00:00 UTC."}),
+                          ("STK-5129", {"waiting_on": "closed STK-5195: Close waits on STK-5195 and STK-5184"}),
                           ("STK-4677", {"waiting_on": "2026-12-08T09:00Z: waits on the factory's passes to share "
                                                       "STK-5200's builds"}),
                           ("STK-5216", {"after": ""}),       # its parent out of its after

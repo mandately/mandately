@@ -460,7 +460,7 @@ def quiet_from(row: Row, ix: _Index) -> tuple[datetime, str] | None:
     key = _key(row)
     ended = [(k.closed, f"{_key(k)} closed") for k in (*ix.under.get(key, ()), *ix.steps.get(key, ()))
              if items and k.closed is not None]
-    ended += [(a.closed, "an ask on it was answered") for a in ix.answered.get(key, ()) if items or own]
+    ended += [(a.closed, ANSWERED) for a in ix.answered.get(key, ()) if items or own]
     ended += [(plans.merged_at(x, ix.merged, ix.ledger) or _merged_at(x), f"its change {_name(x)} merged")
               for x in (_merges(row, ix) if own else ())]
     return max(ended) if ended else None
@@ -497,6 +497,7 @@ def _action(row: Row, ix: _Index) -> list[str]:
 
 
 QUIET = "quiet_time"                            # the fact of the quiet time (`_quiet`, `only_quiet`)
+ANSWERED = "an ask on it was answered"          # what the quiet time counts from, when it is an answer (`quiet_from`)
 # What may hold the close of work whose change merged: the facts lifecycle.yml's `landing.holds` rows read
 # (policy LANDING_FACTS), each its reasons in words, none when it does not hold.
 HOLDS = {
@@ -555,6 +556,15 @@ def only_quiet(row: Row, ix: _Index) -> bool:
         return False
     rows, _ = _read(ix.policy.landing_holds, HOLDS, row, ix)
     return bool(rows) and all((QUIET, True) in map(selection.term, r["when"]) for r in rows)
+
+
+def finished(row: Row, ix: _Index) -> str | None:
+    """When the open row's work was finished, for what waits on it (core.waits `finished_at`), ISO: the merge or the
+    last item's close that closes it (`due`) once its quiet time, all that still holds it (`only_quiet`), is out. None
+    while that time counts from an answer to an ask on it: the agent the answer wakes may still file or change its work
+    (STK-5129)."""
+    got = due(row, ix.policy, ix.ledger, ix, []) if only_quiet(row, ix) else None
+    return got.at.isoformat() if got and quiet_from(row, ix)[1] != ANSWERED else None
 
 
 def holding(row: Row, ix: _Index) -> list[str]:
@@ -629,6 +639,9 @@ def settle(policy: PolicySet, ledger: Ledger, now: datetime, ix: _Index | None =
     Returns the issues it moved. Each record is once: a second pass or a restart adds nothing."""
     ix, moved = ix or _Index(policy, ledger, now), []
     for row in ix.issues.values():
+        if row.closed is None and row.data.get(waits.FINISHED) != (at := finished(row, ix)):
+            row.data[waits.FINISHED] = at           # what waits on it goes on now, not at its close
+            ledger.put(row)
         merged = _recorded(row, ix)
         if not merged:
             continue

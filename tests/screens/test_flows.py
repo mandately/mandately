@@ -314,9 +314,6 @@ ONE_LINE = [
     ("what marks a host-session item", "playbooks.yml", ["marks", "host", "host_session"], ["true"],
      ["-  host: {}                # what marks a person's or the machine's item, which builds nothing",
       "+  host: {host_session: ['true']}  # what marks a person's or the machine's item, which builds nothing"]),
-    ("a plan check's why", "playbooks.yml", ["checks", "0", "why"], "each item serves the outcome",
-     ["-  - {when: [not serves_outcome], then: ask_serves, why: every item serves the outcome}",
-      "+  - {when: [not serves_outcome], then: ask_serves, why: each item serves the outcome}"]),
     ("a stage's stay", "playbooks.yml", ["projects", "stages", "0", "stay"], 21, ["+      stay: 21"]),
     ("what a stage turns on", "playbooks.yml", ["projects", "stages", "1", "turns_on"], ["check"],
      ["-      turns_on: [check, switch_on]", "+      turns_on: [check]"]),
@@ -406,21 +403,6 @@ def test_a_class_whose_word_nobody_holds_is_stopped_by_the_walk(tmp_path):
     assert (r["ok"], r["problem"]) == (True, None)
     people.write_text(people.read_text().replace("  design: []", "  design: [bo@wexby.test]"))
     assert _change(a, "playbooks.yml", [*PHASE, "2", "who", "C"], "design")["ok"] is True
-
-
-def test_the_plan_checks_change_order_and_why_and_keep_every_row(tmp_path):
-    """playbooks.yml `checks`: the order is one pick whose change sets each row that moves at its new place, so the
-    pull request holds those lines alone; a row taken out, or the catch-all moved, is refused by the load."""
-    a = _team(tmp_path)
-    rows = yaml.safe_load((policy.DEFAULT_PACK / "playbooks.yml").read_text())["checks"]
-    swapped = _change(a, "playbooks.yml", ["checks"], ops=[{"op": "set", "key": ["checks", "1"], "value": rows[2]},
-                                                           {"op": "set", "key": ["checks", "2"], "value": rows[1]}])
-    assert swapped["ok"] and swapped["lines"] == [                    # two rows swapped: the earlier one moves down
-        "@@ moves down 1 line @@",
-        "   - {when: [not build_waits_on_building], then: ask_builds, why: building waits only on building}"]
-    last = _change(a, "playbooks.yml", ["checks"], ops=[{"op": "set", "key": ["checks", "0"], "value": rows[3]},
-                                                        {"op": "set", "key": ["checks", "3"], "value": rows[0]}])
-    assert last["ok"] is False and "The last row catches all" in last["problem"], last["problem"]
 
 
 def test_a_key_under_a_block_the_file_lacks_writes_the_block(tmp_path):

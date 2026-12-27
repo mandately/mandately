@@ -30,7 +30,8 @@ Each issue is listed once, and only while it is yours now. These stay off it:
 - an issue with an open ask on its own ask issue: the ask is the one item;
 - work that comes `after` an open issue, but for host-session work, which stays listed;
 - parked work;
-- work that waits on someone else, or on a day to come. Work that waits on you is listed, from its start date when
+- work that waits on someone else, on another issue, or on a day to come, even when the wait names you: your part is
+  the ask or the step it waits for, listed once it is your turn. Work that waits on you is listed, from its start date when
   that is still to come.
 
 Each item is one card, ranked by its place in the list. Every card has the same parts in the same order, whatever its

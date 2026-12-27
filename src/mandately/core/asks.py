@@ -148,7 +148,8 @@ from mandately.core.reads import mine, peek
 
 ASKER = Actor("mandately", "Mandately", "bot")
 TOOL_MARK = "Asked through Mandately's `ask` tool."   # the last line of an ask the `ask` tool posts, and only of those
-LOOK = "look"   # the mark of the merge check's own look (core.gate `_host_look`): its replies are read as an agent's
+LOOK = "look"   # the mark of the merge check's own look (core.gate `_host_look`), and of an ask of Mandately's own in a
+#                 replay of the board (`track` with `own`): its replies are read as an agent's
 
 
 @dataclass(frozen=True)
@@ -1222,12 +1223,17 @@ def from_tool(text: str | None, marks: tuple[str, ...] = (TOOL_MARK,)) -> bool:
 TOOLS_MARKS = (TOOL_MARK, plans.MARK, plans.MATRIX_MARK, plans.DRAFT_MARK)
 
 
-def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger) -> Row | None:
+def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger, own: bool = False) -> Row | None:
     """Keep asks on the ledger as the events that raise and answer them are recorded (`t`, the event's own transition):
     a comment the `ask` tool posted (`from_tool`) opens its row, an agent's or a person's in a session started by hand;
     a person's reply that answers an open agent's ask closes it, and one that answers nothing, or comes after the
     answer, is heard (`_heard`); the asked agent's comment, or the asker's next run, answers an ask to a role
-    (`_agent_work`). The row it opened or closed; None when the event does neither. An edited comment does nothing."""
+    (`_agent_work`). The row it opened or closed; None when the event does neither. An edited comment does nothing.
+    With `own` (a replay of the board, core.brief `replay`, which holds no row the watch opened), Mandately's own ask
+    for a `go` or a `ship` (BINDS), posted by the account the watch posts as, opens its row too, on the issue its ask
+    issue is under: so a `hold` that answers it holds that alone there as on the watch's ledger (`bind`), and a later
+    `go` lifts it (STK-6293: the agents' `brief` read the deputy's `hold` on a merge ask as one on the whole work for
+    15 hours after the owner's `go`, and its builder left a failed box check alone)."""
     if t is None:
         return None
     if event.kind == "run.started":
@@ -1235,9 +1241,11 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
     if event.kind != "issue.comment" or event.data.get("edited"):
         return None
     text = str(event.data.get("text") or "")
-    if from_tool(text):
+    if from_tool(text) or own and event.actor.type == "person" and policy.is_agent(event.actor.id) \
+            and (raised(text) or {}).get("kind") in BINDS:
         found = raised(text)
-        work = found["about"] if found and found["about"] else event.ref    # on its own sub-issue: the work it is about
+        work = (found or {}).get("about") or not from_tool(text) and ledger.get(t.row_id).data.get("parent") \
+            or event.ref                        # on its own sub-issue: the work it is about
         if found is None or ledger.get(row_id(work, event)) is not None:
             return None
         role = next((r for r in policy.ask_roles if found["to"] and r.lower() == found["to"].lower()), None)
@@ -1246,7 +1254,8 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
         ask = Ask(ref=work, needs=found["kind"], who=who, what=found["what"], why="", options=[],
                   recommended=found["recommended"] or "", if_no_answer="")
         row = _row(ask, event, "ask.agent", "open", event.at, ledger)
-        row.data.update({"comment": event.id, "asked_by": asker, "what": found["what"], "replies": found["replies"],
+        row.data.update({"comment": event.id, **({"asked_by": asker} if from_tool(text) else {LOOK: True}),
+                         "what": found["what"], "replies": found["replies"],
                          "offers": found["replies"], "recommended": found["recommended"],
                          "asker_id": event.actor.id, **({"same": True} if found["same"] else {})})
         if role:                                # agent work: the agent the tool woke answers it (core.tools `_ask`)
@@ -1286,8 +1295,11 @@ def track(event: Event, t: Transition | None, policy: PolicySet, ledger: Ledger)
     if under and any(r.data.get("comment") == under for r in every if _replied(r)):
         open_ = [r for r in open_ if r.data.get("comment") == under]    # a reply in an ask's thread is for it alone
     found = next(((r, w) for r in open_ if (w := took(r, answer, policy)) is not None), None)
-    if found is None:                           # a decide or test ask: any reply, but a question back (`_asks_back`)
-        found = next(((r, None) for r in open_ if r.data.get("needs") not in WORD_KINDS
+    if found is None:                           # a decide or test ask: any reply, but a question back, or a word
+        cmd = commands.parse(answer, policy.words)  # another reader reads that none of its replies says (`repin`
+        found = next(((r, None) for r in open_ if r.data.get("needs") not in WORD_KINDS    # answers `repin WX-9`)
+                      and (cmd is None or cmd.word in {c.word for o in offered(r)
+                                                       if (c := commands.parse(o, policy.words))})
                       and not _asks_back(answer, r.data.get("replies") or [])), None)
     if found is None:
         return _heard(event, t, answer, by, policy, every, ledger)
@@ -1350,17 +1362,16 @@ def took(row: Row, answer: str, policy: PolicySet) -> str | None:
     """The reply the answer `answer` (a comment's first line, without mentions) takes on the agent's ask `row`: `hold`,
     one of its replies (`takes`), or for a word ask (`WORD_KINDS`) its kind's word, as a command reads it (core.commands,
     a team's own word included), or a word lifecycle.yml `asks.also` gives its kind (`appetite` or `class` on a release
-    ask, cp/intake.py:1589). None when it takes none."""
-    if norm(answer) == "hold":
+    ask, cp/intake.py:1589). `hold` on any ask, as a command reads it: with its reason after it (`hold: CI is red`, a
+    hold to the engine too, STK-6293), never one said for other issues. None when it takes none."""
+    cmd, needs = commands.parse(answer, policy.words), str(row.data.get("needs") or "")
+    if cmd is not None and cmd.word == "hold" and not cmd.targets:
         return "hold"
     option = next((r for r in row.data.get("replies") or [] if takes(answer, r)), None)
-    if option is not None:
+    if option is not None or cmd is None or needs not in WORD_KINDS:
         return option
-    needs = str(row.data.get("needs") or "")
-    cmd = commands.parse(answer, policy.words) if needs in WORD_KINDS else None
-    if cmd is not None and cmd.word in policy.ask_also.get(needs, ()):
-        return cmd.word                         # `appetite` or `class` on a release ask (lifecycle.yml `asks.also`)
-    return needs if cmd is not None and cmd.word == needs else None
+    # its kind's word, or `appetite` or `class` on a release ask (lifecycle.yml `asks.also`)
+    return cmd.word if cmd.word in (needs, *policy.ask_also.get(needs, ())) else None
 
 
 def _asks_back(answer: str, replies: list[str]) -> bool:
@@ -1797,13 +1808,15 @@ def told(row: Row, comment: str, how: str, ledger: Ledger) -> None:
 
 
 def tell_text(row: Row, h: dict) -> str:
-    """What the agent told of a heard reply reads: who replied, as the board names them, where, on which ask, and what
-    to do (`WHY`). The control plane's wake (cp/asks.py:266 `wake_text`)."""
+    """What the agent told of a heard reply reads: who replied, as the board names them, where, on which ask, the
+    replies it takes when the reply took none of them (`off_reply`: a word another reader reads, such as `go` or
+    `widen` on a look), and what to do (`WHY`). The control plane's wake (cp/asks.py:266 `wake_text`)."""
     work = row.refs[0].removeprefix("board:")
     asker = "your" if row.data.get("asked_by") else "Mandately's"
     what = str((row.data.get("shape") or {}).get("what") or row.data.get("what") or "")
-    who = h.get("name") or h.get("by")
-    return f"{who} replied on {h.get('on')} to {asker} ask about {work}: {what} {WHY[h['why']]}"
+    who, offers = h.get("name") or h.get("by"), " or ".join(f"`{o}`" for o in offered(row) if h["why"] == "off_reply")
+    return f"{who} replied on {h.get('on')} to {asker} ask about {work}: {what}" + \
+        (f" It takes {offers}." if offers else "") + f" {WHY[h['why']]}"
 
 
 # --- an agent's ask to a role (cp/asks.py:29 AGENTS; cp/intake.py:1767-1801, :2238-2251) ----------------------------

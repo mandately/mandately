@@ -77,7 +77,10 @@ An ask closes on the first reply that answers it, from a person who holds the ri
 takes its word, a word your rules read as that word (such as `expedite` for `release`), or `hold`. A `go` on a
 release or a ship ask answers nothing: it is kept on the ask, which stays open. A ship ask that offers no `hold`, such
 as the one for all the merged work that waits, takes `ship` alone: a `hold` there is kept the same way. An agent's `decide`
-or `test` ask takes any reply: one of its replies, or the person's own words. A reply takes one of the ask's replies
+or `test` ask takes one of its replies, `hold`, or the person's own words. A word Mandately reads for something else,
+such as `go` or `widen` on a look, takes none unless one of the ask's replies starts with it: it does what it does,
+and the ask stays open. `hold` takes an agent's
+ask of any kind, with or without its reason after it: `hold: CI is pending`. A reply takes one of the ask's replies
 when it starts with it: "ok" and "ok. Three small follow-ups" take `ok`, while "ok, but change the colour" and "ok but
 not yet" take none, as a comma or "but" qualifies the word. A reply counts as the ask prints it: in backticks, in bold,
 or as the board's editor escapes it. A question back, a `/note` or an edited
@@ -147,8 +150,9 @@ leaves it alone and still finds an ask posted again word for word.
 
 The watch records the ask on the ledger when it reads the comment. A `release`, `go` or `ship` ask closes on its word, or
 on `hold`. Its word is one of its replies, the word alone, or a word your rules read as it, such as `expedite` for
-`release`. A `decide` or `test` ask closes on any reply: one of its replies, or the person's own words, such as a `## Consent` block. A question
-back, a `/note` or an edited comment leaves it open. The reply counts on the ask issue or on the agent's issue, and a
+`release`. A `decide` or `test` ask closes on one of its replies, `hold`, or the person's own words, such as a `## Consent`
+block. A word Mandately reads for something else, such as `go`, `release` or `widen`, answers neither unless one of
+its replies starts with that word: the ask stays open. A question back, a `/note` or an edited comment leaves it open too. The reply counts on the ask issue or on the agent's issue, and a
 reply in one ask's thread answers that ask alone.
 
 The reply counts from a person it asked, or from anyone who holds its right, the owner among them. That right is
@@ -160,7 +164,8 @@ the agent's own run.
 
 A reply that answers nothing, such as a question back, is kept on the ask, which stays open. A reply that comes after
 the answer is kept too, up to `tell.late_days` after it. Each wakes the agent once, as an answer does, unless
-the reply already mentions the agent. A reply on the work the agent holds starts its run by itself. Read
+the reply already mentions the agent. A word that took none of the replies is told with the replies the ask takes, so
+the agent can say them to the person. A reply on the work the agent holds starts its run by itself. Read
 [asks](../reference/rules/lifecycle.md#asks).
 
 An ask your rules keep off the board, a row of [`asks.reach`](../reference/rules/lifecycle.md#asks) that says `page`, is posted

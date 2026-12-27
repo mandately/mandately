@@ -340,16 +340,14 @@ read-only here.
 | where | what |
 |---|---|
 | Issues · the first phase | whose word starts the work, by class (`classes.yml`), and, with a `selection.yml`, the auto-release tables and the expedite ask |
-| Issues · plan | with a `selection.yml`, who holds a slot, who may be admitted, who starts now, its class and the admission order; the plan's three checks (`playbooks.yml` `checks`) |
+| Issues · plan | with a `selection.yml`, who holds a slot, who may be admitted, who starts now, its class and the admission order; the plan's check |
 | Issues · build | what a change may touch, from its issue's consent; the lifecycle editor opens at a build's states |
 | Issues · merge | whose go merges it, by class; the merge check, in its order; the owner's paths |
 | Issues · ship | whose word ships it, by class; with a `selection.yml`, the trains; how long a ship may wait |
 | Loops · On a schedule | how long a budget's month and a key's rotation may wait, beside the jobs that move them |
 
-The merge check and what a change may touch are Mandately's own: no file changes them, so they are shown with every
-row a must-have. The plan's three checks are rows of `playbooks.yml` `checks`, each a must-have too: a pack orders them
-and never removes one, and the last row asks nothing. Edit rules opens their order, one choice, and each row's why, each
-a setting. A file that names the three checks, or has none, runs Mandately's own rows.
+The merge check, what a change may touch and the plan's check are Mandately's own: no file changes them, so they are
+shown with every row a must-have.
 
 A rule table, and a lifecycle's waits, are read-only until you choose Edit rules. Its must-have rows stay as they are:
 each table's last row, Otherwise, and the rows that keep people's word (work whose class starts on a person's word is

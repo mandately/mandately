@@ -34,6 +34,7 @@ from mandately.core.checks import ISSUE
 from mandately.core.lines import _ago
 from mandately.core.ledger import Ledger, Row, key_of as _key
 from mandately.core.policy import PolicySet
+from mandately.core.waits import own_release, stands
 
 FIELD = "needs_you"         # on an open row: {person: [the kinds of their Inbox items on it]}
 KEPT = "needs_you:kept"     # a mark, set once: a pass wrote them; none before the first pass that did
@@ -118,10 +119,8 @@ def listed_releases(policy: PolicySet, ledger: Ledger, person: str, now: datetim
 
 def signins(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
     """The issues whose agent run failed on the model's sign-in (core.intake `signin`), for the owner."""
-    if person not in policy.owner:
-        return []
     return [need("signin", r, _key(r.id)) for r in _sorted(ledger.rows(kind="request", open_only=True))
-            if r.closed is None and r.data.get("signin")]
+            if r.closed is None and r.data.get("signin")] if person in policy.owner else []
 
 
 def own_steps(policy: PolicySet, ledger: Ledger, person: str, hidden: dict[str, dict],
@@ -205,9 +204,10 @@ def hosts(policy: PolicySet, ledger: Ledger, person: str) -> list[dict]:
 
 def waits(policy: PolicySet, ledger: Ledger, person: str, today: str, skip: set[str]) -> list[dict]:
     """Open work whose `Waits on:` words name the person (core.checks `wait_of`, by people.yml's names and aliases):
-    only they move it (STK-3042 B46). An issue another item shows is left to that item (`skip`), and an ask issue is
-    an ask or nothing (`ask_issues`): its `waiting_on` is lifecycle.yml `asks.extra`'s, naming whom its ask goes to
-    (STK-3995, a train's issue with no ask open)."""
+    only they move it (STK-3042 B46), but for a wait that names an issue or a day, which `off_needs` leaves off. An
+    issue another item shows is left to that item (`skip`), and an ask issue is an ask or nothing (`ask_issues`): its
+    `waiting_on` is lifecycle.yml `asks.extra`'s, naming whom its ask goes to (STK-3995, a train's issue with no ask
+    open)."""
     out = []
     for kind in ("request", "build"):
         for row in _sorted(ledger.rows(kind=kind, open_only=True)):
@@ -272,7 +272,11 @@ def off_needs(row: Row, policy: PolicySet, ledger: Ledger, person: str, today: s
       waits     it waits on someone else, or on a day to come (:446, :449; core.checks `wait_of`, the marks intake
                 routes on); a wait on this person is theirs (`waits`), from its start date when
                 that is still to come (`STARTS`, `dated`): bucket() parked work on a start date to come (:431-432 for
-                host-session work, :447) before it read its wait (:449)"""
+                host-session work, :447) before it read its wait (:449). A wait on another issue, or on a day to come,
+                is nobody's however its words name them, while it stands (core.waits `stands`): their part of it is
+                that issue, an ask or a step, listed by itself once it is their turn. bucket() read a name alone, as
+                a wait named no issue then; here it listed STK-6065 beside its own step STK-6076, and STK-6222 two
+                weeks before its step's day. A wait for the work's own release is its release's item, never off"""
     key = _key(row.id).upper()
     if "standing" in rules and standing(row, control_issue):
         return "standing work"
@@ -284,14 +288,15 @@ def off_needs(row: Row, policy: PolicySet, ledger: Ledger, person: str, today: s
             return f"after {checks.after_of(row, policy)}"
     if "parked" in rules and checks.is_parked(row, policy):
         return "parked"
-    w = checks.wait_of(row, policy, ledger, today) if "waits" in rules else None
+    w = checks.wait_of(row, policy, ledger, today) if "waits" in rules and not own_release(row, policy, ledger) else None
     if w is not None and w.on and person not in {policy.person(p) for p in w.people}:
         return f"waits on {w.on}"
     start = _starts(row, today, policy) if w is not None and w.on else None
     if start:                                   # a wait of this person's, from its start date
         return f"{STARTS}{start}"
     days = sorted(d for d in (w.days if w is not None and not w.on else ()) if d > today)
-    return f"waits until {days[0]}" if days else None
+    return f"waits until {days[0]}" if days else \
+        stands(row, policy, ledger, today, ("date", "person")) if w is not None else None
 
 
 def dated(row: Row, policy: PolicySet, ledger: Ledger, person: str, today: str) -> dict | None:

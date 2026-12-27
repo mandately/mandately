@@ -12,7 +12,7 @@
   },
   "additionalProperties": false,
   "x-says": {
-    "additionalProperties": "`{key}` is not a key here (marks, kinds, checks, default, playbooks, projects, mix, zoom)",
+    "additionalProperties": "`{key}` is not a key here (marks, kinds, default, playbooks, projects, mix, zoom)",
     "required": "`playbooks` maps each playbook's name to its `when` and `phases`"
   },
   "properties": {
@@ -279,93 +279,6 @@
           "debt"
         ],
         "x-says": "kinds: `{value}` is not a kind of work. The kinds are Mandately's own: feature, defect, risk and debt"
-      }
-    },
-    "checks": {
-      "type": "array",
-      "title": "Plan checks",
-      "description": "Optional: the plan checks' table, the rows read on each issue a check finds something on. The first row whose fact holds decides which check asks there, and the last row asks nothing. Written, it asks each of the 3 checks, Mandately's own. A file written before the rows names the 3 checks instead.",
-      "format": "table",
-      "x-says": "`checks` lists the checks every plan change runs: the plan checks' rows, or the names serves_outcome, live_path, build_waits_on_building",
-      "items": {
-        "oneOf": [
-          {
-            "type": "string",
-            "title": "Check",
-            "description": "A check every plan change runs, as a file written before the rows names it.",
-            "enum": [
-              "serves_outcome",
-              "live_path",
-              "build_waits_on_building"
-            ],
-            "x-says": "checks: `{value}` is not a check. The checks are Mandately's own: serves_outcome, live_path and build_waits_on_building"
-          },
-          {
-            "type": "object",
-            "title": "Row",
-            "description": "When its fact holds, the row says which check asks on the issue, or that nothing is asked.",
-            "properties": {
-              "when": {
-                "type": "array",
-                "title": "When this holds",
-                "description": "A check that found something on the issue, as not and the check. The last row has none, so it catches all.",
-                "maxItems": 1,
-                "items": {
-                  "type": "string",
-                  "title": "Fact",
-                  "description": "A check that found something: not serves_outcome, not live_path or not build_waits_on_building.",
-                  "enum": [
-                    "not serves_outcome",
-                    "not live_path",
-                    "not build_waits_on_building"
-                  ],
-                  "x-says": "{parent}: the fact of a plan check's row: not serves_outcome, not live_path or not build_waits_on_building"
-                },
-                "x-says": {
-                  "type": "{path}: the fact of a plan check's row: not serves_outcome, not live_path or not build_waits_on_building",
-                  "maxItems": "{path}: a plan check's row reads one check"
-                }
-              },
-              "then": {
-                "type": "string",
-                "title": "Then",
-                "description": "The check that asks on the issue, or none.",
-                "enum": [
-                  "ask_serves",
-                  "ask_live",
-                  "ask_builds",
-                  "none"
-                ],
-                "options": {
-                  "enum_titles": [
-                    "Asks serves_outcome: every item serves the outcome",
-                    "Asks live_path: every outcome item has a live path",
-                    "Asks build_waits_on_building: building waits only on building",
-                    "Asks nothing"
-                  ]
-                },
-                "x-says": "{path}: one of ask_serves, ask_live, ask_builds, none"
-              },
-              "why": {
-                "type": "string",
-                "title": "Why",
-                "description": "Why the row decides so, in a few words.",
-                "x-unset": "A row is refused without one. With no checks rows at all, Mandately's own rows run, each with its reason.",
-                "minLength": 1,
-                "x-says": "{path}: say why"
-              }
-            },
-            "required": [
-              "then",
-              "why"
-            ],
-            "additionalProperties": false,
-            "x-says": {
-              "type": "{path}: a row takes `when`, `then` and `why`",
-              "additionalProperties": "{at}: a row takes `when`, `then` and `why`"
-            }
-          }
-        ]
       }
     },
     "default": {

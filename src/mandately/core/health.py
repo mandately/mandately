@@ -87,7 +87,8 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   holds it, oldest last item first; `at` is the oldest one's last close. Named whether or not the request has a change
   of its own, which alone gets a `close.held` record (core.closing `settle`). Work a person closes is left out (host
   work, a park, work not released, standing work), as is a request whose holds pass by themselves (its quiet time, an
-  agent's run) or ask a person already (an open ask: its person has it in their Inbox, and its own limits remind them;
+  agent's run), wait on something recorded (WAITED, core.waits `stands`: STK-6222's last step, two weeks away) or ask a
+  person already (an open ask: its person has it in their Inbox, and its own limits remind them;
   STK-4766: STK-4531 and STK-4417 were named for hours with an ask on each open, STK-4651, STK-4663 and STK-4695,
   their quiet time beside it). Before it, STK-3191's only sign was its slot held over 6 hours (2026-12-01). New: the control plane
   asked its owner 120 minutes into `merged` (its policy/lifecycle.yml:563), which a request with no change of its own
@@ -371,7 +372,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Sequence
 
@@ -445,8 +446,13 @@ BOT = Actor(MANDATELY, "Mandately", "bot")
 # The flow's own checks (the control plane's cp-invariants, module doc): how long each waits before it names a thing
 SETTLE = WATCH_AFTER                    # a pass's own follow-up (an ask's issue closed, a step's cancel) comes by then
 BLOCKED_AFTER = timedelta(hours=2)      # blocked with no open ask (cp/steps/invariants.py BLOCKED_MIN)
-BLOCKED_HOLDS = ("date", "parked", "person")    # the waits.holds that hold blocked work instead of an ask: a day, a
-#                                                 park, a person's wait (its `dated_until`, `parked`, a board park)
+# The kinds that say work stands still, each with the lifecycle.yml `waits.holds` it is no finding under (None: every
+# one): `check` passes by the work they find while such a wait stands (`_moving`). Blocked work keeps the control
+# plane's three, a day, a park and a person's wait: an open `after` holds nothing there. A kind that speaks of waiting
+# work too is left out, with why in tests/test_wait_gate.py, which reads every kind: a new one is in one or the other
+WAITED: dict[str, tuple[str, ...] | None] = {
+    "late": None, "held_admissions": None, "finished_open": None, "cracks": None, "machine_held": None, "unclear": None,
+    "blocked_unasked": ("date", "parked", "person")}
 MACHINE_AFTER = timedelta(hours=6)      # past its state's limit in a state no person owns (ledger-rules.yml cp-row-over-6h)
 
 
@@ -470,17 +476,18 @@ def check(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime,
     limits = schedule.limits_of(jobs)
     job_after = limits.silent if job_after is None else job_after
     watch_after = limits.watch if watch_after is None else watch_after
-    head = [f for f in (_late(policy, ledger, now), _failed_runs(policy, ledger, since, now),
+    head = [g for f in (_late(policy, ledger, now), _failed_runs(policy, ledger, since, now),
                         failed_jobs(ledger, now, jobs, job_after, policy.tz), _said(ledger, now),
                         _unstarted(policy, ledger), _loops(policy, ledger),
                         _word_runs(ledger, since, now), _refused(ledger, since, now),
                         _repeated_asks(ledger), _unposted(ledger), strays(policy, ledger),
                         _held_admissions(ledger), _slots(policy, ledger, now),
                         _idle_with_work(policy, ledger, now, register, idle_now), _finished_open(policy, ledger, now),
-                        _cracks(policy, ledger, now, register), _dated_after(policy, ledger)) if f]
+                        _cracks(policy, ledger, now, register), _dated_after(policy, ledger))
+            if (g := _moving(f, policy, ledger, now))]
     named = {u for f in head if f.kind in ("late", "held_admissions", "slots", "finished_open", "cracks")
              for u in f.units}              # the work a finding above names already: `machine_held` leaves it out
-    out = head + [f for f in (*_flow(policy, ledger, now, since, named, register), _stuck(policy, ledger),
+    out = head + [g for f in (*_flow(policy, ledger, now, since, named, register), _stuck(policy, ledger),
                               _ended_rules(policy, ledger, now), _untriaged(ledger), _alerts(ledger),
                               _alone_unshipped(policy, ledger, now), _after_failed(ledger), _unverdicted(ledger, now),
                               _over_cap(policy, ledger, now), _unpushed(ledger), _proposals(ledger),
@@ -491,10 +498,25 @@ def check(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime,
                               _isolation(ledger, now, isolation_after), _runner(ledger, now), _boxes(ledger, now),
                               *_boxes_unready(policy, ledger, now), _main(ledger, since, now),
                               *_changes(policy, ledger, now), *_reported(ledger, now, ("orphan_pulls", "dirty_checkout")),
-                              _canary(policy, ledger), _seats(ledger, now)) if f]
-    out += [f for f in [_unclear(policy, ledger, now, {u for f in out for u in f.units})] if f]
+                              _canary(policy, ledger), _seats(ledger, now)) if (g := _moving(f, policy, ledger, now))]
+    out += filter(None, [_moving(_unclear(policy, ledger, now, {u for f in out for u in f.units}), policy, ledger, now)])
     order = {k: i for i, k in enumerate(KINDS)}
     return sorted(out, key=lambda f: order[f.kind]) + _levers(policy, ledger)
+
+
+def _moving(f: Finding | None, policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
+    """Finding `f` without the work a wait still holds (core.waits `stands`), where its kind says work stands still
+    (WAITED): what the wait names is what moves, and its own findings speak of it. None when nothing is left. It
+    holds whatever the kind's own check read, so no such finding outlives a recorded wait, and a new kind has it at once."""
+    left = [u for u in f.units if f.kind not in WAITED or (row := ledger.get(u)) is None or row.kind not in (
+        "request", "build") or not waits.stands(row, policy, ledger, checks.instant(now), WAITED[f.kind])] if f else []
+    if f is None or len(left) == len(f.units):
+        return f
+    data = {k: [i for i in v if (i.get("row") or f"board:{i.get('issue')}") in left] if isinstance(v, list) else v
+            for k, v in f.data.items()}                 # each list of these kinds has one entry per unit
+    return replace(f, units=left, count=len(left), data=data, at=f.at and min(
+        (datetime.fromisoformat(i["since"]) for v in data.values() if isinstance(v, list) for i in v if i.get("since")),
+        default=f.at)) if left else None
 
 
 def finding_id(kind: str, subject: str) -> str:
@@ -595,14 +617,13 @@ def _late(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding | None:
                    [(since, row, round((now - since).total_seconds() / 3600, 1), round(minutes / 60, 1))
                     for row, since, minutes in reactions.spent(policy, ledger) if row.id not in asked],
                    key=lambda w: (w[0], w[1].id))
-    if not waits:
-        return None
     return Finding("late", len(waits), [row.id for _, row, _, _ in waits],
                    data={"waits": [{"row": row.id, "kind": row.kind, "state": row.state, "hours": hours,
                                     "limit_h": limit, **({"why": row.data["passed_over"]["why"]}     # why a pass
                                                          if row.data.get("passed_over") else {})}   # gave it to nobody
                                    for _, row, hours, limit in waits],
-                         CAUSE: {row.id: f"{row.kind} {row.state}, {limit:g} h" for _, row, _, limit in waits}})
+                         CAUSE: {row.id: f"{row.kind} {row.state}, {limit:g} h" for _, row, _, limit in waits}}
+                   ) if waits else None
 
 
 def _failed_runs(policy: PolicySet, ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
@@ -677,11 +698,9 @@ def _unstarted(policy: PolicySet, ledger: Ledger) -> Finding | None:
 
 def _loops(policy: PolicySet, ledger: Ledger) -> Finding | None:
     got = reactions.trips(policy, ledger)
-    if not got:
-        return None
     return Finding("loops", len(got), [f"board:{d['issue']}" for d in got], got[0]["at"],
                    {"trips": [{"issue": d["issue"], "agent": d["name"], "row": d["row"], "runs": d["runs"],
-                               "window_min": d["window_min"], "since": d["at"].isoformat()} for d in got]})
+                               "window_min": d["window_min"], "since": d["at"].isoformat()} for d in got]}) if got else None
 
 
 def _word_runs(ledger: Ledger, since: datetime, now: datetime) -> Finding | None:
@@ -1004,11 +1023,9 @@ def _finished_open(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding 
             continue
         since, why = max(k.closed for k in kids), closing.holds(row, ix)
         back = closing.reopened_at(row, policy, ledger)
-        if why and all(name in PASSING for name, _ in why) or back is not None and back > since:
-            continue                            # it passes by itself, or a person moved it back after its last item
-        if not why and ix.landed(key):
-            continue
-        held.append((since, row.id, [text for _, text in why] or ["no change of it or under it merged"]))
+        if not (all(name in PASSING for name, _ in why) if why else ix.landed(key)) and (back is None or back <= since):
+            #                                     else it passes by itself, or a person moved it back after its last item
+            held.append((since, row.id, [text for _, text in why] or ["no change of it or under it merged"]))
     if not held:
         return None
     held.sort(key=lambda x: (x[0], x[1]))
@@ -1019,9 +1036,7 @@ def _finished_open(policy: PolicySet, ledger: Ledger, now: datetime) -> Finding 
 
 
 def _cracks(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None) -> Finding | None:
-    if register is None:
-        return None
-    found = [c for c in cracks.find(policy, ledger, now, register) if c.case in cracks.OWN]
+    found = [c for c in cracks.find(policy, ledger, now, register) if c.case in cracks.OWN] if register is not None else []
     return Finding("cracks", len(found), [f"board:{c.issue}" for c in found], at=found[0].since,
                    data={"cracks": [{"issue": c.issue, "why": c.why} for c in found]}) if found else None
 
@@ -1204,7 +1219,7 @@ def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: d
                      now: datetime) -> Finding | None:
     """Work an agent or the squad holds in the state the board's `blocked` means, for longer than BLOCKED_AFTER, with
     no open ask anywhere in its lineage (`_tree`) or in the lineage of an issue its `after` names, and no day, park or
-    person's wait that holds it (core.waits, BLOCKED_HOLDS: an open `after` widens where an ask counts, as it did in
+    person's wait that holds it (WAITED, read by `_moving`: an open `after` widens where an ask counts, as it did in
     the control plane, and holds nothing here). BLOCKED_AFTER counts from the latest of entering the state and the end
     of each hold: an ask in either lineage closed, its wait's end (core.waits `ended_at`) and an issue its `after` names
     met (`_after_met_at`), so a hold's end gives the woken agent BLOCKED_AFTER to move it (STK-6181: STK-5438 and
@@ -1220,8 +1235,7 @@ def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: d
         since = max([entered.at if entered else r.opened, *_after_met_at(r, policy, ledger, gates),
                      *(a.closed for a in asks if a.closed is not None and family & set(a.refs)),
                      *filter(None, [on and waits.ended_at(on, r, policy, ledger, checks.instant(now))])])
-        if now - since >= BLOCKED_AFTER and not family & asked and \
-                not waits.held(r, policy, ledger, checks.instant(now), BLOCKED_HOLDS):
+        if now - since >= BLOCKED_AFTER and not family & asked:
             items.append({"row": r.id, "since": since.isoformat()})
     return _found("blocked_unasked", items)
 

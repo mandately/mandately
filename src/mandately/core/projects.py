@@ -2,9 +2,9 @@
 """The projects a team works towards, as the Projects page reads them (STK-3075; decisions UI6, UI7 and UI9 in
 the operating company's docs/operating-company-runbook/11_ui_gaps.md, boards 20 and 21). A read of the ledger, never a count of its
 own: each project with the stage it is at (core.checks `stage`) and its outcome list as its `## Outcomes` block last
-said (core.checks marks), where each outcome item stands (core.outcomes `outcome_items`, check 2's `path_state`) and
+said (core.checks marks), where each outcome item stands (core.outcomes `outcome_items`, core.checks `path_state`) and
 where the issues serving it are in their playbook's phases (core.phases `where`: done, now, next, or off at the
-project's stage), an item with no live path flagged by check 1's and check 2's own tests, the findings the watch keeps
+project's stage), an item with no live path flagged (`_no_path`), the findings the watch keeps
 open on the project's issues and its own row (core.checks `OPEN`: a changed list is one finding there, whatever the
 requests that carry it), the asks about its list a person answers with a word, its zoom
 (core.zoom), the changes to its list, and its moves between stages.
@@ -117,7 +117,7 @@ def _phases(rows: list[Row], policy: PolicySet, ledger: Ledger, s: phases.Seen) 
 
 def _no_path(item: dict, policy: PolicySet, ledger: Ledger, today: str, waiting: set[str],
              register: list[Role] | None) -> str:
-    """Why the item has no live path, by check 1's test (nothing serves it) and check 2's (`checks.dead`); "" when it
+    """Why the item has no live path: nothing serves it, or nothing moves what it waits on (`checks.dead`); "" when it
     has one."""
     if item["state"] == outcomes.NOT_SERVED:
         return "No open or done issue serves it."
@@ -126,31 +126,26 @@ def _no_path(item: dict, policy: PolicySet, ledger: Ledger, today: str, waiting:
     for key in item["served_by"]:
         row = ledger.get(f"board:{key}")
         w = checks.wait_of(row, policy, ledger, today, register) if row is not None and row.closed is None else None
-        lapsed = checks.dead(w, row, ledger, today, waiting) if w is not None else None
-        if lapsed:
-            return f"{key} waits, and {lapsed[0]}."
+        if w is not None and (lapsed := checks.dead(w, row, ledger, today, waiting)):
+            return f"{key} waits, and {lapsed}."
     return ""
 
 
-def _findings(rows: list[Row]) -> tuple[dict[str, list[str]], list[dict]]:
-    """The open findings the watch keeps on the project's issues: by check, the issues each is about; and the asks on
-    the list itself (check 1, b and c), each with the request a word is said on and the replies it takes."""
-    by = {c: [] for c in checks.CHECKS}
-    asks = []
+def _findings(rows: list[Row]) -> tuple[list[str], list[dict]]:
+    """The open findings the watch keeps on the project's issues: the issues that serve no outcome; and the asks on
+    the list itself (the check's b and c), each with the request a word is said on and the replies it takes."""
+    by, asks = [], []
     for r in rows:
         for fid, kept in (r.data.get(checks.OPEN) or {}).items():
-            check, subject = kept.get("check"), str(kept.get("subject") or "")
-            if check not in by:
+            f, subject = checks.Finding.of(kept), str(kept.get("subject") or "")
+            if kept.get("check") != checks.SERVES:
                 continue
-            key = subject if checks.ISSUE.fullmatch(subject) else str(kept["request"])     # kept by every finding
-            if key not in by[check]:
-                by[check].append(key)
-            f = checks.Finding.of(kept)
-            if f is not None and check == checks.SERVES and subject in ON_LIST:
+            by.append(subject if checks.ISSUE.fullmatch(subject) else str(kept["request"]))     # kept by every finding
+            if f is not None and subject in ON_LIST:
                 asks.append({"id": fid, "issue": f.issue, "what": f.what, "found": f.found,
                              "options": [list(o) for o in f.options], "recommended": f.recommended,
                              "if_no_answer": f.if_no_answer})
-    return {c: sorted(v) for c, v in by.items()}, sorted(asks, key=lambda a: (a["issue"], a["id"]))
+    return sorted(set(by)), sorted(asks, key=lambda a: (a["issue"], a["id"]))
 
 
 def read(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None = None) -> list[dict]:
@@ -871,7 +866,7 @@ def _ask_stay(row: Row, o: dict, board, policy: PolicySet, ledger: Ledger, now: 
 def burnup(project: dict, policy: PolicySet, ledger: Ledger, now: datetime) -> dict:
     """Outcome items over time: for each of the last WEEKS ISO weeks, this one last, the items of the list done by the
     week's end (an item is done when no issue that serves it is open: in the week of the last close done of those that
-    closed done, a cancelled one left out, as check 2's path calls it done) and the list's scope (its items less those
+    closed done, a cancelled one left out, as core.checks `path_state` calls it done) and the list's scope (its items less those
     a person's word dropped, as the list reads now; none before the project's row opened)."""
     done_at = []
     for it in project["items"]:

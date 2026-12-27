@@ -28,7 +28,7 @@ import yaml
 import test_plan_dispatch as tpd
 from mandately.cli import local
 from mandately.cli import mcp as mcp_cli
-from mandately.core import delegation, intake, mcp, policy, roles, selection, tools
+from mandately.core import asks, delegation, intake, mcp, policy, roles, selection, tools
 from mandately.core.ledger import SQLiteLedger
 from fake_http import WS
 from test_delegation import ROWS
@@ -256,3 +256,39 @@ def test_an_item_of_a_request_a_person_released_waits_for_nothing(pol, reg):
     assert got["structuredContent"]["waits_for"] is None and "It waits" not in tpd.text(got), tpd.text(got)
     b.say("WX-7", "hold")                                   # a hold on the request stops its item too
     assert "It is on hold" in tpd.text(brief(pol, reg, b, item))
+
+
+# --- a hold given as the reply to Mandately's own ask -----------------------------------------------------------------
+@pytest.mark.parametrize("by", [MAND, DEV], ids=["the watch's ask", "a person's comment in its shape"])
+def test_stk_6293_a_hold_on_the_merge_checks_ask_holds_the_merge_alone_for_the_agents_too(pol, reg, by):
+    """STK-6293, 25 December 2026: the deputy answered the merge check's go ask `hold: CI is still pending ...` at
+    21:13Z, and the owner said `go` at 22:46Z. The watch's ledger read no hold from then on, but the agents' tools, which
+    replay the board, held no row of an ask Mandately raised, so `brief` gave `hold_by` for 15 hours and the builder left
+    a failed box check alone until a `release`. The replay now reads the watch's post as its ask: the hold holds the
+    merge alone, from the word itself. The same words from anyone else are no ask, and a hold said on the work itself
+    holds it whole, through a `go`."""
+    b = Board()
+    key = request(b)
+    b.say(key, "release")
+    child = b.file(f"{key} ask: Merging wexby/api#7 waits for the owner's `go`.", "", {"ledger_kind": "ask"}, MAND,
+                   parent=b.issues[key]["id"], status="todo")
+    ask = asks.Ask(ref=key, needs="owner", who=["ann"], what="Merging wexby/api#7 waits for the owner's `go`.",
+                   why="1 path(s) always need the owner's go.", options=[("go", "Merging wexby/api#7 goes ahead"),
+                   ("hold", "it stays where it is until someone says otherwise")], recommended="go",
+                   if_no_answer="it waits; nothing goes ahead without the word.", word="go", merges="wexby/api#7")
+    b.say(child, f"[@Dev](mention://member/u-dev)\n\n{ask.text()}", by)
+
+    def hold_by() -> str | None:
+        return brief(pol, reg, b, key)["structuredContent"]["hold_by"]
+
+    b.say(child, "hold: CI is still pending")
+    assert (hold_by() is None) == (by == MAND)
+    b.say(key, "go")
+    assert (hold_by() is None) == (by == MAND)
+    out = brief(pol, reg, b, key)
+    assert out["structuredContent"]["asks"] == [] and ("on hold" in tpd.text(out)) == (by != MAND)
+    b.say(key, "release")
+    assert hold_by() is None
+    b.say(key, "hold")
+    b.say(key, "go")
+    assert hold_by() is not None

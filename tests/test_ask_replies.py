@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from stack_page import ask_items
-from mandately.core import asks, inboxes, plans, policy, selection, tools, watch
+from mandately.core import asks, brief, deputies, engine, inboxes, plans, policy, selection, tools, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger
 from test_ask_issues import ASK_MD, Filing, a_pass, started
@@ -139,7 +139,13 @@ def test_n1_closing_an_ask_issue_on_the_board_answers_its_ask_as_closed_and_move
     assert [t.rule for t in led.transitions(row.id)].count("ask.closed") == 1
 
 
-def test_n1_mandatelys_own_close_of_an_answered_asks_issue_answers_nothing_again(tmp_path):
+def test_n1_mandatelys_own_close_of_an_answered_asks_issue_or_a_close_past_closed_days_answers_nothing(tmp_path):
+    pol, board, led = rules(tmp_path / "past", closed_days=0), Replies(started()), SQLiteLedger()
+    a_pass(pol, led, board, 3, first=True)
+    board.held.append(ev("issue.status", 10, "WX-30", "b1", BO_P, **{"from": "todo", "to": "done"}))
+    a_pass(pol, led, board, 11)
+    (row,) = led.rows(kind="ask")
+    assert (row.state, row.closed) == ("open", None)
     pol, board, led = rules(tmp_path), Replies(started()), SQLiteLedger()
     keep = inboxes.Keep({}, lambda person: {})
     a_pass(pol, led, board, 3, first=True, inbox=keep)
@@ -151,14 +157,6 @@ def test_n1_mandatelys_own_close_of_an_answered_asks_issue_answers_nothing_again
     (row,) = led.rows(kind="ask")
     assert [t.rule for t in led.transitions(row.id)] == ["ask.opened", "ask.release", "ask.inbox"]
 
-
-def test_n1_a_close_past_closed_days_answers_nothing(tmp_path):
-    pol, board, led = rules(tmp_path, closed_days=0), Replies(started()), SQLiteLedger()
-    a_pass(pol, led, board, 3, first=True)
-    board.held.append(ev("issue.status", 10, "WX-30", "b1", BO_P, **{"from": "todo", "to": "done"}))
-    a_pass(pol, led, board, 11)
-    (row,) = led.rows(kind="ask")
-    assert (row.state, row.closed) == ("open", None)
 
 
 def test_n1_the_merge_checks_ask_waits_for_its_word_though_its_issue_closed(tmp_path):
@@ -491,6 +489,94 @@ def test_n4_a_release_ask_is_answered_by_release_hold_appetite_or_class(tmp_path
     (row,) = led.rows(kind="ask")
     assert (row.state, row.data["word"], tells(board)) == (state, word, [])
     assert bool(releases(led)) == (word == "release")
+
+
+# --- what a reply does, read against the ask's own row (STK-6318) ------------------------------------------------------
+DEPUTY_PEOPLE = """owner: [ann]
+roles: {release: [ann, bea], go: [ann, bea], ship: [ann, bea], decide: [ann], accept: [ann]}
+agents: [claude, watcher]
+consent: {ann: ["scope: wx/api:src/*", "keys: none"]}
+deputy: {ann: {board: deputy-ann, zone: deputies, seat: ann-deputy}}
+"""
+# a word another reader reads (core.commands) that each kind of ask offers no reply for, and a deputy may say
+OFF = {"decide": "go", "test": "go", "go": "release", "ship": "go", "release": "go"}
+WHERE = {"work": ("WX-1", {}), "ask issue": ("WX-9", {}), "page": ("WX-9", {"said_in": "ui"})}
+WHO = {"person": Actor("ann", "Ann", "person"), "deputy": Actor("deputy-ann", "Ann's deputy", "agent")}
+
+
+def asked_events(asker: str, kind: str, reply: str, where: str, who: str, then: str | None = None) -> list[Event]:
+    """Work WX-1, released, and an ask of `kind` about it on its own ask issue WX-9, assigned to Ann's deputy: the
+    agent's (`asker` "agent", through the `ask` tool) or the watch's own (as the account it posts as); then `reply`,
+    said `where` by `who`, and the person's `then` on the work."""
+    ref, data = WHERE[where]
+    replies = ["ok", "changes: <what to fix>"] if kind in ("decide", "test") else [kind, "hold"]
+    ask = asks.Ask(ref="WX-1", needs=kind, who=[], what=f"WX-1 waits for a {kind}.", why="Only a person may.",
+                   options=[(r, "it goes on so") for r in replies], recommended=replies[0], if_no_answer="it waits.",
+                   tool=asker == "agent", about="WX-1" if asker == "agent" else None)
+    by = Actor("claude", "Claude", "agent") if asker == "agent" else Actor("watcher", "Mandately", "person")
+    out = [ev("issue.created", 0, "WX-1", "c1", Actor("bea", "Bea"), status="todo", title="Search", metadata={},
+              labels=["impact-c"], consent_block="scope: wx/api:src/a.py", creator="bea"),
+           said(1, "WX-1", "rel", "release", WHO["person"]),
+           ev("issue.created", 2, "WX-9", "c9", by, status="backlog", title="WX-1 ask", metadata=dict(ASK_MD),
+              labels=[], parent="WX-1", assignee="deputy-ann", assignee_type="agent"),
+           said(3, "WX-9", "ask", ask.text(), by), said(4, ref, "reply", reply, WHO[who], **data)]
+    return out + ([said(5, "WX-1", "then", then, WHO["person"])] if then else [])
+
+
+def watched(pol, events: list[Event], asker: str, kind: str) -> SQLiteLedger:
+    """The events as the watch's pass records them (core.watch `run_once`): a deputy's word as its person's, the engine,
+    an agent's ask and the replies to it (core.asks `track`), and the watch's own ask, which it opened when it posted
+    it, closed by its word (core.watch `_close`)."""
+    led = SQLiteLedger()
+    for e in events:
+        e = deputies.stand_in(e, pol, led)
+        t = engine.apply(e, pol, led)
+        asks.track(e, t, pol, led)
+        if e.id == "ask" and asker == "watch":
+            replies = [kind, "hold"]
+            asks.opened(asks.Ask(ref="WX-1", needs=kind, who=["ann"], what=f"WX-1 waits for a {kind}.", why="",
+                                 options=[(r, "it goes on so") for r in replies], recommended=kind,
+                                 if_no_answer="it waits."), e, "check.ask",
+                        asks.Posted("ask", "WX-9", "ann", deputy="deputy-ann"), e.at, led)
+        for ref in ("WX-1", "WX-9"):
+            watch._close(ref, pol, led)
+    return led
+
+
+@pytest.mark.parametrize("asker, kind", [("agent", k) for k in asks.AGENT_KINDS] +
+                         [("watch", k) for k in asks.BINDS])
+def test_a_reply_is_read_against_the_asks_row_by_the_watch_and_the_brief_alike(tmp_path, asker, kind):
+    """For every kind of an agent's ask, and the watch's own for a `go` or a `ship`, wherever a reply is said and whoever
+    says it (the person, or their deputy, whose word counts as theirs): (a) a word another reader reads that is none of
+    the ask's replies leaves the ask open, and is heard where the ask was asked; (b) a `hold` given as the reply to an
+    ask for a `go` or a `ship` holds that word's reader alone, and the person's word the ask asked for lifts it, as the
+    watch's ledger and the board's replay (core.brief, what `brief` reads) both read it, and the merge check's read
+    (core.gate) agrees. Before, a word that took none of the replies closed a decide or test ask (a `widen` and a `go`
+    closed two looks), `hold` with its reason after it took no ask, and the replay never bound a hold on the watch's own
+    ask, so `brief` read the work held until a `release`."""
+    intake_rules(tmp_path, "default")
+    d = tmp_path / ".mandately-default"
+    (d / "people.yml").write_text(DEPUTY_PEOPLE)
+    pol = policy.load(d)
+    for where, who in [(w, p) for w in WHERE for p in WHO if not (w == "page" and p == "deputy")]:
+        case = f"{asker} {kind} ask, {who} on the {where}"
+        events = asked_events(asker, kind, OFF[kind], where, who)
+        for led in (watched(pol, events, asker, kind), brief.replay(events, pol)):
+            (row,) = led.rows(kind="ask")
+            assert (row.state, row.closed) == ("open", None), case
+            assert [h["comment"] for h in row.data.get("heard") or []] == ([] if where == "work" else ["reply"]), case
+        if kind not in asks.BINDS:
+            continue
+        held, lifted = asked_events(asker, kind, "hold: CI is pending", where, who), \
+            asked_events(asker, kind, "hold: CI is pending", where, who, then=kind)
+        for led, after in [(watched(pol, held, asker, kind), False), (brief.replay(held, pol), False),
+                           (watched(pol, lifted, asker, kind), True), (brief.replay(lifted, pol), True)]:
+            (row,) = led.rows(kind="ask")
+            rows = engine.lineage("board:WX-1", None, led)
+            assert (row.state, engine.held(rows, led, pol, for_word=kind)) == ("held", None if after else "ann"), case
+            assert engine.held(rows, led, pol) is None, case                                # brief's `hold_by`
+            assert engine.held(rows, led, pol, also=("go",), for_word="go") == (               # the merge check's
+                None if after or kind != "go" else "ann"), case
 
 
 def test_a_mistake_in_the_reply_rows_names_its_file_and_key(tmp_path):

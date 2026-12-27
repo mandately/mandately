@@ -290,8 +290,8 @@ project's requests that carry a plan, each item once.
 - Dropped: a person's word let it leave the list.
 - Not served: no item serves it, or each one that did was cancelled.
 
-These follow [Every outcome item has a live path](../reference/rules/playbooks.md#every-outcome-item-has-a-live-path). Below them,
-each change to the list in the window and whose word it was. Your board does not record who edits a project, so a
+What a wait is read from: [Where the waits come from](../reference/rules/playbooks.md#where-the-waits-come-from). Below the
+items, each change to the list in the window and whose word it was. Your board does not record who edits a project, so a
 change made there shows "no person's word on the record". "Not measured" until a request takes the list, when it is
 released.
 
@@ -332,27 +332,10 @@ standing counts up to the window's end, or to now. What kept moving is the issue
 kind of work. A person's `shift` on the control issue is left out: it is a lever, not a raised shift. "Not measured"
 while no shift was raised and none can be: `shift.yml` has no trigger, or the watch reads no control issue.
 
-### Events past their expected pass
-
-The issues found in the window with no live path, by the check
-[Every outcome item has a live path](../reference/rules/playbooks.md#every-outcome-item-has-a-live-path), because their owner's day
-to pass has gone by. Under it, "Waits with no owner or no expected pass" counts the issues found with a wait that names
-no owner, or neither an owner nor a day it should pass: these have no day to be past. An issue found both ways counts
-on both lines, once each. A finding recorded before Mandately kept how its wait lapsed is counted apart.
-
 ### Cancels of serving work
 
 The issues that serve an outcome or a standing row and were cancelled in the window. Their reason shows "Not measured":
 your board records no reason for a cancel.
-
-### Builds waiting on a rollout or an outside party
-
-The builds found waiting on a ship or on an outside party, by the check
-[Building waits only on building](../reference/rules/playbooks.md#building-waits-only-on-building), that waited in the window.
-Each build counts once, and once under each wait it was found on. A finding counts from the pass of the watch that
-found it to the pass that found it no longer waits, or to the window's end. When what was found changes, the check
-finds it again for the same build, so a build's hours are the hours in the window that any of its findings covers,
-each hour once. A finding recorded before Mandately kept which wait it was is counted apart.
 
 ### Asks
 

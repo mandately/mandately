@@ -48,12 +48,6 @@ marks:                    # the board metadata keys Mandately reads from each it
   host: {}                # what marks a person's or the machine's item, which builds nothing
   zoom: zoom              # a request's zoom: a class to read it at, such as C, or phases, such as plan
 kinds: [feature, defect, risk, debt]    # Mandately's own: a pack names them, never adds or removes one
-checks:                  # the plan checks (core.checks), on every plan change: the first row that holds on an issue
-  #                        decides which check asks there; a pack orders them and never removes one
-  - {when: [not serves_outcome], then: ask_serves, why: every item serves the outcome}
-  - {when: [not build_waits_on_building], then: ask_builds, why: building waits only on building}
-  - {when: [not live_path], then: ask_live, why: every outcome item has a live path}
-  - {when: [], then: none, why: nothing is asked where every check passes}
 default: change          # the playbook of an item that has none, so every phase counts it from day one
 playbooks:
   change:

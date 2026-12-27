@@ -235,12 +235,15 @@ def _old_names(doc: dict) -> dict:
     return old
 
 
-def test_a_pack_that_still_names_the_playbook_feature_loads_as_epic(tmp_path):
+def test_a_pack_that_still_names_the_playbook_feature_loads_as_epic_and_one_that_holds_checks_as_without(tmp_path):
     pol = policy.load(team(tmp_path, playbooks_yml=_old_names(DEFAULT)))
     assert list(pol.playbooks.playbooks) == FIVE and "feature" not in pol.playbooks.playbooks
     assert pol.playbooks.on_by_default("new_development", "epic") == ("design",)
     assert pol.playbooks.on_by_default("new_development", "change") == ()
     assert pol.playbooks.lines.rework == {"change": 0.28, "epic": 0.34}
+    # STK-6344: the plan checks' order, from when there were three (#913), reads as nothing
+    kept = {**DEFAULT, "checks": ["serves_outcome", "live_path", "build_waits_on_building"]}
+    assert policy.load(team(tmp_path, playbooks_yml=kept)).playbooks == policy.load(team(tmp_path)).playbooks
 
 
 def test_an_old_stages_mapping_loads_as_the_default_path_turning_on_what_it_named(tmp_path):

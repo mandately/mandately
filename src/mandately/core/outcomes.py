@@ -11,7 +11,7 @@ read), and either its numbers (`value`) or why it is not measured and what it ne
 number nothing measured. A run belongs to the project of the issue it ran for (its request); an ask to its issue's.
 
 - outcome items (a project with an outcome list): each item of the list agreed on the project's requests (those with a
-  plan, all of them while none has one), once, by where it stands now (core.checks `path_state`, check 2's answer):
+  plan, all of them while none has one), once, by where it stands now (core.checks `path_state`):
   true when no item serving it is open, in work, waiting (on which event), dropped by a person's word, or not served
   (no open or done item serves it: check 1's). Beside them, each change to the list in the window (`outcomes.changed`,
   `outcomes.agreed`) and whose word it was: the board does not record who edited a project, so a change with no
@@ -30,15 +30,8 @@ number nothing measured. A run belongs to the project of the issue it ran for (i
   its `shift.ended` or, still standing, to the window's end; what kept moving is the issues that changed state while it
   stood. A person's `shift` on the control issue is a lever, not a raised shift, and is left out. Not measured while
   no shift was ever raised and none can be: shift.yml has no trigger, or the watch reads no control issue.
-- past pass: the issues check 2 found in the window with no live path (`checks.live_path`) because the day their wait
-  should pass went by (`Finding.lapse`, PAST). Beside them, the issues it found with a wait that names no owner or no
-  day it should pass, and apart, the findings recorded before a finding kept its lapse.
 - cancels: the issues that serve an outcome or a standing row (`serving_what`) cancelled in the window. Their reason
   is not measured: the board records none.
-- held builds: the builds check 3 found waiting on a rollout or an outside party (`checks.build_waits_on_building`,
-  its `wait`) that waited during the window, each build once, under each wait it was found on. Its hours are the
-  union, in the window, of its findings' spans, each from the pass that found it to the pass that found it no longer
-  holds, or to the window's end: a finding whose words changed is found again under a new id, for the same build.
 - asks: the asks answered in the window (`ask.<word>`): how many, the minutes from the wait's start to the word,
   median, per person who answered, and per kind of exit (the word the ask waited for) the share given unchanged: the
   word equals the reply the ask recommended. An ask recorded before asks kept their recommended reply is left out of
@@ -70,9 +63,7 @@ LINES = [
     ("retyped", "Re-typed"),
     ("person_minutes", "Mix by people's minutes"),
     ("shifts", "Shifts"),
-    ("past_pass", "Events past their expected pass"),
     ("cancels", "Cancels of serving work"),
-    ("held_builds", "Builds waiting on a rollout or an outside party"),
     ("asks", "Asks"),
     ("appetite", "Phases past their appetite"),
     ("rework", "Rework by playbook"),
@@ -87,9 +78,7 @@ SOURCES = {
     "retyped": "`kinds.retyped`",
     "person_minutes": "the asks people answered, their steps and their reviews, by the rule of oversight hours",
     "shifts": "`shift.raised`, `shift.ended` and the issues' moves",
-    "past_pass": "the waits found with no live path (`checks.live_path`), and how each lapsed",
     "cancels": "the issues' moves to a cancelled state, and what they serve (`checks.serves_outcome`)",
-    "held_builds": "the waits found on a rollout or an outside party (`checks.build_waits_on_building`)",
     "asks": "the asks answered (`ask.<word>`)",
     "appetite": "agent runs per phase (`core.phases`), and each phase's appetite in playbooks.yml",
     "rework": "`reviewer.changes` and the moves into a review state",
@@ -233,7 +222,7 @@ def outcome_items(policy: PolicySet, ledger: Ledger, since: datetime, until: dat
         elif all(r.closed is not None and r.state != policy.done_state for r in served):
             state = NOT_SERVED                  # nothing serves it, or each item that did was cancelled: check 1's
         else:
-            state, on = checks.path_state(served, reqs[0], policy, ledger, today, register, own=False)
+            state, on = checks.path_state(served, policy, ledger, today, register)
             waits += [{"item": o, "issue": _key(r.id), "on": _wait_words(w)} for r, w in on]
         counts[state] += 1
         items.append({"item": o, "state": state, "served_by": [_key(r.id) for r in served],
@@ -407,27 +396,7 @@ def _moved(ledger: Ledger, start: datetime, end: datetime, control: str) -> list
     return [kind_of(r, ledger) for r in rows]
 
 
-# --- live paths and waits ---------------------------------------------------------------------------------------------
-def past_pass(ledger: Ledger, since: datetime, until: datetime, scope: Scope) -> dict:
-    """The issues check 2 found in the window with no live path because the day their wait should pass went by
-    (`Finding.lapse` PAST); beside them, those whose wait names no owner or no day it should pass, and the findings
-    recorded before a finding kept its lapse, apart. An issue found on both counts on both, once each."""
-    lapses = checks.lapses_found(ledger)
-    past, others, unknown = set(), set(), 0
-    for t in ledger.transitions(since=since):
-        if t.at >= until or t.verdict != "ask" or not t.rule.startswith(f"checks.{checks.LIVE}@") or \
-                not _in_scope(ledger.get(t.row_id), scope):
-            continue
-        lapse = lapses.get(t.event)
-        if lapse is None:
-            unknown += 1                        # recorded before a finding kept its lapse
-        else:
-            (past if lapse == checks.PAST else others).add(_key(t.row_id))
-    return _line("past_pass", scope, since, until, {"count": len(past), "issues": sorted(past),
-                                                    "others": len(others), "other_issues": sorted(others),
-                                                    "without_lapse": unknown})
-
-
+# --- cancels ---------------------------------------------------------------------------------------------------------
 def cancels(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, scope: Scope,
             register: list[Role] | None = None) -> dict:
     """The issues that serve an outcome or a standing row cancelled in the window. Their reason is not measured."""
@@ -442,57 +411,6 @@ def cancels(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime,
             found.add(_key(row.id))
     return _line("cancels", scope, since, until, {"count": len(found), "issues": sorted(found)},
                  note=NO_CANCEL_REASON)
-
-
-def held_builds(ledger: Ledger, since: datetime, until: datetime, scope: Scope, now: datetime) -> dict:
-    """The builds check 3 found waiting on a rollout or an outside party that waited during the window, each once,
-    and for how long in the window: the union of its findings' spans, each from the pass that found it to the pass that
-    found it no longer holds, or to the window's end. A finding whose words changed is found again under a new id; its
-    build still counts once, and once under each wait it was found on."""
-    kinds = checks.waits_found(ledger)
-    end_of_window = min(until, now)
-    found: dict[str, dict] = {}
-    unknown = 0
-    for t in ledger.transitions():
-        if t.at >= until or t.verdict != "ask" or not t.rule.startswith(f"checks.{checks.BUILDS}@") or \
-                not _in_scope(ledger.get(t.row_id), scope):
-            continue
-        kept = kinds.get(t.event)
-        closed = datetime.fromisoformat(kept["closed"]) if kept and kept.get("closed") else None
-        if closed is not None and closed < since:
-            continue
-        if kept is None:
-            unknown += 1                    # recorded before a finding kept its wait
-            continue
-        if kept["wait"] not in (checks.ROLLOUT, checks.OUTSIDE):
-            continue
-        b = found.setdefault(_key(t.row_id), {"waits": [], "found": t.at, "spans": [], "closed": [], "open": False})
-        b["waits"] += [] if kept["wait"] in b["waits"] else [kept["wait"]]
-        end = closed if closed is not None and closed < end_of_window else end_of_window
-        b["spans"].append((max(t.at, since), end))
-        if closed is None or closed >= end_of_window:
-            b["open"] = True
-        else:
-            b["closed"].append(closed)
-    held = []
-    for key, b in sorted(found.items(), key=lambda kv: (kv[1]["found"], kv[0])):
-        held.append({"issue": key, "waits": [w for w in (checks.ROLLOUT, checks.OUTSIDE) if w in b["waits"]],
-                     "found": b["found"].isoformat(),
-                     "closed": None if b["open"] else max(b["closed"]).isoformat(),
-                     "hours": round(_union_hours(b["spans"]), 1)})
-    by = {w: sum(1 for h in held if w in h["waits"]) for w in (checks.ROLLOUT, checks.OUTSIDE)}
-    return _line("held_builds", scope, since, until, {"count": len(held), "by_wait": by,
-                                                      "hours": round(sum(h["hours"] for h in held), 1),
-                                                      "builds": held, "without_wait": unknown})
-
-
-def _union_hours(spans: list[tuple[datetime, datetime]]) -> float:
-    """The hours the spans cover, each hour once, however they overlap."""
-    total, reached = 0.0, None
-    for start, end in sorted(s for s in spans if s[1] > s[0]):     # each span adds what lies past those before it
-        total += max(0.0, (end - max(start, reached or start)).total_seconds())
-        reached = max(end, reached or end)
-    return total / 3600
 
 
 # --- asks -------------------------------------------------------------------------------------------------------------
@@ -637,8 +555,8 @@ def lines(policy: PolicySet, ledger: Ledger, since: datetime, until: datetime, n
         ls = [outcome_items(policy, ledger, since, until, s, now, register)] if s.listed else []
         ls += [serves(policy, ledger, since, until, s, register), mix(policy, ledger, since, until, s),
                retyped(ledger, since, until, s), person_minutes(policy, ledger, since, until, s),
-               past_pass(ledger, since, until, s), cancels(policy, ledger, since, until, s, register),
-               held_builds(ledger, since, until, s, now), ask_lines(ledger, since, until, s),
+               cancels(policy, ledger, since, until, s, register),
+               ask_lines(ledger, since, until, s),
                appetite(policy, ledger, since, until, s, register), rework(policy, ledger, since, until, s)]
         out.append({"project": s.project, "outcome_list": s.listed, "lines": ls})
     return {"since": since.isoformat(), "until": until.isoformat(), "as_of": min(until, now).isoformat(),

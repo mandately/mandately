@@ -28,7 +28,7 @@ const mark = (d: string, width: string) => (
 );
 
 /** The health label: on track while every item has a path, amber with the count while one has none, plain while
- *  nothing serves the list yet (playbooks.yml `checks.live_path`). */
+ *  nothing serves the list yet (core/projects.py `_no_path`). */
 export function HealthLabel({ h, className }: { h: Health; className?: string }) {
   return (
     <span data-health={h.tone} data-flag={h.tone === "warn" ? "" : undefined} title={h.words}

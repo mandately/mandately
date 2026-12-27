@@ -202,7 +202,7 @@ def _used(agent: str, policy: PolicySet, ledger: Ledger) -> int:
 def _after_met(key: str, rkey: str, code: bool, req: Row, policy: PolicySet, ledger: Ledger) -> bool:
     """Is the planned item's `after` on `key` met: on its own request `rkey`, its own land (core.plans `own_landed`: it
     stays open while the item is); on another issue, the one rule that ends a wait (core.waits `ended_at`): its close
-    (`done`), or with the `after_kind` mark `code` (core.waits `for_code`, STK-4278), its code live where it runs
+    (`finished_at`), or with the `after_kind` mark `code` (core.waits `for_code`, STK-4278), its code live where it runs
     (`live`: the request's once `live_at`, another's once `code_met`)."""
     if key.upper() == rkey.upper():
         return plans.own_landed(req, policy, ledger) and (not code or waits.live_at(rkey, ledger) is not None)
@@ -864,7 +864,7 @@ def held_back(req: Row, item: plans.Item, row: Row, policy: PolicySet, ledger: L
     after = [k for k in item.after if not _after_met(k, rkey, code, req, policy, ledger)]
     if after:
         return Quiet(f"it waits for {', '.join(after)}'s code to be live (its `after`)" if code else
-                     f"it waits for {', '.join(after)} to close (its `after`)", "issue")
+                     f"it waits for {', '.join(after)} to finish (its `after`)", "issue")
     if holder_facts(row, policy, ledger)["person"] and not givable(row, policy, ledger):
         return Held(f"lifecycle.yml `holders` keeps it for {policy.person(str(row.data['assignee']))}, who holds it "
                     f"on the board, while its plan gives it to {item.role}", "agent")

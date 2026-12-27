@@ -55,7 +55,7 @@ type ConsentRead = { block: string | null; fixed: string | null; comments: { by?
   needs_rule?: RuleAt; parent_rule?: RuleAt };
 type PlanRead = { items: { key: string; title?: string; role?: string; order?: number; after?: string | null; state?: string | null;
   closed?: boolean }[]; of: { request: string; order?: number; items: number } | null; planners: { role: string; agent?: string | null }[];
-  checks: { check: string; why: string; found: string[] }[]; rule?: RuleAt; planners_rule?: RuleAt; checks_rule?: RuleAt };
+  found: string[]; rule?: RuleAt; planners_rule?: RuleAt; checks_rule?: RuleAt };
 export type Typed = { value?: string | null; from: string; mark?: string; rule?: RuleAt };
 type StartsRead = { waiting: { agent: string; name?: string; via?: string; since?: string; missed?: string | null; tries: number }[];
   missed: Said[]; twins: { keys: string[]; at?: string } | null; environment: string[]; notes: string[]; rule?: RuleAt;

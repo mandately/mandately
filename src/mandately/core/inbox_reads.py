@@ -49,21 +49,21 @@ EXACT = {
     incidents.SERVER: rule("lifecycle.yml", "incident"), "incident.no_ops": rule("lifecycle.yml", "incident"),
     watch.CHECK_RULE: rule("core/gate.py", "merge_check"),                     # a word the merge check needs
     gate.CONSENT_RULE: rule("core/gate.py", "merge_check"),                    # consent lines it misses
+    "checks.serves_outcome": rule("core/checks.py", "evaluate"),               # work that serves no outcome
     **{r: rule("lifecycle.yml", "reactions") for r in reactions.RULES.values()},     # a reaction row's ask
 }
 
 
 # By the line's first part, the rest its key in that file: `classes.C.merge` is classes.yml `C.merge` (a class by its
-# letter, under `classes`), `retention.ask` lifecycle.yml `retention.ask`, `checks.live_path` playbooks.yml `checks`.
+# letter, under `classes`), `retention.ask` lifecycle.yml `retention.ask`, `zoom.budget` playbooks.yml `zoom`.
 FILES = {"classes": "classes.yml", "people": "people.yml", "sensitive": "sensitive.yml", "lifecycle": "lifecycle.yml",
-         "ship": "ship.yml", "shift": "shift.yml", "retention": "lifecycle.yml", "checks": "playbooks.yml",
-         "zoom": "playbooks.yml"}
+         "ship": "ship.yml", "shift": "shift.yml", "retention": "lifecycle.yml", "zoom": "playbooks.yml"}
 
 
 WHOLE = {"retention"}                          # the first part stays in the key
 
 
-ALONE = {"checks", "zoom"}                     # the file's one key, whatever follows
+ALONE = {"zoom"}                               # the file's one key, whatever follows
 
 
 def in_file(file: str, key: str) -> bool:

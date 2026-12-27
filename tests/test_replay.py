@@ -231,28 +231,30 @@ def test_the_notify_reader_routes_every_notice_the_rows_make_by_the_rules_folder
                    f"run.loop:STK-1:{LOOPING}:agent-conductor:{TRIP_AT.isoformat()}": ("push", "loops", 1.0)}
 
 
-FINDING = "checks:build_waits_on_building:STK-2:STK-2:0123456789ab"
-ASKED = ("build_waits_on_building STK-2 STK-2", "build_waits_on_building", {"build_waits_on_building": 1})
+FINDING = "checks:serves_outcome:STK-2:outcomes:0123456789ab"
+ASKED = ("serves_outcome STK-2 outcomes", "serves_outcome", {"serves_outcome": 1})
 
 
 def plan_checks_ledger(path: Path) -> SQLiteLedger:
-    """A build that waits on a ship (STK-2543's shape): its plan change, and the finding the ledger recorded, with the
+    """A request whose plan's one item was cancelled: its plan change, and the finding the ledger recorded, with the
     data core.checks `record` gives it."""
     live = SQLiteLedger(path)
-    for key, md in (("STK-1", {"playbook": "rollout"}), ("STK-2", {"after": "STK-1"})):
-        live.put(Row(id=f"board:{key}", kind="request", state="todo", opened=T, updated=T,
-                     data={"creator": "ann", "route": {"start": "alone"}, "metadata": md}))
-        live.record(Transition(f"board:{key}", T, "todo", "ann", "person", event=f"{key}:filed"))
+    item = {"key": "STK-3", "title": "a build", "role": "Planner", "order": 1, "after": None}
+    for key, state, data in (("STK-3", "cancelled", {"parent": "STK-2"}), ("STK-2", "todo", {"plan": [item]})):
+        live.put(Row(id=f"board:{key}", kind="request", state=state, opened=T, updated=T,
+                     closed=T if state == "cancelled" else None,
+                     data={"creator": "ann", "route": {"start": "alone"}, "metadata": {}, **data}))
+        live.record(Transition(f"board:{key}", T, state, "ann", "person", event=f"{key}:filed"))
     live.record(Transition("board:STK-2", T, "todo", "agent-planner", "agent", event="c1#plan", rule="plan.filed"))
     live.record(Transition("board:STK-2", T, "todo", "mandately", "bot", event=FINDING, verdict="ask",
-                           rule="checks.build_waits_on_building@1",
-                           data={"check": "build_waits_on_building", "request": "STK-2", "subject": "STK-2"}))
+                           rule="checks.serves_outcome@1",
+                           data={"check": "serves_outcome", "request": "STK-2", "subject": "outcomes"}))
     return live
 
 
 def test_the_plan_checks_reader_reads_each_plan_change_each_recorded_finding_and_the_pass(rules, tmp_path):
-    """A build that waits on a ship (STK-2543's shape): its plan change, the finding the ledger recorded and the pass at
-    the export's last change each read check 3's one ask, as the rows of playbooks.yml `checks` say."""
+    """A request whose plan's one item was cancelled: its plan change, the finding the ledger recorded and the pass at
+    the export's last change each read the check's one ask."""
     from mandately.core import policy
     live = plan_checks_ledger(tmp_path / "live.db")
     export.write(live, tmp_path / "export", "wexby-labs", now=T + timedelta(hours=1))
@@ -279,7 +281,7 @@ def test_the_plan_checks_reader_reads_a_finding_s_request_from_its_data_never_it
     assert read(aged(live, tmp_path / "old.db")) == want
     live.db.execute("UPDATE transitions SET event = 'x:' || seq WHERE rule LIKE 'checks.%'")
     assert read(live) == want
-    assert replay._found_for(SimpleNamespace(event=FINDING, rule="checks.build_waits_on_building@1")) is None
+    assert replay._found_for(SimpleNamespace(event=FINDING, rule="checks.serves_outcome@1")) is None
     assert replay._found_for(SimpleNamespace(event="c1#plan", rule="checks.x@1", data={})) is None
 
 

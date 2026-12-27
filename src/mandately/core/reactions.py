@@ -940,7 +940,7 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     # an open sub-issue carries the work (cp/steps/timeouts.py:1265 `children_work`)
     "items_open": lambda f, x: bool(x.open_under(f.work)),
     # the work is parked or has a day to come, its `after` names open work, or an ask on it waits on a person (core.waits,
-    # core.asks; not the plan checks' own, core.checks `own`, nor an agent's ask to a role, which is agent work, as
+    # core.asks; not the plan check's own, core.checks `own`, nor an agent's ask to a role, which is agent work, as
     # selection's `row_wait` reads it: cp/lineage.py:389 AGENT_ASKS) or the comment answered one (its own answer tells
     # the asker, core.asks; a fact with no comment, as `change.waits`, answered none: an ask closed with its work or on
     # the board keeps no `reply`, and held the `look` row for good, STK-4933): the control plane's reply wake waited for each
@@ -990,7 +990,7 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
 
 def _person(f: Fact, x: _Pass) -> str | None:
     """`person_waits` (STK-4278): the key of an open step (a person's, core.steps) or of the issue an open ask to a person
-    is on (core.asks: not one the plan checks raised, core.checks `own`, nor an agent's ask to a role), on the work or
+    is on (core.asks: not one the plan check raised, core.checks `own`, nor an agent's ask to a role), on the work or
     on open work above it (its lineage), as core.selection `row_wait` reads a person's wait; None. A step that waits
     (core.steps `waiting`: its `after` or its day still to come) is no one's to do yet, as the Inbox reads it: one that
     waits for this very change's merge held its wake for good (STK-6125: its step STK-6131 came after STK-6127 and
@@ -1178,7 +1178,7 @@ def _own_wait(f: Fact, x: _Pass) -> tuple[str, str] | None:
     admission and the slots read), or on what only Mandately or a person outside the board ends: (the wait, its words),
     or None. A person ends a park, a person's wait and a trial's; the clock a day, another issue an `after`, and
     Mandately alone a repeat request's quiet days (`quiet`): core.repeats holds such a request open, its work done,
-    until its class reads zero for `repeats.quiet_days`, as the slots, `stuck` and check 2 read it (`held_quiet`). A
+    until its class reads zero for `repeats.quiet_days`, as the slots, `stuck` and the Projects page read it (`held_quiet`). A
     trial of an outside pull request (core.lander `_trial`) whose latest review (core.lander `latest`) asks for changes
     is never sent back (`_review`): only the contributor's next head, merge or close ends it (`trial`).
 
@@ -1884,8 +1884,8 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
     `for_code`) is lifted only by each issue's code live, or the close of one that merged no change (core.waits
     `code_met`), at the latest of those times: before STK-4305 a close lifted it, and an issue closes at its merge
     (STK-4279 was lifted at STK-4278's close, seq 151290, before its code ran).
-    Each issue's end is the one rule that ends a wait (core.waits `ended_at`): its close, or merged with only its quiet
-    days left, as dispatch reads it. A wait whose end came is lifted the same way, once its `after` holds nothing, under
+    Each issue's end is the one rule that ends a wait (core.waits `ended_at`): its close, or its work finished with only
+    its quiet time or quiet days left, as dispatch reads it. A wait whose end came is lifted the same way, once its `after` holds nothing, under
     a fact of its own (`_wait_answered`, STK-5723: a wait on a step and a person held STK-5263, STK-5301 and STK-5171
     after the step closed, and nothing woke them), and a wait that names nothing that ends it is said once (STK-6056)."""
     for row in x.ledger.rows(kind="request", open_only=True):
@@ -1910,7 +1910,8 @@ def _after(r: Reaction, x: _Pass) -> Iterator[Fact]:
         if deps and None not in closes and not _reply_woke([k for k, c in zip(deps, closes) if c == max(closes)],
                                                            row, x.ledger):
             yield Fact(row, row, f"after:{_key(row)}:{','.join(deps)}", max(closes),
-                       data={"deps": deps, "own": own, "lineage": lineage, "live": live})
+                       data={"deps": deps, "own": own, "lineage": lineage, "live": live,
+                             "how": "finished" if any(c.closed is None for c in rows) else "closed"})
 
 
 def _reply_woke(keys: list[str], row: Row, ledger: Ledger) -> bool:
@@ -1961,7 +1962,7 @@ def _after_ended(f: Fact) -> str:
         return f"\"{f.data['wait']}\", which {NO_END}" if not deps else \
             f"{', '.join(deps)}, whose {ENDED.get(f.data.get('end'), 'end came')}, so its wait (\"{f.data['wait']}\") is over"
     if not live:
-        return f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} closed"
+        return f"{', '.join(deps)}, which {'has' if len(deps) == 1 else 'have'} {f.data.get('how', 'closed')}"
     done = [k for k in deps if k not in live]
     return (f"{', '.join(deps)}: {', '.join(live)} {'has its' if len(live) == 1 else 'have their'} fix merged and live "
             "where it runs" + (f", and {', '.join(done)} closed" if done else ""))
@@ -1980,7 +1981,7 @@ def _after_did(r: Reaction, f: Fact, t: Target | None, moved: str, said: str, x:
     live = f.data.get("live") or ()
     out = (f"{f.issue}'s wait {NO_END}." if not f.data["deps"] else f"{', '.join(f.data['deps'])}'s "
            f"{ENDED.get(f.data.get('end'), 'end came')}, so {f.issue}'s wait on it is over.") if f.data.get("wait") else \
-        f"{', '.join(f.data['deps'])} closed, so {f.issue} waits on nothing." if not live else \
+        f"{', '.join(f.data['deps'])} {f.data.get('how', 'closed')}, so {f.issue} waits on nothing." if not live else \
         f"{', '.join(live)} {'is' if len(live) == 1 else 'are'} merged and live, so {f.issue} waits on nothing."
     if f.data["own"]:
         out += f" Its `after` also named {', '.join(f.data['own'])}, its own lineage, which stays open while it is."

@@ -99,7 +99,7 @@ Every item has a kind of work, feature, defect, risk or debt, apart from its pla
 
 - It records each item's kind and playbook on its row in the ledger, and each later change.
 - It counts an item of a `standing` playbook, such as an incident, as work that serves an outcome. Read
-  [Three checks](three-checks.md).
+  [The plan's check](three-checks.md).
 - It reads which items are ships from the `ship` mark: in the default, an item whose playbook is `rollout`.
 - It names a mistake in your file by its file and key.
 - Its report shows run cost by kind of work beside the mix you intend, the items re-typed and rework by playbook. Read
@@ -148,6 +148,6 @@ the owner's `go`. Your new playbooks count from the merge: every job reads the r
 ## Read more
 
 - [`playbooks.yml`](../reference/rules/playbooks.md): every setting in `playbooks.yml`, and the default in full.
-- [Three checks](three-checks.md): what Mandately checks each time a plan changes.
+- [The plan's check](three-checks.md): what Mandately checks each time a plan changes.
 - [Appetite and zoom](appetite-and-zoom.md): how many runs a phase may take, and how much of the work you see.
 - [The shift](../work-and-ships/the-shift.md): when defects and risks start first.

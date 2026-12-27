@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: BUSL-1.1
-"""Three checks on every plan change (STK-2761): every item serves the outcome, every outcome item has a live path,
-and building waits only on building. A failing check brings a person in with one ask; a plan that passes asks nothing.
-The design is the outcome layer's (the operating company's docs/operating-company-runbook/08_outcome_layer.md, its page
-pages/playbooks.html "Three checks on every plan change", and the review 08b). They are the core's: a pack names them
-(playbooks.yml `checks`) and never removes one.
+"""The check on every plan change (STK-2761): every item serves the outcome. When it fails it brings a person in with
+one ask; a plan that passes asks nothing. The design is the outcome layer's (the operating company's
+docs/operating-company-runbook/08_outcome_layer.md, its page pages/playbooks.html "Three checks on every plan change",
+and the review 08b).
 
-1. `serves_outcome`. Work is a plan item, or an issue an agent filed. An issue a person filed or released, or moved
+There were three. `live_path` and `build_waits_on_building` asked a person whether a wait was fine; they went on
+2026-12-26 (the owner's word): of the 64 asks they raised since 2026-11-13, each of the 24 answered got `release`, the
+wait as it was. A wait ends by itself when what it names happens (core.waits `ended_at`), one that names nothing that
+ends it holds nothing and says so once (core.reactions `_wait_answered`), and work that stands still after is the time
+limits' (core.timeouts) and the watch's findings' (core.health). What is not read any more: a park whose day went by.
+
+`serves_outcome`. Work is a plan item, or an issue an agent filed. An issue a person filed or released, or moved
    into the started state, is that person's word, so it is an outcome in itself. A release by delegation (the
    Reviewer's agree on the watch's proposal, core.delegation) is read as a person's release here too, by core.engine
    `_release_word`, the reading the agents' tools replay from the board since STK-3219 (STK-3316: STK-3214, filed by
@@ -38,34 +43,8 @@ pages/playbooks.html "Three checks on every plan change", and the review 08b). T
    item the board's list no longer holds is then (c)'s, not (b)'s): one finding for the project, whatever the number of
    its requests that carry the list (`_list_changed`, STK-5765: one edit on the board asked 27 times on 2026-12-14).
    Without an outcome list the request is the one outcome item, and (b) asks when every item of its plan is cancelled.
-2. `live_path`. Each outcome item (the request, without a list) is done, in work (a serving item is open and waits on
-   nothing), or waiting on an event with an owner and a day it should pass. An owner is a person of people.yml, an
-   agent or role of the register, an open issue, or main's state; a day is when it should pass, never its owner. The
-   board's start date (the `until` mark) says when an issue may start, so it is the day only of a park or of a wait
-   with no other event; a wait on an `after` issue or on `waits_on` words has only the days its words name, and an
-   open issue owns its wait whatever the start date. It asks at once when a wait names no owner, whatever its day,
-   and when an owned wait's day has gone by or the issues it waits on closed and the wait still stands (STK-1604's
-   read). An issue a person already has an open ask about is
-   left to that ask. Standing work has no end, so it is never checked.
-3. `build_waits_on_building`. Released work that builds (not a ship, a host item, a step or an ask) asks when it waits
-   on a ship, or on an outside party: a `Waits on:` that names no person of people.yml, no agent or role, no issue and
-   nothing of main's state.
-   A wait on a build or its merge passes, as do main's state (a stale branch, a conflict, the land queue), a person,
-   and a measurement issue released before its run, so with its bar set. A ship that waits on a ship asks for its own
-   builds when they are not all built; once they are, the order of the ships is the rollout's.
-
-A finding belongs to one check only: on each issue a check finds something on (the issue its ask is posted on,
-`Finding.issue`), the plan checks' rows (playbooks.yml `checks`, core.playbooks PLAN_CHECKS) say which check asks there,
-read by core.selection `decide` with one fact per check, which holds when that check found nothing on the issue. The
-core's rows, the default pack's, ask check 1 before 3 and 3 before 2: where 1 and 2 both see an outcome item with no
-path, 1 takes it; where 2 and 3 both see one wait, 3 takes it; and where 1 and 3 both find something on one issue, 1
-asks first, and 3 once 1 holds no longer. Before the rows (STK-3632) `evaluate` kept that order in its own code, and
-asked 1 and 3 on one issue at once. The rows port nothing of the control plane's: the checks are the outcome layer's
-(STK-2761).
-
-Where they run (core.watch): after each event the watch records, for the plan the event changed (core.plans `track`)
-or the agent's issue it started, at the event's time; then once per pass for every open request, as checks 2 and 3
-turn on time. Each finding is a transition on the issue it is about (the item, or the request for an outcome item), or
+Where it runs (core.watch): after each event the watch records, for the plan the event changed (core.plans `track`)
+or the agent's issue it started, at the event's time; then once per pass for every open request. Each finding is a transition on the issue it is about (the item, or the request for an outcome item), or
 for a changed list on its project's row (`project:<project>`, `Finding.row`), with the verdict `ask` and the rule
 `checks.<name>@<version>`, recorded once whether or not the board's writes are on, and kept whole on that row while it
 is open (`OPEN`). A changed list is asked on one open request that carries it (`Finding.issue`), where a word
@@ -98,15 +77,11 @@ Waits are read from the marks the pack names (playbooks.yml `marks`: `after`, `w
 `host`) alone, as core.intake routes them, never from the first line (STK-3280). The board offers no reason for a cancel, so
 a cancel is never asked about.
 
-What the checks would ask once writes go on is the preview's (core.adoption `preview`, STK-3285), which replaced the
+What the check would ask once writes go on is the preview's (core.adoption `preview`, STK-3285), which replaced the
 shadow read `would_ask` that counted only the asks a ledger filled with writes off recorded.
 
 The report reads the same definitions (core.outcomes, STK-2764): `serving` says what an issue serves (an outcome, a
-standing row, or neither) and `path_state` where an outcome item stands, the functions check 1 and check 2 call. A
-check 3 finding says which wait it is (`Finding.wait`: a rollout, an outside party, a measurement), kept as a ledger mark
-by its event id (`WAIT_MARK`) with the time a later pass found it no longer holds, and a check 2 finding how its wait
-lapsed (`Finding.lapse`: past its pass, no owner, no expected pass), kept by its event id (`LAPSE_MARK`), so the report
-never reads `found`.
+standing row, or neither) and `path_state` where an outcome item stands.
 """
 from __future__ import annotations
 
@@ -116,16 +91,15 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
-from mandately.core import asks, commands, engine, intake, plans, reads, selection
+from mandately.core import asks, commands, engine, intake, plans, reads
 from mandately.core.events import Event
 from mandately.core.ledger import Ledger, Row, Transition, made_from
 from mandately.core.lines import and_list
-from mandately.core.playbooks import (CHECK_ASKS, CHECKS, PLAN_CHECKS, WAIT_MARKS, BlockError, block, book_of,
-                                      stage_name)
+from mandately.core.playbooks import WAIT_MARKS, BlockError, block, book_of, stage_name
 from mandately.core.policy import PolicySet
 from mandately.core.roles import Role
 
-SERVES, LIVE, BUILDS = CHECKS
+SERVES = "serves_outcome"       # the check's name, in its rule (`checks.serves_outcome`) and its event ids
 NEEDS = "release"               # an ask goes to the people who hold the right that releases
 MARK = "initiative:"            # a ledger mark: a project's outcome list as the board last sent it, JSON (its name
 #                                 from before STK-3055, kept so a ledger keeps its lists)
@@ -146,20 +120,16 @@ MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 PROSE_DAY = re.compile(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH}|{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?)(?!\w|:\d)"
                        r"(?:,?\s+(\d{4})\b)?", re.I)     # a day written in prose: "10 Dec", "December 10, 2026"
 MAIN = re.compile(r"\b(?:main|stale branch|conflicts?|land queue|merge queue|rebase)\b", re.I)   # main's state
-WAIT_MARK = "checks:wait:"      # a ledger mark per check 3 finding, by its event id: {wait, closed}, JSON
-ROLLOUT, OUTSIDE, MEASUREMENT = "rollout", "outside party", "measurement"   # what a check 3 finding waits on
-LAPSE_MARK = "checks:lapse:"    # a ledger mark per check 2 finding, by its event id: its lapse
 MATRIX_MARK = "matrix:"         # a ledger mark: a project's inventory and definition of done as its block last said,
 #                                 JSON {inventory: [{row, serves, from}], done: [{id, text}], dropped: [{id, why}],
 #                                 milestones: [{name, requests, done_when}]} (core.phases, STK-3605; UI25)
-PAST, NO_OWNER, NO_PASS = "past its pass", "no owner", "no expected pass"   # how a check 2 finding's wait lapsed
 DROP = "drop"                   # the reply of the ask about unserved outcome items that takes them off the list
 DROPPED = "outcomes.drop"       # a person's `drop` on an issue such an ask is open on, kept by `track` for `answers`
 
 
 @dataclass(frozen=True)
 class Finding:
-    check: str                  # one of CHECKS
+    check: str                  # SERVES, or a check that is gone, on a finding an older version kept
     request: str                # the request it belongs to
     subject: str                # what it is about: an issue's key, `outcomes` or `the outcome list`
     found: str                  # what was found, one sentence: the evidence; a change to it is a new finding
@@ -170,8 +140,6 @@ class Finding:
     if_no_answer: str
     act: dict = field(default_factory=dict)     # what a person's `release` does: {"agree": [...]} or {"drop": [...]}
     started: bool = False       # an agent's issue that started serving nothing: settled by `serves`, not `evaluate`
-    wait: str = ""              # check 3: what it waits on (ROLLOUT, OUTSIDE or MEASUREMENT); not part of its id
-    lapse: str = ""             # check 2: how its wait lapsed (PAST, NO_OWNER or NO_PASS); not part of its id
     project: str = ""           # a changed list: the project whose row keeps it (`_list_changed`); its id reads the
     #                             new list and the request it is asked on, never the others `found` names
 
@@ -196,8 +164,8 @@ class Finding:
         return {"check": self.check, "subject": self.subject, "request": self.request, "at": at.isoformat(),
                 "act": self.act, "started": self.started, "found": self.found, "what": self.what,
                 "move": list(self.move) if self.move else None, "options": [list(o) for o in self.options],
-                "recommended": self.recommended, "if_no_answer": self.if_no_answer, "wait": self.wait,
-                "lapse": self.lapse, **({"project": self.project} if self.project else {})}
+                "recommended": self.recommended, "if_no_answer": self.if_no_answer,
+                **({"project": self.project} if self.project else {})}
 
     @classmethod
     def of(cls, kept: dict) -> "Finding | None":
@@ -205,7 +173,7 @@ class Finding:
         return None if "what" not in kept else cls(kept["check"], kept["request"], kept["subject"], kept["found"], kept["what"],
                    tuple(kept["move"]) if kept.get("move") else None, tuple(tuple(o) for o in kept["options"]),
                    kept["recommended"], kept["if_no_answer"], dict(kept.get("act") or {}), bool(kept.get("started")),
-                   str(kept.get("wait") or ""), str(kept.get("lapse") or ""), str(kept.get("project") or ""))
+                   str(kept.get("project") or ""))
 
     def ask(self, policy: PolicySet) -> asks.Ask:
         who = [p for p in asks.holders(policy, NEEDS) if not policy.is_agent(p)]
@@ -414,7 +382,7 @@ def with_request(row_id: str, parent: str | None, policy: PolicySet, ledger: Led
     its parent, when the parent's plan lists it and it serves there an item of the agreed outcome list or a standing
     issue, or adoption put it there (`_rides`), or anything when the parent has no outcome list (the request is then
     the one outcome item).
-    None for any other issue: an item that names nothing it serves waits for a `release` of its own (check 1(a)).
+    None for any other issue: an item that names nothing it serves waits for a `release` of its own (the module doc's (a)).
     `parent` is its parent's key, "" when it has none, None for the one its row keeps."""
     row = ledger.get(row_id)
     if parent is None:
@@ -466,7 +434,7 @@ SERVES_STANDING, SERVES_OUTCOME = "standing", "outcome"     # what an issue serv
 
 
 def serving_what(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] | None = None) -> str | None:
-    """What the issue serves (check 1): SERVES_STANDING when it or an issue above it is standing work, SERVES_OUTCOME
+    """What the issue serves: SERVES_STANDING when it or an issue above it is standing work, SERVES_OUTCOME
     when its lineage reaches a person's word (a plan item under a request with an outcome list also names an item of
     it, unless a person released the item itself), None when it serves neither."""
     lineage = _lineage(row, ledger)
@@ -483,7 +451,7 @@ def serving_what(row: Row, policy: PolicySet, ledger: Ledger, register: list[Rol
 
 
 def serves(row: Row, policy: PolicySet, ledger: Ledger, register: list[Role] | None = None) -> bool:
-    """Does the issue serve the outcome (check 1)? Standing work does; so does work whose lineage reaches a person's
+    """Does the issue serve the outcome? Standing work does; so does work whose lineage reaches a person's
     word (`serving_what`). Dispatch gives an item that serves nothing to no agent."""
     return serving_what(row, policy, ledger, register) is not None
 
@@ -622,129 +590,34 @@ def own(ask: Row, policy: PolicySet, ledger: Ledger) -> bool:
 
 
 def asked(policy: PolicySet, ledger: Ledger) -> set[str]:
-    """The rows an open ask waits on a person for (not the checks' own asks, `own`): such a wait is owned."""
+    """The rows an open ask waits on a person for (not the check's own asks, `own`): such a wait is owned."""
     return {ref for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and not own(r, policy, ledger)
             for ref in r.refs}
 
 
-def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = frozenset()) -> tuple[str, str] | None:
-    """Why the wait is no live path (check 2), in a few words, beside how it lapsed: NO_OWNER (it names no owner, or
-    only issues that closed), NO_PASS (it names neither an owner nor a day it should pass) or PAST (its owner's day has
-    gone by); None when it is live. An owner is a person of people.yml, an agent or role of the register, an open issue,
-    an open pull request (`CHANGE`, which its merge check moves) or main's state; a day is when it should pass, never
-    its owner (STK-5800's wait on "mandately#875's merge" read as naming no owner, and asked the owner). A wait that
-    names no owner is dead whatever its day; an owned one once its day has gone by. `waiting`: the rows an open ask
-    already waits on a person for (`asked`), which a check does not ask about again. A request lifecycle.yml `repeats`
+def dead(w: Wait, row: Row, ledger: Ledger, today: str, waiting: set[str] = frozenset()) -> str:
+    """Why nothing moves the wait, in a few words, as the Projects page says it of an outcome item (core.projects
+    `_no_path`); "" while something does: a person of people.yml, an agent or role of the register, an open issue, an
+    open pull request (`CHANGE`, which its merge check moves), main's state, or a day still to come, until that day has
+    gone by. `waiting`: the rows an open ask already waits on a person for (`asked`). A request lifecycle.yml `repeats`
     holds open for its class's quiet days (core.repeats `held_quiet`) waits on Mandately, whatever its wait says: its
     day is the end of those days, which core.repeats moves on each time the class comes back and closes it on, so it
-    never goes by (STK-5425: a "2026-12-17" written on STK-5303, STK-5378 and STK-5393 read as naming no owner, and
-    asked the owner)."""
+    never goes by (STK-5425)."""
     from mandately.core import repeats      # it reads core.health, which reads this module: read at the call
     if row.id in waiting or _key(row).upper() in repeats.held_quiet(ledger):
-        return None                             # a person is asked about it already, or Mandately closes it
-    if not (w.people or w.agents or w.main or any((r := ledger.get(f"board:{k}")) is None or r.closed is None
-                                                  for k in w.issues)
+        return ""                               # a person is asked about it already, or Mandately closes it
+    if w.days:
+        return f"the day it should pass, {_day(max(w.days))}, has gone by" if max(w.days) < today else ""
+    if w.people or w.agents or w.main or any((r := ledger.get(f"board:{k}")) is None or r.closed is None
+                                             for k in w.issues) \
             or CHANGE.search(w.text) and any(c.id.rsplit("/", 1)[-1].lower() in CHANGE.findall(w.text.lower())
-                                             for c in ledger.rows(kind="land", open_only=True))):
-        if w.issues:
-            return f"it waits on {and_list(w.issues)}, which closed", NO_OWNER
-        if w.days:
-            return f"it names no owner, only the day it should pass, {_day(max(w.days))}", NO_OWNER
-        return "it names no owner and no day it should pass", NO_PASS
-    if w.days and max(w.days) < today:
-        return f"the day it should pass, {_day(max(w.days))}, has gone by", PAST
-    return None                                 # its owner moves it, and the watch reads its day each pass
+                                             for c in ledger.rows(kind="land", open_only=True)):
+        return ""
+    return f"it waits on {and_list(w.issues)}, which closed" if w.issues else \
+        "it names no owner and no day it should pass"
 
 
-# --- the checks -----------------------------------------------------------------------------------------------------
-def _builds(row: Row, policy: PolicySet) -> bool:
-    """Does the issue build: not a ship, a host item, a step or an ask?"""
-    pb = policy.playbooks
-    return not (row.kind != "request" or (row.data.get("route") or {}).get("kind") in ("ask", "step") or
-                policy.is_ask({"metadata": _md(row), "title": row.data.get("title")}) or
-                (pb and (selection.marked(_md(row), pb.ship) or selection.marked(_md(row), pb.host))))
-
-
-def _ship(row: Row | None, policy: PolicySet) -> bool:
-    return row is not None and policy.playbooks is not None and selection.marked(_md(row), policy.playbooks.ship)
-
-
-def _measured(row: Row | None, policy: PolicySet, ledger: Ledger) -> bool | None:
-    """For a measurement issue: was it released, so its bar was set before its run? None for any other issue."""
-    if row is None or book_of(row.data.get("playbook"), policy.playbooks) != "measurement":
-        return None
-    return intake.released(row, policy, ledger)
-
-
-def _check_build(row: Row, request: str, w: Wait, policy: PolicySet, ledger: Ledger,
-                 children: dict[str, list[Row]]) -> Finding | None:
-    """Check 3 for one waiting issue."""
-    key = _key(row)
-    ships = [k for k in w.issues if (r := ledger.get(f"board:{k}")) is not None and r.closed is None and _ship(r, policy)]
-    if _ship(row, policy):
-        unbuilt = [_key(b) for b in children.get(key, ()) if b.closed is None]
-        if not ships or not unbuilt:
-            return None                         # its builds are built: the order of the ships is the rollout's
-        builds = f"build{'s' * (len(unbuilt) != 1)} {and_list(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} not built"
-        them = "it" if len(unbuilt) == 1 else "them"
-        return Finding(BUILDS, request, key,
-                       f"{key} is a ship that waits on {and_list(ships)}, another ship, and its {builds}.",
-                       f"{key} waits on {and_list(ships)} while its {builds}.",
-                       (f"build {and_list(unbuilt)} now and keep {them} switched off", "this ask closes"),
-                       (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
-                        ("hold", f"{key} stays where it is until someone says otherwise")),
-                       f"build {and_list(unbuilt)} now and keep {them} switched off",
-                       f"{key} waits as it is. Nobody is asked again about this wait.", wait=ROLLOUT)
-    if not _builds(row, policy):
-        return None
-    if ships:
-        return Finding(BUILDS, request, key,
-                       f"{key} builds, and it waits on {and_list(ships)}, which is a ship.",
-                       f"{key} waits on the ship {and_list(ships)}. Should it build now instead?",
-                       ("build it now and keep it switched off until the ship", "this ask closes"),
-                       (("release", f"{key} waits for the ship, and nobody is asked again about this wait"),
-                        ("hold", f"{key} stays where it is until someone says otherwise")),
-                       "build it now and keep it switched off until the ship",
-                       f"{key} waits for the ship. Nobody is asked again about this wait.", wait=ROLLOUT)
-    if unset := [k for k in w.issues if _measured(ledger.get(f"board:{k}"), policy, ledger) is False]:
-        return Finding(BUILDS, request, key,
-                       f"{key} waits on {and_list(unset)}, a measurement whose bar is not set: it is not released.",
-                       f"{key} waits on a measurement with no bar set before its run.",
-                       (f"set the bar on {and_list(unset)} and release it", "this ask closes"),
-                       (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
-                        ("hold", f"{key} stays where it is until someone says otherwise")),
-                       f"set the bar on {and_list(unset)} and release it",
-                       f"{key} waits as it is. Nobody is asked again about this wait.", wait=MEASUREMENT)
-    if DAY.sub("", TIME.sub("", w.on)).strip(" ,.;:-") and not w.issues and not w.people and not w.agents and not w.main:
-        return Finding(BUILDS, request, key,
-                       f"{key} builds, and it waits on \"{w.on}\", which names no person of people.yml, no agent "
-                       "and no issue.",
-                       f"{key} waits on an outside party. Should it build now instead?",
-                       ("name whom it waits on", "this ask closes"),
-                       (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
-                        ("hold", f"{key} stays where it is until someone says otherwise")),
-                       "name whom it waits on",
-                       f"{key} waits as it is. Nobody is asked again about this wait.", wait=OUTSIDE)
-    return None
-
-
-def _live(row: Row, request: str, w: Wait, ledger: Ledger, today: str, waiting: set[str]) -> Finding | None:
-    """Check 2 for one waiting issue on an outcome item's path."""
-    lapsed = dead(w, row, ledger, today, waiting)
-    if lapsed is None:
-        return None
-    why, lapse = lapsed
-    key = _key(row)
-    said = f" (\"{w.text}\")" if w.text else ""
-    return Finding(LIVE, request, key, f"{key} still waits{said}, and {why}.",
-                   f"{key} waits, and its wait has no live path.",
-                   ("give the wait an owner and the day it should pass", "this ask closes"),
-                   (("release", f"{key} waits as it is, and nobody is asked again about this wait"),
-                    ("hold", f"{key} stays where it is until someone says otherwise")),
-                   "give the wait an owner and the day it should pass",
-                   f"{key} stays as it is. Nobody is asked again about this wait.", lapse=lapse)
-
-
+# --- the check ------------------------------------------------------------------------------------------------------
 def _started(row: Row, request: str, agent: str) -> Finding:
     key = _key(row)
     return Finding(SERVES, request, key,
@@ -768,7 +641,7 @@ def _unplanned(row_key: str, request: str, said) -> Finding:
 
 
 def _uncelled(req: Row, policy: PolicySet, ledger: Ledger) -> list[Finding]:
-    """Check 1 for the issues under a request whose matrix is on it: each that its matrix leaves out (core.phases
+    """The check for the issues under a request whose matrix is on it: each that its matrix leaves out (core.phases
     `unnamed`), open, and no person's word, is asked about on itself, never on the request."""
     if not req.data.get("matrix"):
         return []
@@ -835,10 +708,10 @@ def _list_changed(project: str, carry: list[Row], now: list[str], anchor: str) -
 
 def _anchor(project: str, carry: list[Row], now: list[str], out: list[Finding], ledger: Ledger) -> str | None:
     """The request a changed list is asked on, of those that carry it (`carry`, oldest first): the one it was asked on
-    already, while it carries the list, where the rows say which check asks (`_asked`) and the same finding never asks
-    twice; else the oldest where no other plan check finds anything and no other ask is open, so a person's word there
+    already, while it carries the list, so the same finding never asks twice; else the oldest where the check finds
+    nothing else and no other ask is open, so a person's word there
     answers the list alone; else none yet, and the list is asked once one is clear. On the oldest whatever it held, a
-    `release` meant for its wait (check 3) agreed the list for every request (STK-5765)."""
+    `release` meant for its wait agreed the list for every request (STK-5765)."""
     project_row = ledger.get(f"{PROJECT}{project}")
     rows = [project_row] if project_row is not None else carry          # where `record` keeps it
     ids = {Finding(SERVES, _key(r), "the outcome list", "", "", None, (), "", "", {"agree": now},
@@ -876,27 +749,8 @@ def _tree(rows: list[Row], requests) -> tuple[dict[str, list[Row]], dict[str, st
 
 def evaluate(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None = None,
              only: str | None = None) -> list[Finding]:
-    """Every finding the plan checks ask at `now`, for every open request, or only for the request `only` and the
-    issues under it: what checks 1 (b and c, and a plan item that serves nothing), 2 and 3 find (`_found`), each where
-    the rows say its check asks (`_asked`)."""
-    return _asked(_found(policy, ledger, now, register, only), policy)
-
-
-def _asked(found: list[Finding], policy: PolicySet) -> list[Finding]:
-    """The findings the plan checks' rows ask (playbooks.yml `checks`): on each issue, the first row that holds names
-    the check that asks there (the module doc), and that check's findings on it are asked, any other's not."""
-    rows = list(policy.playbooks.checks if policy.playbooks else PLAN_CHECKS)
-    on: dict[str, set[str]] = {}
-    for f in found:
-        on.setdefault(f.issue, set()).add(f.check)
-    asks_on = {issue: selection.decide(rows, {c: c not in seen for c in CHECKS})[0] for issue, seen in on.items()}
-    return [f for f in found if asks_on[f.issue] == CHECK_ASKS[f.check]]
-
-
-def _found(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role] | None,
-           only: str | None) -> list[Finding]:
-    """What each check finds at `now`, before the rows say which asks (`_asked`)."""
-    today = now.date().isoformat()
+    """What the check finds at `now` (the module doc's b and c, and a plan item that serves nothing), for every open
+    request, or only for the request `only` and the issues under it."""
     rows = [r for r in reads.peek(ledger, "request") if "/" not in _key(r)]
     known: dict[str, bool] = {}
 
@@ -908,18 +762,11 @@ def _found(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role
     if only is not None:
         rows = [r for r in rows if top.get(_key(r)) == only]
     out: list[Finding] = []
-    waiting = asked(policy, ledger)
-    for r in rows:
-        if r.closed is not None or not intake.released(r, policy, ledger):
-            continue                            # work nobody released yet is in no plan
-        w = wait_of(r, policy, ledger, today, register)
-        if w is not None and (f := _check_build(r, top[_key(r)], w, policy, ledger, children)):
-            out.append(f)
     carry: dict[str, list[Row]] = {}
     for req in rows:
         if req.closed is not None or top[_key(req)] != _key(req) or not requests(req) or standing(req, policy):
             continue                            # an outcome is a request, its own; standing work has no end
-        out += _outcomes(req, policy, ledger, today, children, waiting, register)
+        out += _outcomes(req, policy, ledger, children)
         oc, project = req.data.get("outcomes"), str(req.data.get("project") or "")
         listed = outcome_list(project, ledger) if oc else None
         if listed is not None and listed != oc.get("agreed"):
@@ -932,9 +779,8 @@ def _found(policy: PolicySet, ledger: Ledger, now: datetime, register: list[Role
     return out
 
 
-def _outcomes(req: Row, policy: PolicySet, ledger: Ledger, today: str, children: dict[str, list[Row]],
-              waiting: set[str], register: list[Role] | None) -> list[Finding]:
-    """Checks 1 and 2 for one request's outcome items."""
+def _outcomes(req: Row, policy: PolicySet, ledger: Ledger, children: dict[str, list[Row]]) -> list[Finding]:
+    """What the check finds on one request's outcome items."""
     key, out = _key(req), _uncelled(req, policy, ledger)
     oc = req.data.get("outcomes")
     plan = plans.items(req)
@@ -956,20 +802,17 @@ def _outcomes(req: Row, policy: PolicySet, ledger: Ledger, today: str, children:
                     and not _moved(rs, o, req, oc, policy, ledger)]
         if plan and unserved:
             out.append(_dropped(key, unserved))
-        for rs in paths.values():               # an unserved one's items are all cancelled: 2 finds nothing there
-            out += _path([r for r in rs if r is not None], req, policy, ledger, today, waiting, register, own=False)
         return out
     if plan and all(r is not None and _cancelled(r, policy) for r in rows.values()) and \
             not any(c.closed is None for c in children.get(key, ())):
-        out.append(Finding(SERVES, key, "outcomes",   # the request is then its own path, which 2 reads too
+        out.append(Finding(SERVES, key, "outcomes",
                            f"Every item of the plan for {key} is cancelled, and {key} is open.",
                            f"The plan for {key} serves nothing now. Should {key} close?",
                            ("plan the items it needs", "the next plan change is checked again"),
                            (("release", f"{key} stays open as it is, and nobody is asked again about this plan"),
                             ("hold", f"work on {key} stops until someone says otherwise")),
                            "plan the items it needs", f"{key} stays open as it is."))
-    served = list({_key(r): r for r in [*(r for r in rows.values() if r), *children.get(key, ())]}.values())
-    return out + _path(served, req, policy, ledger, today, waiting, register, own=True)
+    return out
 
 
 def _moved(rs: list[Row], outcome: str, req: Row, oc: dict, policy: PolicySet, ledger: Ledger) -> bool:
@@ -997,21 +840,13 @@ def _moved(rs: list[Row], outcome: str, req: Row, oc: dict, policy: PolicySet, l
 DONE, IN_WORK, WAITING = "true", "in work", "waiting"     # where an outcome item stands (`path_state`)
 
 
-def path_state(served: list[Row], req: Row, policy: PolicySet, ledger: Ledger, today: str,
-               register: list[Role] | None, own: bool) -> tuple[str, list[tuple[Row, Wait]]]:
-    """Where one outcome item, served by `served`, stands: DONE when no item serving it is open, IN_WORK when an open
-    one waits on nothing, else WAITING with each open item's wait. With `own`, a request with no open item is its own
-    path. Check 2 and the report (core.outcomes) read the same answer."""
-    open_ = [r for r in served if r.closed is None] or ([req] if own else [])
-    waits = [(r, wait_of(r, policy, ledger, today, register)) for r in open_]
+def path_state(served: list[Row], policy: PolicySet, ledger: Ledger, today: str,
+               register: list[Role] | None) -> tuple[str, list[tuple[Row, Wait]]]:
+    """Where one outcome item, served by `served`, stands, as the report and the Projects page read it (core.outcomes):
+    DONE when no item serving it is open, IN_WORK when an open one waits on nothing, else WAITING with each open
+    item's wait."""
+    waits = [(r, wait_of(r, policy, ledger, today, register)) for r in served if r.closed is None]
     return (DONE, []) if not waits else (IN_WORK, []) if any(w is None for _, w in waits) else (WAITING, waits)
-
-
-def _path(served: list[Row], req: Row, policy: PolicySet, ledger: Ledger, today: str, waiting: set[str],
-          register: list[Role] | None, own: bool) -> list[Finding]:
-    """Check 2 for one outcome item, served by `served`: done, in work, or each wait live (`path_state`)."""
-    _, waits = path_state(served, req, policy, ledger, today, register, own)       # no waits unless WAITING
-    return [f for r, w in waits if (f := _live(r, _key(req), w, ledger, today, waiting))]
 
 
 # --- on the ledger -------------------------------------------------------------------------------------------------------
@@ -1027,10 +862,6 @@ def record(f: Finding, at: datetime, policy: PolicySet, ledger: Ledger) -> bool:
     ledger.record(Transition(rid, at, row.state, asks.ASKER.id, asks.ASKER.type, from_state=row.state, event=f.id,
                              verdict="ask", rule=policy.rule(f"checks.{f.check}"), reason=f.found,
                              data={"check": f.check, "request": f.request, "subject": f.subject}))
-    if f.wait:
-        ledger.set_mark(f"{WAIT_MARK}{f.id}", json.dumps({"wait": f.wait, "closed": None}))
-    if f.lapse:
-        ledger.set_mark(f"{LAPSE_MARK}{f.id}", f.lapse)
     return True
 
 
@@ -1045,23 +876,6 @@ def _on(kept: dict) -> str:
     """The issue a kept finding is asked on (`Finding.issue`)."""
     subject = str(kept.get("subject") or "")
     return subject if ISSUE.fullmatch(subject) else str(kept["request"])
-
-
-def lapses_found(ledger: Ledger) -> dict[str, str]:
-    """Each check 2 finding's lapse, by its event id: PAST, NO_OWNER or NO_PASS."""
-    return {k.removeprefix(LAPSE_MARK): v for k, v in ledger.marks(LAPSE_MARK).items() if v}
-
-
-def waits_found(ledger: Ledger) -> dict[str, dict]:
-    """Each check 3 finding's wait, by its event id: {"wait": ROLLOUT, OUTSIDE or MEASUREMENT, "closed": the time a
-    later pass found it no longer holds, ISO, or None while it holds}."""
-    return {k.removeprefix(WAIT_MARK): json.loads(v) for k, v in ledger.marks(WAIT_MARK).items() if v}
-
-
-def _wait_closed(fid: str, at: datetime, ledger: Ledger) -> None:
-    raw = ledger.marks(f"{WAIT_MARK}{fid}").get(f"{WAIT_MARK}{fid}")
-    if raw and (kept := json.loads(raw)).get("closed") is None:
-        ledger.set_mark(f"{WAIT_MARK}{fid}", json.dumps({**kept, "closed": at.isoformat()}))
 
 
 def shape(req: Row, at: datetime, policy: PolicySet, ledger: Ledger, register: list[Role] | None = None) -> None:
@@ -1202,7 +1016,6 @@ def settle(found: list[Finding], policy: PolicySet, ledger: Ledger, now: datetim
             continue
         for fid, f in gone.items():
             del open_[fid]
-            _wait_closed(fid, now, ledger)
             issue = _on(f)
             ask = ledger.get(asks.row_id(issue, Event("board", "checks", now, issue, asks.ASKER, id=fid)))
             if ask is None or ask.closed is not None or asks.reply(

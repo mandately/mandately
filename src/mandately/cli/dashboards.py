@@ -538,17 +538,8 @@ def _outcome_line(line: dict, week: bool) -> list[str]:
         for i in v["issues"][:5]:
             out.append(say(o["retyped:issue"], {"issue": i["issue"], "changes": _n(len(i["changes"]), "change", "changes")}))
             out += [say(o["retyped:change"], c) for c in i["changes"]]
-    elif key == "past_pass":
-        out = [say(o[key], said | {"issues": _units(v["issues"])}),
-               say(o["past_pass:others"], said | {"issues": _units(v["other_issues"])}),
-               *_left_out("past_pass:unlapsed", v["without_lapse"])]
     elif key == "cancels":
         out = [say(o[key], said | {"issues": _units(v["issues"]), "note": line["note"]})]
-    elif key == "held_builds":
-        out = [say(o[key], said), *([say(o["held_builds:by"], said)] if v["count"] else [])]
-        out += [say(o["held_builds:build"], b | {"on": " and ".join(o[f"held_builds:{w}"] for w in b["waits"]),
-                                                 "still": "" if b["closed"] else o["held_builds:waiting"]}) for b in v["builds"][:5]]
-        out += _left_out("held_builds:unwaited", v["without_wait"])
     elif key == "asks":
         out = [say(o[key], said)] + [say(o["asks:person"], e | {"person": p}) for p, e in v["people"].items()]
         out += [say(o["asks:exit" if e["share"] is not None else "asks:exit unmeasured"], e | {"word": word})

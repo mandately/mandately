@@ -188,8 +188,8 @@ def test_each_project_reads_its_stage_its_items_and_the_checks_findings(pol, fil
     assert [(ph["name"], ph["state"]) for ph in waiting["phases"]["phases"]] == [
         ("release", "done"), ("plan", "done"), ("design", "off"), ("build", "now"), ("review", "next"),
         ("merge", "next"), ("follow_ups", "next")]
-    # the watch's open findings: check 3 took APP-3's wait, check 1 the changed list, which waits for a word
-    assert app["findings"] == {"serves_outcome": ["APP-1"], "live_path": [], "build_waits_on_building": ["APP-3"]}
+    # the watch's open findings: the changed list, which waits for a word
+    assert app["findings"] == ["APP-1"]
     (ask,) = app["asks"]
     assert ask["issue"] == "APP-1" and [w for w, _ in ask["options"]] == ["release"]   # one ask on the project
     assert ask["what"].startswith(f"The outcome list of {APP} changed.")
@@ -1018,8 +1018,7 @@ def test_projects_shows_each_project_its_stage_its_items_and_the_checks(stack, b
             if tab == "progress":
                 checks_ = {c.get_attribute("data-plan-check"): c.inner_text() for c in page.locator("[data-plan-check]").all()}
                 assert checks_ == {"serves_outcome": "Work that serves no outcome: 1 issue: APP-1",
-                                   "live_path": "Every outcome item has a path: 1 of 2",
-                                   "build_waits_on_building": "Building waits only on building: 1 issue: APP-3"}
+                                   "path": "Every outcome item has a path: 1 of 2"}
             elif tab == "settings":
                 assert page.locator("[data-zoom=plan] .say").inner_text() == (
                     "Zoom on plan: you read every item at that phase. A zoom never asks and never changes who decides.")

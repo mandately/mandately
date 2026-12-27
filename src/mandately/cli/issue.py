@@ -392,26 +392,22 @@ def _consent_read(row: Row, ts: list, policy: PolicySet, ledger: Ledger) -> dict
 
 def _plan(key: str, row: Row, ix, policy: PolicySet, register: list) -> dict:
     """The plan (2.96): its items in order with their state, the place of an item in its request's plan, the roles
-    that may plan (roles/*.md `may: plan`) and the three checks every plan change runs, with what each found open on
-    this issue (core.checks, playbooks.yml `checks`)."""
+    that may plan (roles/*.md `may: plan`) and what the check every plan change runs found open on this issue
+    (core.checks)."""
     def item(i: dict) -> dict:
         r = ix.get(str(i.get("key") or "").upper())
         return {**{k: i.get(k) for k in ("key", "title", "role", "order", "after")},
                 "state": r.state if r is not None else None, "closed": r is not None and r.closed is not None}
     parent = ix.get(str(row.data.get("parent") or "").upper())
     mine = [i for i in (parent.data.get("plan") or []) if str(i.get("key") or "").upper() == key] if parent else []
-    rows = list(policy.playbooks.checks if policy.playbooks else playbooks.PLAN_CHECKS)
-    found = [f for f in (row.data.get(checks.OPEN) or {}).values() if isinstance(f, dict)]
     return {"items": [item(i) for i in row.data.get("plan") or []],
             "of": {"request": parent.id.removeprefix("board:"), "order": mine[0].get("order"),
                    "items": len(parent.data.get("plan") or [])} if mine else None,
             "planners": [{"role": r.name, "agent": r.agent} for r in register if "plan" in r.may],
-            "checks": [{"check": c, "why": next((str(x.get("why") or "") for x in rows
-                                                 if x.get("then") == playbooks.CHECK_ASKS[c]), ""),
-                        "found": [str(f.get("found") or "") for f in found if f.get("check") == c]}
-                       for c in playbooks.CHECKS],
+            "found": [str(f.get("found") or "") for f in (row.data.get(checks.OPEN) or {}).values()
+                      if isinstance(f, dict) and f.get("check") == checks.SERVES],
             "rule": rule("core/plans.py", "items"), "planners_rule": rule("roles/*.md", "may"),
-            "checks_rule": rule("playbooks.yml", "checks")}
+            "checks_rule": rule("core/checks.py", "evaluate")}
 
 
 def _typed(issue: dict, row: Row, ts: list, policy: PolicySet) -> dict:

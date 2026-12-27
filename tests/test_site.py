@@ -667,9 +667,9 @@ PILLS = {
     "who starts and merges each kind of work": ("Built", "the classes say whose word starts and merges each kind of work"),
     "the 5 playbooks and their exits, as rules files": ("Built", "the 5 playbooks"),
     "each item's phase, read from its exit word or its result": ("Built", "each item's phase in its playbook"),
-    "a wait with no owner asks a person, in the 3 checks": ("Built", "the 3 checks"),
+    "a wait ends when what it names happens": ("Built", "a wait ends when what it names happens"),
     "a plan or build phase past its appetite is held, and a person asked": ("Built", "a plan or build phase past its appetite"),
-    "the 3 checks": ("Built", "the 3 checks"),
+    "the outcome check": ("Built", "the outcome check"),
     "the 4 kinds of work, the shift and the mix in the report": ("Built", "the 4 kinds of work"),
 }
 
@@ -725,7 +725,8 @@ def test_how_we_works_pills_are_true_to_the_claims_built_row():
     shown = " ".join(w for state, w in pills if state == "Built")
     for part, words in {"the classes say whose word starts and merges": "who starts and merges",
                         "outcome lists": "outcome lists", "the 5 playbooks": "the 5 playbooks",
-                        "the 4 kinds of work": "the 4 kinds of work", "the 3 checks": "the 3 checks",
+                        "the 4 kinds of work": "the 4 kinds of work", "the outcome check": "the outcome check",
+                        "a wait ends when what it names happens": "a wait ends when what it names happens",
                         "the shift": "the shift", "the mix in the report": "the mix in the report",
                         "each item's phase in its playbook": "each item's phase",
                         "a plan or build phase past its appetite": "past its appetite is held"}.items():
@@ -1361,7 +1362,10 @@ PARITY = [
            why="the pills: Built where copy/claims.md's built row lists it, Planned nowhere; today's page said Planned "
                "on every playbook and four principles (the plan's design call 5; PILLS and "
                "test_how_we_works_pills_are_true_to_the_claims_built_row, STK-4816)",
-           added={"Built: each playbook, its phases and the word that ends each one": "the key line under the "
+           gone={"3 Events, not dates.": "a wait asks nobody and ends when what it names happens (2026-12-26)",
+                 "4 Three checks on every plan change.": "one check is left (2026-12-26)"},
+           added={"3 Events, not dates.": "as above", "4 A check on every plan change.": "as above",
+                  "Built: each playbook, its phases and the word that ends each one": "the key line under the "
                   "playbooks: what is built, from claims.md's built row (STK-4816)"},
            claims=("5 playbooks",)),
     Parity("How we got here", "stackable", "How we got here",

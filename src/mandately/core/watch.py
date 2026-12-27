@@ -161,7 +161,7 @@ the agent's seat sits out its limit. A request that reads like other open work w
 work (core.twins), posted by dispatch, never a refusal. With lifecycle.yml `test_command`, a plan whose items' briefs
 give checks that differ from it gets one note on its request (core.environment), posted with the `dispatch` writes on.
 
-Three checks run on every plan change (core.checks, STK-2761): after each event the pass records, on the plan the event
+A check runs on every plan change (core.checks, STK-2761): after each event the pass records, on the plan the event
 changed or the agent's issue it started, and once a pass on every open request. Each finding is recorded once, writes on
 or off; with writes on, outside the watch week, the ask of every open finding not yet asked (this pass's, or one an
 earlier pass recorded without posting) is posted to the people who hold `release` before dispatch, and dispatch gives no
@@ -373,7 +373,7 @@ class PassResult:
     lifted: int = 0         # items whose `after` came, woken once (core.reactions)
     unlifted: list[str] = field(default_factory=list)   # wakes the board did not take, tried again: "<item>: <why>"
     assigned: int = 0       # planned items given to their role's agent (core.dispatch)
-    plan_checks: int = 0    # findings of the three checks recorded (core.checks); their asks count in `posted`
+    plan_checks: int = 0    # findings of the plan check recorded (core.checks); their asks count in `posted`
     reads: int = 0          # reads recorded for a depth or a zoom (core.zoom), never posted
     exceptions: int = 0     # exceptions recorded (core.zoom): rework, a shift; their asks count in `posted`
     unassigned: list[str] = field(default_factory=list)  # items it could not give, tried again: "<item>: <why>"
@@ -564,7 +564,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
         plans.mapped(e, t, policy, ledger, register)      # the Planner's matrix of a breakdown, on its issue's row
         phases.heard(e, policy, ledger)                   # a close note's watch list, which a phase's rows read
         environment.planned(planned, e.at, policy, ledger)        # its items' lines, one note on the request
-        res.plan_checks += len(checks.track(e, t, planned, policy, ledger, register))   # the three checks
+        res.plan_checks += len(checks.track(e, t, planned, policy, ledger, register))   # the plan check
         res.reads += zoom.track(e, t, planned, policy, ledger, register)     # a read, when its depth or zoom reads it
         starts.heard(e, t, policy, ledger)                # an agent's mention of another agent expects its run
         twins.heard(e, t, ledger)                         # the keys its first line cites, for the twin note
@@ -599,7 +599,7 @@ def run_once(policy: PolicySet, ledger: Ledger, board: Board | None = None, forg
     wrote = projects.write(board, policy, ledger, now, every)  # lists, zooms and moves from the page
     res.unfiled += wrote.failed
     lap("checks")
-    res.plan_checks += len(checks.sweep(policy, ledger, now, register))     # checks 2 and 3 turn on time
+    res.plan_checks += len(checks.sweep(policy, ledger, now, register))
     phases.settle(policy, ledger, now)                  # a phase that ends on its result ends once its rows say so
 
     def post(ref: str, text: str, who: list, ask: asks.Ask | None = None) -> tuple:

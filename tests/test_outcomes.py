@@ -237,16 +237,8 @@ def test_every_line_gives_its_numbers_per_product_and_per_project_with_a_list(po
     (sh,) = line(data, None, "shifts")["value"]["shifts"]
     assert (sh["trigger"], sh["hours"], sh["kept_moving"], sh["by_kind"]) == ("sev1", 5.0, 2, {"feature": 1, "debt": 1})
 
-    # live paths and waits
-    assert line(data, CP, "past_pass")["value"] == {"count": 1, "issues": ["CP-5"], "others": 1,
-                                                    "other_issues": ["CP-4"], "without_lapse": 0}
     assert line(data, CP, "cancels")["value"] == {"count": 1, "issues": ["CP-3"]}
     assert line(data, CP, "cancels")["note"] == outcomes.NO_CANCEL_REASON
-    held = line(data, APP, "held_builds")["value"]
-    assert held["by_wait"] == {"rollout": 1, "outside party": 1}
-    assert [(b["issue"], b["waits"], b["closed"]) for b in held["builds"]] == [
-        ("APP-3", ["outside party"], None), ("APP-4", ["rollout"], None)]
-    assert line(data, CP, "held_builds")["value"]["count"] == 0
 
     # asks: Ann's `hold` was the recommended reply; on the app one `release` was, one was not, and the old `go` ask
     # carries none
@@ -292,7 +284,6 @@ def test_every_ask_row_keeps_the_reply_it_recommended(pol, filled):
     recommended = {r.id.split("/asks/")[0]: r.data.get("recommended") for r in led.rows(kind="ask")
                    if not r.id.endswith("/old")}
     assert recommended["board:CP-1"] == "hold"
-    assert recommended["board:CP-4"] == "give the wait an owner and the day it should pass"
 
 
 def test_report_and_headline_print_the_same_lines_from_the_same_functions(pol, filled):
@@ -314,9 +305,6 @@ def test_report_and_headline_print_the_same_lines_from_the_same_functions(pol, f
             "    Mix by run cost: feature 0%, defect 50%, risk 25%, debt 0%, not typed 25%. Intent: feature 60%.",
             "    Re-typed this week: 1.",
             "    Shifts: 1, 5 h in all.",
-            "    Events past their expected pass: 1. (CP-5)",
-            "      Waits with no owner or no expected pass: 1. (CP-4)",
-            "    Builds waiting on a rollout or an outside party: 2.",
             "    Asks: 3, answered in 60 min (median). Given unchanged: 50%.",
             "    Phases past their appetite. Not measured: no agent run in this window was on an issue with a "
             "playbook. It needs a playbook on the issue, or on an issue above it.",
@@ -335,59 +323,6 @@ def test_a_window_leaves_out_what_is_outside_it(pol, filled):
     assert line(last, APP, "retyped")["value"]["count"] == 0
     assert line(last, APP, "asks")["not_measured"] == outcomes.NO_ASKS
     assert line(last, None, "shifts")["value"]["count"] == 0
-
-
-def test_a_build_counts_until_the_pass_that_finds_it_no_longer_waits(pol):
-    led, b = week(pol)
-    move(b, "APP-5", 73, "todo", "done", PERSON)          # the ship APP-4 waited on is out
-    watch.run_once(pol, led, b, now=hours(74))
-    held = outcomes.held_builds(led, SINCE, UNTIL, outcomes.Scope(APP, True), hours(80))["value"]
-    (app4,) = [x for x in held["builds"] if x["issue"] == "APP-4"]
-    assert (app4["closed"], app4["hours"]) == (hours(74).isoformat(), 73.4)     # found at 09:36 on the first pass
-    assert outcomes.held_builds(led, UNTIL, UNTIL + timedelta(days=7), outcomes.Scope(APP, True),
-                                UNTIL + timedelta(days=7))["value"]["by_wait"] == {"rollout": 0, "outside party": 1}
-
-
-def test_a_wait_past_its_pass_and_one_with_no_owner_count_on_their_own_lines(pol, filled):
-    """Check 2 asks on both, and keeps how each lapsed beside its finding (`Finding.lapse`), out of its id: CP-5 waits
-    on Ann and its day went by, CP-4's park names no owner. A finding recorded before findings kept it is apart."""
-    from mandately.core import checks
-    led, data = filled
-    lapses = checks.lapses_found(led)
-    found = {t.row_id: t.event for t in led.transitions() if t.rule.startswith(f"checks.{checks.LIVE}@")}
-    assert (lapses[found["board:CP-5"]], lapses[found["board:CP-4"]]) == (checks.PAST, checks.NO_OWNER)
-    assert all(":past" not in e and ":no owner" not in e for e in found.values())
-    text = dashboards.outcome_lines(data)
-    assert "    Events past their expected pass: 1. (CP-5)" in text
-    assert "      Waits with no owner or no expected pass: 1. (CP-4)" in text
-    led.set_mark(f"{checks.LAPSE_MARK}{found['board:CP-4']}", None)       # as if recorded before this change
-    v = outcomes.past_pass(led, SINCE, UNTIL, outcomes.Scope(CP))["value"]
-    assert (v["count"], v["others"], v["without_lapse"]) == (1, 0, 1)
-    assert "  1 finding was recorded before findings kept how their wait lapsed, so it is left out." in \
-        dashboards._outcome_line({**line(data, CP, "past_pass"), "value": v}, True)
-
-
-def test_a_build_whose_finding_changed_counts_once_and_its_hours_once(pol):
-    """APP-3's outside party changes between passes: check 3 finds it again under a new id. It is one build, and its
-    hours are the union of its findings' spans, not their sum."""
-    from mandately.core import checks
-    led, b = week(pol)
-    b.add("issue.comment", "APP-3", 75, PLANNER, text="the wait moved",
-          metadata={"ledger_kind": "build", "waiting_on": "Acme's signed contract"})
-    watch.run_once(pol, led, b, now=hours(76))
-    ids = [t.event for t in led.transitions("board:APP-3") if t.rule.startswith(f"checks.{checks.BUILDS}@")]
-    assert len(ids) == 2
-    held = outcomes.held_builds(led, SINCE, UNTIL, outcomes.Scope(APP, True), hours(80))["value"]
-    (app3,) = [x for x in held["builds"] if x["issue"] == "APP-3"]
-    first = datetime.fromisoformat(app3["found"])
-    assert (held["count"], held["by_wait"]) == (2, {"rollout": 1, "outside party": 1})
-    assert (app3["waits"], app3["closed"]) == (["outside party"], None)
-    assert app3["hours"] == round((hours(80) - first).total_seconds() / 3600, 1)
-    # a pass that recorded the new finding before it closed the old one: the spans overlap, the hours do not double
-    led.set_mark(f"{checks.WAIT_MARK}{ids[0]}", json.dumps({"wait": checks.OUTSIDE, "closed": None}))
-    again = outcomes.held_builds(led, SINCE, UNTIL, outcomes.Scope(APP, True), hours(80))["value"]
-    assert [x["hours"] for x in again["builds"] if x["issue"] == "APP-3"] == [app3["hours"]]
-    assert again["count"] == 2
 
 
 def test_an_issue_re_typed_twice_counts_once_with_both_changes(pol):

@@ -103,7 +103,7 @@ no longer holds, its ask closes.
 
 | exception | where it asks | what its ask offers |
 |---|---|---|
-| a check fails | the check's own ask: read [Three checks](three-checks.md) | what the check offers |
+| the plan's check fails | the check's own ask: read [The plan's check](three-checks.md) | what the check offers |
 | a phase of a request passes its appetite | the request, which is held: read [When a request uses its appetite](#when-a-request-uses-its-appetite) | `appetite 20`: 20 more runs for the phase it is in. `release`: it goes on, and its counts start again. `hold`: it stays held |
 | a task passes its cost cap | the task's issue: your budget's `task` cap in [prices.yml](../reference/rules/prices.md) | `hold`: its changes wait to merge. `go`: its work goes on |
 | rework passes its line | the control issue, else the item whose close crossed the line | `zoom`: each plan change of that playbook's items reaches you while rework stays over its line. `ok`: nothing changes |
@@ -129,5 +129,5 @@ A shift your rules raise asks when it starts and when it ends. One you end with 
 ## Read more
 
 - [Playbooks](playbooks.md): the phases each playbook runs, with their appetites.
-- [Three checks](three-checks.md): the checks every plan change runs, and their asks.
+- [The plan's check](three-checks.md): what every plan change is checked for, and its ask.
 - [`classes.yml`](../reference/rules/classes.md): each class's `depth`.

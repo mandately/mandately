@@ -24,7 +24,7 @@ default, is on [Settings and where a value comes from](settings-and-where-a-valu
 | `selection.yml` | optional: how your own control plane picks what starts next, so the watch compares it, and starts and releases work by it | [Selection rows](../work-and-ships/who-starts-first.md) |
 | `shift.yml` | optional: the services you measure, and the events agreed beforehand that make defects and risks start first until each one's exit | [The shift](../work-and-ships/the-shift.md#every-setting-in-shift-yml) |
 | `ship.yml` | optional: what Mandately checks around your deploy, from the word each data plane needs to the smoke checks after it | [The ship path](../work-and-ships/ships-and-the-daily-departure.md#the-ship-path) |
-| `playbooks.yml` | optional: how each piece of work gets from its goal to done, the words that end each phase, the board marks for its kind of work and its waits, and the 3 checks every plan change runs | [`playbooks.yml`](../reference/rules/playbooks.md) |
+| `playbooks.yml` | optional: how each piece of work gets from its goal to done, the words that end each phase and the board marks for its kind of work and its waits | [`playbooks.yml`](../reference/rules/playbooks.md) |
 | `routing.yml` | optional: which agent takes each item, by its kind of work, lane and repository, the seat each agent's runs use, and which seat is lent to one at its usage limit | [Routing](#routing) |
 | `heals.yml` | optional: what Mandately fixes by itself when the watch finds something wrong, and how many times | [`heals.yml`](../reference/rules/heals.md) |
 | `roles/` | optional: the roles Mandately plays behind your board, one file each | [The role register](../agents-and-automation/roles/index.md) |
@@ -75,10 +75,9 @@ For each event, your rules give one of four verdicts:
 
 In the watch week, Mandately records each verdict beside what your team did, and changes nothing.
 
-Three checks also run on every plan change and on each pass of the watch. When one fails, it records an ask of its own,
-with the rule `checks.serves_outcome`, `checks.live_path` or `checks.build_waits_on_building`. A person's answer about
-an outcome list is recorded with `outcomes.agreed`. Read
-[Three checks on every plan change](../reference/rules/playbooks.md#three-checks-on-every-plan-change).
+Mandately also checks every plan change, and again on each pass of the watch. When a plan fails, it records an ask of its
+own, with the rule `checks.serves_outcome`. A person's answer about an outcome list is recorded with `outcomes.agreed`.
+Read [The check on every plan change](../reference/rules/playbooks.md#the-check-on-every-plan-change).
 
 ## The words people use
 

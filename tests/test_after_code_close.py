@@ -183,14 +183,19 @@ def test_after_open_keeps_a_merged_sibling_that_is_not_live_for_a_code_wait_alon
     led.put(plain)
     _mark(led, OLD, T.replace(hour=12, minute=30))                  # back to the old commit: not live
     assert waits.after_left(plain, pol, led) == []                   # closed is enough for a plain `after`
-    # STK-5927: a request held open only for its quiet days whose change merged holds a plain `after` no more, an
-    # open sibling and a held request that merged nothing still do, and a code wait still reads its code live
-    for close, merged, quiet, left in ((False, True, True, []), (False, True, False, ["STK-4278"]),
-                                       (False, False, True, ["STK-4278"])):
+    # STK-5927: a request held open only for its quiet days whose change merged holds a plain `after` no more, nor does
+    # one finished with only its quiet time left (STK-6310 on STK-6346); an open sibling and a held request that merged
+    # nothing still do, and a code wait still reads its code live
+    for close, merged, quiet, left in ((False, True, "days", []), (False, True, "time", []),
+                                       (False, True, "", ["STK-4278"]), (False, False, "days", ["STK-4278"])):
         led, item = _ledger(close=close, merged=merged)
         led.put(plain)
-        if quiet:
+        if quiet == "days":
             _quiet(led)
+        if quiet == "time":
+            dep = led.get("board:STK-4278")
+            dep.data[waits.FINISHED] = T.isoformat()
+            led.put(dep)
         _mark(led, OLD, T.replace(hour=12, minute=30))
         assert (waits.after_left(plain, pol, led), waits.after_left(item, pol, led)) == (left, ["STK-4278"])
 

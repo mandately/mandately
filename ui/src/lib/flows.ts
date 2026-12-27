@@ -49,14 +49,12 @@ export function waitSays(st: { timeout_h?: number | null; repeat_h?: number | nu
 }
 
 // Mandately's own rules, which no file changes: shown read-only, every row a must-have (UI4; flows.js `OWN`). Their
-// words follow the code they describe: core.checks (the plan's three checks), core.gate `merge_check` (its order).
+// words follow the code they describe: core.checks (the plan's check), core.gate `merge_check` (its order).
 type OwnRow = { when: string[]; then: string; why: string; locked: true };
 const own = (rows: [string[], string, string][]): OwnRow[] => rows.map(([when, then, why]) => ({ when, then, why, locked: true }));
 export const OWN: Record<"plan" | "build" | "merge", [string, string, OwnRow[]]> = {
-  plan: ["The plan's checks", "What every plan change passes before its items go to an agent.", own([
+  plan: ["The plan's check", "What every plan change passes before its items go to an agent.", own([
     [["an item names nothing it serves"], "ask a person once; no agent gets it until someone says release on it", "Every item serves the outcome."],
-    [["an outcome item has no live path"], "ask a person once", "Each outcome item is done, in work, or waiting on an event with an owner and a day."],
-    [["building work waits on a ship or an outside party"], "ask a person once", "Building waits only on building, a person or main."],
     [[], "dispatch, asking nothing", "A plan that passes asks nothing."]])],
   build: ["What it may change", "What a change may touch, from the consent its issue carries.", own([
     [["a path outside the consent's scope"], "the merge check fails: ask to widen it", "The person who released it decides a wider scope."],

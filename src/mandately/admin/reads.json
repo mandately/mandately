@@ -899,10 +899,6 @@
     ["waiting_order"]
   ],
   "playbooks.yml": [
-    ["checks"],
-    ["checks", "[]", "then"],
-    ["checks", "[]", "when"],
-    ["checks", "[]", "why"],
     ["default"],
     ["format"],
     ["kinds"],

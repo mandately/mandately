@@ -650,7 +650,7 @@ def test_every_rule_an_ask_row_can_carry_names_a_rules_file_that_exists_and_a_ke
     """Each rule line given to core.asks `post`, `opened` or `turned_away`, as its row keeps it (`<line>@<version>`),
     is cited as a file that exists and a key it holds; a line no table reads is lifecycle.yml `asks`, never a
     `<stem>.yml` made up from it (STK-3714's review: `intake.yml`, `hosts.yml`, selection.yml `release_ask`)."""
-    from mandately.core import (appetite, gate, incidents, intake, phases, playbooks, projects, reactions, review,
+    from mandately.core import (appetite, checks, gate, incidents, intake, phases, projects, reactions, review,
                                 selection, shift, watch as core_watch, zoom)
     ver = "@0123abcd"
     lines = [intake.FILING_ASK, *reactions.RULES.values(), selection.ASKED, appetite.RULE, phases.AGAIN_ASK,
@@ -659,7 +659,7 @@ def test_every_rule_an_ask_row_can_carry_names_a_rules_file_that_exists_and_a_ke
              *(f"ship.{k}" for k in ("candidate", "deploy.conclusions", "deploy.owed", "deploy.steps",
                                      "deploy.within_min", "pin", "preflight.checks", "preflight.in_flight",
                                      "preflight.runs", "smoke", "planes.web.needs", "planes.web.rollback")),
-             *(f"checks.{c}" for c in playbooks.CHECKS), *(f"zoom.{k}" for k in zoom.KINDS),
+             f"checks.{checks.SERVES}", *(f"zoom.{k}" for k in zoom.KINDS),
              *(f"classes.{k}.{r}" for k in "ABCDE" for r in ("start", "merge", "ship")),
              "classes.consent_stands_for_go", "classes.consent_stands_for_owner_go", "people.roles.session",
              "lifecycle.hosts", "sensitive.go_paths", "sensitive.steward", "retention.ask",

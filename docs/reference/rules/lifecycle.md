@@ -892,7 +892,7 @@ A wait in the `waits_on` mark opens with what ends it, then a colon and words fo
 |---|---|
 | `answered WX-9` | the ask on WX-9 is answered, on its own issue, on the work it asks about or on that work's parent, or WX-9 closes. On an ask's own issue, `answered` alone: its own answer |
 | `released WX-7` | WX-7 is released, by a word on it or on the work above it. On the work itself, by a release said on it after the wait was written |
-| `closed WX-7` | WX-7 closes, or its change merged and only its quiet days are left |
+| `closed WX-7` | WX-7 closes, or its work is finished and only its quiet time or its quiet days are left |
 | `merged WX-7` | a change of WX-7 merges, or WX-7 closes |
 | `live WX-7` | WX-7's code is live where it runs, or WX-7 closes with no change |
 | `2026-11-19` or `2026-11-19T07:30Z` | that day, or that minute in UTC, comes |
@@ -961,10 +961,11 @@ longer ends a park. A table you leave out takes the default pack's, shown above.
 
 A row can also read the work's own metadata, a mark or its title, as a [metadata term](../../work-and-ships/who-starts-first.md#reading-an-issue-s-metadata).
 So an `after` can end when the fix it waits for is live, for the work that waits for that code, while every other
-`after` waits for the close. An issue closes some time after its change merged: two hours, say, while it waits for
-`quiet_min`. Two kinds of work wait for code. A train waits for its fix's, which its `train_members` metadata shows.
+`after` waits for the other issue's work to finish: its change merged, or its last item closed, and nothing else holds
+its close. The issue itself closes some time later, two hours, say, while it waits for `quiet_min`. No `after` waits
+for that, unless the last thing on it was a person's answer to an ask. Two kinds of work wait for code. A train waits for its fix's, which its `train_members` metadata shows.
 Any other item says so with its [`after_kind`](playbooks.md#marks) mark: `code` when it waits for the code of the
-issues its `after` names, not for them to close. The Planner sets it with `after_kind: code` on an item of its
+issues its `after` names, not for their work to finish. The Planner sets it with `after_kind: code` on an item of its
 [plan](../../planning/plans-and-items.md), or anyone sets the metadata on the board:
 
 ```yaml title=".mandately/lifecycle.yml"
@@ -982,9 +983,9 @@ too is the code, not the close: another item's code once it is merged and live, 
 merged after the plan and is live. Another item's close meets it only when that item merged no change, as a read-only
 item does, since it has no code to go live. An item closes at its merge, so its close alone would let the work start
 before its code runs. A request stays open while its items are, so an item after the request itself always waits for
-the request's own change, never its close. An item without the mark waits for the other item to close, and for the
+the request's own change, never its close. An item without the mark waits for the other item's work to finish, and for the
 request's own change to merge. The `after` row of [Reactions](#reactions) reads the same: with the mark, it wakes the
-holder once the code is live, not at the close.
+holder once the code is live, not at the merge.
 
 Before rules format 3, `waits` held lists of these names, read in a fixed order, and `answers` (`release`, `closed`)
 listed what ends a park or a person's wait. A file of format 2 reads as the rows its names stand for, in that order,

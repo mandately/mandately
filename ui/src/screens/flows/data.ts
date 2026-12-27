@@ -164,12 +164,6 @@ export function loopsOf(lc: Lifecycle, pb: Obj | null, b: string, ph: Phase): [L
   return [here, every];
 }
 
-// --- the plan checks -------------------------------------------------------------------------------------------------
-export const CHECK_OF: Record<string, string> = { "not serves_outcome": "serves_outcome", "not live_path": "live_path", "not build_waits_on_building": "build_waits_on_building" };
-export const CHECK_SAYS: Record<string, string> = { "not serves_outcome": "an item names nothing it serves", "not live_path": "an outcome item has no live path",
-  "not build_waits_on_building": "building work waits on a ship or an outside party" };
-export const CHECK_THEN: Record<string, string> = { ask_serves: "ask a person once; no agent gets it until someone says release on it", ask_live: "ask a person once",
-  ask_builds: "ask a person once", none: "dispatch, asking nothing" };
 export const FL_MARKS = ["kind", "playbook", "serves", "due", "after", "waits_on", "parked", "until", "more_lands", "land_after", "after_kind",
   "zoom", "type", "released_at", "held_at", "release_pos", "signature", "severity"];   // copy-lint: allow (the marks' keys, not copy)
 export const WHAT = { verbs: { plan: "plan", build: "build", review: "review", check: "check", verify: "check", measure: "build", fix: "build", diagnose: "build" } as Record<string, string> };

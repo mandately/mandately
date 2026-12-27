@@ -64,7 +64,7 @@ DOCS_MAP = [
         ("Playbooks", "/planning/playbooks", "move", "playbooks.md", "STK-4802", ()),
         ("Kinds of work", "/planning/kinds-of-work", "split", "playbooks.md 'Kinds of work'", "STK-4802", ()),
         ("Plans and items", "/planning/plans-and-items", "split", "agents.md 'How a plan becomes work'", "STK-4802", ()),
-        ("Three checks", "/planning/three-checks", "move", "checks.md", "STK-4802", ()),
+        ("The plan's check", "/planning/three-checks", "move", "checks.md", "STK-4802", ()),
         ("Appetite and zoom", "/planning/appetite-and-zoom", "new", "rules/playbooks.md `appetite`, core/zoom.py",
          "STK-4802", ()),
     ]),
@@ -611,11 +611,10 @@ SETTINGS = {
                                                           "widen", "filing", "params"]),
     "schedule.yml": ("reference/rules/schedule", ["jobs", "every", "at", "day", "run", "later", "with", "limits", "silent", "failing", "slow", "watch", "empty",
                                     "outside"]),
-    "playbooks.yml": ("reference/rules/playbooks", ["format", "marks", "kinds", "checks", "playbooks", "projects", "turns_on",
+    "playbooks.yml": ("reference/rules/playbooks", ["format", "marks", "kinds", "playbooks", "projects", "turns_on",
                                           "when", "standing", "phases", "name", "produces", "appetite", "exit", "who",
                                           "optional", "kind", "playbook", "after", "waits_on", "parked", "until", "ship",
-                                          "host", "mix", "intent", "default", "done", "exit_check", "again",
-                                          "ask_serves", "ask_live", "ask_builds"]),
+                                          "host", "mix", "intent", "default", "done", "exit_check", "again"]),
     "shift.yml": ("reference/rules/shift", ["format", "services", "measures", "target", "window", "owner", "alert", "triggers",
                                   "rows", "raise", "end", "none", "starts_first", "keeps", "quiet", "below",
                                   "passes"]),
@@ -1643,21 +1642,23 @@ def test_every_example_from_the_default_pack_is_the_packs_own():
 
 
 def test_the_checks_page_shows_the_ask_a_failed_check_posts():
-    """The ask on /planning/three-checks is the one the checks post, with the default pack, when a build waits on a
-    ship: only the rule's version may differ, as it moves with the pack (STK-2765)."""
+    """The ask on /planning/three-checks is the one the check posts, with the default pack, when an agent starts work
+    of its own: only the rule's version may differ, as it moves with the pack (STK-2765)."""
     import shutil
     import tempfile
     from mandately.core import policy
     from mandately.core.ledger import SQLiteLedger
-    from test_checks import ANN, PACKS, Board, request, run
+    from mandately.core.events import Actor
+    from test_checks import ANN, PACKS, Board, run
     d = Path(tempfile.mkdtemp()) / ".mandately"
     shutil.copytree(PACKS / "default", d)
     (d / "people.yml").write_text(f"owner: [{ANN}]\nroles:\n  release: [{ANN}]\n  go: [{ANN}]\n  ship: [{ANN}]\n"
-                                  "agents: [agent-planner]\n")
-    b, led = Board(), SQLiteLedger()
-    request(b, "WX-12", metadata={"playbook": "rollout"})        # a ship, by the default pack's `ship` mark
-    request(b, "WX-14", metadata={"after": "WX-12"})
-    run(policy.load(d), led, b, 1, first=True)
+                                  "agents: [agent-builder]\n")
+    b, led, builder = Board(), SQLiteLedger(), Actor("agent-builder", "Builder", "agent")
+    b.add("issue.created", "WX-14", 0, builder, title="Tidy the logs", status="todo", impact="D", project="Mandately",
+          creator=builder.id)
+    b.add("issue.status", "WX-14", 1, builder, **{"from": "todo", "to": "in_progress"})
+    run(policy.load(d), led, b, 2, first=True)
     ((ref, posted, _),) = b.posted
     (shown,) = _fences((DOCS / "planning" / "three-checks.md").read_text(), "the ask on WX-14")
     version = re.compile(r"@[0-9a-f]+\)")

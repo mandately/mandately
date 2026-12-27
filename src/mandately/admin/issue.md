@@ -90,8 +90,8 @@ take that covers it.
   read like at its admission, which a person tells apart (`core/twins.py`); and what its plan's briefs say about the
   tests, against your `lifecycle.yml test_command`. While work that merged stays open, what holds its close.
 - **The plan**: its items in order, each with its role and where it stands, and its `after`; on an item, its place in
-  its request's plan. Who may plan: the roles whose file says `may: plan`. Then the three checks every plan change
-  runs, each with what it found on this issue (`playbooks.yml checks`).
+  its request's plan. Who may plan: the roles whose file says `may: plan`. Then what the check every plan change
+  runs found on this issue: work that serves no outcome (`core/checks.py`).
 - **Your words**: release, go, ship and hold as buttons, each with who said it last and when, or that it waits for
   the next pass. Where `classes.yml` names classes of work (`work_classes`), Set the class picks one and says
   `class <name>` on the issue: admission, the WIP and a pause read the class it sets, and the box says the class it has

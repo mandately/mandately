@@ -100,9 +100,9 @@ def test_a_draft_that_drops_a_block_phases_field_opens_one_pull_request_with_onl
 
 def test_a_draft_that_breaks_a_must_have_opens_nothing(stack):
     h, _ = sign_in(stack, "tok-ann")
-    entry = draft(stack, h, "playbooks.yml", [{"op": "set", "key": ["checks"], "value": ["serves_outcome", "live_path"]}])
+    entry = draft(stack, h, "playbooks.yml", [{"op": "set", "key": ["marks", "after"], "value": ""}])
     status, _, got = call(stack, "POST", "/api/pull-request", {"files": [entry]}, h)
-    assert status == 422 and got["error"].startswith("Nothing was opened. playbooks.yml") and "checks" in got["error"]
+    assert status == 422 and got["error"].startswith("Nothing was opened. playbooks.yml") and "marks.after" in got["error"]
     assert stack.forge.opened == []
 
 
@@ -528,8 +528,8 @@ def test_a_phase_shows_its_numbers_and_its_rules_forming_where_it_was_switched_o
 def test_flows_issues_edits_each_value_in_place_and_opens_it_as_a_pull_request(stack, repo, browser, tmp_path):
     """The run budget is a field (today's Propose, now the setting): its one line, what it changes in words, and one pull
     request of playbooks.yml with that line. Change whose word opens the exit words and whose word by class in place, and
-    a change the check refuses says why with its pull request off. Under Advanced, Edit rules opens the plan checks' order
-    and the lifecycle editor: any state of any of the four kinds, with how many sit in it now, each field a setting."""
+    a change the check refuses says why with its pull request off. Under Advanced, Edit rules opens the lifecycle
+    editor: any state of any of the four kinds, with how many sit in it now, each field a setting."""
     page = _signed_in(stack, browser, width=1440)
     try:
         _view(page, "flow:request")
@@ -601,17 +601,6 @@ def test_flows_issues_edits_each_value_in_place_and_opens_it_as_a_pull_request(s
             "+    in_progress: {owner: assignee, category: started, timeout_h: 6}"]
         snap(page, tmp_path / "lifecycle-editor.png", full_page=True)
 
-        # plan's Advanced: the plan checks' order, one pick, every row a must-have
-        path.locator(".pstep", has_text="plan").click()
-        page.locator("[data-core=ph-change-plan] .adv-h").click()
-        page.get_by_label("plan: which table").get_by_role("radio", name="The plan's checks").click()
-        checks = page.locator("[data-table=checks]")
-        assert checks.locator("tr.locked").count() == 4 and checks.locator(".badge").count() == 4
-        order = checks.locator("[data-checks-order] [data-setting]")
-        order.locator("[data-setting-layers]").wait_for()
-        order.get_by_label("The order the checks ask in").select_option(label="serves_outcome, live_path, build_waits_on_building")
-        order.locator("[data-setting-change] .diff").wait_for()
-        assert order.locator("[data-setting-says]").inner_text().startswith("Where two checks find something on one issue")
         assert page.errors == []
     finally:
         page.close()

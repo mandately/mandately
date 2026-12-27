@@ -8,7 +8,7 @@ core.selection `decide`: `holds` (what keeps work from being planned, admitted o
 change's test box from starting) and `merge` (what keeps a change of the work from merging). A reader that asks for
 some waits reads the rows whose verdict it names (selection `only`). The facts (`facts`), each with its words:
 
-    after_open          an open issue the `after` mark names (for a plain `after`, one not `done`), less the work's
+    after_open          an open issue the `after` mark names (for a plain `after`, one not `finished_at`), less the work's
                         own lineage (itself and the issues above it) and, for a WIP slot, its own sub-issues; for work
                         that waits for their code (`for_code`), also a closed one whose merged code is not live yet
                         (`code_met`, STK-4305). A key the ledger does not hold, and a date, hold nothing here.
@@ -97,6 +97,7 @@ from mandately.core.playbooks import WAIT_MARKS
 from mandately.core.policy import PolicySet
 
 SINCE = "wait_since"            # a row's data: when its wait's words last changed (core.intake `_waited`)
+FINISHED = "finished_at"        # an open row's data: since when only its quiet time holds it (core.closing `finished`)
 RUNS = "runs:"                  # a mark per repository: the commit its running system runs, since when ({commit, at})
 
 
@@ -194,7 +195,7 @@ def ended_at(r: Ref, row: Row, policy: PolicySet, ledger: Ledger, today: str = "
     after `since`; `released`, of another issue, once it was released (core.engine `released_at`: its own word, or one
     on the work above it that covers it), and of the work itself (`on` its key, or ""), at a release or a host
     session's take on its own row after `since` (a release only of the work above it keeps it); `closed` once the
-    issue is done (`done`: closed, or merged with only its quiet days left); `merged` at its first merged change, or
+    issue is finished (`finished_at`: closed, or with only its quiet time or quiet days left); `merged` at its first merged change, or
     its close; `live` once its code is live where it runs (`code_met`). A key the ledger does not hold keeps the wait."""
     if r.kind == "day":
         if checks.to_come(r.on, today or checks.instant(datetime.now(timezone.utc))):
@@ -219,7 +220,7 @@ def ended_at(r: Ref, row: Row, policy: PolicySet, ledger: Ledger, today: str = "
         return min((a.closed for a in reads.peek(ledger, "ask") if a.closed is not None and (
             str(a.data.get("child") or "").upper() == key or not a.data.get("child") and a.refs[:1] == [it.id]
             and a.closed >= since)), default=None) if it.closed is None else it.closed
-    return it.closed or (max((c.closed for c in changes(key, ledger)), default=None) if done(key, ledger) else None)
+    return finished_at(key, ledger)
 
 
 def over(row: Row, policy: PolicySet, ledger: Ledger, today: str = "", mine: frozenset = frozenset()) -> bool:
@@ -319,7 +320,7 @@ def after_left(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = fr
                          if k not in up and k not in mine)
     code = for_code(row, policy)
     return [k for k in keys if (r := ledger.get(f"board:{k}")) is not None and
-            ((r.closed is None or code_met(k, ledger) is None) if code else not done(k, ledger))]
+            ((r.closed is None or code_met(k, ledger) is None) if code else finished_at(k, ledger) is None)]
 
 
 def lineage(row: Row, ledger: Ledger) -> set[str]:
@@ -387,14 +388,21 @@ def merged(key: str, ledger: Ledger) -> bool:
     return any(r.data.get("merged_sha") for r in changes(key, ledger))
 
 
-def done(key: str, ledger: Ledger) -> bool:
-    """Is a plain `after` on issue `key` met, for core.dispatch `_after_met` and the WIP slots: it closed, or every
-    change of it closed, one merged, and only its quiet days (core.repeats `held_quiet`) hold it open (STK-5557 held
-    STK-5601, STK-5927). Control plane: only at a close (cp/lineage.py:735 `after_holds`, cp/closing.py:46)."""
+def finished_at(key: str, ledger: Ledger) -> datetime | None:
+    """When a plain `after` on issue `key` was met, for core.dispatch `_after_met` and the WIP slots, None while it is
+    not: its close; or, while only its quiet time holds it open, the merge or last item's close that finished it
+    (`FINISHED`, core.closing `finished`: 51 waits in the three weeks to 2026-12-26 each stood its 2 hours, STK-6310 on
+    STK-6346 with every agent idle); or its last merge, where only its quiet days do (core.repeats `held_quiet`,
+    STK-5557 held STK-5601, STK-5927). Control plane: only at a close (cp/lineage.py:735 `after_holds`,
+    cp/closing.py:46 `QUIET`), so it stood the same 2 hours."""
     from mandately.core import repeats      # it reads core.health, which reaches core.dispatch: read at the call
     row, k = ledger.get(f"board:{key.upper()}"), key.upper()
-    return row is not None and (row.closed is not None or merged(k, ledger) and k in repeats.held_quiet(ledger) and
-                                all(c.closed is not None for c in changes(k, ledger)))
+    if row is None or row.closed is not None:
+        return row and row.closed
+    if row.data.get(FINISHED):
+        return datetime.fromisoformat(row.data[FINISHED])
+    mine = [c.closed for c in changes(k, ledger)]
+    return max(mine) if merged(k, ledger) and k in repeats.held_quiet(ledger) and None not in mine else None
 
 
 def live_at(key: str, ledger: Ledger) -> datetime | None:
@@ -592,6 +600,29 @@ def held(row: Row | None, policy: PolicySet, ledger: Ledger, today: str, names=N
         return None
     got = read(policy.waits_holds, row, policy, ledger, today, names, mine)
     return got[1] if got else None
+
+
+def stands(row: Row, policy: PolicySet, ledger: Ledger, today: str, names=None,
+           mine: frozenset = frozenset()) -> str | None:
+    """Why the work on `row` has nothing to do yet, for whoever shows people what needs them (`held`'s words), or None:
+    the one gate of the watch's findings (core.health WAITED) and the Inbox (core.needs_you `off_needs`). It is `held`,
+    but that a wait on an issue the ledger does not hold is passed over: nothing ends it, so what waits on it stays in
+    sight. New: each reader read a wait its own way, or not at all. The Conductor recorded STK-6222's wait on its last
+    step (`closed STK-6300`, 14 days away), and `finished_open`, which read no wait, went to the owner all the same,
+    while the Inbox listed STK-6222 and STK-6065 to him because their waits' words named him."""
+    r = ref(row, policy)
+    if r is not None and r.kind != "day" and r.on and ledger.get(f"board:{r.on}") is None:
+        names = [n for n in names or [h["then"] for h in policy.waits_holds] if n != "person"]
+    return held(row, policy, ledger, today, names, mine)
+
+
+def own_release(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
+    """Does the work wait for a release of its own that has not come (`released` on itself, or on no key)? Only the
+    people who may release it end that, so it is theirs to see whatever release it had before (core.intake
+    `waiting_release`): STK-5208, opened again on 21 December with its first round's release on its row, waited five
+    days for a new one with nobody asked and nothing in anyone's Inbox."""
+    return (r := ref(row, policy)) is not None and r.kind == "released" and \
+        r.on in ("", row.id.removeprefix("board:").upper()) and ended_at(r, row, policy, ledger) is None
 
 
 def box(row: Row | None, policy: PolicySet, ledger: Ledger, today: str) -> str | None:

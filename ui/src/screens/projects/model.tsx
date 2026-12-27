@@ -36,7 +36,7 @@ export type Project = {
   moves: { rule: string; verdict: string; by: string; to: string; at: string; reason?: string }[];
   burnup?: { weeks: BurnWeek[]; rule: Rule } | null; matrices?: Matrix[]; milestones?: Milestone[]; graph?: GraphRequest[];
   asks: { id: string; what: string; found: string; if_no_answer: string; issue: string; options: [string, string][] }[];
-  findings: Record<string, string[]>; zoom: string[];
+  findings: string[]; zoom: string[];
   block?: { stage?: string | null; stage_name?: string | null; old: boolean; rule: Rule } | null;
   changes: { rule: string; by?: string | null; reason?: string | null; request: string; at: string }[];
   week?: Week | null;
@@ -47,7 +47,7 @@ export type Stage = { name: string; exit?: string | string[]; who?: string | Obj
 export type Common = Kept & { stages: Stage[]; change?: { may: boolean; why: string }; currency?: string | null;
   rules?: { stages?: Rule; change?: Rule; moved?: Rule; item?: Rule; matrix?: Rule; zoom?: Rule; milestone?: Rule;
     after?: Rule; serves?: Rule; plan?: Rule;
-    checks?: Record<string, Rule> } };
+    checks?: Rule } };
 /** The list (/api/projects): each project but its matrices and changes. */
 export type Data = Common & { projects: Project[];
   /** every agent run that finished this week so far, whatever its project (cli/projects.py `week`) */

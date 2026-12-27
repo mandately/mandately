@@ -70,8 +70,7 @@ rule = page.rule
 
 
 RULES = {"block": rule("core/playbooks.py", "block"), "stages": rule("playbooks.yml", "projects.stages"), "moved": rule("core/projects.py", "projects.moved"),
-         "checks": {c: rule("playbooks.yml", f"checks.{c}") for c in checks.CHECKS},
-         "item": rule("playbooks.yml", f"checks.{checks.LIVE}"),
+         "checks": rule("core/checks.py", "evaluate"), "item": rule("core/projects.py", "_no_path"),
          "matrix": core_projects.MATRIX_RULE,
          "burnup": core_projects.BURNUP_RULE,
          "change": rule("people.yml", f"roles.{core_projects.RIGHT}"),

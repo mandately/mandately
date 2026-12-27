@@ -1,4 +1,4 @@
-// Advanced on a phase of Flows · Issues (flows.js `phaseSet`, `tablesOf`, `selBody`, `checksTable`, `lifecycleEditor`):
+// Advanced on a phase of Flows · Issues (flows.js `phaseSet`, `tablesOf`, `selBody`, `lifecycleEditor`):
 // the rule tables that decide the phase, one chosen at a time, and the engine's states it covers (the lifecycle editor
 // for a request, a build, a run or a step), read-only until Edit rules opens each field in place, each change a pull
 // request of its own file. Today's draft (another file's table changed into the one draft) is today's editor's; here
@@ -16,7 +16,7 @@ import { rightsIn } from "@/lib/rules";
 import { andList, pluralOf } from "@/lib/words";
 import { PATHS } from "@/shell/screens";
 import { FlSet, useCtx, useRoles, type Ctx } from "./ctx";
-import { CHECK_OF, CHECK_SAYS, CHECK_THEN, classesOf, GATES, gateOf, gateWord, holderText, isObj, lcBlock, LC_EVENTS, LC_KINDS,
+import { classesOf, GATES, gateOf, gateWord, holderText, isObj, lcBlock, LC_EVENTS, LC_KINDS,
   lifecycleWords, phaseName, SEL, SEL_AT, tableWords, SEL_PARAMS, SEL_SHUT, statesOf, type Obj, type Phase } from "./data";
 
 type Table_ = { id: string; label: string; file: string; about: string; body: () => React.ReactNode };
@@ -24,13 +24,13 @@ const selHas = (ctx: Ctx, n: string) => [ctx.sel, ctx.selPack].some((d) => isObj
 
 function tablesOf(ctx: Ctx, b: string, ph: Phase): Table_[] {
   const out: Table_[] = [], gate = gateOf(ctx.pb, b, ph);
-  const own = (k: "build" | "merge") => out.push({ id: `own-${k}`, label: OWN[k][0], file: "Mandately's own", about: OWN[k][1],
+  const own = (k: "plan" | "build" | "merge") => out.push({ id: `own-${k}`, label: OWN[k][0], file: "Mandately's own", about: OWN[k][1],
     body: () => <RulesTable caption={OWN[k][0]} numbered rows={OWN[k][2]} /> });
   const sels = (at: string) => { for (const n of SEL_AT[at]) if (selHas(ctx, n)) out.push({ id: n, label: tableWords(n).title || n, file: SEL, about: tableWords(n).about || "", body: () => <SelBody n={n} /> }); };
   if (gate) out.push({ id: `gate-${gate}`, label: "Whose word, by class", file: "classes.yml",
     about: `${GATES[gate].q}, for each impact class: what the engine asks before work moves on.`, body: () => <GateTable gate={gate} /> });
   if (gate === "start") sels("start");
-  if (ph.name === "plan") { sels("plan"); out.push({ id: "checks", label: OWN.plan[0], file: "playbooks.yml", about: OWN.plan[1], body: () => <Checks /> }); }
+  if (ph.name === "plan") { sels("plan"); own("plan"); }
   if (ph.name === "build") { sels("build"); own("build"); }
   if (gate === "merge") {
     own("merge");
@@ -149,58 +149,6 @@ function SelFacts({ n }: { n: string }) {
       <Row>{Object.keys(cls).map((k) => <RuleRef key={k} rule={{ file: "classes.yml", key: `classes.${k}.start` }} />)}
         <AppLink to={pathOf("area:company:classes", PATHS) || "/settings"} className="text-small font-medium">Change a class's start on Settings · Company</AppLink></Row>
     </div>
-  );
-}
-
-// The plan checks (playbooks.yml `checks`): every row a must-have; their order one pick, and each row's why a setting
-// while Edit rules is on. A file that names the three checks, or has none, runs Mandately's own rows.
-function Checks() {
-  const ctx = useCtx(), rows = ctx.pb?.checks;
-  const written = Array.isArray(rows) && rows.length > 0 && rows.every(isObj);
-  if (!written) {
-    return (
-      <>
-        <RulesTable caption={OWN.plan[0]} numbered rows={OWN.plan[2]} />
-        <Hint data-checks-own="">{Array.isArray(rows)
-          ? "Your playbooks.yml names the three checks, so Mandately's own rows run, in their order. Write them as rows in Files to order them."
-          : "Your playbooks.yml has no checks, so Mandately's own rows run."}</Hint>
-        <RuleRef as="p" rule={{ file: "core/playbooks.py", key: "PLAN_CHECKS" }} />
-      </>
-    );
-  }
-  const list = rows as Obj[];
-  return (
-    <>
-      <RulesTable caption={OWN.plan[0]} numbered rows={list.map((r, i) => ({ when: ((r.when as string[]) || []).map((t) => CHECK_SAYS[t] || t),
-        then: CHECK_THEN[String(r.then)] || String(r.then), why: String(r.why || ""), locked: "A pack orders the three checks and never removes one.",
-        hooks: { "data-check-row": String(i) } }))} />
-      {ctx.edit.rules ? <CheckFields rows={list} /> : null}
-      <RuleRef as="p" rule={{ file: "playbooks.yml", key: "checks" }} />
-    </>
-  );
-}
-function CheckFields({ rows }: { rows: Obj[] }) {
-  const w = useWheres("playbooks.yml", [["checks"], ...rows.map((_, i) => ["checks", String(i), "why"])]);
-  const first = (r: Obj) => ((r.when as string[]) || [])[0];
-  const order = (rs: unknown) => (Array.isArray(rs) ? rs : []).filter((r) => isObj(r) && ((r.when as string[]) || []).length)
-    .map((r) => CHECK_OF[first(r as Obj)] || first(r as Obj)).join(", ");
-  const three = rows.slice(0, -1).map((r) => CHECK_OF[first(r)] || first(r));
-  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map((o) => o.map((i) => three[i]).join(", "));
-  const ops = (v: unknown) => {
-    const next = [...String(v).split(", ").map((n) => rows.find((r) => (CHECK_OF[first(r)] || first(r)) === n)), rows[rows.length - 1]];
-    return next.map((r, i) => (r === rows[i] ? null : { op: "set", key: ["checks", String(i)], value: r })).filter((x): x is { op: string; key: string[]; value: Obj | undefined } => !!x);
-  };
-  const raw = w.of(["checks"]);
-  const where = raw ? { ...raw, control: { kind: "pick", options: orders }, value: order(raw.value),
-    layers: raw.layers.map((l) => ({ ...l, value: l.set ? order(l.value) : l.value })) } : raw;
-  return (
-    <>
-      <div className="fl-set" data-checks-order="">
-        <FlSet file="playbooks.yml" at={["checks"]} title="The order the checks ask in" ops={ops} where={where} error={w.error}
-          says={(v) => (v ? `Where two checks find something on one issue, the first of ${v} asks; the last row asks nothing.` : "")} />
-      </div>
-      {rows.map((_, i) => <FlSet key={i} file="playbooks.yml" at={["checks", String(i), "why"]} title={`Why, row ${i + 1}`} where={w.of(["checks", String(i), "why"])} error={w.error} />)}
-    </>
   );
 }
 

@@ -9,7 +9,7 @@ your agents' plan.
 
 ## Change it in the app
 
-Flows > Issues holds the playbooks, their phases, the board's marks and the checks, and Flows > Projects the
+Flows > Issues holds the playbooks, their phases, the board's marks and the plan's check, and Flows > Projects the
 projects' stages.
 
 Change one field there, and the app shows the one line it changes, then opens the pull request. It waits
@@ -121,26 +121,6 @@ board and nothing to a row in the ledger.
 A playbook that is set always wins, and so does one your file does not name, which reads as not typed. The name must be
 one of your playbooks, or the file is refused and the mistake names the key. Without `default`, an item with no playbook
 stays without one, and Flows counts it apart.
-
-### `checks`
-
-Optional: the rows of the 3 checks every plan change runs. They say which check asks on an issue where 2 find something.
-Without `checks`, they are these, as in the default pack:
-
-```yaml
-checks:
-  - {when: [not serves_outcome], then: ask_serves, why: every item serves the outcome}
-  - {when: [not build_waits_on_building], then: ask_builds, why: building waits only on building}
-  - {when: [not live_path], then: ask_live, why: every outcome item has a live path}
-  - {when: [], then: none, why: nothing is asked where every check passes}
-```
-
-They are read on each issue a check finds something on, as the [selection rows](../../work-and-ships/who-starts-first.md) are: the
-first row that holds decides. A fact such as `not live_path` holds when that check found something on the issue. A
-row's `then` is the check that asks there, `ask_serves`, `ask_live` or `ask_builds`, or `none`. You choose the order of
-the 3 checks' rows and their `why`. Each check keeps its one row, and the last row catches all and
-asks nothing. A file written before the rows lists the names instead, `[serves_outcome, live_path,
-build_waits_on_building]`. It reads as the rows above.
 
 ### `kinds`
 
@@ -474,29 +454,19 @@ stage and how a milestone is reached, [Stages and milestones](../../planning/sta
 A project moves to its next stage only on a person's exit word, said on the Projects screen. Read
 [How a project moves](../../planning/stages-and-milestones.md#how-a-project-moves).
 
-## Three checks on every plan change
+## The check on every plan change
 
-Each time an agent's plan changes, Mandately runs 3 checks on it. It runs them again on each pass of the watch, because
-a wait can run out while nothing changes. A plan that passes asks nothing.
+Each time an agent's plan changes, Mandately checks that every item serves the outcome. It checks again on each pass of
+the watch. A plan that passes asks nothing.
 
-| check | it asks when |
-|---|---|
-| `serves_outcome`: every item serves the outcome | an agent's own work starts and serves nothing, a planned item names no outcome item, an issue under a mapped request is in no cell, a plan change cancels every item that served an outcome item, or the outcome list changed |
-| `live_path`: every outcome item has a live path | a wait names no owner, its day has gone by, or the issues it waits on closed and it still waits. A request [`repeats`](lifecycle.md#repeats) holds open until its class is quiet waits on Mandately, which closes it, so it asks nothing, and an ask raised on it before closes as moved |
-| `build_waits_on_building`: building waits only on building | an item that builds waits on a ship or on someone outside your team, or a ship waits on a ship before its own builds are built |
+A finding asks the people who may `release`, once, on the issue it is about. The same finding never asks
+twice. If it changes, it asks again. Each finding is on the ledger with the rule `checks.serves_outcome`, in the watch
+week too. Asks reach your board only with its writes on, after the watch week. A finding recorded before then is asked on
+the first pass that may post, if it still holds. When a finding no longer holds on a later pass, its ask closes.
 
-A check that fails asks the people who may `release`, once, on the issue it is about. The same finding never asks
-twice. If it changes, it asks again. Each finding is on the ledger with the rule `checks.<name>`, in the watch week too.
-Asks reach your board only with its writes on, after the watch week. A finding recorded before then is asked on the
-first pass that may post, if it still holds. When a finding no longer holds on a later pass, its ask closes.
-
-A check's ask stops no work, except where it says so (a planned item that names no outcome item). Its request is
+The check's ask stops no work, except where it says so (a planned item that names no outcome item). Its request is
 admitted and its items are given while the ask waits for an answer (read
 [Starting work by the rows](../../work-and-ships/who-starts-first.md#starting-work-by-the-rows)).
-
-Where 2 checks find something on one issue, one asks: the first of their rows in [`checks`](#checks). With the default
-rows, an outcome item no item serves is `serves_outcome`'s, and a wait on a ship or an outside party is
-`build_waits_on_building`'s. When the first check's finding no longer holds, the next one asks.
 
 ### Every item serves the outcome
 
@@ -525,7 +495,7 @@ It asks when:
   Nor is one whose items your board marked duplicates of other work, while an open issue of the project serves it by
   its `serves` mark: the work moved, and the project still serves it
 - the project's list differs from the list its requests agreed. This is one ask for the project, however many
-  requests carry the list, posted on the oldest of them that no other check or ask is on, so one word answers one
+  requests carry the list, posted on the oldest of them that no other finding or ask is on, so one word answers one
   ask. While each of them has another ask, it waits until one is clear. `release` makes the new list the one later
   plans of each are checked against. Putting the list back closes the ask
 
@@ -535,45 +505,26 @@ later word, and the list stays as agreed.
 
 Without an outcome list, the request is the one outcome item, and it asks when every item of its plan is cancelled.
 
-### Every outcome item has a live path
-
-An outcome item is done, in work, or waiting. In work means an item that serves it is open and waits on nothing. A wait
-needs an owner and a day it should pass. The owner is a person in `people.yml`, an agent or a role of your register, an
-open issue it comes after or names, or main's state. A day is when the wait should pass, never its owner.
-
-The `until` mark, your board's start date, says when an item may start. It is the day of a park, or of a wait with
-nothing else to wait on. It never dates a wait on an issue the item comes after, or on `waits_on` words: those keep
-only the days their own words name. An open issue owns its wait, whatever the start date.
-
-It asks when:
-
-- a wait names no owner, whatever its day, such as "Parked: until a measurement needs it" or "Parked: until 2026-11-20"
-- the day has gone by and the item still waits on its owner
-- the issues it waits on have closed and it still waits
-
-An item a person already has an open ask about is left to that ask. Standing work has no end, so it is never checked. Your
-board gives no reason for a cancel, so a cancel is never asked about.
-
-### Building waits only on building
-
-An item builds unless it is a ship, a `host` item, a step or an ask. The check reads released work only. It may wait
-on:
-
-- another build, or its merge
-- main's state: a stale branch, a conflict, the land queue
-- a person's word at an exit
-- a measurement issue released before its run, so with its bar set
-
-It asks when it waits on a ship, on a measurement whose bar is not set, or on someone outside your team: a `waits_on` mark
-that names no person in `people.yml`, no agent or role of your register and no issue. A ship that waits on another ship asks for its own builds while they
-are not built. Once they are built, the order of the ships is the rollout's.
-
 ### Where the waits come from
 
 Mandately reads a wait from the metadata keys under [`marks`](#marks) alone, never from the item's first line: a
 first line such as `Waits on:` or `Parked:` says it to people only. A key in a wait's words, such as `WX-12`, names an
 issue. A day is written as `2026-11-19`. Which
-waits hold work, and what answers them, is your lifecycle.yml's [`waits`](lifecycle.md#waits).
+waits hold work, and what answers them, is your lifecycle.yml's [`waits`](lifecycle.md#waits). Nobody is asked whether
+a wait is fine: it ends when what it names happens.
+
+The `until` mark, your board's start date, says when an item may start. It is the day of a park, or of a wait with
+nothing else to wait on. It never dates a wait on an issue the item comes after, or on `waits_on` words: those keep
+only the days their own words name.
+
+### An outcome item's path
+
+The Projects page and the report show each outcome item as done, in work or waiting. In work means an item that serves
+it is open and waits on nothing. The page shows an item that waits with no path when nothing moves its wait:
+
+- the wait names no person, agent, open issue or day
+- the day it should pass has gone by
+- the issues it waits on have closed
 
 ### When the issues it comes after close
 
@@ -632,8 +583,6 @@ If the file has a mistake, Mandately names the file and the key, such as:
 
 ```text
 playbooks.yml: playbooks.change.phases[1].appetite is a whole number of agent runs, 1 or more
-playbooks.yml: checks: `live_path` is missing. Every plan change runs all 3 checks, and a pack names all 3 or none
-playbooks.yml: checks: each of the 3 checks has one row, in the order you choose, such as `{when: [not live_path], then: ask_live}`. The last row catches all and asks nothing: `{when: [], then: none}`
 playbooks.yml: mix.intent.bug: `bug` is not a kind of work. The kinds are feature, defect, risk and debt
 playbooks.yml: playbooks.feature and playbooks.epic are both here. `feature` is now called `epic`: keep one
 playbooks.yml: projects.stages[2].exit: `retire` is the last stage, where a project ends, so nothing follows it. Take out its `exit`, or add the stage it moves on to

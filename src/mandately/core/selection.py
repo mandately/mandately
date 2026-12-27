@@ -856,7 +856,7 @@ def row_wait(ref: str, at: datetime, policy, ledger, mine: frozenset = frozenset
     ask issue, or `human_task`), as host-session work, on a `hold` that is its latest word (core.engine `held`), on a
     day to come, a park or a person's wait that stands (core.waits, lifecycle.yml `waits.holds`), as a row that waits
     on no agent by its kind or state (`no_agent`, selection.yml `params.waits_on_no_agent`), on an open ask to a
-    person on it (core.asks; not one the plan checks raised that waits on nobody, core.checks `own`, STK-3229, nor an
+    person on it (core.asks; not one the plan check raised that waits on nobody, core.checks `own`, STK-3229, nor an
     agent's ask to a role, agent work: cp/lineage.py:389 AGENT_ASKS), or on an `after` that names open work outside its
     lineage and `mine` (its own sub-issues, which are its work); a date
     there waits on nothing (STK-3026). With open sub-issues (`mine`) a `waits_on_no_agent` state is no wait of its own:

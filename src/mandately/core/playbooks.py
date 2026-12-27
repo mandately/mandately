@@ -24,11 +24,6 @@ A pack names its playbooks in `playbooks.yml`, optional like `prices.yml`: a tea
       signature: signature                      # a fault signature that tells alike issues apart (core.twins)
       severity: severity                        # a filed incident's severity
     kinds: [feature, defect, risk, debt]        # optional; when written, exactly the four
-    checks:                                     # optional: the plan checks' table (core.checks), all 3 asks in it
-      - {when: [not serves_outcome], then: ask_serves, why: every item serves the outcome}
-      - {when: [not build_waits_on_building], then: ask_builds, why: building waits only on building}
-      - {when: [not live_path], then: ask_live, why: every outcome item has a live path}
-      - {when: [], then: none, why: nothing is asked where every check passes}
     default: change                             # optional: the playbook of an item that has none (STK-3179)
     playbooks:
       change:
@@ -98,18 +93,13 @@ file that still names the playbook `feature` loads as `epic` (`renamed`: its `pl
 `mand upgrade --apply` rewrites the file (cli.upgrade `playbook_rename`).
 
 The four kinds of work are the core's own (the Flow Framework: feature, defect, risk, debt), and a pack cannot add or
-remove one; nor can it remove one of the three checks every plan change runs (core.checks). Kind and playbook are apart: a small feature runs the change playbook and is still a feature.
+remove one. Kind and playbook are apart: a small feature runs the change playbook and is still a feature.
 The engine records both on a board row from its first event (`data.work_kind`, `data.playbook`), and a later change as a
 transition of its own (`kinds.retyped`, `playbooks.changed`). A value outside the four is kept as written and read as
 `not typed`; so is a row with none, and a playbook the pack does not name.
 
-The three checks are the rows of `checks`, the plan checks' table (PLAN_CHECKS), read by core.selection `decide` on each
-issue a check finds something on, with one fact per check (CHECKS): it holds when that check found nothing there. The
-first row that holds decides which check asks there (core.checks `evaluate`): a row asks one check where it found
-something (`when: [not <check>]`, `then: ask_...`, CHECK_ASKS), and the last, `when: []`, asks nothing. A pack orders the
-rows and words their `why`, and keeps all of them: the file's check refuses a table that drops one, reads a check
-another way, or asks nothing before its end (`_plan_checks`). A file written before the rows lists the three checks'
-names instead, all three as before: it reads as the core's rows (PLAN_CHECKS), and stays as it is.
+A file written before 26 December 2026 may still hold `checks`, the order of the plan checks when there were three
+(core.checks): it reads as nothing.
 
 Without `zoom`, no unit counts its class D items on a sensitive path and no rework line asks: as before core.zoom.
 
@@ -194,16 +184,6 @@ WAIT_MARKS = {"after": "after", "waits_on": "waiting_on", "parked": "parked", "u
               "public_pr": "public_pr"}
 MATCH_MARKS = ("ship", "host")                          # each maps a metadata key to the values that mark one
 ZOOM_MARK = "zoom"                                      # a request's zoom (core.zoom), unless the pack names another
-CHECKS = ("serves_outcome", "live_path", "build_waits_on_building")     # core.checks: the core's, never a pack's
-CHECK_ASKS = {"serves_outcome": "ask_serves", "live_path": "ask_live", "build_waits_on_building": "ask_builds"}
-PASSES = "none"                                         # the plan checks' last row: nothing is asked
-# The core's plan checks (`checks`, the default pack's rows): where two checks find something on one issue, check 1
-# asks before check 3 and check 3 before check 2 (core.checks' module doc).
-PLAN_CHECKS = ({"when": ["not serves_outcome"], "then": "ask_serves", "why": "every item serves the outcome"},
-               {"when": ["not build_waits_on_building"], "then": "ask_builds",
-                "why": "building waits only on building"},
-               {"when": ["not live_path"], "then": "ask_live", "why": "every outcome item has a live path"},
-               {"when": [], "then": PASSES, "why": "nothing is asked where every check passes"})
 PERSON = ("release", "go", "ship")                      # a person's words: never a role's (core.roles PERSON)
 ANY = "*"                                               # in `who`: every class it does not name
 WORD = re.compile(r"^[a-z][a-z_]*$")
@@ -288,7 +268,6 @@ class Playbooks:
     zoom_mark: str = ZOOM_MARK              # the board metadata key a request's zoom is read from (core.zoom)
     lines: Lines | None = None              # `zoom`: the roll-up's count and the rework lines; None without it
     default: str | None = None              # the playbook of an item that has none; None: it stays without one
-    checks: tuple[dict, ...] = PLAN_CHECKS  # `checks`: the plan checks' rows (core.checks `evaluate`)
 
     def who(self, playbook: str, phase: str, klass: str) -> str | None:
         """Who says the exit words of `phase` in `playbook` for work of class `klass`: `alone`, a right or a role;
@@ -412,6 +391,7 @@ def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles
     if not isinstance(doc, dict):
         raise PolicyError(f"{where}: must be a mapping at the top")
     doc = renamed(upgraded(where, doc), where)
+    doc.pop("checks", None)                     # which plan check asked first, when there were three: read no more
     _yaml_words(doc, where)
     try:
         doc = schema.read(FILE, doc)
@@ -419,7 +399,6 @@ def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles
         raise PolicyError(where + str(e)[len(FILE):]) from None
     marks, waits, match, zoom_mark = _marks(doc.get("marks"), where)
     _all_or_none(doc, where)
-    checks = _plan_checks(doc.get("checks"), where)
     books = keyed_table(doc["playbooks"], "`playbooks` maps each playbook's name to its `when` and `phases`", where)
     who = _Who(list(classes), {ALONE, *rights}, roles, own)
     playbooks = {str(n): _playbook(str(n), spec, f"{where}: playbooks.{n}", who) for n, spec in books.items()}
@@ -429,7 +408,7 @@ def parse(text: str, classes: Iterable[str], rights: Iterable[str], roles: Roles
         raise PolicyError(f"{where}: default: `{default}` is not one of your playbooks ({', '.join(playbooks)})")
     return Playbooks(playbooks=playbooks, projects=projects, marks=marks, waits=waits, ship=match["ship"],
                      host=match["host"], intent=_intent(doc.get("mix"), where), zoom_mark=zoom_mark,
-                     lines=_lines(doc.get("zoom"), playbooks, where), default=default, checks=checks)
+                     lines=_lines(doc.get("zoom"), playbooks, where), default=default)
 
 
 def keyed_table(raw: object, says: str, where: str) -> dict:
@@ -447,27 +426,6 @@ def _all_or_none(doc: dict, where: str) -> None:
     if missing:
         raise PolicyError(f"{where}: kinds: `{missing[0]}` is missing. A pack names all 4 kinds of work or none: "
                           f"{and_list(KINDS)}")
-
-
-def _plan_checks(raw: list | None, where: str) -> tuple[dict, ...]:
-    """`checks`, the plan checks' rows, read in place: the core's (PLAN_CHECKS) when the file has none, or names the
-    three checks as before the rows. The schema holds each row's fact, verdict and `why`; what it cannot say is that the
-    rows are the core's in an order of the pack's: each check asked once, where it found something, and the last row
-    catching all and asking nothing. A pack never removes a check."""
-    if raw is None or all(isinstance(r, str) for r in raw):
-        missing = [k for k in CHECKS if raw is not None and k not in raw]
-        if missing:
-            raise PolicyError(f"{where}: checks: `{missing[0]}` is missing. Every plan change runs all 3 checks, and a "
-                              f"pack names all 3 or none: {and_list(CHECKS)}")
-        return PLAN_CHECKS
-    rows = tuple({"when": list(r.get("when") or []), "then": r["then"], "why": r["why"]} for r in raw
-                 if isinstance(r, dict))
-    got, core = ([(r["when"], r["then"]) for r in t] for t in (rows, PLAN_CHECKS))
-    if len(rows) != len(raw) or got[-1] != core[-1] or sorted(got[:-1]) != sorted(core[:-1]):
-        raise PolicyError(f"{where}: checks: each of the 3 checks has one row, in the order you choose, such as "
-                          "`{when: [not live_path], then: ask_live}`. The last row catches all and asks nothing: "
-                          "`{when: [], then: none}`")
-    return rows
 
 
 def _yaml_words(doc: dict, where: str) -> None:

@@ -1,7 +1,7 @@
 # Planning
 
 How a request becomes work: the project it serves and its outcome list, the stage the project is at, the playbook each
-item runs, the plan that files the items, the checks every plan change runs, and how much of it reaches you.
+item runs, the plan that files the items, the check every plan change runs, and how much of it reaches you.
 
 <!-- figure: projects | Now > Projects: each project with its stage, its outcome items done of the total, and the items with no path. -->
 
@@ -21,8 +21,8 @@ Feature, defect, risk or debt: what the work is for, apart from how it runs.
 ::: card [Plans and items](plans-and-items.md)
 How a released request's plan files its items, and when each goes to an agent.
 :::
-::: card [Three checks](three-checks.md)
-What Mandately checks each time a plan changes, and the ask a failed check posts.
+::: card [The plan's check](three-checks.md)
+What Mandately checks each time a plan changes, and the ask it posts when a plan fails.
 :::
 ::: card [Appetite and zoom](appetite-and-zoom.md)
 How many runs a phase may take, how much of the work you read, and what brings you in.

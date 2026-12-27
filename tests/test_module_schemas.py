@@ -37,10 +37,6 @@ def test_the_schemas_name_the_engines_own_words():
     def enum(name: str, *path: str) -> tuple:
         return tuple(schema.at_path(name, list(path))["enum"])
     assert enum("playbooks.yml", "kinds", "[]") == playbooks.KINDS == enum("shift.yml", "starts_first", "[]")
-    names, row = schema.at_path("playbooks.yml", ["checks", "[]"])["oneOf"]      # as before the rows, and a row
-    assert tuple(names["enum"]) == playbooks.CHECKS
-    assert tuple(row["properties"]["when"]["items"]["enum"]) == tuple(f"not {c}" for c in playbooks.CHECKS)
-    assert tuple(row["properties"]["then"]["enum"]) == (*playbooks.CHECK_ASKS.values(), playbooks.PASSES)
     intent = schema.at_path("playbooks.yml", ["mix", "intent"])["items"]["properties"]["kind"]   # the key column
     assert tuple(intent["enum"]) == playbooks.KINDS
     assert enum("shift.yml", "keeps", "[]") == selection.CLASSES

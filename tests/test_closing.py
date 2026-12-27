@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 from mandately.adapters.base import WritesOff
-from mandately.core import asks, checks, closing, consent, old_rules, phases, plans, watch
+from mandately.core import asks, checks, closing, consent, old_rules, phases, plans, waits, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from mandately.core.policy import Writes, load
@@ -407,9 +407,11 @@ def test_why_a_merged_request_is_held_is_recorded_once_while_its_quiet_time_coun
     led = SQLiteLedger()
     for n in (5, 30, 40, 50):
         run(pol, led, board, forge, n, first=n == 5)
+    assert waits.finished_at("WX-1", led) is None                   # WX-8 is open
     fl += change(44, "WX-8", 51, 55)
     for n in (60, 70, 80):
         run(pol, led, board, forge, n)
+    assert waits.finished_at("WX-1", led) == led.get("board:WX-8").closed   # what waits on it goes on from its last item
     held = [t.reason.split(": ", 1)[1] for t in led.transitions("board:WX-1") if t.rule == closing.HELD]
     quiet = "and 120 min after a sub-issue closed more of its work may still be filed."
     assert held == ["WX-7 is open; WX-8 is open.", f"WX-8 is open; WX-7 closed 10 min ago, {quiet}",
@@ -450,7 +452,7 @@ def test_a_request_planned_onto_itself_closes_by_its_own_build_merged_after_its_
     run(pol, led, board, forge, 5, first=True)
     assert plans.onto_itself(led.get("board:WX-1"))
     run(pol, led, board, forge, 30)
-    assert board.moved == [] and closes(led, "WX-1") == []
+    assert board.moved == [] and closes(led, "WX-1") == [] and waits.finished_at("WX-1", led) is None
     early = led.get("git:wexby/api#40")                             # a later record touches the early merge: its
     early.closed, early.updated = None, mins(32)                   # merge time is still its merge's, before the plan
     led.put(early)
@@ -459,6 +461,7 @@ def test_a_request_planned_onto_itself_closes_by_its_own_build_merged_after_its_
     fl += change(42, "WX-1", 31, 35)                                # its own build merges
     run(pol, led, board, forge, 40)
     assert board.moved == []                                        # its quiet time after its own merge (STK-3280)
+    assert waits.finished_at("WX-1", led) == mins(35)               # but what waits on it goes on from the merge
     run(pol, led, board, forge, 156)
     assert board.moved == ["WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.ITEM]
 
@@ -725,6 +728,7 @@ def test_stk_5295_a_request_whose_ask_is_answered_waits_out_its_quiet_time_whate
         "an ask on it was answered 30 min ago, and 120 min after an answer more of its work may still be filed"]
     run(pol, led, board, forge, 285)                                # inside quiet_min after the answer
     assert board.moved == ["WX-7"] and closes(led, "WX-1") == []
+    assert waits.finished_at("WX-1", led) is None                   # nor does what waits on it go on yet
     run(pol, led, board, forge, 291)                                # past it, with nothing filed: it closes
     assert board.moved == ["WX-7", "WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.REQUEST]
 
@@ -752,6 +756,7 @@ def test_stk_5295_a_request_planned_onto_itself_waits_out_its_quiet_time_after_a
         "an ask on it was answered 30 min ago, and 120 min after an answer more of its work may still be filed"]
     run(pol, led, board, forge, 285)                                # inside quiet_min after the answer
     assert board.moved == [] and closes(led, "WX-1") == []
+    assert waits.finished_at("WX-1", led) is None                   # nor does what waits on it go on yet
     run(pol, led, board, forge, 291)
     assert board.moved == ["WX-1"] and [t.rule for t in closes(led, "WX-1")] == [closing.ITEM]
 

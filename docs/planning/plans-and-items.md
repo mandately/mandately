@@ -5,8 +5,8 @@ are built, and each item goes to its role's agent once it may start. The rules t
 `plan` word in [the role register](../agents-and-automation/roles/index.md#what-a-role-may-do), and each role's
 [`capacity`](../agents-and-automation/roles/index.md#capacity); whether an item is released with its request, `released_with_parent` in
 [`classes.yml`](../reference/rules/classes.md#released-with-parent); a run that never started, `run.starts` in
-[`lifecycle.yml`](../reference/rules/lifecycle.md#run); and the checks every plan change runs, `checks` in
-[`playbooks.yml`](../reference/rules/playbooks.md#checks).
+[`lifecycle.yml`](../reference/rules/lifecycle.md#run); and what every plan change is checked
+for (read [The plan's check](three-checks.md)).
 
 ## The plan and its items
 
@@ -15,12 +15,13 @@ default roles, or your Conductor when it may `plan`. It calls `plan` from its ru
 the brief it is built from and the role it goes to. It may also name what it serves in `serves`: the outcome item of the request's project by its number in its outcome list,
 such as `2`, or the key of an issue a `standing` row names. An item without `serves` is still filed. Where the
 request's project has an outcome list, it is then asked about (read
-[Three checks](three-checks.md)). Once the request's matrix is
+[The plan's check](three-checks.md)). Once the request's matrix is
 on it, an item names the cell it fills in `cell`: an inventory line and a column. One with no cell is asked about on
 the item (read [The matrix of a breakdown](../reference/rules/playbooks.md#the-matrix-of-a-breakdown)).
 
 An item names what it waits on in `after`: an item above it by its number in the list, and an issue outside the plan
-by its key, such as `WX-12`. Both go into its `after` mark and on its plan line, and it starts once each one is closed.
+by its key, such as `WX-12`. Both go into its `after` mark and on its plan line, and it starts once each one's work is finished: its
+change merged, or it closed.
 With `after_kind: code`, it starts once their code is live where it runs. A key is refused, and nothing is filed, when
 it is no issue on your board, the request, an issue above it or the item itself. It is refused too when that issue
 waits back on the item, through its own `after` or a request's items, as a request closes only once its items do. The
@@ -68,7 +69,7 @@ That happens when:
   reports it
 - nobody has the item yet
 - the item and its request are released, neither waits on a date or a person, and neither is on hold
-- every item and issue its `after` names is closed
+- the work of every item and issue its `after` names is finished
 - the item serves the outcome. One that serves nothing waits until a person says `release` on it
 - the plan that listed it names no paid step, or its own step is approved. A plan names one with `spend`: the pot, the
   estimate and what it buys (read [Pots](../reference/rules/prices.md#pots))

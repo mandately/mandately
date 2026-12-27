@@ -43,8 +43,8 @@ def _projects(srv, token="tok-ann") -> dict:
 def test_projects_reads_each_board_scenario_with_the_rule_and_file_on_every_row(projects_board):
     data = _projects(projects_board, projects_board.token)
     assert data["read"] and datetime.datetime.fromisoformat(data["as_of"])
-    rules = [data["rules"][k] for k in ("stages", "moved", "item", "matrix", "burnup", "change")]
-    assert all(r["file"] and r["key"] for r in [*rules, *data["rules"]["checks"].values()])
+    rules = [data["rules"][k] for k in ("stages", "moved", "item", "matrix", "burnup", "change", "checks")]
+    assert all(r["file"] and r["key"] for r in rules)
     if projects_board.name == "No project yet":
         assert data["projects"] == []
         return
@@ -191,7 +191,7 @@ def test_projects_draws_each_board_scenario_at_400_and_1280_px_light_and_dark(pr
                     "Waits on WX-704.")
                 assert {"playbooks.yml marks.after", "core/playbooks.py block.milestone"} <= set(
                     p.locator("[data-rule]").evaluate_all("els => els.map((e) => e.dataset.rule)"))
-                assert p.locator("[data-checks] .from").count() == 3
+                assert p.locator("[data-checks] .from").count() == 2
                 weeks = p.locator("[data-burnup] li").evaluate_all("els => els.map((e) => e.getAttribute('aria-label'))")
                 done = [int(w.split(": ")[1].split(" of ")[0]) for w in weeks]
                 assert len(done) == 5 and done == sorted(done) and done[-1] == 2 and done[0] < 2, weeks

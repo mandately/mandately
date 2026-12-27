@@ -2531,7 +2531,7 @@ def test_projects_reads_each_epics_matrix_as_a_grid_with_what_keeps_it_from_bein
     assert {r["row"]: r["cells"] for r in m["rows"]} == MATRIX_CELLS
     assert (m["full"], m["gaps"]) == (False, ["1 blank cell: `screen Inbox`: docs"])
     assert m["rule"] == {"file": "core/phases.py", "key": "phases.matrix_full"}
-    assert out["rules"]["checks"]["live_path"] == {"file": "playbooks.yml", "key": "checks.live_path"}
+    assert out["rules"]["checks"]["file"] == "core/checks.py"
     assert out["rules"]["stages"] == {"file": "playbooks.yml", "key": "projects.stages"}
     assert app["move"]["holders"] == [OWNER.id]
     assert [(i["text"], i["state"], i["served_by"][:1] or [None]) for i in app["items"]] == [

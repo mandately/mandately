@@ -232,7 +232,6 @@ WORK = (("waits", "holds"), ("waits", "box"), ("waits", "merge"), ("holders",), 
         *(("hosts", k) for k in ("first_line", "note", "ask", "dismiss", "go_metadata", "how")))
 FIELDS = (                       # a phase's, a table's and the lifecycle editor's on the phase that holds it, its fold open
     *(page.Field(PB, _keys("marks", m), "flow:request") for m in MARKS),
-    page.Field(PB, ("checks",), "flow:request", part="phase"), page.Field(PB, ("checks", ROW, "why"), "flow:request", part="phase"),
     page.Field(PB, ("default",), "flow:request"),
     *(page.Field(PB, ("playbooks", ROW, k), "flow:request") for k in ("when", "standing", "done")),
     *(page.Field(PB, _keys(PHASE, k), "flow:request", part="phase") for k in ("produces", "appetite", "exit", ("who", ROW), "optional",

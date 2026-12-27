@@ -74,7 +74,7 @@ def replay(events: Iterable[Event], policy: PolicySet, register: list | None = N
         delegation.replayed(e, t, policy, ledger)
         delegation.spend_replayed(e, t, policy, ledger)
         echo.replayed(e, t, policy, ledger)
-        asks.track(e, t, policy, ledger)
+        asks.track(e, t, policy, ledger, own=True)
         intake.record(e, t, policy, ledger, routes, register)
         plans.track(e, t, policy, ledger, register, routes)
         plans.heard(e, t, policy, ledger, register)
