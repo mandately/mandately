@@ -615,8 +615,8 @@ def test_stk_4944_a_replaced_check_leaves_no_process_of_its_own_on_the_box_not_e
     w = world(tmp_path, pol, verify=verify)
     w.run(2)
     w.run(3)                                        # the check of SHA1 starts, and its child a session of its own
-    for _ in range(200):
-        if pid.is_file():
+    for _ in range(200):                            # an environment reads empty for a moment while its process execs
+        if pid.is_file() and Path(f"/proc/{int(pid.read_text())}/environ").read_bytes():
             break
         time.sleep(0.05)
     child = int(pid.read_text())
@@ -686,8 +686,8 @@ def test_a_pass_carries_over_a_clean_update_and_runs_no_second_check(tmp_path, p
     assert (res.passed, res.carried, res.started, res.created) == (1, [REF], 0, 0)
     first, carried = w.verdicts()
     assert carried == ("Verified on box: pass (exit 0) for wx/api@222222222222 at 7 December 2026 09:05 UTC\n\n"
-                       "Carried over from 111111111111: the check ran at that commit, and the change's own files are "
-                       "the same at 222222222222. Only its base moved. Its output and files are on the verdict for "
+                       "Carried over from 111111111111: the check ran at that commit, and what a box check reads of this "
+                       "change is the same at 222222222222. Its output and files are on the verdict for "
                        "wx/api@111111111111.\n")
     assert first.startswith("Verified on box: pass (exit 0) for wx/api@111111111111")
     assert ups(w) == 1
@@ -733,18 +733,22 @@ def built_pol(tmp_path: Path) -> policy.PolicySet:
     return policy.load(d)
 
 
-@pytest.mark.parametrize("how", ["rebuilt", "source", "fail", "no row"])
-def test_stk_4594_a_pass_carries_over_a_head_whose_change_differs_only_in_its_built_files(tmp_path, pol, how):
+@pytest.mark.parametrize("how", ["rebuilt", "unread", "source", "fail", "no row"])
+def test_stk_4594_a_pass_carries_over_a_head_whose_change_differs_only_in_its_built_files_or_ones_no_check_reads(
+        tmp_path, pol, how):
     """mandately#534 and #571: a merge of main that rebuilt a committed app gave its change new built files, and its box
     check ran again. A file a `built` row names is left out of the change's own files (core.minter `own_of`), so the
-    pass carries; a moved source, or a FAIL, never does; without the row, the rebuilt files are the change's own."""
-    rules = pol if how == "no row" else built_pol(tmp_path / "rules")
+    pass carries; a moved source, or a FAIL, never does; without the row, the rebuilt files are the change's own. So is
+    a file `cloud.unboxed` names (a merge of main had changed two doc pages the change edits too, and a 75 minute
+    check ran again), but a change of such files alone is read whole: its issue asked that check."""
+    unread = ruled(tmp_path / "unread", '  unboxed: ["app/*", "!app/read-*"]\n') if how == "unread" else None
+    rules = pol if how == "no row" else unread or built_pol(tmp_path / "rules")
     own = {**BUILT_AT, SHA2: EDITED + BUILT_AT[SHA2][1:]} if how == "source" else BUILT_AT
     w = updated(tmp_path, rules, own=own, verify="exit 3" if how == "fail" else "./check.sh")
     w.check(2)
     w.forge.changes[0]["sha"] = SHA2                # main merged in: the app rebuilt with new bytes
     res = w.check(5)
-    if how == "rebuilt":
+    if how in ("rebuilt", "unread"):
         assert (res.passed, res.carried, res.started) == (1, [REF], 0) and ups(w) == 1
         assert "Carried over from 111111111111" in w.verdicts()[1]
     else:
@@ -752,6 +756,12 @@ def test_stk_4594_a_pass_carries_over_a_head_whose_change_differs_only_in_its_bu
         assert not any("Carried over" in t for t in w.verdicts())
     at = {k: {"repo": "wx/api", "files": BUILT_AT[k], "paths": ["app.py"]} for k in (SHA1, SHA2)}
     assert (minter.own_of(at[SHA1], rules) == minter.own_of(at[SHA2], rules)) is (how != "no row")
+    if unread:
+        read, alone = ({k: {"repo": "wx/api", "files": files(k), "paths": [f["path"] for f in files(k)]}
+                        for k in (SHA1, SHA2)}
+                       for files in (lambda k: APP + [{**BUILT_AT[k][1], "path": "app/read-me"}], lambda k: BUILT_AT[k][1:]))
+        assert minter.own_of(read[SHA1], rules) != minter.own_of(read[SHA2], rules)       # a `!` entry: a check reads it
+        assert minter.own_of(alone[SHA1], rules) != minter.own_of(alone[SHA2], rules)
 
 
 def test_a_check_running_when_the_head_moves_cleanly_gives_its_verdict_to_the_new_head(tmp_path, pol):
@@ -765,8 +775,8 @@ def test_a_check_running_when_the_head_moves_cleanly_gives_its_verdict_to_the_ne
     [(_, text)] = w.board.posted                    # no line saying it moved
     assert text.splitlines()[:3] == [
         "Verified on box: pass (exit 0) for wx/api@222222222222 at 7 December 2026 09:04 UTC", "",
-        "Carried over from 111111111111: the check ran at that commit, and the change's own files are the same at "
-        "222222222222. Only its base moved."]
+        "Carried over from 111111111111: the check ran at that commit, and what a box check reads of this change is the "
+        "same at 222222222222."]
     assert "`check/report.txt`" in text             # the check's own output and files
     assert minter.verdict_of({"ref": REF, "repo": "wx/api", "sha": SHA2, "issue": "WX-7"}, w.ledger)[1] is True
     [row] = w.box_rows()
@@ -1911,7 +1921,7 @@ class MergingForge(Forge):
         if isinstance(m, list):
             raise Conflict(f"it does not merge onto main at {'3' * 12}: conflicts in {', '.join(m)}", m)
         self.reads.append(f"merged:{sha}")
-        return tar(m[0]), "main", m[1]
+        return tar(m[0]), "main", m[1], str(sorted(m[0].items()))
 
 
 def test_a_box_of_the_teams_own_image_runs_setup_in_the_commits_folder_then_verify_in_the_folder_it_names(tmp_path,
@@ -1998,6 +2008,18 @@ def test_a_change_checked_as_it_merges_onto_main_waits_for_the_merge_and_names_m
     assert forge.reads == [f"merged:{SHA1}"]
     [row] = w.box_rows()
     assert row.data["checks"] and row.data["sha"] == SHA1
+
+    # brought up to date: main and the change touched one file, so the change's own files read anew, but it merges to
+    # the very files the check ran on, and the pass is this head's too; a head that merges to others is checked
+    forge.changes[0].update(sha=SHA2, own={SHA2: EDITED, SHA3: APP})
+    forge.merges[SHA2] = forge.merges[SHA1]
+    res = w.check(20)
+    assert (res.passed, res.carried, res.started) == (1, [REF], 0)
+    assert w.verdicts()[1].startswith("Verified on box: pass (exit 0) for wx/api@222222222222")
+    assert "Carried over from 111111111111" in w.verdicts()[1]
+    forge.changes[0]["sha"] = SHA3
+    forge.merges[SHA3] = ({**OWN_TREE, "main.txt": "from main, later\n"}, "4" * 40)
+    assert w.check(30).started == 1 and "Carried over" not in w.verdicts()[2]
 
 
 def test_a_change_that_does_not_merge_onto_main_gets_no_verdict_and_one_line_saying_why(tmp_path, pol):
@@ -2252,7 +2274,7 @@ def test_the_github_connection_reads_a_commits_files_with_its_own_token_where_th
         f, _ = forge(clones=tmp_path / "clones", git_remote=f"http://127.0.0.1:{server.server_port}/{{repo}}.git")
         with f.tree("wx/api", head) as archive, tarfile.open(fileobj=archive) as t:
             assert sorted(m.name for m in t.getmembers() if m.isfile()) == ["check.sh", "compose.yml"]
-        archive, branch, on = f.merged_tree("wx/api", 9, head)
+        archive, branch, on, _ = f.merged_tree("wx/api", 9, head)
         with archive:
             assert (branch, on) == ("main", base)
     finally:
@@ -2324,11 +2346,14 @@ def test_the_github_connection_merges_a_change_onto_its_base_as_the_base_is_now_
     def files(archive) -> list[str]:
         with archive, tarfile.open(fileobj=archive) as t:                  # a temporary file (B33)
             return sorted(m.name for m in t.getmembers() if m.isfile())
-    archive, branch, on = f.merged_tree("wx/api", 9, head)
+    archive, branch, on, first = f.merged_tree("wx/api", 9, head)
     assert files(archive) == ["check.sh", "compose.yml", "main.txt"] and (branch, on) == ("main", base)
     later = commit("main", later_txt="main moved on\n")              # main moves: the next merge is onto it
-    archive, _, on = f.merged_tree("wx/api", 9, head)
-    assert files(archive) == ["check.sh", "compose.yml", "later.txt", "main.txt"] and on == later
+    archive, _, on, tree = f.merged_tree("wx/api", 9, head)
+    assert files(archive) == ["check.sh", "compose.yml", "later.txt", "main.txt"] and on == later and tree != first
+    git("checkout", "--quiet", "fix")
+    git("merge", "--quiet", "--no-edit", "main")                     # brought up to date: it merges to the same files
+    assert f.merged_tree("wx/api", 9, git("rev-parse", "HEAD"))[1:] == ("main", later, tree)
     commit("main", compose_yml=COMPOSE + "  # main's edit\n")
     clash = commit("clash", compose_yml=COMPOSE + "  # the change's edit\n")
     with pytest.raises(ValueError, match=r"it does not merge onto main at [0-9a-f]{12}: conflicts in compose\.yml$"):
@@ -2516,7 +2541,8 @@ def test_stk_4783_a_paid_box_check_past_its_pots_month_is_refused_before_any_box
 
 def test_stk_4783_a_paid_box_check_under_its_pot_runs_and_each_run_is_counted_against_it(tmp_path):
     """Under the cap the check runs, and its run is one approved `spend` row on the pot, which the pot's month and the
-    task's burn count; a second run past the task cap is refused, naming the task."""
+    task's burn count; a second run past the task cap is refused, naming the task. STK-6383: a request's approved step
+    pays for its runs, so three runs of 0.30 under a step of 0.90 start and count once, and a fourth counts on top."""
     pol = ruled(tmp_path, prices=PRICES)
     w = world(tmp_path, pol, verify="echo record --grep chat")
     res = w.check(2)
@@ -2530,6 +2556,19 @@ def test_stk_4783_a_paid_box_check_under_its_pot_runs_and_each_run_is_counted_ag
     assert spend.box_refused("WX-7", "replays", 0.3, pol, w.ledger, mins(6)) == (
         "the replays pot has spent USD 0.60 of its USD 0.75 cap for one task, on WX-7, and a run costs USD 0.30")
     assert spend.box_refused("WX-9", "replays", 0.3, pol, w.ledger, mins(6)) is None
+
+    pol = ruled(tmp_path / "step", prices=PRICES.replace("month: 1", "month: 2").replace("task: 0.75", "task: 1.5"))
+    w.ledger.put(Row(id="pot:WX-20:c1", kind="spend", state="approved", opened=mins(7), updated=mins(7),
+                     data={"request": "WX-20", "root": "WX-20", "pot": "replays", "usd": 0.9,
+                           "approved_at": mins(7).isoformat()}))
+    assert spend.burn("replays", w.ledger, month="2026-12") == 1.5          # WX-7's two runs and the step
+    for n in range(1, 5):
+        assert spend.box_refused("WX-20", "replays", 0.3, pol, w.ledger, mins(7 + n)) is None
+        spend.box_run("WX-20", f"box:s#started:{n}", "replays", 0.3, "a record", pol, w.ledger, mins(7 + n))
+        assert spend.burn("replays", w.ledger, root="WX-20") == (0.9 if n < 4 else 1.2)
+    assert spend.burn("replays", w.ledger, month="2026-12") == 1.8
+    assert spend.box_refused("WX-20", "replays", 0.3, pol, w.ledger, mins(12)) == (
+        "the replays pot has spent USD 1.80 of its USD 2.00 cap for December 2026, and a run costs USD 0.30")
 
 
 RECORDS = PRICES.replace("per_run: 0.3}", "per_run: 0.3, record: true}")

@@ -92,11 +92,13 @@ Neither cap asks the owner from the day's reading: each step over a cap asked al
 
 A box check can draw on a pot too (STK-4783): a pot's `box_checks` rows each give a regular expression (`match`) over a
 box check's command and what one run costs (`per_run`), and the first row found in it, pots in the file's order, prices
-the check (`box_pot`). Before its box starts, and before each run on it, core.minter asks `box_refused`: `pot_check`
-with this run, against the month's approved rows and the task's (the issue's lineage root, `root_of`). Past either cap,
-nothing starts, and the issue hears why once a month, naming the pot, what it spent and its cap. Each run that starts
-is one `spend` row (`box_run`: `pot:<issue>:box:<key>#started:<n>`, approved and closed as it is made), which `burn`
-counts as a plan's approved step, so a pot's month holds both. Nobody is asked: the cap is the team's own word.
+the check (`box_pot`). Each run that starts is one `spend` row (`box_run`: `pot:<issue>:box:<key>#started:<n>`,
+approved and closed as it is made). A run draws first on the approved steps of the same pot on its issue's lineage root
+(`root_of`) approved before it, and `burn` counts it only past them (`counted`, STK-6383): a step of 0.90 and its three
+runs of 0.30 count 0.90, and a fourth run 0.30 more. Before its box starts, and before each run on it, core.minter asks
+`box_refused`: a run the steps still cover starts; else `pot_check` with what it adds, against the month's approved
+rows and the task's. Past either cap, nothing starts, and the issue hears why once a month, naming the pot, what it
+spent and its cap. Nobody is asked: the cap is the team's own word.
 A row that says `record: true` prices a record run, whose pass never merges its change (core.gate `recorded`,
 STK-5667).
 """
@@ -803,18 +805,31 @@ def steps(ledger: Ledger) -> list[Row]:
 
 def burn(pot: str, ledger: Ledger, root: str | None = None, month: str | None = None) -> float:
     """What was approved from `pot` (tools/delegation.py `burn`): on the request `root` and/or in the UTC month `month`
-    (YYYY-MM) of its approval. Estimates as approved, never bills."""
+    (YYYY-MM) of its approval. Estimates as approved, never bills; a box check's run only past its request's steps
+    (`counted`)."""
     total = 0.0
-    for r in steps(ledger):
+    for r, usd in counted(pot, ledger)[0]:
         d = r.data
-        if r.state != "approved" or d.get("pot") != pot:
-            continue
         if month and not str(d.get("approved_at", "")).startswith(month):
             continue
         if root and d.get("root") != root:
             continue
-        total += float(d.get("usd") or 0)
+        total += usd
     return round(total, 2)
+
+
+def counted(pot: str, ledger: Ledger) -> tuple[list[tuple[Row, float]], dict[str, float]]:
+    """Each approved row of `pot`, in the order of approval, with what it counts, and what each request's approved
+    steps still cover: a plan's step counts its whole amount, and a box check's run draws on its request's steps
+    approved before it, counting only what they no longer cover (STK-6383: a step and its runs counted once)."""
+    out, left = [], {}
+    for r in sorted((r for r in steps(ledger) if r.state == "approved" and r.data.get("pot") == pot),
+                    key=lambda r: (str(r.data.get("approved_at", "")), r.id)):
+        root, usd = r.data.get("root"), float(r.data.get("usd") or 0)
+        drawn = min(usd, left.get(root, 0.0)) if r.data.get("box") else -usd
+        left[root] = round(left.get(root, 0.0) - drawn, 2)
+        out.append((r, round(usd - max(drawn, 0.0), 2)))
+    return out, left
 
 
 def pot_check(policy: PolicySet, ledger: Ledger, kind: str, usd: float, root: str,
@@ -859,15 +874,17 @@ def root_of(issue: str, ledger: Ledger) -> str:
 
 def box_refused(issue: str, pot: str, usd: float, policy: PolicySet, ledger: Ledger, now: datetime) -> str | None:
     """Why a run of a paid box check on `issue`, of `usd` from `pot`, may not start now, in a sentence that names the
-    pot, what it spent so far and its cap (`pot_check`: this month's runs and steps plus this one past `month`, or the
-    task's past `task`); None when it fits."""
+    pot, what it spent so far and its cap (`pot_check`: this month's runs and steps plus what this one adds past
+    `month`, or the task's past `task`); None when it fits. A run its request's approved steps still cover adds
+    nothing and starts (`counted`, STK-6383)."""
     root = root_of(issue, ledger)
-    ok, _, _, fig = pot_check(policy, ledger, pot, usd, root, now)
-    if ok:
+    adds = round(max(usd - counted(pot, ledger)[1].get(root, 0.0), 0.0), 2)
+    ok, _, _, fig = pot_check(policy, ledger, pot, adds, root, now)
+    if ok or not adds:
         return None
     cur = policy.currency
     over = "month" if fig.get("month_cap") is not None and fig["month"] > fig["month_cap"] else "task"
-    spent, cap = _money(round(fig[over] - usd, 2), cur), _money(fig[f"{over}_cap"], cur)
+    spent, cap = _money(round(fig[over] - adds, 2), cur), _money(fig[f"{over}_cap"], cur)
     of = f"its {cap} cap for {now.astimezone(timezone.utc):%B %Y}" if over == "month" else \
         f"its {cap} cap for one task, on {root}"
     return f"the {pot} pot has spent {spent} of {of}, and a run costs {_money(usd, cur)}"
@@ -876,8 +893,8 @@ def box_refused(issue: str, pot: str, usd: float, policy: PolicySet, ledger: Led
 def box_run(issue: str, run: str, pot: str, usd: float, what: str, policy: PolicySet, ledger: Ledger,
             now: datetime) -> Row | None:
     """Record a paid box check's run against its pot as it starts, once (`run`: its start's event id): one `spend` row,
-    approved and closed, which `burn` counts as it counts a plan's approved step (STK-4783). None when it is kept
-    already."""
+    approved and closed, which `burn` counts past what its request's approved steps cover (STK-4783, STK-6383). None
+    when it is kept already."""
     rid = step_id(issue, run)
     if ledger.get(rid) is not None:
         return None

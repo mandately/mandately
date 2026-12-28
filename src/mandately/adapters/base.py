@@ -740,9 +740,12 @@ class MergedTree(Protocol):
     """`merged_tree`: a forge that gives a change merged onto its base, for the Minter's `cloud.merged` (STK-3042
     B29)."""
 
-    def merged_tree(self, repo: str, number: int, sha: str) -> tuple[BinaryIO, str, str] | None:
+    def merged_tree(self, repo: str, number: int,
+                    sha: str) -> tuple[BinaryIO, str, str] | tuple[BinaryIO, str, str, str] | None:
         """Change `number` at its head `sha` merged onto its base branch as that branch is now: (its files as `tree`
-        gives them, the base branch, the base's commit); None while the forge has not made that merge yet. Raises
+        gives them, the base branch, the base's commit, and, from a forge that has one, an id only the same merged files
+        share, by which a pass carries to a head that merges to the files it ran on: git's tree id); None while the
+        forge has not made that merge yet. Raises
         Conflict naming the files changed on both sides when the change does not merge, and ValueError when the merge
         cannot be made for another reason."""
         ...

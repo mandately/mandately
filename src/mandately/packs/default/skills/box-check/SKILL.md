@@ -50,7 +50,7 @@ The verdict is one comment on the issue. Its first line is `Verified on box: pas
 <time>`, or `FAIL` with the exit. Then come the last lines of the output, and the files and frames.
 
 - A pass for a commit other than the change's head is not a pass for the change. A verdict for the head that says
-  "Carried over from <commit>" is: the check ran at that commit, and only the base moved since.
+  "Carried over from <commit>" is: the check ran at that commit, and what a check reads of the change is the same.
 - A setup failure gives no verdict, only a line on the issue. The Minter tries again on a later pass.
 - A frame is evidence for a person's eye, not a verdict on how the page looks. For a change people see, a person looks.
 

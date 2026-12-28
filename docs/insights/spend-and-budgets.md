@@ -87,11 +87,15 @@ nobody, as each step past a cap was asked about already. `mand health` never nam
 
 A box check that costs money, such as one that calls a model provider, is priced by its pot's `box_checks` rows.
 
+Each run that starts is one approved step from the pot. A run draws first on the paid steps of the same pot already
+approved on its request, so a step and its runs count once: a step of USD 0.90 and its 3 runs of USD 0.30 count
+USD 0.90, and a 4th run counts USD 0.30 more. A run with no step behind it counts in full.
+
 Before such a check's box starts, and before each run on it, the [Minter](../work-and-ships/test-boxes.md#a-check-a-pot-pays-for)
-counts the pot's month and the request's task with this run. Past either cap, no box starts and nothing runs. Its issue
-gets one comment a month that names the pot, what it spent and its cap. The check runs once the pot has room: in a new
-month, or after you raise the cap. Each run that starts is one approved step from the pot, so its month counts plans'
-steps and box checks together. Nobody is asked: the cap is your word already.
+checks the run. A run its request's approved steps still cover starts. Otherwise it counts the pot's month and the
+request's task with what this run adds. Past either cap, no box starts and nothing runs. Its issue gets one comment a
+month that names the pot, what it spent and its cap. The check runs once the pot has room: in a new month, or after you
+raise the cap. Nobody is asked: the cap is your word already.
 
 Another issue whose scope covers the files of a paid check is never asked to carry it with `verify_with`. The
 change of the issue that asks for the check runs it, and the pot pays once.

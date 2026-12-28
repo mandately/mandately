@@ -2627,10 +2627,10 @@ class GitHubForge(Forge):
         process ending. Raises ValueError when there is no clone or git cannot fetch the commit."""
         return self._archive(repo, sha, self._fetch_commit(repo, sha))
 
-    def merged_tree(self, repo: str, number: int, sha: str) -> tuple[BinaryIO, str, str] | None:
+    def merged_tree(self, repo: str, number: int, sha: str) -> tuple[BinaryIO, str, str, str] | None:
         """Pull request `number` at head `sha` merged onto its base branch as that branch is now, for the Minter's
         `cloud.merged` (STK-3042 B29): (its files as a tar archive in a temporary file, as `tree` gives them, the base
-        branch, the base's commit). Merged here, with `git merge-tree --write-tree` in a blobless clone of its own that keeps the history,
+        branch, the base's commit, the merged files' tree id). Merged here, with `git merge-tree --write-tree` in a blobless clone of its own that keeps the history,
         never GitHub's test merge, which GitHub makes on a push to the pull request and does not make again when its base
         moves (one was 5 commits behind main). Raises Conflict (a ValueError) when the change does not merge, naming
         the files, and ValueError when git cannot fetch or merge."""
@@ -2649,7 +2649,7 @@ class GitHubForge(Forge):
         if r.returncode != 0 or not lines or not re.fullmatch(r"[0-9a-f]{40}", lines[0]):
             raise ValueError(f"git could not merge {repo}@{sha[:12]} onto {branch} "
                              f"({(r.stderr or r.stdout).strip()[-200:] or f'exit {r.returncode}'})")
-        return self._archive(repo, lines[0], d), branch, on
+        return self._archive(repo, lines[0], d), branch, on, lines[0]
 
     def _merges(self, repo: str, branch: str, sha: str) -> tuple[Path, str, dict]:
         """(the folder, the tip of `branch`, git's environment) of the blobless clone `merged_tree` and `update_echoes`

@@ -71,8 +71,13 @@ change's own (`net`, as the merge check reads it, STK-3403): a head that only ad
 commit of main's newer files onto a builder's branch does, is a clean update too (STK-4049: three such commits on
 STK-4028 dropped two checks and would have dropped a third). A file a classes.yml `built` row names is left out of
 the change's own files too (`own_of`): a merge of main that only rebuilt them is a clean update (STK-4594: each merge
-of main into a change to a committed app's sources rebuilt it, and its pass was asked again). A carried pass ran the
-same change on an older base; CI still runs at the new head, and its check proves the built files match their
+of main into a change to a committed app's sources rebuilt it, and its pass was asked again), and so is a file no box
+check reads (connections.yml `cloud.unboxed`), unless the change holds no other. With `cloud.merged`, a pass also
+carries to a head whose merge onto its base is the very tree the check ran on (`_same_tree`), whatever the forge lists:
+main and the change had touched one file, the check ran on the two merged, and the update then made that same merge.
+(Of one team's 95 checks run again after a pass, 2026-12-13 to 12-27, 44 had changed only in files no box check reads
+and 13 more merged to the tree that had passed: 29 hours of boxes, and 3 FAILs.) A carried pass ran the same change on
+an older base; CI still runs at the new head, and its check proves the built files match their
 sources. The control plane's rule (tools/boxminter.py at ec376dc5: `own_paths` 3956, `changed_paths` 3893,
 `carry_over` 3976) carried a paid pass when the paths that differ between the heads and that are the change's own at
 either were all docs; here none may differ, and every check carries.
@@ -603,7 +608,9 @@ def own_of(change: dict, policy=None) -> str | None:
     files main's tip holds as they are (`net`). Two heads with the same hash change the same files to the same content,
     whatever their base. None when the forge lists no files, a file without its blob, or so many that the list may be
     cut: then nothing carries. With `policy`, a file its classes.yml `built` rows name is left out, as the merge check's
-    fingerprint leaves it (core.engine `change_of`, STK-4594): CI's check proves it matches its sources."""
+    fingerprint leaves it (core.engine `change_of`, STK-4594): CI's check proves it matches its sources. So is one no
+    box check reads (connections.yml `cloud.unboxed`, core.policy `boxless`), as no verdict turns on it; a change of
+    such files alone, whose issue asks a check of its own, is read whole."""
     if len(change.get("files") or ()) >= LISTED_AT_MOST:
         return None                             # the list may be cut, built files or not
     change = policy.unbuilt(change) if policy is not None else change
@@ -616,6 +623,10 @@ def own_of(change: dict, policy=None) -> str | None:
             return None
         listed.append([str(f["path"]), str(f.get("status") or ""), str(f.get("sha") or "")])
     paths = sorted({str(p) for p in change.get("paths") or []})
+    repo = change.get("repo")
+    if policy is not None and repo and not policy.boxless(repo, [*paths, *(f[0] for f in listed)]):
+        listed = [f for f in listed if not policy.boxless(repo, f[:1])]
+        paths = [p for p in paths if not policy.boxless(repo, [p])]
     return hashlib.sha256(json.dumps([sorted(listed), paths]).encode()).hexdigest()[:16]
 
 
@@ -670,6 +681,16 @@ def _clean(want: Want, sha: str, key: str, own: str | None, cfg: boxes.Settings)
     of `want` at `sha`). The change is one repository's, so its set of repositories is the same."""
     return (cfg.carry and want.own is not None and own == want.own and sha != want.sha
             and replace(want, sha=sha).key == key)
+
+
+def _same_tree(want: Want, base: tuple[str, ...] | None, ledger: Ledger,
+               cfg: boxes.Settings) -> tuple[Row, dict] | None:
+    """The change's last verdict, with its row, when it is a pass on the very tree a check of `want` would run on now:
+    its merge onto its base (`cloud.merged`), by the id the forge's `merged_tree` gives. None without an id."""
+    last = _last(rows_for(want.ref, ledger)) if base and len(base) > 2 else None
+    same = last and last[1]["passed"] and _clean(replace(want, own=base[2]), last[1]["sha"], last[1]["key"],
+                                                 last[1].get("tree"), cfg)
+    return last if same else None
 
 
 def verdict_of(change: dict, ledger: Ledger, policy=None) -> tuple[Want, bool | None] | None:
@@ -1321,7 +1342,7 @@ def _check(want: Want, board, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Se
         if row.state == PLANNED and _running(ledger) >= cfg.max_boxes:
             _waits(want, row, cfg, board, ledger, now, res)
             return
-        _begin(want, row, len(tries) + 1, forge, cloud, ledger, cfg, now, res, again, policy if paid else None)
+        _begin(want, row, len(tries) + 1, board, forge, cloud, ledger, cfg, now, res, again, policy if paid else None)
     except Later:
         return                                  # the change's merge is not made yet: a later pass reads it
     except Setup as s:
@@ -1679,7 +1700,7 @@ def _look(want: Want, rows: list[Row], board, forge, cloud: Cloud, ledger: Ledge
         if row.state == PLANNED and _running(ledger) >= cfg.max_boxes:
             _waits(look, row, cfg, board, ledger, now, res)
             return
-        _begin(look, row, len(tries) + 1, forge, cloud, ledger, cfg, now, res)
+        _begin(look, row, len(tries) + 1, board, forge, cloud, ledger, cfg, now, res)
     except Later:
         return
     except Setup as s:
@@ -1713,18 +1734,19 @@ def _shots(want: Want) -> list[boxes.Shot]:
         raise Setup(f"{e}. Fix it in the issue's metadata") from e
 
 
-def _begin(want: Want, row: Row, n: int, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Settings, now: datetime,
-           res: BoxResult, again: dict | None = None, paid=None) -> None:
+def _begin(want: Want, row: Row, n: int, board, forge, cloud: Cloud, ledger: Ledger, cfg: boxes.Settings,
+           now: datetime, res: BoxResult, again: dict | None = None, paid=None) -> None:
     """Start the change's box, or, once it has booted, put the commit's files on it and start the check there, on its
     own: every call returns in seconds. A box of the team's own image (`cloud.setup`) is asked for before any file is
     read, and its files are read once it takes a script: a compose box reads its compose file first, to refuse what no
     box can run before one is paid for. `again`: the re-run this start is (the row's `rerun`), which keeps the output
     of the run before it on the box. `paid`: the rules, when a pot pays for the check: each run that starts is one
-    `spend` row against it (core.spend `box_run`)."""
+    `spend` row against it (core.spend `box_run`). No check starts on the tree the change's last pass ran on: that
+    pass is this head's too (`_same_tree`)."""
     shots = _shots(want)
     archive: bytes | BinaryIO | None = None
     try:
-        base: tuple[str, str] | None = None
+        base: tuple[str, ...] | None = None
         if cfg.setup is not None:
             tpl = boxes.own(cfg)
             if shots and tpl.web is None:
@@ -1744,6 +1766,9 @@ def _begin(want: Want, row: Row, n: int, forge, cloud: Cloud, ledger: Ledger, cf
             cloud.run(box, STOP, RUN_SECONDS)       # a check still running there stops, and its files go
             if archive is None:
                 archive, base = _files(want, forge, cfg)
+            if same := _same_tree(want, base, ledger, cfg):
+                _carry(want, *same, board, ledger, now, res)
+                return
             cloud.put(box, archive, "incoming/repo")
             framed, files, unframed = _base_of(want, base, shots, forge, ledger, cfg)
             try:
@@ -1811,7 +1836,7 @@ def _begin(want: Want, row: Row, n: int, forge, cloud: Cloud, ledger: Ledger, cf
         _close(archive)
 
 
-def _base_of(want: Want, base: tuple[str, str] | None, shots: list[boxes.Shot], forge, ledger: Ledger,
+def _base_of(want: Want, base: tuple[str, ...] | None, shots: list[boxes.Shot], forge, ledger: Ledger,
              cfg: boxes.Settings) -> tuple[str | None, bytes | BinaryIO | None, str | None]:
     """(the base commit whose shots are framed first, its files, why they are not) for `cloud.before` (STK-4844): a
     change whose look is asked (core.gate `visual`) and which frames shots, at the commit it was merged onto
@@ -1893,7 +1918,7 @@ def _collect(want: Want, row: Row, job: dict, cloud: Cloud, ledger: Ledger, now:
             row.data["last_use"] = now.isoformat()
             ledger.put(row)
     base = job.get("base")
-    return Verdict(want, ran, results, frames, files, (str(base[0]), str(base[1])) if base else None, left=left,
+    return Verdict(want, ran, results, frames, files, tuple(map(str, base)) if base else None, left=left,
                    before=before)
 
 
@@ -1979,10 +2004,10 @@ def job_seconds(want: Want, setup: int | None = None) -> int:
     return start + (want.timeout + 60 if want.command else 0) + (SHOTS_SECONDS if want.shots else 0) + 300
 
 
-def _files(want: Want, forge, cfg: boxes.Settings) -> tuple[bytes | BinaryIO, tuple[str, str] | None]:
+def _files(want: Want, forge, cfg: boxes.Settings) -> tuple[bytes | BinaryIO, tuple[str, ...] | None]:
     """The files the check runs on, as a tar archive (a file the caller closes, or bytes), and (the base branch, its
-    commit) when they are the change merged onto it (`cloud.merged`). Raises Later while the forge has not made that
-    merge yet, and Setup when it cannot."""
+    commit, the merged files' tree where the forge names it) when they are the change merged onto it (`cloud.merged`).
+    Raises Later while the forge has not made that merge yet, and Setup when it cannot."""
     if cfg.merged and not want.candidate:       # a release candidate is the default branch's own commit
         if not offers(forge, "merged_tree"):
             raise Setup("this git connection cannot give a change merged onto its base, so `cloud.merged` cannot be "
@@ -1999,8 +2024,8 @@ def _files(want: Want, forge, cfg: boxes.Settings) -> tuple[bytes | BinaryIO, tu
             raise Setup(f"could not read {want.at} merged onto its base ({e})") from e
         if got is None:
             raise Later()
-        archive, branch, on = got
-        return archive, (branch, on)
+        archive, *base = got
+        return archive, tuple(base)
     if not offers(forge, "tree"):
         raise Setup("this git connection cannot give a commit's files, so nothing can go on a box")
     try:
@@ -2010,7 +2035,7 @@ def _files(want: Want, forge, cfg: boxes.Settings) -> tuple[bytes | BinaryIO, tu
 
 
 def _template(want: Want, forge, cfg: boxes.Settings
-              ) -> tuple[bytes | BinaryIO, tuple[str, str] | None, boxes.Template]:
+              ) -> tuple[bytes | BinaryIO, tuple[str, ...] | None, boxes.Template]:
     archive, base = _files(want, forge, cfg)
     try:
         files = Members(archive)
@@ -2126,7 +2151,7 @@ class Verdict:
     frames: dict[str, bytes | None]
     files: dict[str, bytes]             # what goes on the verdict: the shots' frames and what verify left in
     #                                     $CHECK_OUT, within the limits (`_pick`), by `shots/<name>` or `check/<name>`
-    base: tuple[str, str] | None = None     # (the base branch, its commit) the change was merged onto, `cloud.merged`
+    base: tuple[str, ...] | None = None     # what the change was merged onto, `cloud.merged` (`_files`)
     again: str = ""                     # what a FAIL says of the re-runs it had (`cloud.reruns`), when it had any
     left: list[str] = field(default_factory=list)   # a line for each file left out, and why (`_pick`)
     before: dict | None = None          # the base commit's shots, `cloud.before` (`_before`): {sha, shots, why}
@@ -2163,8 +2188,8 @@ def carried_line(ran: str, want: Want) -> str:
     if want.candidate:
         return (f"Carried over from {ran[:12]}: the check ran at that commit, and this deploy carries the same "
                 f"changes at {want.sha[:12]}. Only other deploys' changes merged since.")
-    return (f"Carried over from {ran[:12]}: the check ran at that commit, and the change's own files are the same at "
-            f"{want.sha[:12]}. Only its base moved.")
+    return (f"Carried over from {ran[:12]}: the check ran at that commit, and what a box check reads of this change is "
+            f"the same at {want.sha[:12]}.")
 
 
 def left_line(want: Want) -> str:
@@ -2413,7 +2438,7 @@ def _verdict(want: Want, row: Row, v: Verdict, board, ledger: Ledger, now: datet
     _post(want.issue, text, files if attached else {}, board, row, ledger, res, want.key)
     _record(want, row, first_line(v, now), v.passed, ran.sha, want.at, ledger, now, checked=True,
             lines=failed_lines(v) if want.candidate and not v.passed else None,
-            said=failed_lines(v) if not v.passed else None, look=look_of(v))
+            said=failed_lines(v) if not v.passed else None, look=look_of(v), tree=(v.base or ())[2:3])
     if v.passed:
         res.passed += 1
         if carried:
@@ -2428,7 +2453,8 @@ def _carry(want: Want, row: Row, last: dict, board, ledger: Ledger, now: datetim
     line = _first(True, 0, want.at, now)
     _post(want.issue, f"{line}\n\n{carried_line(last['ran'], want)} Its output and files are on the verdict for "
                       f"{last['shown']}.\n", {}, board, row, ledger, res)
-    _record(want, row, line, True, last["ran"], last["shown"], ledger, now)
+    _record(want, row, line, True, last["ran"], last["shown"], ledger, now,
+            tree=[last["tree"]] if last.get("tree") else ())
     res.passed += 1
     res.carried.append(want.ref)
 
@@ -2456,13 +2482,14 @@ def failed_lines(v: Verdict) -> list[str]:
 
 def _record(want: Want, row: Row, line: str, passed: bool, ran: str, shown: str, ledger: Ledger, now: datetime,
             checked: bool = False, lines: list[str] | None = None, said: list[str] | None = None,
-            look: dict | None = None) -> None:
+            look: dict | None = None, tree: Sequence[str] = ()) -> None:
     """The verdict on the ledger: a transition on the box's row and the change's (rule `minter.verdict`, which
     `verdict_of` reads), and the row's `verdict`, which `_last` reads for a later head: the commit the check ran at
     (`ran`), and where its output was posted (`shown`). `checked`: a check ran on the box for this key. `lines`: what a
     failed release candidate's verdict says (`failed_lines`), kept for the Shipper's wake; `said`: a FAIL's, kept on
     the change's transition for the tests it names (`failed_tests`, `again`); `look`: what the shots measured and the
-    frames before (`look_of`), kept for the look kit (core.look_kit)."""
+    frames before (`look_of`), kept for the look kit (core.look_kit). `tree`: the merged files' tree the check ran on,
+    where the forge names one (`_same_tree`)."""
     row = ledger.get(row.id) or row
     if checked:
         row.data["checks"] = [*row.data.get("checks", []), want.key]
@@ -2470,7 +2497,7 @@ def _record(want: Want, row: Row, line: str, passed: bool, ran: str, shown: str,
     row.data["verdict"] = {"key": want.key, "sha": want.sha, "own": want.own, "passed": passed, "ran": ran,
                            "shown": shown, "at": now.isoformat(), **({"lines": lines} if lines else {}),
                            **({"ruled": list(want.ruled)} if want.ruled else {}), **({"look": look} if look else {}),
-                           **({"left": list(want.left)} if want.left else {})}
+                           **({"left": list(want.left)} if want.left else {}), **({"tree": tree[0]} if tree else {})}
     ledger.put(row)
     ledger.record(Transition(row.id, now, row.state, BOT.id, BOT.type, from_state=row.state,
                              event=f"box:{want.key}#verdict", verdict="record", rule="minter.verdict", reason=line))

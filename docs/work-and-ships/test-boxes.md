@@ -64,7 +64,8 @@ cloud:
 
 A pull request that touches only these paths adds no check by its paths: no [`cloud.parts`](../integrations/cloud-for-test-boxes.md#its-settings)
 row runs, and no check its issue's `verify_with` names. Its issue's own `verify`, `fixture` or `shots` still runs, and
-its merge check waits for that verdict. An issue that asks none of its own gets no box check. A filing is asked for no
+its merge check waits for that verdict. An issue that asks none of its own gets no box check. A pull request that
+touches other paths too [keeps its pass](#a-pass-carries-over-an-update) when a new commit changes only these. A filing is asked for no
 other issue's check by these paths.
 
 The entries read in order, as a `.gitignore` reads them: the last entry that matches a path decides. An entry that
@@ -83,11 +84,12 @@ plain entry after the `!` entry takes the path out again. A `!` entry for anothe
 ### A check a pot pays for
 
 A check that costs money each run, such as one that records a model provider's answers, can draw on a pot: a row of
-its [`box_checks`](../reference/rules/prices.md#pots) names a pattern of its command and what a run costs. Before its box starts,
-and before each run, the Minter counts the pot's month and the request's task with this run. Past either cap, nothing
+its [`box_checks`](../reference/rules/prices.md#pots) names a pattern of its command and what a run costs. A run that a
+paid step approved on its request still covers starts and counts nothing more. Otherwise, before its box starts and
+before each run, the Minter counts the pot's month and the request's task with this run. Past either cap, nothing
 starts, and the issue says so once a month, such as "No box check of acme/api@1a2b3c4d5e6f starts: the recordings pot
 has spent USD 4.80 of its USD 5.00 cap for December 2026, and a run costs USD 0.30." Each run that starts counts
-against the pot.
+against the pot past what its request's approved steps cover.
 
 A row that says `record: true` prices a record run, one that records what the next head replays. Its pass never merges
 the change: the merge check waits for the check at the next head, and says so on the pull request, such as "Waits for
@@ -159,29 +161,33 @@ pull request's row.
 ### A pass carries over an update
 
 When your base branch requires pull requests to be up to date, each move of it updates the open ones. A box check
-that passed is not run again for that alone. The pass carries to the new commit when both hold:
+that passed is not run again for that alone. The pass carries to the new commit when `verify`, `shots` and `recheck` are
+the same, and one of these holds:
 
 - the pull request's own files, against where it branched off, are the same at both commits, as your git host lists
   them, less each file whose content equals your base branch's tip. Such a file is an echo of main and never the
   change's own, as the [merge check](../reviews/how-a-change-merges.md) reads it too. So a board runtime's commit that copies main's
   newer files onto a builder's branch is an update like any other. The files your
   [`built`](../reference/rules/classes.md#built) rows name are left out too, so a merge of main that only rebuilds them is an
-  update like any other;
-- `verify`, `shots` and `recheck` are the same.
+  update like any other. So are [paths no box check reads](#paths-no-box-check-reads), unless the pull request touches
+  nothing else;
+- with `merged: true`, the new commit merges onto your base branch to exactly the files the check ran on, where your git
+  connection can tell. That is so when main changed a file the pull request changes too, the check ran on the two
+  merged, and the update then made the same merge.
 
 The issue gets the verdict for the new commit, with a line naming the commit the check ran at:
 
 ```text
 Verified on box: pass (exit 0) for acme/api@4d5e6f7a8b9c at 7 December 2026 09:40 UTC
 
-Carried over from 1a2b3c4d5e6f: the check ran at that commit, and the change's own files are the same at
-4d5e6f7a8b9c. Only its base moved.
+Carried over from 1a2b3c4d5e6f: the check ran at that commit, and what a box check reads of this change is the same at
+4d5e6f7a8b9c.
 ```
 
 A check still running when the pull request is updated this way goes on, and its pass is the new commit's verdict. A
 FAIL never carries: it stays the verdict of the commit it ran at, and the new commit is checked. A commit that changes
-the pull request's own files is checked again, as before. When your git host lists no files for a pull request,
-nothing carries.
+the pull request's own files in any other way is checked again, as before. When your git host lists no files for a pull
+request, only the second rule carries a pass.
 
 A carried pass ran the same change on an older base, and your CI still runs at the new commit. To check every commit
 on a box, set `carry: false` in the `cloud:` section.
