@@ -158,14 +158,19 @@ PUT_BACK = "host.put_back"      # host work a session took and left, put back as
 
 
 def taken(rid: str, policy: PolicySet, ledger: Ledger) -> bool:
-    """Has a session taken the host work (a take note, core.engine `TAKEN`) or moved it to the start state, since the
-    last time a heal put it back (PUT_BACK)? A `release` alone takes nothing: released host work still waits for a
-    session, as the control plane's bucket() listed it (`host_queued` and `released_lineage`,
-    cp/steps/needs_you.py:433-436 at ec376dc5, STK-3502)."""
+    """Has a session taken the host work (a take note, core.engine `TAKEN`) or moved it into the start state from
+    another, since the last time a heal put it back (PUT_BACK)? A `release` alone takes nothing: released host work
+    still waits for a session, as the control plane's bucket() listed it (`host_queued` and `released_lineage`,
+    cp/steps/needs_you.py:433-436 at ec376dc5, STK-3502). Nor does any other event on work that sits in the start
+    state (a comment, a metadata edit, the put back itself), which records that state as its `to_state` too: as the
+    control plane read a take, its take note or a move out of backlog or todo (tools/request_state.py:49, :322-335 at
+    ec376dc5, STK-2124). Read as a take, each comment undid the put back (STK-6487). Put back, the row is there, so a
+    move records the state it left (core.engine `apply`): a record that names none moves nothing."""
     hist = engine.history(rid, ledger)
     back = max((t.at for t in hist if t.rule == PUT_BACK), default=None)
-    return any((t.rule == engine.TAKEN and t.verdict == "proceed" or t.to_state == policy.start_state)
-               and (back is None or t.at > back) for t in hist)
+    return any((t.rule == engine.TAKEN and t.verdict == "proceed" or
+                t.to_state == policy.start_state and t.from_state != t.to_state
+                and (back is None or t.from_state is not None)) and (back is None or t.at > back) for t in hist)
 
 
 def held(row: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> bool:

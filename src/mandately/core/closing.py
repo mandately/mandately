@@ -270,11 +270,13 @@ class _Index:
         return self.counts(land, row) and not adoption.carried(land)
 
     def landed(self, key: str, seen: frozenset = frozenset()) -> bool:
-        """Did the work land: a merged change names the issue `key` or an issue under it, other than one the ledger
-        inherited (`closes`)?"""
-        if key in seen:
+        """Did the work land: a merged change that counts for it (`closes`) names the issue `key` or an issue under it?
+        Never one merged before that issue's release (`counts`): core.health `stuck` read such a change as landed work
+        no rule closes, from the first pass after the release (STK-6430: STK-6007's plan document, merged before its
+        release; STK-180's old changes that only named it)."""
+        if key in seen or (row := self.issues.get(key)) is None:
             return False
-        return any(self.is_merged(x) and not adoption.carried(x) for x in self.lands.get(key, ())) or \
+        return any(self.closes(x, row) for x in self.lands.get(key, ())) or \
             any(self.landed(_key(k), seen | {key}) for k in self.kids.get(key, ()))
 
 

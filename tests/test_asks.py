@@ -11,8 +11,9 @@ import pytest
 
 from mandately.adapters import multica
 from mandately.adapters.http import HttpError
-from mandately.core import asks, policy, watch
-from mandately.core.ledger import SQLiteLedger
+from mandately.core import asks, heals, health, policy, watch
+from mandately.core.events import Actor, Event
+from mandately.core.ledger import Row, SQLiteLedger
 from mandately.evidence import chain
 from fake_http import T0, Fake, at, entry, issue, multica_routes
 
@@ -168,10 +169,10 @@ def test_a_second_start_while_the_ask_is_open_posts_nothing_more(pol):
 
 
 def refusing_while(refuse: list[bool]):
-    """A transport that answers every POST with a 500 while `refuse[0]` is true."""
+    """A transport that answers every POST with a 500 while `refuse[0]` is true (with that status, when it is one)."""
     def wrap(fake):
-        return lambda method, url, h, body: (500, {}, b"") if method == "POST" and refuse[0] \
-            else fake(method, url, h, body)
+        return lambda method, url, h, body: (500 if refuse[0] is True else refuse[0], {}, b"") \
+            if method == "POST" and refuse[0] else fake(method, url, h, body)
     return wrap
 
 
@@ -188,10 +189,25 @@ def test_a_post_the_board_refuses_is_named_kept_and_posted_once_on_a_later_pass(
     assert row.data["text"].startswith("ASK (release): Work on WX-7 waits for a `release`.")
     (turned,) = led.transitions(ASK_ROW)
     assert (turned.rule, turned.to_state, turned.actor_type) == ("ask.unposted", "unposted", "bot")
-    assert turned.reason == "Not posted: the board refused it. The next pass tries again."   # no error text kept
+    assert turned.reason == ("Not posted: the board refused it: POST board.example/api/issues: HTTP 500. The next pass "
+                             "tries again.")                    # the board's words kept (STK-5570)
+    assert row.data[asks.NOT_POSTED] == "the board refused it: POST board.example/api/issues: HTTP 500"
+
+    refuse[0] = 502                                         # a later pass refused for another reason: its words kept
+    r = watch.run_once(pol, led, b, now=T0 + timedelta(minutes=31))
+    words = "the board refused it: POST board.example/api/issues: HTTP 502"
+    assert (r.posted, [u.strip() for u in r.unposted]) == (0, [f"WX-7: {words}"])
+    assert led.get(ASK_ROW).data[asks.NOT_POSTED] == words
+    assert len(list(led.transitions(ASK_ROW))) == 1                 # no record of its own for a retry
+    found = health._unposted(led)                           # the Doctor's wake names the ask and the board's words
+    assert found.units == ["board:WX-7"]
+    assert found.data[health.FACTS]["board:WX-7"]["found"] == f"`{ASK_ROW}` was not posted: {words}"
+    finding = Row(health.finding_id("unposted_asks", "board:WX-7"), "finding", "open", T0, T0,
+                  data={"subject": "board:WX-7", "facts": found.data[health.FACTS]["board:WX-7"]})
+    assert heals.raised(finding, led) == f"`{ASK_ROW}` was not posted: {words}."
 
     refuse[0] = False                                       # the board takes posts again
-    r = watch.run_once(pol, led, b, now=T0 + timedelta(minutes=31))
+    r = watch.run_once(pol, led, b, now=T0 + timedelta(minutes=32))
     assert (r.recorded, r.posted, r.unposted) == (0, 1, [])
     (body,) = posts(fake)
     assert body["content"].startswith("ASK (release): Work on [WX-7](/wexby/issues/WX-7) waits for") \
@@ -204,6 +220,14 @@ def test_a_post_the_board_refuses_is_named_kept_and_posted_once_on_a_later_pass(
     r = watch.run_once(pol, led, b, now=T0 + timedelta(minutes=40))
     assert (r.posted, r.unposted) == (0, []) and len(posts(fake)) == 1
     assert led.get(ASK_ROW).state == "open" and chain.verify(led.chain()) == []
+
+    ask = asks.Ask(ref="WX-8", needs="go", who=[ANN], what="Merging waits for a `go`.", why="(rule)",
+                   options=[("go", "it merges")], recommended="go", if_no_answer="it waits.")
+    raised = Event("board", "issue.updated", T0, "WX-8", Actor(ANN, "Ann"), {}, id="e1")
+    other = SQLiteLedger()                                  # a long reason: one line of it, at most 300 characters
+    row = asks.turned_away(ask, raised, "check.go", "the board refused it: " + "x" * 400 + "\nTraceback ...", T0, other)
+    assert len(row.data[asks.NOT_POSTED]) == 300 and row.data[asks.NOT_POSTED].endswith("...")
+    assert "\n" not in list(other.transitions(row.id))[-1].reason
 
 
 def test_a_failed_member_lookup_posts_nothing_and_the_next_pass_asks(pol):

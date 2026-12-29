@@ -37,7 +37,7 @@ from mandately.adapters.base import WritesOff
 from mandately.core import asks, control, engine, gate, health, inboxes, ledger, policy, review, watch
 from mandately.core.events import Actor, Event
 from mandately.core.ledger import SQLiteLedger
-from fake_http import T0, Pages, board as multica_board, issue, multica_routes
+from fake_http import AGENTS, T0, Pages, board as multica_board, issue, multica_routes
 from test_merge_check import PACK, A, B, REF, Repo, Writing, connect
 
 ANN, BEA, CY = Actor("ann", "Ann"), Actor("bea", "Bea"), Actor("cy", "Cy")
@@ -135,6 +135,72 @@ class Board(Writing):
         return [text for r, text, _ in self.posted if r == ref]
 
 
+DEPUTY = Actor("multica-agent:a-dep", "Ann's deputy", "agent")
+STATUSES = {"statuses": [{"key": "backlog", "name": "Backlog", "category": "backlog"},
+                         {"key": "todo", "name": "Todo", "category": "todo"},
+                         {"key": "done", "name": "Done", "category": "done"}]}
+
+
+def alerts(line: str) -> list[dict]:
+    """`infra/alerts.yml`, a held path inside Ann's standing consent, as GitHub lists it with `line` added."""
+    return [{"filename": "infra/alerts.yml", "status": "modified", "additions": 1, "deletions": 0,
+             "sha": f"blob-{line}", "patch": f"@@ -1,2 +1,3 @@\n alerts:\n+  {line}\n   on: true"}]
+
+
+def deputy_pol(root: Path) -> policy.PolicySet:
+    """The default pack: ann owns, and her deputy, an agent on the board, stands for her inside `wx/api:src/*` and
+    `wx/api:infra/*`."""
+    d = root / ".mandately"
+    shutil.copytree(PACK, d)
+    (d / "people.yml").write_text(
+        "owner: [ann]\nroles:\n  release: [ann]\n  go: [ann, bea]\n  ship: [ann]\nagents: [Reviewer]\n"
+        "aliases:\n  multica-agent:a-rev: Reviewer\n"
+        "consent:\n  ann:\n    - \"scope: wx/api:src/*\"\n    - \"scope: wx/api:infra/*\"\n    - \"keys: none\"\n"
+        "deputy:\n  ann: {board: multica-agent:a-dep, zone: deputies, seat: ann-deputy}\n")
+    (d / "agents").mkdir()
+    (d / "agents" / "reviewer.md").write_text("---\nname: Reviewer\nrole: Reviews each change.\n---\nReview it.\n")
+    return policy.load(d)
+
+
+class Deputies(Board):
+    """The board with Ann's deputy on it, an agent, WX-21's consent `wx/api:infra/*`, and its `reopen` and `wake` the
+    Multica adapter's own, on its recorded-shape fake: the ask issue WX-30 as the board holds it once the first ask is
+    answered, done and nobody's."""
+    capabilities = Board.capabilities | frozenset({"runs"})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.said[-1] = Event("board", "issue.comment", T0 + timedelta(minutes=1), "WX-21", ANN,
+                              {"text": "## Consent\nscope: wx/api:infra/*\nkeys: none"}, id="b:consent")
+        routes = {**multica_routes(), "/api/issue-statuses": STATUSES,
+                  "/api/agents": [*AGENTS, {"id": "a-dep", "name": "Ann's deputy"}],
+                  "/api/issues/WX-30": {**issue("WX-30", 50, status="done"), "assignee_type": None,
+                                        "assignee_id": None}}
+        self.multica, self.fake = multica_board(routes, writes=True)
+        self.woken: list[tuple[str, str, str]] = []
+
+    def people(self) -> list[Actor]:
+        return [*super().people(), DEPUTY]
+
+    def file_issue(self, title, description, project=None, assignee=None, metadata=None, parent=None, status=None):
+        key = super().file_issue(title, description, project, assignee, metadata, parent, status)
+        if assignee == DEPUTY.id:
+            self.said[-1] = Event("board", "issue.created", self.said[-1].at, key, self.said[-1].actor,
+                                  {**self.said[-1].data, "assignee_type": "agent"}, id=self.said[-1].id)
+        return key
+
+    def reopen(self, ref, person, status=None):
+        self.multica.reopen(ref, person, status)
+        return super().reopen(ref, person, status)
+
+    def wake(self, ref, agent, text):
+        self.woken.append((ref, agent, text))
+        return self.multica.wake(ref, agent, text)
+
+    def runs_since(self, ref, since):
+        return []
+
+
 def head(repo: Repo, sha: str, listed: list[dict]) -> None:
     """A push of `sha` with `listed`, GitHub's list of the pull request's files at that head."""
     repo.push(sha, [f["filename"] for f in listed])
@@ -173,11 +239,12 @@ def test_stk_1534_a_change_brought_up_to_date_seven_times_is_asked_once(pol):
     assert len(board.comments("WX-30")) == 1
 
 
-def test_stk_1565_a_new_diff_is_asked_again_on_the_same_ask_issue_reopened_and_an_update_asks_nothing(pol):
+def test_stk_1565_a_new_diff_is_asked_again_on_the_same_ask_issue_reopened_and_an_update_asks_nothing(pol, tmp_path):
     """The operating team's #1565, 2026-11-14: 4f83d70, 5a49f42 (the same change), 031d134 (a new test file: a new
     change), 3685cc6 (the same as 031d134): asked at 15:44Z (STK-3532) and at 15:56Z (STK-3535), on two issues.
     Here: one issue, asked again on it, reopened once it was closed, assigned to the owner again, one comment for each
-    asking."""
+    asking; and where the first asking went to the owner's deputy, an agent, reopened for the deputy through the Multica
+    adapter's own `reopen` (STK-6238)."""
     board, led = Board(), SQLiteLedger()
     repo, forge = connect()
     head(repo, A, FIRST)
@@ -230,6 +297,34 @@ def test_stk_1565_a_new_diff_is_asked_again_on_the_same_ask_issue_reopened_and_a
     led.put(replace(same, id=f"{same.id}:same", state="open", opened=T0 + timedelta(minutes=24), closed=None))
     assert health._asked_again(led).data["items"] == [{"row": "board:WX-21", "word": "owner", "reply": "go",
                                                        "by": "ann", "at": same.closed.isoformat()}]
+
+    # STK-6238, 28 December 2026: the first asking went to the owner's deputy, an agent, and the board's `reopen` found
+    # a member alone, so each new head's go ask stayed unposted and nobody was asked for 2 h 18 min (STK-5570).
+    pol, board, led = deputy_pol(tmp_path / "deputy"), Deputies(), SQLiteLedger()
+    repo, forge = connect()
+    head(repo, A, alerts("down_after: 5"))
+    a_pass(pol, led, board, repo, forge, 10)
+    assert [(c["key"], c["assignee"]) for c in board.filed] == [("WX-30", DEPUTY.id)]
+    board.on(11, "WX-30", "go")
+    a_pass(pol, led, board, repo, forge, 12)
+    assert repo.statuses()[-1][:2] == (A, "success")
+    board.shut(13, "WX-30", MANDATELY)
+    head(repo, B, alerts("down_after: 10"))                     # a new diff: the deputy is asked again, on WX-30
+    r = a_pass(pol, led, board, repo, forge, 16)
+    assert (r.posted, r.unposted, len(board.filed), board.reopened) == (1, [], 1, [("WX-30", DEPUTY.id, None)])
+    assert [body for m, p, _, body in board.fake.sent if m == "PUT"] == [
+        {"status": "todo", "assignee_type": "agent", "assignee_id": "a-dep"}]
+    first, again = board.woken                                   # each asking's one comment wakes the deputy
+    assert [w[:2] for w in board.woken] == [("WX-30", DEPUTY.id)] * 2
+    assert "Asked again" not in first[2] and "Asked again at `bbbbbbb`" in again[2]
+    posts = [body for m, p, _, body in board.fake.sent if m == "POST" and p == "/api/issues/WX-30/comments"]
+    assert len(posts) == 2 and posts[-1]["content"].startswith("[@Ann's deputy](mention://agent/a-dep)")
+    old, new = rows(led)
+    assert (old.state, new.state, new.data["child"], new.data["deputy"]) == ("answered", "open", "WX-30", DEPUTY.id)
+    sent = len(board.fake.sent)                                  # an actor the board does not know: refused, unwritten
+    with pytest.raises(ValueError, match="multica-agent:a-gone is not a member or an agent"):
+        board.multica.reopen("WX-30", "multica-agent:a-gone")
+    assert len(board.fake.sent) == sent
 
 
 def test_the_keeper_leaves_open_the_ask_issue_asked_on_again_in_the_same_pass(pol):

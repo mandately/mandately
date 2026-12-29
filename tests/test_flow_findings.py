@@ -17,6 +17,7 @@ from test_headline_health import ANN, pol, rules  # noqa: F401 - `pol`, `rules` 
 
 NOW = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
 SINCE = NOW - health.WINDOW
+ALONE = {"kind": "request", "start": "alone"}   # routed, released at its filing: a change merged since counts
 
 
 def ago(h: float) -> datetime:
@@ -301,7 +302,30 @@ def test_stuck_a_wait_or_after_that_names_the_work_or_work_above_it(pol):
 def test_stuck_landed_work_no_rule_closes_from_the_end_of_its_quiet_time(pol):
     """STK-5143 stood merged from the end of its quiet time on 2026-12-07 until a person closed it the next day: its
     close held on nothing, and no rule of core.closing closed it (STK-5240). Here a request with no plan whose own
-    change merged with no commit the Reviewer passed: its own change closes it, and none that counts does."""
+    change merged with no commit the Reviewer passed: its own change closes it, and none that counts does.
+    A change merged before the work's release is not its work landing (core.closing `_Index.landed`): `stuck` read it
+    so in the minute after a release, for each of its three `landed` texts (STK-6430: STK-180 with no item yet,
+    STK-6007 with its items open). Each shape is one; once its change merges after the release, it is read again."""
+    route, build = {"kind": "request", "start": "release"}, {"key": "WX-4", "title": "Its build", "role": "Lander",
+                                                             "order": 2, "comment": "c1"}
+    for shape, merged in [(s, h) for s in ("own change", "items, none done", "items, own change to land")
+                          for h in (26, 3)]:                    # merged before its release at 25 h, then after it
+        led = SQLiteLedger()
+        own = [{"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "comment": "c1"}]
+        issue(led, "WX-1", state="todo", route=route, opened=ago(30),
+              **({} if shape == "own change" else {"plan": [build] if shape == "items, none done" else own + [build]}))
+        said(led, "board:WX-1", ago(25), ANN, rule="command.release", verdict="proceed", event="r1")
+        if shape != "own change":
+            said(led, "board:WX-1", ago(20), "agent-conductor", "agent", event="c1#plan", rule="plan.filed")
+            issue(led, "WX-4", parent="WX-1", route={"kind": "item", "start": "parent"},
+                  **({} if shape == "items, none done" else {"state": "done", "closed": ago(4)}))
+        merged_change(led, "WX-1", ago(merged))
+        said(led, "git:wexby/api#5", ago(merged), "github", "bot", event="m5")
+        landed = [i for i in found(pol, led, "stuck") if "its work landed" in i["blocks"][0]]
+        assert landed == ([{"row": "board:WX-1", "since": ago(10).isoformat(), "blocks": [
+            "its work landed and nothing holds its close, but no rule closes it: it closes by its items, and none of "
+            "them is done"]}] if merged == 3 and shape == "items, none done" else []), (shape, merged)   # or it closes
+
     led = SQLiteLedger()
     issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "alone"}, plan=[
         {"key": "WX-1", "title": "Itself", "role": "Lander", "order": 1, "comment": "c1"}], opened=ago(30))
@@ -322,6 +346,10 @@ def test_stuck_landed_work_no_rule_closes_from_the_end_of_its_quiet_time(pol):
     assert found(pol, led, "stuck") == [{"row": "board:WX-1", "since": quiet_end.isoformat(), "blocks": [
         "its work landed and nothing holds its close, but no rule closes it: its own change closes it, and none that "
         "counts carries a commit the Reviewer passed on it"]}]
+    issue(led, "WX-1", state="in_review", route={"kind": "request", "start": "release"}, opened=ago(30),
+          plan=[{"key": "WX-4", "title": "Its build", "role": "Lander", "order": 1, "comment": "c1"}])
+    said(led, "board:WX-1", ago(25), ANN, rule="command.release", verdict="proceed", event="r1")
+    assert [i["since"] for i in found(pol, led, "stuck")] == [quiet_end.isoformat()]   # released, then merged
 
 
 def test_stuck_never_names_a_request_held_open_for_its_class_s_quiet_days(pol):
@@ -780,9 +808,9 @@ def test_stk_4936_merged_work_held_by_its_quiet_time_alone_is_found_once_that_en
     such work counts from the end of its quiet time."""
     for closed, late in ((1, False), (2.2, False), (2.5, True)):
         led = SQLiteLedger()
-        in_review(pol, led, "WX-1", ago(3), plan=[{"key": "WX-2", "title": "Its item", "role": "Lander",
-                                                    "order": 1}])
-        issue(led, "WX-2", state="done", closed=ago(closed), parent="WX-1")
+        in_review(pol, led, "WX-1", ago(3), route=ALONE, plan=[{"key": "WX-2", "title": "Its item", "role": "Lander",
+                                                                 "order": 1}])
+        issue(led, "WX-2", state="done", closed=ago(closed), parent="WX-1", route=ALONE)
         merged_change(led, "WX-2", ago(closed))
         quiet_end = ago(closed) + timedelta(minutes=120)
         assert held(pol, led) == ([{"row": "board:WX-1", "state": "in_review", "since": quiet_end.isoformat(),
@@ -798,7 +826,7 @@ def test_stk_4936_merged_work_an_exit_row_holds_is_found_naming_the_hold(pol, mo
     lacks = "its follow ups phase lacks it: Its close note lists what to watch under a `## Watch` heading"
     monkeypatch.setitem(closing.HOLDS, "exit_waits", lambda row, ix: [lacks] if row.id == "board:WX-1" else [])
     led = SQLiteLedger()
-    in_review(pol, led, "WX-1", ago(1))
+    in_review(pol, led, "WX-1", ago(1), route=ALONE)
     merged_change(led, "WX-1", ago(1))
     assert found(pol, led, "machine_held") == [{"row": "board:WX-1", "state": "in_review", "since": ago(1).isoformat(),
                                                 "change": "none", "holds": [lacks]}]
@@ -828,7 +856,7 @@ def test_each_case_and_invariant_is_a_finding_row_on_a_made_team(pol):
     issue(led, "WX-8", state="blocked", assignee="agent-claude", assignee_type="agent")
     led.record(Transition("board:WX-8", ago(7), "blocked", ANN, "person", from_state="in_progress", event="e8"))
     pol.merged_to = {"request": "merged"}
-    issue(led, "WX-9", state="merged", md={"more_lands": "yes"})          # another change of it lands later
+    issue(led, "WX-9", state="merged", md={"more_lands": "yes"}, route=ALONE)    # another change of it lands later
     led.record(Transition("board:WX-9", ago(7), "merged", ANN, "person", from_state="in_review", event="e9"))
     merged_change(led, "WX-9", ago(7), n=9)
     led.put(Row(id="board:WX-10", kind="step", state="filed", opened=ago(6), updated=ago(6), refs=["board:WX-5"],

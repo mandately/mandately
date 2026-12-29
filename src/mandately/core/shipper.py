@@ -3677,7 +3677,7 @@ def _ship_ask(issue: str, repo: str, role: str, mine: list[dict], key: str, rais
         row = asks.opened(ask, raised, rules[0], comment, now, ledger, kept)
         res.asked += 1
     else:                                       # on the ledger, so the watch's next pass tries again
-        row = asks.turned_away(ask, raised, rules[0], why.split(":", 1)[0], now, ledger, kept)
+        row = asks.turned_away(ask, raised, rules[0], why, now, ledger, kept)
         res.failed.append(f"{issue}: the ask for a `ship`: {why}")
     row.data["ship_key"], row.data["named"] = key, keys
     ledger.put(row)
@@ -3887,7 +3887,7 @@ def _raise(word: dict, repo: str, kind: str, needs: str, rule: str, what: str, w
         res.asked += 1
         records.decided(records.row_of(word, ledger, now), repo, "asked", kind, now, ledger, why=what, needs=needs)
     else:
-        asks.turned_away(ask, raised, rule, failed.split(":", 1)[0], now, ledger, {"base": word["event"]})
+        asks.turned_away(ask, raised, rule, failed, now, ledger, {"base": word["event"]})
         res.failed.append(f"{issue}: the ask about the deploy of {repo}: {failed}")
 
 

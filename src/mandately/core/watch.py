@@ -1504,7 +1504,7 @@ def _ask(e: Event, v: Verdict, t: Transition, board: Board, policy: PolicySet, l
         asks.opened(ask, e, v.rule, comment, now, ledger)
         res.posted += 1
     else:                                       # on the ledger, so the next pass tries again
-        asks.turned_away(ask, e, v.rule, why.split(":", 1)[0], now, ledger)
+        asks.turned_away(ask, e, v.rule, why, now, ledger)
         res.unposted.append(f"{e.ref}: {why}")
 
 
@@ -1557,6 +1557,7 @@ def _retry(row: Row, board: Board, policy: PolicySet, ledger: Ledger, now: datet
         asks.posted(row, comment, now, ledger)
         res.posted += 1
     else:
+        asks.still_unposted(row, why, ledger)
         res.unposted.append(f"{ref}: {why}")
 
 
@@ -1767,7 +1768,7 @@ def _chase(w: timeouts.Wait, board: Board, policy: PolicySet, ledger: Ledger, no
             row = asks.opened(ask, timeouts.raised_by(w), rule, comment, now, ledger, kept)
             res.posted += 1
         else:                                   # on the ledger, so the next pass tries again
-            row = asks.turned_away(ask, timeouts.raised_by(w), rule, why.split(":", 1)[0], now, ledger, kept)
+            row = asks.turned_away(ask, timeouts.raised_by(w), rule, why, now, ledger, kept)
             res.unposted.append(f"{issue}: {why}")
         timeouts.mark(row, w, ledger)
     timeouts.record(w, needs, who, policy, now, ledger)
@@ -1789,6 +1790,7 @@ def _retry_timeout(row: Row, board: Board, policy: PolicySet, ledger: Ledger, no
         asks.posted(row, comment, now, ledger)
         res.posted += 1
     else:
+        asks.still_unposted(row, why, ledger)
         res.unposted.append(f"{ref}: {why}")
 
 

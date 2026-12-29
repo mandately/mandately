@@ -890,26 +890,28 @@ class MulticaBoard(Board):
         return True
 
     def reopen(self, ref: str, person: str, status: str | None = None) -> bool:
-        """Give issue `ref` ("WX-31") to the member `person` (an actor id this board emits) again and, when it is in a
-        done or cancelled status, move it to `status` (a status key the board lists), else to the board's first todo
-        status, in one write: an ask issue asked again (core.asks `again`; the control plane's cp/asks.py:221-222 and
-        :242-243, backlog and assigned). An open issue keeps its status. Only what differs is written: True when it
-        wrote, False, with nothing written, when it was open and theirs already. Raises WritesOff until writes are on,
-        and ValueError, before any write, for a status the board lacks or a person who is no member."""
+        """Give issue `ref` ("WX-31") to `person` (an actor id this board emits: a member, or an agent such as a
+        person's deputy, as `file_issue` takes) again and, when it is in a done or cancelled status, move it to `status`
+        (a status key the board lists), else to the board's first todo status, in one write: an ask issue asked again
+        (core.asks `again`; the control plane's cp/asks.py:221-222 and :242-243, backlog and assigned). An open issue
+        keeps its status. Only what differs is written: True when it wrote, False, with nothing written, when it was
+        open and theirs already. Raises WritesOff until writes are on, and ValueError, before any write, for a status
+        the board lacks or a person who is no member or agent. Until STK-5570 it found a member alone, so an ask asked
+        again for a deputy that is an agent was never posted (STK-6238, 28 December 2026)."""
         statuses = self.statuses()
         if status is not None and status not in {st["key"] for st in statuses}:
             raise ValueError(f"multica: this board has no status `{status}` to reopen the issue in")
-        uid = next((u for (kind, u), a in self._actor_map().items() if kind == "member"
-                    and a.id in (str(person).lower(), str(person))), None)
+        kind, uid = next(((kind, u) for (kind, u), a in self._actor_map().items()
+                          if a.id in (str(person).lower(), str(person))), (None, None))
         if uid is None:
-            raise ValueError(f"multica: {person} is not a member of this workspace")
+            raise ValueError(f"multica: {person} is not a member or an agent of this workspace")
         path = f"/api/issues/{urllib.parse.quote(str(ref), safe='')}"
         now = self._get(path) or {}
         body: dict = {}
         if any(st["key"] == now.get("status") and st["category"] in ("done", "cancelled") for st in statuses):
             body["status"] = status or next((st["key"] for st in statuses if st["category"] == "todo"), "todo")
-        if now.get("assignee_type") != "member" or now.get("assignee_id") != uid:
-            body["assignee_type"], body["assignee_id"] = "member", uid
+        if now.get("assignee_type") != kind or now.get("assignee_id") != uid:
+            body["assignee_type"], body["assignee_id"] = kind, uid
         if not body:
             return False
         self.http.send("PUT", path, body, {"workspace_id": self.workspace["id"]}, idempotent=True)

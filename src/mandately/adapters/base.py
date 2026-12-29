@@ -318,10 +318,10 @@ class Issues(Protocol):
         ...
 
     def reopen(self, ref: str, person: str, status: str | None = None) -> bool:
-        """Give the issue `ref` to the member `person` (an actor id it emits) again and, when it is done or cancelled,
-        move it to `status` (else the board's first todo status), in one write of what differs (False: nothing did):
-        the merge check's ask asked again on its own ask issue (core.asks `again`). ValueError, before any write, for a
-        status or person it lacks."""
+        """Give the issue `ref` to `person` (an actor id it emits: a member, or an agent such as a person's deputy) again
+        and, when it is done or cancelled, move it to `status` (else the board's first todo status), in one write of
+        what differs (False: nothing did): the merge check's ask asked again on its own ask issue (core.asks `again`).
+        ValueError, before any write, for a status or person it lacks."""
         ...
 
     def set_description(self, ref: str, text: str, title: str | None = None) -> None:

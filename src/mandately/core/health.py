@@ -52,7 +52,8 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   (core.incidents `reask_min`); timeout asks for different waits count apart. Answering, or closing the older ask's
   issue, clears it. The control plane keyed an ask by what it is about and never asked one key twice (tools/shipper.py
   :511 `ask_key`).
-- unposted_asks: asks the board did not take, still open (`unposted`, core.asks): each pass tries them again.
+- unposted_asks: asks the board did not take, still open (`unposted`, core.asks): each pass tries them again. Its
+  facts' `found` names each ask on a work and why, in the board's words, which the Doctor's wake says (STK-5570).
 - strays: issues still assigned to the owner that intake recorded as neither an ask nor a step (core.intake
   `open_strays`), oldest assignment first; `at` is the oldest one's.
 - held_admissions: open requests the live admission holds because a selection row needs a fact Mandately cannot read
@@ -1739,9 +1740,18 @@ def _one_ask(row) -> tuple[str, ...]:
 
 
 def _unposted(ledger: Ledger) -> Finding | None:
+    """The asks the board did not take, still open, each by its work; its facts' `found` names each ask on a work and
+    why, in the board's words (core.asks `turned_away`), which the Doctor's wake says (core.heals `raised`): before
+    STK-5570 it named the works alone, and STK-6238's was sorted against a part that had not failed."""
     rows = sorted((r for r in ledger.rows(kind="ask", open_only=True) if r.closed is None and r.state == "unposted"),
                   key=lambda r: (r.opened, r.id))
-    return Finding("unposted_asks", len(rows), [r.refs[0] if r.refs else r.id for r in rows]) if rows else None
+    if not rows:
+        return None
+    units, said = [r.refs[0] if r.refs else r.id for r in rows], {}
+    for unit, r in zip(units, rows):
+        said.setdefault(unit, []).append(f"`{r.id}` was not posted: {r.data.get(asks.NOT_POSTED) or 'no reason kept'}")
+    return Finding("unposted_asks", len(rows), units,
+                   data={FACTS: {unit: {"found": "; ".join(s.rstrip(".") for s in lines)} for unit, lines in said.items()}})
 
 
 def strays(policy: PolicySet, ledger: Ledger) -> Finding | None:

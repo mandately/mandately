@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from mandately.core import engine, health, heals, minter, needs_you, policy, reactions, schema, steps, watch
+from mandately.core import engine, health, heals, minter, needs_you, policy, reactions, schema, selection, steps, watch
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_afterlift import CONDUCTOR, REG, Wakes
@@ -271,11 +271,16 @@ def test_a_made_team_with_the_default_pack_alone_heals_a_date_in_an_after_by_rul
 def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_work_wakes_the_conductor(tmp_path):
     """The default pack's two `unclear` rows (STK-5191). Host-session work a session took and left (STK-3187, STK-2618)
     is put back on the owner's Inbox as host work nobody took, as the control plane's needs-you list kept it; the
-    Conductor can move neither a session's work nor a person's. A request nobody moves still wakes the Conductor."""
+    Conductor can move neither a session's work nor a person's. A request nobody moves still wakes the Conductor.
+    Put back while it sits in the start state, it stays put back through an event that takes nothing (a person's
+    comment, Mandately's metadata edit, an `explain` or any record that names no `from_state`), each recorded with that
+    state as its `to_state`: STK-6487, where each comment took it again and `unclear` found it again past
+    `cracks.session_min`. A take note, or a move into the start state
+    from another, takes it again."""
     pol, led, board = team(tmp_path, None), ledger(), Healing()
-    issue(led, "WX-1", route={"kind": "host", "start": "take"})
-    led.record(Transition("board:WX-1", T0, "todo", ANN, "person", event="WX-1:take", rule=engine.TAKEN,
-                          verdict="proceed"))
+    issue(led, "WX-1", state=pol.start_state, route={"kind": "host", "start": "take"})
+    led.record(Transition("board:WX-1", T0, pol.start_state, ANN, "person", from_state=pol.start_state,
+                          event="WX-1:take", rule=engine.TAKEN, verdict="proceed"))
     issue(led, "WX-2", route={"kind": "request", "start": "alone"})
     lacks = "Nobody holds it, and nothing gives it out; it names nothing it waits on."
     host = found(led, "unclear", "board:WX-1", lacks="A host session took it, and nobody holds it now.")
@@ -292,10 +297,27 @@ def test_stk_5191_host_work_a_session_left_goes_back_to_its_person_and_other_wor
     assert led.get(host).state == "verifying" and led.get(other).state == "verifying"
     assert healed_said(led, host) == ("Put WX-1 back on the owner's Inbox as host work to take again: the session "
                                       "that took it left it.")
+    start = pol.start_state
+    unclear = lambda n: getattr(health._unclear(pol, led, mins(n), set()), "units", [])   # noqa: E731
+    for n, (who, kind) in enumerate(((ANN, "person"), (heals.BOT.id, heals.BOT.type)), 62):  # a comment, an edit
+        led.record(Transition("board:WX-1", mins(n), start, who, kind, from_state=start, event=f"WX-1:e{n}",
+                              verdict="record"))
+        assert not needs_you.taken("board:WX-1", pol, led) and "board:WX-1" not in unclear(n + 1000)
+        assert [x["issue"] for x in needs_you.hosts(pol, led, owner)] == ["WX-1"]
+    led.record(Transition("board:WX-1", mins(64), start, heals.BOT.id, heals.BOT.type, event="WX-1:none"))
+    led.record(Transition("board:WX-1", mins(65), start, heals.BOT.id, heals.BOT.type, from_state=start,
+                          event="WX-1:d", rule="selection.work.disagree"))
+    assert selection.explain(led, "board:WX-1", "WX-1:d", ANN, "person", "The rows lag the board.", mins(66))
+    assert list(led.transitions("board:WX-1"))[-1].from_state == start        # the explain names the state it is in
+    assert not needs_you.taken("board:WX-1", pol, led) and "board:WX-1" not in unclear(1066)   # no from_state: no take
+    led.record(Transition("board:WX-1", mins(70), start, ANN, "person", from_state="todo", event="WX-1:move"))
+    assert needs_you.taken("board:WX-1", pol, led) and needs_you.hosts(pol, led, owner) == []    # a move takes it
+    assert "board:WX-1" in unclear(1070)
+    led.record(Transition("board:WX-1", mins(80), start, heals.BOT.id, heals.BOT.type, from_state=start,
+                          event="WX-1:back2", verdict="record", rule=needs_you.PUT_BACK))     # put back once more
     assert not needs_you.taken("board:WX-1", pol, led)
-    assert [n["issue"] for n in needs_you.hosts(pol, led, owner)] == ["WX-1"]
-    led.record(Transition("board:WX-1", mins(90), "todo", ANN, "person", event="WX-1:take2", rule=engine.TAKEN,
-                          verdict="proceed"))                            # a session takes it again
+    led.record(Transition("board:WX-1", mins(90), start, ANN, "person", from_state=start, event="WX-1:take2",
+                          rule=engine.TAKEN, verdict="proceed"))       # a session takes it again
     assert needs_you.taken("board:WX-1", pol, led) and needs_you.hosts(pol, led, owner) == []
 
 

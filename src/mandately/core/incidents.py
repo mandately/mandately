@@ -926,7 +926,7 @@ def _ask_owner(row: Row, conf: Settings, policy: PolicySet, ledger: Ledger, now:
         made = asks.opened(ask, raised, rule, comment, now, ledger)
         res.notes += 1
     else:                                       # on the ledger, so the watch's next pass tries again
-        made = asks.turned_away(ask, raised, rule, why.split(":", 1)[0], now, ledger)
+        made = asks.turned_away(ask, raised, rule, why, now, ledger)
         res.failed.append(f"{issue}: {why}")
     made.data["incident"] = row.id
     ledger.put(made)

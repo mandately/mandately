@@ -767,16 +767,36 @@ def _asked(row: Row, what: str) -> str:
     return f"Asked {', '.join(row.data.get('who') or []) or 'nobody'} for {what}."
 
 
+NOT_POSTED = "not_posted"       # an unposted ask's row: why the board did not take it, in the board's words
+
+
+def not_posted(why: str) -> str:
+    """Why the board did not take an ask, as its row keeps it: the first line, at most 300 characters."""
+    line = str(why).strip().split("\n", 1)[0].strip()
+    return line if len(line) <= 300 else f"{line[:297]}..."
+
+
 def turned_away(ask: Ask, event: Event, rule: str, why: str, at: datetime, ledger: Ledger,
                 data: dict | None = None) -> Row:
-    """Record the ask the board did not take at `at` (`why`, a few words), with its text, so a later pass posts it."""
+    """Record the ask the board did not take at `at`, with its text, so a later pass posts it, and why, in the board's
+    words (`why`, as `not_posted` keeps it), on its row (NOT_POSTED) and in its record, which the Doctor's wake for
+    `unposted_asks` names (core.health `_unposted`). Until STK-5570 both kept the words before its first colon alone,
+    "the board refused it", and STK-6238's three asks could not say the board had found no member for a deputy."""
     row = _row(ask, event, rule, "unposted", at, ledger, data)
-    row.data["text"] = ask.text()
+    row.data["text"], row.data[NOT_POSTED] = ask.text(), not_posted(why)
     ledger.put(row)
     ledger.record(Transition(row.id, at, "unposted", ASKER.id, ASKER.type, event=f"{event.id}#ask",
                              verdict="record", rule="ask.unposted",
-                             reason=f"Not posted: {why}. The next pass tries again."))
+                             reason=f"Not posted: {row.data[NOT_POSTED].rstrip('.')}. The next pass tries again."))
     return row
+
+
+def still_unposted(row: Row, why: str, ledger: Ledger) -> None:
+    """A later pass did not post the unposted ask `row` either, for `why`: its row keeps the board's newest words,
+    written only when they changed, with no record of its own."""
+    if row.data.get(NOT_POSTED) != (said := not_posted(why)):
+        row.data[NOT_POSTED] = said
+        ledger.put(row)
 
 
 def posted(row: Row, comment: str | None, at: datetime, ledger: Ledger) -> None:
@@ -813,7 +833,7 @@ def post(ask: Ask, event: Event, rule: str, at: datetime, poster, ledger: Ledger
         return None, None
     if why is None:
         return opened(ask, event, rule, comment, at, ledger, data), None
-    return turned_away(ask, event, rule, why.split(":", 1)[0], at, ledger, data), why
+    return turned_away(ask, event, rule, why, at, ledger, data), why
 
 
 def tried(ask: Ask, event: Event, rule: str, at: datetime, poster, ledger: Ledger, failed: list[str],

@@ -109,7 +109,8 @@ refused raises Failed, and the next pass tries again with nothing recorded (core
   `lineage`): that work stays open while it is, so that part held nothing (core.waits `on_itself`). The rest stays.
 - put back: host-session work a session took and left (core.health `unclear`) put back as host work nobody took
   (core.needs_you PUT_BACK, a ledger record): it is on the owner's Inbox to take again (core.needs_you `hosts`) until a
-  session's take note or a move to the start state takes it, and no longer unclear. Host work with no mover goes to its
+  session's take note or a move into the start state from another takes it, and no longer unclear. A comment or any
+  other event while it sits in the start state takes nothing (core.needs_you `taken`, STK-6487). Host work with no mover goes to its
   person: the Conductor can move neither a session's work nor a person's host work (STK-5191). Ported from the control
   plane's needs-you list, which kept host work with no wait on the owner's list, "start a host session", taken or
   not (cp/steps/needs_you.py:433-436 at ec376dc5, tools/request_state.py:293-301 `host_queued`).

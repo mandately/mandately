@@ -87,7 +87,7 @@ or as the board's editor escapes it. A question back, a `/note` or an edited
 comment leaves it open. The reply counts on the ask issue or on the work, and a reply in an ask's thread answers that
 ask alone. A word said for the work on another issue counts too, such as `release` for several issues on your control
 issue. Mandately reads every open ask on each pass, so an answer already on the record closes its ask. The word that raised an ask never answers it: when your `ship` leaves a deploy waiting for another, the ask waits for that other `ship`. The ledger keeps the reply, who said it and when. An ask the board did not take is posted again on the next
-pass. It is dropped when the word came another way, or the work closed first.
+pass, and the ledger keeps why, in the board's own words. It is dropped when the word came another way, or the work closed first.
 
 A `hold` that answers an ask for a `go` or a `ship` holds what the ask asked: that merge, or that deploy. A later `go`
 or `ship` from a person lifts it, as the ask offered. A `hold` on a release ask, or on the work itself, holds the work

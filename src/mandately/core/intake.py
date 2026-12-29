@@ -915,7 +915,8 @@ def _bound(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
     if not engine.started(row.id, policy, ledger):
         return False
     return (row.data.get("route") or {}).get("start") not in ("release", "review") or any(
-        engine._release_word(t) or t.rule == engine.TAKEN for t in engine.history(row.id, ledger))
+        engine._release_word(t) or t.rule == engine.TAKEN and t.verdict == "proceed"
+        for t in engine.history(row.id, ledger))
 
 
 def _for_an_ask(row: Row, ledger: Ledger) -> bool:

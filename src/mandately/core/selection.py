@@ -1433,7 +1433,8 @@ def explain(ledger, row_id: str, event: str, by: str, by_type: str, reason: str,
     mark, data = made_from(judged, f"#{EXPLAINED}")
     if any(t.event == mark for t in hist):
         return False
-    return ledger.record(Transition(row_id, at, ledger.get(row_id).state, by, by_type, event=mark, verdict="record",
+    state = ledger.get(row_id).state
+    return ledger.record(Transition(row_id, at, state, by, by_type, from_state=state, event=mark, verdict="record",
                                     rule=f"{RULE}.{judged.rule.split('.')[1]}.{EXPLAINED}", reason=why, data=data))
 
 
