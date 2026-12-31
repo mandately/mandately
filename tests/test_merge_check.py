@@ -1339,13 +1339,14 @@ def visual_board() -> Board:
     return board
 
 
-def look(led, minutes: float, word: str | None = "ok", on: str = "WX-21") -> None:
-    """The `ASK (test)` on `on`, asked at minute 0 on its ask issue WX-950, with `word` from ann at `minutes` (None:
-    no answer yet), as core.asks `track` keeps a reply."""
+def look(led, minutes: float, word: str | None = "ok", on: str = "WX-21", asked: float = 0) -> None:
+    """The `ASK (test)` on `on`, asked at minute `asked` on its ask issue WX-950, with `word` from ann at `minutes`
+    (None: no answer yet), as core.asks `track` keeps a reply."""
     from mandately.core.ledger import Row
     when = T0 + timedelta(minutes=minutes)
     said = {"took": word, "word": word, "by": "ann", "said_at": when.isoformat()} if word else {}
-    led.put(Row(f"board:{on}/asks/b:look{minutes}", "ask", "answered" if word else "open", T0, when,
+    led.put(Row(f"board:{on}/asks/b:look{minutes}", "ask", "answered" if word else "open",
+                T0 + timedelta(minutes=asked), when,
                 closed=when if word else None, refs=[f"board:{on}", "board:WX-950"],
                 data={"needs": "test", "child": "WX-950", "to": "ann", **said}))
 
@@ -1353,11 +1354,16 @@ def look(led, minutes: float, word: str | None = "ok", on: str = "WX-21") -> Non
 def test_a_visual_change_waits_for_the_looks_ok_after_its_head_and_merges_on_it(pol):
     """STK-3997 and STK-4079 merged before their look's `ok` (the owner's decision of 2026-11-22, STK-4019: the merge
     waits for it). A visual change that may merge otherwise waits for the look and says where its `ok` counts; one
-    that waits for a go says it waits for the look too; an `ok` after its head lets it merge."""
+    that waits for a go says it waits for the look too; an `ok` after its head lets it merge. An ask open since before
+    its head asks nobody to look at it, so the check names no ask issue for it (STK-5570: STK-6497's look waited on
+    STK-6501, an older iPhone try)."""
     board, led = visual_board(), SQLiteLedger()
     repo, forge = connect()
-    look(led, 0, None)                                           # the look is asked, and nobody answered
+    look(led, 0, None)                                           # asked before the head, and nobody answered
     run(pol, led, board, repo, forge, 10)
+    lines = judged(pol, led, forge).summary.splitlines()
+    assert lines[:2] == ["Waits for a `go` from ann or bea.", "It waits for the look: `ok` on WX-21 too."]
+    look(led, 10.5, None, asked=10.5)                            # the look is asked at the head
     lines = judged(pol, led, forge).summary.splitlines()
     assert lines[:2] == ["Waits for a `go` from ann or bea.", "It waits for the look: `ok` on WX-950 too."]
     board.say(12, "go")
@@ -1890,14 +1896,28 @@ def look_facts(pol, led, minutes: float) -> list:
 def test_stk_4724_a_visual_change_that_touches_no_look_path_merges_with_no_look_and_says_so(tmp_path):
     """STK-4708's mandately#597 changed the page server's code, its tests and a docs paragraph, and waited 35 minutes
     for a look under its request's `check: visual`. Under `look_paths`, a change that touches none of them asks no look:
-    its check names the key, and `reactions.look` (which reads `waits is look`) wakes nobody for it."""
+    its check names the key, and `reactions.look` (which reads `waits is look`) wakes nobody for it. So does an item's
+    copy of its request's `check:` line (`plan` copies the consent onto every item); an item whose own `check` mark
+    says `visual` waits for its look whatever it touches (the owner's `item` on STK-6514: STK-6496's colour
+    corrections merged with the look of its sheet owed)."""
+    from mandately.core.ledger import Row
     pol, board, led = looking(tmp_path), wide_visual_board(), SQLiteLedger()
     repo, forge = connect()
     repo.paths = DRAWS_NOTHING
     run(pol, led, board, repo, forge, 10)
+    row = led.get("board:WX-21")                                  # an item, its request's consent copied onto it
+    row.data["parent"] = "WX-20"
+    led.put(row)
+    led.put(Row("board:WX-20", "request", "open", T0, T0, consent=row.consent))
     check = judged(pol, led, forge)
     assert check.summary.splitlines()[:2] == ["Waits for a `go` from ann or bea.", NO_LOOK]
     assert check.why != "look"
+    row.data["metadata"] = {**(row.data.get("metadata") or {}), "check": "visual"}    # its own look is owed
+    led.put(row)
+    check = judged(pol, led, forge)
+    assert check.summary.splitlines()[:2] == ["Waits for a `go` from ann or bea.", "It waits for the look: `ok` on WX-21 too."]
+    row.data["metadata"] = {k: v for k, v in row.data["metadata"].items() if k != "check"}
+    led.put(row)
     board.say(11, "go")
     run(pol, led, board, repo, forge, 15)
     check = judged(pol, led, forge)

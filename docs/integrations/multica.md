@@ -31,8 +31,10 @@ Multica pushes each change on your board to the watch: a comment, a status, a me
 within seconds, or as soon as the pass under way ends. The watch connects out to the websocket Multica's own web page reads, signed in with the same token,
 so no port is opened for it. It still reads the board at the `watch` job's cadence, so a change the push misses, or
 makes while it is down, is read on the next pass. A pass the push starts reads your rules as the watch last fetched
-them, and the pass at the cadence fetches them, so a rule merged on main is used from the cadence's next pass. `mand
-health` counts the changes it read that the push did not tell it of, over the last day (`push_missed`). A word given on
+them, and the pass at the cadence fetches them, so a rule merged on main is used from the cadence's next pass. The
+watch keeps the changes it read that the push did not tell it of in the ledger mark `push:board` for a day. Once they
+reach your schedule's [`limits.push_missed`](../agents-and-automation/the-schedule.md#the-jobs), 10 in a day by
+default, `mand health` names them (`push_missed`): the push is not working. Fewer open nothing. A word given on
 your stack's page starts a pass within seconds the same way.
 
 ## One write at a time

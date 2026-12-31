@@ -84,7 +84,7 @@ OWN_DEFAULTS: dict[tuple[str, str], str | None] = {
                                                          "deploy.conclusions", "asks_again", "pin")},
     # schedule.yml's `limits` each file leaves out (core.schedule `parse`), as Flows > Loops names them
     **{("schedule.yml", f"limits.{k}"): "core/schedule.py LIMITS" for k in ("silent", "failing", "slow", "watch")},
-    ("schedule.yml", "limits.watch_failing"): "core/schedule.py WATCH_FAILING",
+    **{("schedule.yml", f"limits.{k}"): f"core/schedule.py {k.upper()}" for k in ("watch_failing", "push_missed")},
 }
 
 

@@ -451,7 +451,7 @@ def _get(v, k: str):
 ROW = "[]"
 # Each key a loop's panel draws as a field (shell.js `setting`), in the order it draws them.
 JOB_KEYS = ("title", "does", "every", "at", "day", "run", "later", "with", "unless", "empty", "outside")
-LIMIT_KEYS = ("silent", "failing", "slow", "watch", "watch_failing")
+LIMIT_KEYS = ("silent", "failing", "slow", "watch", "watch_failing", "push_missed")
 REACTION_KEYS = ("title", "does", "when", "then", "why", "after_min", "within_h", "max")
 STATE_KEYS = {"spend": ("owner", "timeout_h", "repeat_h", "escalate_to", "ask"), "rotation": ("owner",)}
 # When quiet work is a crack, when a finding that keeps coming back files its request, and the line under what Mandately

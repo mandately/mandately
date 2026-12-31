@@ -63,7 +63,9 @@ still waits for the owner's go.
 Optional, none unless you set it. Path patterns of what draws something on a screen, matched as `go_paths` are, a
 repository's name included. Under a [`check: visual`](../intake/consent.md#the-lines) line, a change waits for a
 person's look only when it touches one of them. A change that touches none merges without a look, and its
-[merge check](how-a-change-merges.md#what-else-holds-a-change) says so in one line naming `look_paths`. A person's `ok`
+[merge check](how-a-change-merges.md#what-else-holds-a-change) says so in one line naming `look_paths`. The exception
+is an item whose own `check` metadata says `visual`: it waits for its look whatever its change touches. Set it only on
+the item whose look is owed on a change that draws nothing, never on every item. A person's `ok`
 is about those paths alone. It stands over a new commit that adds and removes the same lines in them, though the
 change's other files moved: a docs line, a new code file, a copy of main that came or went. A line moved in them
 waits for a new look.

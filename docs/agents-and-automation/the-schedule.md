@@ -32,7 +32,8 @@ Each job takes one of `run`, `later` and `with`. If the file has a mistake, Mand
 
 `limits` says when Mandately tells you that something is late, on `mand health` and in your
 [team chat](../integrations/team-chat.md#its-settings). Each is a length of time, such as `15 minutes` or `2 hours`, but `watch_failing`,
-which is a number of passes in a length of time. A key you leave out keeps the default.
+which is a number of passes in a length of time, and `push_missed`, a number of changes in a day. A key you leave out
+keeps the default.
 
 | limit | what it says | default |
 |---|---|---|
@@ -41,6 +42,7 @@ which is a number of passes in a length of time. A key you leave out keeps the d
 | `slow` | the watch's passes longer than its cadence for this long: the pass is slow. A job's run still going this long after it started: the job overran | `15 minutes` |
 | `watch` | the watch's last pass this long ago: the watch is silent. The `notices` job tells it from outside the watch | `15 minutes` |
 | `watch_failing` | this many of the watch's passes failed whole within this long, good passes between them or not: the watch is failing, until that long passes with none failed | `3 passes in 30 minutes` |
+| `push_missed` | this many changes on your board in a day that its stream did not tell the watch of: the stream is not working. Fewer stay in the ledger mark `push:board` for the day and open nothing, as the watch reads each one on its next pass all the same | `10 changes in a day` |
 
 The watch times every step of its pass. When passes take longer than the `watch` job's cadence for `slow`, `mand health`
 names the slowest steps: give one of them an `every` of its own, or lengthen the watch's. A job's run still going `slow`

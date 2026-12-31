@@ -100,6 +100,7 @@ LIMITS = {"silent": 15 * 60, "failing": 30 * 60, "slow": 15 * 60, "watch": 15 * 
 # `watch_failing`: this many failed passes of the watch within this many seconds, good ones between them or not, is a
 # failing watch (core.passes, STK-3765). New: the control plane's rule counted a step's failed passes in a row.
 WATCH_FAILING = (3, 30 * 60)
+PUSH_MISSED = 10        # `push_missed`: this many changes core.push misses in its WINDOW open core.health's (STK-6556)
 LENGTH = re.compile(r"(0|[1-9][0-9]*) (minute|minutes|hour|hours)")
 PASSES = re.compile(r"([1-9][0-9]*) (?:pass|passes) in (.+)")
 UNITS = ("minute", "hour", "day", "week", "month")
@@ -158,6 +159,7 @@ class Limits:
     watch: timedelta = timedelta(seconds=LIMITS["watch"])       # the watch's last pass this old: the watch is silent
     failing_passes: int = WATCH_FAILING[0]                      # this many failed passes of the watch
     failing_within: timedelta = timedelta(seconds=WATCH_FAILING[1])     # within this long: the watch is failing
+    push_missed: int = PUSH_MISSED          # this many changes the board's stream missed in a day: it is not working
 
 
 class Jobs(list):
@@ -264,14 +266,13 @@ def parse(text: str) -> Jobs:
         fail(("jobs",), "`jobs` maps each job's name to how often it runs and what it runs")
     lengths = {}
     for key, value in (doc.get("limits") or {}).items():
-        if value is not None:
+        if value is not None and key == "push_missed":
+            lengths[key] = int(value.split()[0])        # a number of changes in a day: the schema read its shape
+        elif value is not None:
             n = PASSES.fullmatch(value.strip()) if key == "watch_failing" else None
             m = LENGTH.fullmatch(n.group(2) if n else value.strip())
             span = timedelta(seconds=int(m.group(1)) * (60 if m.group(2).startswith("minute") else 3600))
-            if n:
-                lengths.update(failing_passes=int(n.group(1)), failing_within=span)
-            else:
-                lengths[str(key)] = span
+            lengths.update({"failing_passes": int(n.group(1)), "failing_within": span} if n else {str(key): span})
 
     parsed: dict[str, dict] = {}
     for name, spec in jobs.items():

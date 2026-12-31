@@ -7,6 +7,14 @@ its plan comment (STK-5767, which core.waits reads only from metadata). `_named_
 dispatch's. These walk every reason dispatch's `shut_why` and `held_back` hold work back for (each `Quiet` or `Held` they
 return), read from their code, so a reason added to them later is walked too and fails here until its case is built.
 
+A hold's end restarts `stuck`'s clock (STK-5838, the 29 December time): STK-5570's `waits_on` time came at 00:30, and
+`stuck` named it that minute, from its last move the day before, and nothing woke anyone at the wait's end. So each
+case whose hold a person, another issue or Mandately's own pass ends (`ENDED`) also ends it at NOW, after the work stood
+still past MACHINE_AFTER while held: `stuck` does not name it that minute, and names it once MACHINE_AFTER has passed
+with nothing moving it. A wait in the work's `waits_on` mark is a case for each way one ends (`WAITS`, read from
+core.waits ENDS, plus a day or a time), and its end wakes its holder (core.reactions `_wait_answered`): a kind added to
+ENDS without its end here fails.
+
 Every name and time here is made up for the test."""
 from __future__ import annotations
 
@@ -14,16 +22,20 @@ import ast
 import inspect
 import re
 import textwrap
+from datetime import timedelta
+
+from types import SimpleNamespace
 
 import pytest
 
-from mandately.core import control, dispatch, needs_you, spend
+from mandately.core import control, dispatch, health, needs_you, reactions, spend, waits
 from mandately.core.ledger import Row, SQLiteLedger, Transition
-from test_flow_findings import ANN, NOW, ago, held, issue, said
+from test_flow_findings import ANN, NOW, ago, found, held, issue, said
 from test_headline_health import pol, rules  # noqa: F401 - `pol`, `rules` are fixtures
 
 RELEASE = {"start": "release", "holders": [ANN]}
 CONTROL = "WX-99"
+END = NOW + timedelta(minutes=1)                # when each hold ends (`ENDED`), held at NOW
 
 
 def reasons() -> list[tuple[str, int, re.Pattern | None]]:
@@ -62,8 +74,8 @@ def entered(led, key: str, h: float = 7) -> None:
     led.record(Transition(f"board:{key}", ago(h), "backlog", ANN, "person", from_state="todo", event=f"e-{key}"))
 
 
-def released(led, key: str) -> None:
-    said(led, f"board:{key}", ago(8), ANN, rule="command.release", verdict="proceed", event=f"r-{key}")
+def released(led, key: str, at=None) -> None:
+    said(led, f"board:{key}", at or ago(8), ANN, rule="command.release", verdict="proceed", event=f"r-{key}-{at}")
 
 
 def planned(led, item: dict | None = None, req: dict | None = None, **row) -> str:
@@ -163,14 +175,78 @@ def person_held(pol, led) -> str:              # STK-5872: `holders` keeps it fo
     return planned(led, assignee=ANN, assignee_type="person")
 
 
+def closed(led, key: str) -> None:
+    row = led.get(f"board:{key}")
+    row.state, row.closed, row.outcome, row.updated = "done", END, "done", END
+    led.put(row)
+
+
+def waiting(kind: str):
+    """A case: WX-1, released, whose `waits_on` mark waits on `kind`'s end of WX-50 (a day or a time: END's)."""
+    def case(pol, led) -> str:
+        issue(led, "WX-50", state="in_progress", route={"kind": "request", **RELEASE})
+        rid = alone(led, RELEASE)
+        released(led, "WX-1")
+        row = led.get(rid)
+        row.data["metadata"] = {"waiting_on": "2026-12-02T12:01Z: the export" if kind == "day" else
+                                f"{kind} WX-50: its end"}
+        led.put(row)
+        return rid
+    case.__name__ = f"waits_{kind}"
+    return case
+
+
+WAITS = [waiting(k) for k in (*waits.ENDS, "day")]
 CASES = [unreleased, unreleasable, paused, unadmitted, roleless, being_planned, item_unreleased, after_close,
-         after_code, unserved, unpaid, declined, person_held]
+         after_code, unserved, unpaid, declined, person_held, *WAITS]
 
 
-def gate(pol, led, rid: str) -> str | None:
+def _admit(pol, led) -> None:
+    req = led.get("board:WX-7")
+    req.data["admission"] = {"verdict": "admit", "why": "a slot is free", "at": END.isoformat()}
+    led.put(req)
+
+
+def _planned(pol, led) -> None:                # its plan written, the planning agent's run on it ended
+    row = led.get("board:WX-31")
+    row.data.pop("planning")
+    led.put(row)
+    led.put(Row(id="board:WX-31/runs/r1", kind="run", state="done", opened=ago(1), updated=END, closed=END,
+                data={"request": "WX-31"}))
+
+
+def _agreed(pol, led) -> None:                 # a person agreed the outcome item it serves, answering the ask
+    req = led.get("board:WX-7")
+    req.data["outcomes"] = {"agreed": ["1", "2"]}
+    led.put(req)
+    led.put(Row(id="ask:WX-31:1", kind="ask", state="answered", opened=ago(7), updated=END, closed=END,
+                outcome="ok", refs=["board:WX-31"], data={"needs": "decide"}))
+
+
+def _approved(pol, led) -> None:
+    step = led.get(spend.step_id("WX-7", "c-1"))
+    step.state, step.data["approved_at"] = "approved", END.isoformat()
+    led.put(step)
+
+
+# How each case's hold ends at END, by whose act its reason names (`Held.ends` other than an agent's fix)
+ENDED = {"unreleased": lambda pol, led: released(led, "WX-1", END),
+         "paused": lambda pol, led: said(led, f"board:{CONTROL}", END, ANN, rule=control.RESUME, verdict="proceed"),
+         "unadmitted": _admit, "being_planned": _planned,
+         "item_unreleased": lambda pol, led: released(led, "WX-31", END),
+         "after_close": lambda pol, led: closed(led, "WX-40"),
+         "after_code": lambda pol, led: closed(led, "WX-40"),     # no change of it to go live: its close
+         "unserved": _agreed, "unpaid": _approved,
+         **{f"waits_{k}": {"released": lambda pol, led: released(led, "WX-50", END),
+                           "day": lambda pol, led: None}.get(k, lambda pol, led: closed(led, "WX-50"))
+            for k in (*waits.ENDS, "day")}}
+WAIT_ENDS = {"answered", "released", "closed", "merged", "live", "day"}     # each one's end above, read by kind
+
+
+def gate(pol, led, rid: str, now=NOW) -> str | None:
     """Why dispatch holds the work back, as its pass reads it (core.dispatch `why_held`)."""
     levers = control.levers(control.at_issue(led), led)
-    return dispatch.why_held(led.get(rid), pol, led, None, NOW, levers)
+    return dispatch.why_held(led.get(rid), pol, led, None, now, levers)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.__name__)
@@ -179,13 +255,26 @@ def test_work_dispatch_holds_back_is_stuck_only_for_an_agents_fix_and_then_says_
     rid = case(pol, led)
     why = gate(pol, led, rid)
     assert isinstance(why, dispatch.Held) and why.ends in dispatch.ENDS, why     # whose act ends it is chosen
-    found = [i for i in held(pol, led) if i["row"] == rid]
-    if why.ends != "agent":
-        assert found == [], why                 # a wait something named holds: neither stuck nor machine-held
-    else:
-        assert [i.get("blocks") for i in found] == [[
+    found_ = [i for i in held(pol, led) if i["row"] == rid]
+    if why.ends == "agent":
+        assert [i.get("blocks") for i in found_] == [[
             "nothing it names holds it, and it stood still in `backlog` with no run on it",
             f"dispatch holds it back: {why}"]]
+        return
+    assert found_ == [], why                    # a wait something named holds: neither stuck nor machine-held
+    ENDED[case.__name__](pol, led)              # its hold ends at END, after it stood still 7 hours while held
+    assert getattr(gate(pol, led, rid, END), "ends", "agent") == "agent", gate(pol, led, rid, END)
+    stuck = lambda now: [i for k in ("stuck", "machine_held") for i in found(pol, led, k, now)   # noqa: E731
+                         if i["row"] == rid]
+    assert stuck(END) == [], "named the minute its hold ended"
+    assert stuck(END + health.MACHINE_AFTER - timedelta(minutes=1)) == []
+    assert [i.get("blocks") for i in stuck(END + health.MACHINE_AFTER)] == [
+        ["nothing it names holds it, and it stood still in `backlog` with no run on it"]]
+    if case in WAITS:                           # the wait's end wakes its holder, a day or a time included
+        kind = case.__name__.removeprefix("waits_")
+        assert kind in WAIT_ENDS, f"a wait on {kind} with no end here"
+        fact = reactions._wait_answered(led.get(rid), SimpleNamespace(policy=pol, ledger=led, now=END))
+        assert fact is not None and fact.at == END, fact
 
 
 def test_each_reason_dispatch_holds_work_back_for_has_its_case(rules):

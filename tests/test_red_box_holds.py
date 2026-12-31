@@ -5,12 +5,16 @@ A. `passed_newer`: `reactions.red` woke the builder on mandately#497's conflict 
    `lander.updated` moved each pull request to it one record later, in the same pass (seqs 148389, 148433).
 B. `person_waits`: `reactions.box` woke STK-4233's builder on #1716's FAIL at 22:08:13Z (seq 150084) while the work
    waited on a person's step, STK-4266, which the request had given its slot up for (seq 150073); STK-4179 likewise
-   waited on step STK-4231.
+   waited on step STK-4231. STK-6164 took that hold off the `box` row again: from 13 December to 29 December 2026
+   eleven FAILs it held sat 4 to 17 hours with nobody told, behind a consent question on the issue or a step of a
+   person on the epic above, which nearly always has one open. A FAIL now wakes its builder half an hour on, and the
+   builder says on the issue when its fix waits for a person. The hold stays for the state time limits.
 
 Each on the ledger rows those events left, read as a pass reads them (core.reactions `verdict`). No test touches the
 network."""
 from __future__ import annotations
 
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,8 +29,9 @@ REPO = "acme/mandately"
 OLD = "1a2b3c4d" * 5                    # #497's head when it conflicted
 NEW = "3c35491a" * 5                    # the resolution the Conductor passed at 08:20:54
 CONDUCTOR = "multica-agent:conductor"
-BOX = ("  box: {when: [change_waits, waits is box, not run_going, not box_due, not person_waits], then: wake Builder, "
-       "why: a failed or timed-out test box goes back to its builder, after_min: 30}\n")
+# The `box` row as the operating team's .mandately/lifecycle.yml has it: its builder is the issue's assignee
+TEAM_BOX = ("  box: {when: [change_waits, waits is box, not run_going, not box_due], then: wake assignee, "
+            "why: a failed or timed-out test box goes back to its builder, after_min: 30}\n")
 
 
 def at(h: int, m: int, s: int = 0) -> datetime:
@@ -144,30 +149,48 @@ def box_verdict(pol, led, now: datetime) -> tuple:
     return reactions.verdict(r, f, x, T)
 
 
-def box_rules(tmp_path) -> policy.PolicySet:
-    import shutil
+def box_rules(tmp_path, team: str) -> policy.PolicySet:
+    """The default pack's rows, or the pack with its `box` row as the operating team's has it (`TEAM_BOX`)."""
+    if team == "default":
+        return policy.load(PACK)
     d = tmp_path / ".mandately"
     shutil.copytree(PACK, d)
     f = d / "lifecycle.yml"
-    f.write_text(f.read_text().replace("\nreactions:\n", "\nreactions:\n" + BOX, 1))
+    text = f.read_text()
+    f.write_text(text[:text.index("\n  box: {") + 1] + TEAM_BOX + text[text.index("\n  refused: {") + 1:])
     return policy.load(d)
 
 
-def test_stk_4233_a_box_fail_while_a_persons_step_on_the_work_is_open_wakes_nobody_until_it_closes(tmp_path):
-    pol = box_rules(tmp_path)
+@pytest.mark.parametrize("team", ["default", "team"])
+@pytest.mark.parametrize("person", ["consent_ask", "step_above"])
+def test_a_box_fail_wakes_its_builder_half_an_hour_on_while_a_person_has_an_ask_or_a_step_open(tmp_path, team, person):
+    """STK-6164: a consent question on the work (STK-6032's STK-6174, STK-6353's STK-6408) or an offered step of a person
+    on the epic above it (STK-6459's under STK-180) holds no box wake. A run going on the work, or a box check whose
+    verdict is still to come, still does."""
+    pol = box_rules(tmp_path, team)
     led = SQLiteLedger()
     work, change = stk_4233(led)
-    assert wakes(box_verdict(pol, led, at(22, 8, 13)))
-    step = Row("board:STK-4266", "step", "filed", at(20, 15, 18), at(20, 15, 18), refs=["board:STK-4233"],
-               data={"blocks": "STK-4233", "request": "STK-4233", "person": "ann@acme.example"})
-    led.put(step)
-    assert box_verdict(pol, led, at(22, 8, 13))[:2] == ("held", "person_waits")
+    led.put(Row("board:STK-4100", "request", "building", T, T))                 # the epic above it
+    work.data.update(parent="STK-4100", assignee="multica-agent:lander")
+    led.put(work)
+    if person == "consent_ask":                                                   # core.gate `_consent_ask`
+        led.put(Row("board:STK-4233/asks/a1", "ask", "open", at(21, 40), at(21, 40), refs=["board:STK-4233"],
+                    data={"needs": "release", "word": "consent", "who": ["ann"], "change": "acme/app#1716"}))
+    else:
+        led.put(Row("board:STK-4101", "step", "filed", at(20, 15), at(20, 15), refs=["board:STK-4100"],
+                    data={"metadata": {"ledger_kind": "step"}}))
     f = reactions.Fact(change, work, "e", None)
-    assert reactions.SAID["person_waits"](f, reactions.reading(pol, led, at(22, 8, 13))) == \
-        "it waits on a person's step or ask (STK-4266)"
-    step.state, step.closed = "done", at(22, 30)                    # the person ran it
-    led.put(step)
-    assert wakes(box_verdict(pol, led, at(22, 31)))
+    assert reactions.HOLDS["person_waits"](f, reactions.reading(pol, led, at(22, 8)))  # a person's, and open
+    assert box_verdict(pol, led, at(22, 7))[0] == "wait"                         # FAILed at 21:38: due at 22:08
+    assert wakes(box_verdict(pol, led, at(22, 8, 13)))
+    run = Row("run:r1", "run", "running", at(22, 0), at(22, 0), refs=["board:STK-4233"], data={"agent": "lander"})
+    led.put(run)
+    assert box_verdict(pol, led, at(22, 8, 13))[:2] == ("held", "run_going")
+    run.state, run.closed = "done", at(22, 5)
+    led.put(run)
+    change.data["judged"]["conclusion"] = "pending"                              # a re-run, its verdict to come
+    led.put(change)
+    assert box_verdict(pol, led, at(22, 8, 13))[:2] == ("held", "box_due")
 
 
 def test_a_step_or_an_ask_to_a_person_above_the_work_holds_it_and_an_ask_to_a_role_does_not(tmp_path):
@@ -175,7 +198,7 @@ def test_a_step_or_an_ask_to_a_person_above_the_work_holds_it_and_an_ask_to_a_ro
     agent's ask to a role (the Conductor) is agent work, and a closed one holds nothing. A step that waits (core.steps
     `waiting`) is nobody's to do yet: STK-6125's step STK-6131 came after STK-6127 and STK-6128, and held the box wakes
     of the four changes under STK-6125 from 12:14Z on 2026-12-21, while it waited for two of them to merge."""
-    pol = box_rules(tmp_path)
+    pol = box_rules(tmp_path, "default")
     led = SQLiteLedger()
     work, change = stk_4233(led)
     led.put(Row("board:STK-4100", "request", "building", T, T))

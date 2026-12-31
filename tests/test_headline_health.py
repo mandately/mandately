@@ -400,9 +400,10 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
                                        "steps": {"proposals": 31.04, "merge-check": 14.2, "dispatch": 9.0, "read": 2.0},
                                        "chain": {"holds": False, "broke": 412, "why": "the chain breaks at seq 412: "
                                                  "the entry, or the one before it, changed after it was recorded"}})
-    # a comment the board's stream never pushed, which the poll read (STK-4776)
+    # 10 comments the board's stream never pushed, which the poll read (STK-4776): the pack's limits.push_missed
     led.set_mark(push.MARK, json.dumps({"missed": [{"ref": "WX-2", "kind": "issue.comment",
-                                                    "at": (NOW - timedelta(minutes=12)).isoformat()}]}))
+                                                    "at": (NOW - timedelta(minutes=m)).isoformat()}
+                                                   for m in range(21, 11, -1)]}))
     # an incident with no triage note (writes off), and a budget past its cap this month (STK-2691)
     led.put(Row(id="incident:grafana:err1@x", kind="incident", state="open", opened=NOW - timedelta(minutes=20),
                 updated=NOW - timedelta(minutes=20), data={"key": "err1", "name": "High error rate", "issue": None}))
@@ -632,8 +633,10 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
         "The ledger's chain breaks: as the pass at 09:00 UTC on 18 November 2026 found, the chain breaks at seq 412: "
         "the entry, or the one before it, changed after it was recorded. Until it holds, `mand export` refuses the "
         "ledger, and each pass checks it again. Find what changed the entry, or report it as a defect of Mandately.",
-        "Changes the board's stream did not push: 1 in the last day (WX-2 at 08:48 UTC on 18 November 2026), the "
-        "first at 08:48 UTC on 18 November 2026. The watch read each one on its next pass.",
+        "Changes the board's stream did not push: 10 in the last day (WX-2 at 08:44 UTC on 18 November 2026, WX-2 at "
+        "08:45 UTC on 18 November 2026, WX-2 at 08:46 UTC on 18 November 2026, WX-2 at 08:47 UTC on 18 November "
+        "2026, WX-2 at 08:48 UTC on 18 November 2026), the first at 08:39 UTC on 18 November 2026. The watch read "
+        "each one on its next pass.",
         "Stack services gone quiet: 2 (the scheduler since 08:00 UTC on 18 November 2026; the dashboards since "
         "07:30 UTC on 18 November 2026). Check that they run on the stack's server.",
         "The last isolation check found 2 things to fix, at 08:55 UTC on 18 November 2026. See them with "
@@ -692,7 +695,7 @@ def test_each_thing_that_needs_a_person_is_one_line(pol, monkeypatch):
                                                        ("over_cap", 1), ("unpushed_notices", 1),
                                                        ("proposals", 1), ("watch", 1), ("failing_passes", 4),
                                                        ("unconnected", 1), ("slow_pass", 1), ("broken_chain", 1),
-                                                       ("push_missed", 1),
+                                                       ("push_missed", 10),
                                                        ("stack", 2),
                                                        ("isolation", 2), ("runner", 1), ("boxes", 1),
                                                        ("box_setup", 1), ("orphan_boxes", 2),

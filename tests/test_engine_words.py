@@ -26,6 +26,7 @@ ENGINE_KEYS = {
     "ledger_kind",                                               # the ask and step mark
     "class",                                                     # its class of work, as a person's word writes it
     "role",                                                      # the role a plan item names (core.plans)
+    "check",                                                     # an item's own look, owed whatever it touches (core.gate)
 }
 # What is left to move, by file: the keys read by name that are another item's (STK-3297's plan). Empty since STK-3280
 # moved the last five (`type`, `released_at`, `release_pos`, `signature`, `severity`) into the pack's marks: it stays

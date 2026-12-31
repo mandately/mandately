@@ -600,13 +600,16 @@ class Looking(Filing):
         return "c-files"
 
 
-def looked(led, word: str | None = "ok", check: str = "visual", on: str = "WX-21") -> None:
-    """The consent of `on` (WX-21, or WX-20, the request above it) says `check: <check>`, and WX-21's `ASK (test)`,
-    asked at minute 4 on its ask issue WX-950, has `word` from ann at minute 5 (None: no answer yet)."""
+def looked(led, word: str | None = "ok", check: str = "visual", on: str = "WX-21", mark: str | None = None) -> None:
+    """The consent of `on` (WX-21, or WX-20, the request above it) says `check: <check>`, WX-21's own `check` metadata
+    is `mark`, and WX-21's `ASK (test)`, asked at minute 4 on its ask issue WX-950, has `word` from ann at minute 5
+    (None: no answer yet)."""
     from mandately.core.ledger import Row
     row = led.get("board:WX-21")
     if on != "WX-21":
         row.data["parent"] = on
+        if mark:
+            row.data["metadata"] = {**(row.data.get("metadata") or {}), "check": mark}
         led.put(row)
         row = Row(f"board:{on}", "request", "open", at(0), at(0), data={"metadata": {"check": "auto"}})
     row.consent = {**row.consent, "description": f"scope: wx/api:src/*\ncheck: {check}"}
@@ -663,16 +666,20 @@ def test_a_change_whose_check_is_not_visual_has_no_look_even_with_an_ok(rules):
     assert (board.attached, board.read) == ([], [])
 
 
-@pytest.mark.parametrize("look_paths, line", [(None, "Look: none on record. "), ('["src/*"]', "Look: none on record. "),
-                                              ('["ui/*", "wx/api:docs/*"]', None)])
-def test_stk_4724_a_visual_change_that_touches_no_look_path_shows_no_missing_look(rules, tmp_path, look_paths, line):
+@pytest.mark.parametrize("look_paths, on, mark, line", [
+    (None, "WX-21", None, "Look: none on record. "), ('["src/*"]', "WX-21", None, "Look: none on record. "),
+    ('["ui/*", "wx/api:docs/*"]', "WX-21", None, None), ('["ui/*", "wx/api:docs/*"]', "WX-20", None, None),
+    ('["ui/*", "wx/api:docs/*"]', "WX-20", "visual", "Look: none on record. ")])
+def test_stk_4724_a_visual_change_that_touches_no_look_path_shows_no_missing_look(rules, tmp_path, look_paths, on,
+                                                                                  mark, line):
     """STK-4722: under sensitive.yml `look_paths` a visual change asks a look only when it touches one, so the train's
-    list names no missing look for WX-21's change, which touched `src/x.py` alone; without the key, or with a path it
-    touched, its look is none on record, as before."""
+    list names no missing look for WX-21's change, which touched `src/x.py` alone, under its own `check:` line or its
+    request's; without the key, or with a path it touched, or when the item's own `check` metadata says `visual` (the
+    owner's `item` on STK-6514), its look is none on record."""
     if look_paths is not None:
         f = tmp_path / ".mandately" / "sensitive.yml"
         f.write_text(f.read_text() + f"look_paths: {look_paths}\n")
-    _, board, _, _ = look_train(rules, FRAMES, word=None)
+    _, board, _, _ = look_train(rules, FRAMES, word=None, on=on, mark=mark)
     text = board.filed["WX-901"]["description"]
     assert ("Look:" not in text) if line is None else (line in text)
     assert (board.attached, board.read) == ([], [])

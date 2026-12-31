@@ -309,13 +309,26 @@ def visual(rid: str, ledger: Ledger, policy: PolicySet | None = None, paths: lis
     request's above it), else None. The check is its own, else its request's, as the control plane read it
     (tools/shipper.py:955 `check_of`): the `check:` line of its consent (core.consent KINDS), a text read, as the
     consent block is (AGENTS.md "Routing reads data, not text"). With `policy`, None too for a change in `repo` whose
-    `paths` sensitive.yml `look_paths` does not hold (`drawn`)."""
+    `paths` sensitive.yml `look_paths` does not hold (`drawn`). An item whose own `check` mark says `visual`
+    (`own_look`) is visual whatever it touches."""
     row = ledger.get(rid)
     up = ledger.get(f"board:{row.data['parent']}") if row is not None and row.data.get("parent") else None
     rows = [r for r in (row, up) if r is not None]
     said = [_check_of(r) for r in rows]
-    return [r.id for r in rows] if next((c for c in said if c in ("auto", "visual")), None) == "visual" and (
-        policy is None or drawn(policy, paths, repo)) else None
+    return [r.id for r in rows] if own_look(row) or next((c for c in said if c in ("auto", "visual")), None) == \
+        "visual" and (policy is None or drawn(policy, paths, repo)) else None
+
+
+def own_look(row: Row | None) -> bool:
+    """Is `row` an item (an issue with a request above it) whose own board metadata `check` says
+    `visual`: the planner's word that this item's look is owed whatever its change touches (the owner's `item` on
+    STK-6514: STK-6496's colour corrections drew nothing and merged at 02:18Z on 2026-12-29 with the look of their sheet
+    owed). Never the `check:` line of its consent: `plan` copies its request's consent, that line included, onto every
+    item (STK-6496 to STK-6500), so that line keeps `drawn` (STK-4722). The control plane read the task's own check
+    first and no path (tools/shipper.py:953-961 `check_of`). The key is Mandately's own, as `verify` is
+    (tests/test_engine_words.py ENGINE_KEYS)."""
+    md = (row.data.get("metadata") or {}) if row is not None and row.data.get("parent") else {}
+    return str(md.get("check") or "").strip().lower() == "visual"
 
 
 def drawn(policy: PolicySet, paths: list[str] | None, repo: str | None = None) -> bool:
@@ -352,6 +365,21 @@ def look_of(rows: list[str], tests: list[Row], since: datetime | None = None, on
     said = [r for r in tests if r.state == "answered" and r.data.get("said_at") and any(x in r.refs for x in rows)
             and (only is None or asks.answer_of(r) == only) and counts(r)]
     return max(said, key=lambda r: str(r.data.get("said_at")), default=None)
+
+
+def look_asked(rows: list[str], row: Row | None, sha: str | None, ledger: Ledger) -> Row | None:
+    """The latest open `ASK (test)` on one of `rows` (the look's, `visual`) that asks for the look of change `row` at
+    its head `sha`, by the rule `look_of` counts a reply by: opened since what it draws last moved (`look_since`), or
+    asked at a head that holds it (`looked_at`, `same_heads`); else None. Any other open ask, about something else or
+    an older head, asks nobody to look at this one: on 2026-12-29 STK-6501's iPhone try, open since 01:04, held
+    STK-6497's look wake after its box passed at `ae4f212` (core.reactions `ask_open`) and was named as where its look
+    waited (STK-5570). The control plane asked the look once per ship task and read no head (tools/shipper.py:971-991
+    `looked`), so it had no answer here."""
+    since, heads = look_since(row, sha), same_heads(row, sha)
+    mine = [a for a in ledger.rows(kind="ask") if a.state == "open" and a.data.get("needs") == "test"
+            and any(x in a.refs for x in rows) and (since is None or a.opened >= since
+                                                    or bool(heads and looked_at(a, ledger) & heads))]
+    return max(mine, key=lambda a: a.opened, default=None)
 
 
 def looked_at(ask: Row, ledger: Ledger, runs: list[Row] | None = None) -> set[str]:
@@ -416,12 +444,15 @@ def _look(check: Check, ref: str, issue: str | None, sha: str | None, ledger: Le
     (STK-4116). A later reply that is not `ok` (`changes`) keeps it waiting. A check
     that waits for something else says it waits for the look too. Unchanged for a change that is not visual. A visual
     change that touches no path of sensitive.yml `look_paths` (`drawn`) waits for no look, and its check says so in
-    one line (STK-4722)."""
+    one line (STK-4722), unless its item's own `check` mark says `visual` (`own_look`). The look waits on an open test
+    ask only when it asks for this head's look (`look_asked`)."""
     seen = visual(f"board:{issue}", ledger) if issue else None
     if seen is None:
         return check
+    own = own_look(ledger.get(f"board:{issue}"))
     whose = "issue" if _check_of(ledger.get(f"board:{issue}")) == "visual" else "request"
-    if not drawn(policy, paths, repo):
+    said = "Its own `check` metadata says `visual`" if own else f"Its {whose} says `check: visual`"
+    if not own and not drawn(policy, paths, repo):
         first, _, rest = check.summary.partition("\n")
         line = f"Its {whose} says `check: visual`, and it touches no path in sensitive.yml `look_paths`, so no look " \
                "is asked."
@@ -431,7 +462,7 @@ def _look(check: Check, ref: str, issue: str | None, sha: str | None, ledger: Le
     last = look_of(seen, tests, look_since(row, sha), only=None, heads=same_heads(row, sha), ledger=ledger)
     if last is not None and asks.answer_of(last) == LOOKED:
         return check
-    asked = max((r for r in tests if r.state == "open"), key=lambda r: r.opened, default=None)
+    asked = look_asked(seen, row, sha, ledger)
     where = (asked.data.get("child") or issue) if asked is not None else issue
     line = f"waits for the look: `{LOOKED}` on {where}"
     if check.conclusion != "success":
@@ -440,7 +471,7 @@ def _look(check: Check, ref: str, issue: str | None, sha: str | None, ledger: Le
     head = f" at {sha[:7]}" if sha else ""
     why = (f"{last.data.get('by') or 'someone'} replied `{last.data.get('word')}` to its look{head}; it waits for a "
            "new look." if last is not None else
-           f"Its {whose} says `check: visual`, and nobody said `{LOOKED}` to its look{head} yet.")
+           f"{said}, and nobody said `{LOOKED}` to its look{head} yet.")
     ask = _host_look(ref, issue, sha, asked, policy, ledger)
     return Check("pending", f"Waits for the look: `{LOOKED}` on {where}", f"It {line}.\n{why}", ask,
                  once=f"look@{look_since(row, sha) or sha}" if ask else None, why="look")

@@ -197,10 +197,16 @@ def test_b_a_box_still_to_come_wakes_nobody_on_the_look_and_the_look_wakes_once_
 
 
 def test_b_a_look_still_unasked_30_minutes_after_a_box_pass_still_wakes_its_builder(pol):
-    """The row's intent (STK-4221): the frames are there, nobody asked the look, so the builder is woken to ask it."""
+    """The row's intent (STK-4221): the frames are there, nobody asked the look, so the builder is woken to ask it. An
+    open test ask from before the head's lines last moved asks nobody to look at this head, so it holds nothing
+    (STK-5570: STK-6501's iPhone try, open since 01:04, held STK-6497's look wake after its box passed at 02:38)."""
     n, issue, since, woke, verdict = TIMELINES_B[1]
     led = SQLiteLedger()
-    change(led, n, issue, "look", verdict, box={**PENDING, "verdict": "pass"})
+    row = change(led, n, issue, "look", verdict, box={**PENDING, "verdict": "pass"})
+    row.data["head_at"] = since.isoformat()
+    led.put(row)
+    led.put(Row(f"board:{issue}/asks/a0", "ask", "open", since - timedelta(hours=1), since - timedelta(hours=1),
+                refs=[f"board:{issue}"], data={"needs": "test", "who": ["bea"]}))
     (v,) = decided(pol, led, verdict + timedelta(minutes=31), "look")
     assert wakes(v)
     led.put(Row(f"board:{issue}/asks/a1", "ask", "open", verdict, verdict, refs=[f"board:{issue}"],

@@ -78,6 +78,9 @@ One kind holds the merge:
   `ok` to its look, said after its latest commit or given to a look at that commit: read [What else holds a
   change](../reviews/how-a-change-merges.md#what-else-holds-a-change). With [`look_paths`](../reviews/the-owners-paths.md#look-paths) set,
   `visual` means a person looks at the changes that touch one of those paths, and the others merge without a look.
+  `plan` copies this line onto every item with the rest of the consent, and the copy reads the same. When one item's
+  look is owed on a change that draws nothing, set that item's own `check` metadata to `visual`: it then waits for the
+  look whatever its change touches. Set it on that item alone, never on every item.
 
 Every other kind, such as `visual:`, `copy:` or `spend:`, is kept as written, for the people who read it. Your rules
 can ask each class's issues for the kinds you choose: read [`consent`](../reference/rules/classes.md#consent).

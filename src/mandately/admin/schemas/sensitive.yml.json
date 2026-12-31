@@ -73,7 +73,7 @@
     "look_paths": {
       "type": "array",
       "title": "Paths a person looks at",
-      "description": "Paths that draw something on a screen. Under a visual check, a change waits for a person's look only when it touches one of them. Matched as the owner's paths are. Unset, every change under a visual check waits for its look.",
+      "description": "Paths that draw something on a screen. Under a visual check, a change waits for a person's look only when it touches one of them, unless its item's own check metadata says visual. Matched as the owner's paths are. Unset, every change under a visual check waits for its look.",
       "items": {
         "type": "string",
         "title": "Path pattern",

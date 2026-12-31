@@ -169,11 +169,12 @@ def untaken_words(tmp_path, act: str) -> Case:
 
 
 def push_missed(tmp_path, act: str) -> Case:
-    """The board's stream missed a comment on WX-1 12 minutes ago, which the poll read."""
+    """The board's stream missed 10 comments on WX-1 12 minutes ago, the pack's `limits.push_missed`, which the poll
+    read."""
     pol, reg, led, board = start(tmp_path)
     created(pol, led, "WX-1")
     led.set_mark(push.MARK, json.dumps({"missed": [{"ref": "WX-1", "kind": "issue.comment",
-                                                    "at": mins(NOW - 12).isoformat()}]}))
+                                                    "at": mins(NOW - 12).isoformat()}] * 10}))
     return Case(pol, reg, led, board, "push_missed", "", issue="WX-9",
                 says={"wake Conductor": "The board's stream missed a change on WX-1. Read WX-1 again."},
                 then={"wake Conductor": lambda: board.comment("WX-1", "Read again.")})
@@ -252,9 +253,9 @@ CLEARS_NOT = {
     ("untaken_words", "wake Conductor"): "the word is a person's, taken only by the watch's pass (words.py "
                                          "`taken`); the Conductor's move does not take it",
     ("untaken_words", "wait"): f"{NO_WAIT}: health.py:1555 reads the word mark",
-    ("push_missed", "look again"): "refused: it names no issue and keeps no read; health.py:1713 counts the "
+    ("push_missed", "look again"): "refused: it names no issue and keeps no read; health.py:1836 counts the "
                                    "stream's misses in the window",
-    ("push_missed", "wake Conductor"): "the misses stay counted for 24 hours (push.py:114); the poll read them "
+    ("push_missed", "wake Conductor"): "the misses stay counted for 24 hours (push.py:117); the poll read them "
                                        "already",
     ("push_missed", "wait"): "refused: it names no issue to wait on",
     ("machine_held riding", "look again"): "refused: a deploy is no issue and keeps no read",

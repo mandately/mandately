@@ -419,14 +419,15 @@ def test_the_limits_are_rows_of_the_schedule():
         watch=timedelta(minutes=15))
     assert schedule.parse(PACED).limits == schedule.Limits()    # a file without them: the defaults
     jobs = schedule.parse("limits:\n  silent: 45 minutes\n  slow: 2 hours\n  failing: 0 minutes\n  watch: 5 minutes\n"
-                          "  watch_failing: 4 passes in 1 hour\n" + PACED)
+                          "  watch_failing: 4 passes in 1 hour\n  push_missed: 1 change in a day\n" + PACED)
     assert jobs.limits == schedule.Limits(silent=timedelta(minutes=45), failing=timedelta(0), slow=timedelta(hours=2),
                                           watch=timedelta(minutes=5), failing_passes=4,
-                                          failing_within=timedelta(hours=1))
+                                          failing_within=timedelta(hours=1), push_missed=1)
     assert schedule.limits_of([j for j in jobs]) == schedule.Limits()       # a plain list carries none
-    for text, said in (("limits:\n  quiet: 5 minutes\n", "limits.quiet is not a limit (silent, failing, slow, watch, watch_failing)"),
+    for text, said in (("limits:\n  quiet: 5 minutes\n", "limits.quiet is not a limit (silent, failing, slow, watch, watch_failing, push_missed)"),
                        ("limits:\n  slow: soon\n", "limits.slow is a length of time, like 15 minutes or 2 hours"),
-                       ("limits: 5\n", "`limits` maps silent, failing, slow and watch to a length of time, like 15 minutes, and watch_failing")):
+                       ("limits:\n  push_missed: 10\n", "limits.push_missed is a number of changes in a day, like 10"),
+                       ("limits: 5\n", "`limits` maps silent, failing, slow and watch to a length of time, like 15 minutes, watch_failing")):
         with pytest.raises(PolicyError) as e:
             schedule.parse(text + PACED)
         assert said in str(e.value)

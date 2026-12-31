@@ -3865,8 +3865,8 @@ def test_loops_reads_every_reactions_row_and_job_with_its_rule_its_runs_and_its_
     # its words, each with its rule (STK-3867); its runs say what happened in words: no ISO time, no email
     assert after["words"] == {
         "title": {"text": "After lifted", "rule": {"file": "lifecycle.yml", "key": "reactions.after.title"}},
-        "does": {"text": "Wakes whoever holds an item once every issue its after names has closed, or a step or an "
-                         "ask its wait names.",
+        "does": {"text": "Wakes whoever holds an item once every issue its after names has closed, or once the end "
+                         "its wait names came.",
                  "rule": {"file": "lifecycle.yml", "key": "reactions.after.does"}}}
     assert [r["said"] for r in after["runs"]][-1] == ("WX-20 closed, so WX-21 waits on nothing. The last of them closed "
                                                       "before this rule first ran on this ledger: nobody was woken.")

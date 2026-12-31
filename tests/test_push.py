@@ -1,6 +1,7 @@
 """STK-4776: a board that can stream pushes its changes. A signal starts the watch's pass on the rules last fetched,
 and a burst starts one, while the cadence's pass keeps its time and fetches them; a dropped stream opens again while the
-poll reads every change; a change the poll reads that no signal named is a `push_missed` finding; a board without
+poll reads every change; the changes the poll reads that no signal named are a `push_missed` finding
+once they reach schedule.yml's `limits.push_missed`, and one is not (STK-6556); a board without
 `stream` is watched as before (core.push, adapters/base.py `Stream`, Multica's `/ws` in adapters/multica.py, the
 websocket client in adapters/websocket.py)."""
 from __future__ import annotations
@@ -80,26 +81,39 @@ def comment(ref: str, at: datetime, n: int) -> Event:
     return Event("board", "issue.comment", at, ref, ANN, {"text": f"note {n}", "title": ref}, id=f"multica:c-{n}")
 
 
-def test_a_change_the_poll_reads_that_no_signal_named_is_a_push_missed_finding(tmp_path):
+def test_the_changes_no_signal_named_open_push_missed_at_the_schedules_limit_and_one_missed_signal_opens_nothing(
+        tmp_path):
     led, wake = SQLiteLedger(tmp_path / "l.db"), push.Wake()
     wake.down(None)                                             # the stream is open
     now = datetime.now(timezone.utc)
-    changes = [comment("WX-1", now + timedelta(seconds=1), 1), comment("WX-2", now + timedelta(seconds=2), 2)]
-    wake.heard(frozenset({"WX-1"}))                             # WX-1's change was pushed, WX-2's was not
-    res = a_pass(led, Board(changes), wake, now + timedelta(seconds=5))
-    assert res.recorded == 2                                    # the poll read both
-    assert [m["ref"] for m in push.missed(led, now + timedelta(seconds=5))] == ["WX-2"]
-    found = {f.kind: f for f in health.check(policy.load(policy.DEFAULT_PACK), led, now + timedelta(seconds=6),
-                                             now - timedelta(hours=24))}
-    f = found["push_missed"]
-    assert f.count == 1 and f.data["missed"][0]["ref"] == "WX-2"
+    changes = [comment(f"WX-{n}", now + timedelta(seconds=n), n) for n in range(1, 21)]     # a day's 20 changes
+    wake.heard(frozenset(f"WX-{n}" for n in range(2, 21)))      # each was pushed but WX-1's
+    res = a_pass(led, Board(changes), wake, now + timedelta(seconds=25))
+    assert res.recorded == 20                                   # the poll read them all
+    assert [m["ref"] for m in push.missed(led, now + timedelta(seconds=25))] == ["WX-1"]
+    pol, jobs = policy.load(policy.DEFAULT_PACK), schedule.load(schedule.DEFAULT_PACK)
+    rows = "\njobs:\n  watch:\n    every: minute\n    run: mand watch --once\n"
+    one, fifty = (schedule.parse(f"limits:\n  push_missed: {n}{rows}") for n in ("1 change in a day", "50 changes in a day"))
+
+    def found(at, jobs=jobs):
+        return {f.kind: f for f in health.check(pol, led, at, at - timedelta(hours=24), jobs=jobs)}
+    assert jobs.limits.push_missed == schedule.Limits().push_missed == 10      # the pack's row, and the default
+    assert "push_missed" not in found(now + timedelta(seconds=26))             # one missed signal: no finding
+    assert "push_missed" not in found(now + timedelta(seconds=26), None)       # nor where no schedule is read
+    f = found(now + timedelta(seconds=26), one)["push_missed"]                 # a team's limit of 1 holds
+    assert f.count == 1 and f.data["missed"][0]["ref"] == "WX-1"
     assert core_lines.health_line(f, now, 24).startswith("Changes the board's stream did not push: 1 in the last day "
-                                                         "(WX-2 at ")
-    a_pass(led, Board(changes), wake, now + timedelta(seconds=40))   # read again in the overlap: counted once
-    assert len(push.missed(led, now + timedelta(seconds=40))) == 1
-    later = now + push.WINDOW + timedelta(minutes=1)
-    a_pass(led, Board(changes), wake, later)                    # a day on, it is no longer counted
-    assert push.missed(led, later) == [] and led.marks(push.MARK) == {}
+                                                         "(WX-1 at ")
+    later = [comment(f"WX-{n}", now + timedelta(seconds=n), n) for n in range(30, 39)]  # the stream names none
+    a_pass(led, Board(changes + later), wake, now + timedelta(seconds=40))
+    a_pass(led, Board(changes + later), wake, now + timedelta(seconds=70))     # read again in the overlap: once
+    assert len(push.missed(led, now + timedelta(seconds=70))) == 10
+    f = found(now + timedelta(seconds=71))["push_missed"]                      # at the pack's limit: open
+    assert f.count == 10 and [m["ref"] for m in f.data["missed"]] == ["WX-34", "WX-35", "WX-36", "WX-37", "WX-38"]
+    assert "push_missed" not in found(now + timedelta(seconds=71), fifty)      # a team's limit of 50 holds
+    end = now + push.WINDOW + timedelta(minutes=1)
+    a_pass(led, Board(changes + later), wake, end)              # a day on, they are no longer counted
+    assert push.missed(led, end) == [] and led.marks(push.MARK) == {} and "push_missed" not in found(end, one)
     led.db.close()
 
 

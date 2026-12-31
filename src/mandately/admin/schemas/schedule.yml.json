@@ -223,7 +223,7 @@
     "limits": {
       "type": "object",
       "title": "Limits",
-      "description": "Optional: when a late, failing or slow thing is told. Each one you leave out is 15 minutes, failing 30 minutes and watch_failing 3 passes in 30 minutes.",
+      "description": "Optional: when a late, failing or slow thing is told. Each one you leave out is 15 minutes, failing 30 minutes, watch_failing 3 passes in 30 minutes and push_missed 10 changes in a day.",
       "properties": {
         "silent": {
           "type": "string",
@@ -259,12 +259,19 @@
           "x-says": "{path} is a number of passes in a length of time, like 3 passes in 30 minutes",
           "title": "Watch failing after",
           "description": "When the watch counts as failing. This many passes failed whole within this long, good ones between them or not. It stays failing until that long passes with none failed. 3 passes in 30 minutes unless you say otherwise."
+        },
+        "push_missed": {
+          "type": "string",
+          "pattern": "^\\s*[1-9][0-9]* (change|changes) in a day\\s*$",
+          "x-says": "{path} is a number of changes in a day, like 10 changes in a day",
+          "title": "Stream not working after",
+          "description": "When the board's stream counts as not working. This many changes on your board in a day reached the watch on its next pass, with no word from the stream. Fewer stay in the ledger mark push:board for the day and open nothing: the watch reads each change all the same. 10 changes in a day unless you say otherwise."
         }
       },
       "additionalProperties": false,
       "x-says": {
-        "type": "`limits` maps silent, failing, slow and watch to a length of time, like 15 minutes, and watch_failing to passes in a length of time, like 3 passes in 30 minutes",
-        "additionalProperties": "{path} is not a limit (silent, failing, slow, watch, watch_failing)"
+        "type": "`limits` maps silent, failing, slow and watch to a length of time, like 15 minutes, watch_failing to passes in a length of time, like 3 passes in 30 minutes, and push_missed to changes in a day, like 10 changes in a day",
+        "additionalProperties": "{path} is not a limit (silent, failing, slow, watch, watch_failing, push_missed)"
       }
     }
   },

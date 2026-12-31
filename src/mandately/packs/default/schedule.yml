@@ -21,6 +21,9 @@ limits:
   watch: 15 minutes         # the watch's last pass this long ago: the watch is silent
   watch_failing: 3 passes in 30 minutes   # this many of the watch's passes failed whole within this long, good ones
   #                           between them or not: the watch is failing, until that long passes with none failed
+  push_missed: 10 changes in a day        # this many changes on your board in a day that its stream did not tell
+  #                           the watch of: the stream is not working. Fewer stay in the ledger mark push:board for
+  #                           the day and open nothing: the watch reads each one on its next pass all the same
 jobs:
   watch:
     title: The watch

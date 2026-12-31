@@ -93,7 +93,7 @@ Each alert Mandately raises about its own work is a finding, so a row may heal i
 | `failed_jobs` | a job of your schedule that failed, had nothing to do, missed its time, or still runs `limits.slow` after it started |
 | `watch`, `failing_passes`, `slow_pass`, `unconnected` | the watch gone quiet, failing, slow, or without a source |
 | `broken_chain` | the ledger's hash chain breaks, as the watch's last pass found: the seq where it breaks, and why |
-| `push_missed` | changes on your board in the last day that the board's push did not tell the watch of, which it read on its next pass |
+| `push_missed` | changes on your board in the last day that the board's push did not tell the watch of, which it read on its next pass, once they reach your schedule's `limits.push_missed` (10 by default) |
 | `stack` | a service of your stack gone quiet: the scheduler, or the dashboards with no write for 45 minutes |
 | `isolation` | the runner's isolation check found something, or went quiet |
 | `runner` | a job on the runner's queue that no runner took within 2 minutes |
@@ -334,7 +334,7 @@ no doctor, as nothing a doctor does would clear them:
 |---|---|
 | `word_runs` | runs that only a word woke, with nothing for the agent after it, that spent over 2,000 output tokens: the wake hook did not end them |
 | `failed_runs` | agents' runs that failed |
-| `push_missed` | changes the board's stream did not push, which the watch read on its next pass |
+| `push_missed` | changes the board's stream did not push, which the watch read on its next pass, once they reach your schedule's `limits.push_missed` |
 
 ```yaml title="Mandately's own row"
 heals:

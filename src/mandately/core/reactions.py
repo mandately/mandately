@@ -948,11 +948,12 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date"))
     is not None,
     "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None,
-    "ask_open": lambda f, x: any(f.work.id in a.refs and (a.closed is None and not checks.own(a, x.policy, x.ledger)
-                                                          and not a.data.get("to_role")
-                                                          or f.data.get("comment") is not None
-                                                          and a.data.get("reply") == f.data.get("comment"))
-                                 for a in x.ledger.rows(kind="ask")),
+    # (on a change that waits for its look, only an ask for its look at that head: `_look_asked`)
+    "ask_open": lambda f, x: _look_asked(f, x) if f.row.kind == "land" and f.data.get("why") == "look" else any(
+        f.work.id in a.refs and (a.closed is None and not checks.own(a, x.policy, x.ledger)
+                                 and not a.data.get("to_role")
+                                 or f.data.get("comment") is not None and a.data.get("reply") == f.data.get("comment"))
+        for a in x.ledger.rows(kind="ask")),
     # the comment is a command word the engine read (its own transition's rule; the control plane's is_command, :1445)
     "command": lambda f, x: any(t.event == f.data.get("comment") and t.rule.startswith(("command.", "answer."))
                                 for t in x.ledger.transitions(f.work.id)),
@@ -986,6 +987,16 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
 # `run_since` (`_since`) drops the wake and records it; `seat_out` and `no_slot` read the agent the action reaches:
 # its seat's usage limit (core.seats) and its free slots (core.dispatch `_used`), in `_one`; `waits_slot` reads the
 # item's own role's agent (`_waits_slot`)
+
+
+def _look_asked(f: Fact, x: _Pass) -> bool:
+    """`ask_open` on a change that waits for its look (`change.waits`, why `look`): an open `ASK (test)` asks for its
+    look at the head its merge check judged (core.gate `look_asked`), as the check reads it; any other open ask on its
+    work leaves the look unasked, so the row wakes its builder to ask it (STK-5570: STK-6501's iPhone try held
+    STK-6497's look wake on 2026-12-29, and a session asked the look at 03:42Z)."""
+    from mandately.core import gate     # core.gate reads core.engine, which this module's readers share
+    return gate.look_asked(gate.visual(f.work.id, x.ledger) or [f.work.id], f.row, f.data["judged"]["sha"],
+                           x.ledger) is not None
 
 
 def _person(f: Fact, x: _Pass) -> str | None:
@@ -1933,7 +1944,9 @@ def _wait_answered(row: Row, x: _Pass) -> Fact | None:
     answered, the issue it names released, closed or merged, its code live), once its `after` holds nothing; or whose
     wait names nothing that ends it (core.waits `ref`), which holds nothing, said once for those words, from when they
     were written (STK-6056): work routed a request, an item or host-session work, as core.waits `replied_on` reads. A
-    wait on a day ends with no wake, as a start date does."""
+    wait on a day or a time wakes its holder when it comes, as the `note` tool tells the agent who writes it: in a state
+    no time limit reads, nothing else woke anyone, and `stuck` named the work instead (STK-5838: STK-5570 at 00:30 on
+    2026-12-29). A start date, which is no wait of the mark, still ends with no wake."""
     words = waits.mark(row, x.policy)
     if not words or intake.kind_of(row) not in ("request", "item", "host"):
         return None
@@ -1942,7 +1955,7 @@ def _wait_answered(row: Row, x: _Pass) -> Fact | None:
     if r is None:
         since = datetime.fromisoformat(row.data[waits.SINCE]) if row.data.get(waits.SINCE) else row.opened
         return Fact(row, row, f"after:{_key(row)}:words:{since.isoformat()}", since, data={**data, "deps": ()})
-    at = waits.ended_at(r, row, x.policy, x.ledger, checks.instant(x.now)) if r.kind != "day" and r.on else None
+    at = waits.ended_at(r, row, x.policy, x.ledger, checks.instant(x.now)) if r.on else None
     if at is None or waits.held(row, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None:
         return None
     return None if _reply_woke([r.on], row, x.ledger) else \
@@ -1950,7 +1963,8 @@ def _wait_answered(row: Row, x: _Pass) -> Fact | None:
 
 
 ENDED = {"answered": "ask was answered", "released": "release came", "closed": "closed", "merged": "change merged",
-         "live": "code is live where it runs"}       # how a wait's end came (core.waits `ENDS`), in `_after`'s words
+         "live": "code is live where it runs", "day": "time came"}   # how a wait's end came (core.waits `ENDS`, or a
+#                                                                          day), in `_after`'s words
 NO_END = ("names nothing that ends it, so it holds nothing: Mandately ends a wait when what it opens with happens "
           "(answered WX-9, released WX-7, closed WX-7, merged WX-7, live WX-7, or a day)")
 

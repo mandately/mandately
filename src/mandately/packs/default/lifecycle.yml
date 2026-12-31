@@ -690,12 +690,12 @@ adoption:
 # What Mandately does once a fact holds on a row, once each, as rows (read Reactions in the docs): `when` names the
 # fact (`after_closed`, `change_waits`, ...), the fields it reads by (`state is built`, `waits in [red, conflict]`) and
 # the holds it waits behind (`not on_hold`); `then` is the act: `move <state>`, `wake <whom>`, `ask owner`, `assign
-# planner`; `why` says why. `after` wakes whoever holds an item once every issue its `after` names has closed, or a
-# step or an ask its wait names closed (a planned item nobody holds is given by dispatch in the same pass; host-session
-# work gets a note and nobody is woken); `plan` gives a released request nobody planned to the role that plans;
-# `adopt` takes over a plan another system was running: a released request with no plan whose open sub-issues were
-# filed before Mandately first acted on this ledger gets them as its plan, as `adoption` below says, before `plan`
-# reads it. Take a row out and it does nothing.
+# planner`; `why` says why. `after` wakes whoever holds an item once every issue its `after` names has closed, or once
+# the end its wait names came, a day or a time included (a planned item nobody holds is given by dispatch in the same
+# pass; host-session work gets a note and nobody is woken); `plan` gives a released request nobody planned to the
+# role that plans; `adopt` takes over a plan another system was running: a released request with no plan whose open
+# sub-issues were filed before Mandately first acted on this ledger gets them as its plan, as `adoption` below says,
+# before `plan` reads it. Take a row out and it does nothing.
 # `run.wakes` and each state's `limits` are rows of the same kind; `request.changes` and `hosts.ask` make theirs.
 # `title` is a row's name as a person reads it, and `does` one line on what it does: Flows > Loops shows both, and
 # without them the row's own name and its action.
@@ -703,7 +703,7 @@ reactions:
   after: {when: [after_closed, not unreleased, not on_hold], then: wake holder,
          why: "the issue its after named closed: its holder goes on",
          title: After lifted,
-         does: "Wakes whoever holds an item once every issue its after names has closed, or a step or an ask its wait names."}
+         does: "Wakes whoever holds an item once every issue its after names has closed, or once the end its wait names came."}
   adopt: {when: [request_adoptable], then: adopt plan,
          why: "a released request's open sub-issues are its plan",
          title: Adopt a plan,
@@ -751,13 +751,13 @@ reactions:
   # A change whose test box failed or stopped at its time limit (core.gate `_box_failed`, why `box`), or whose record
   # run passed (core.gate `recorded`: its builder commits the recordings and puts `verify` back), goes back to its
   # builder half an hour on, once for each box check at its head (a new `verify` or `recheck` is a new check); a box
-  # check whose verdict is still to come wakes nobody (`box_due`), nor one while the work or work above it waits on a
-  # person's step or ask (`person_waits`), which may explain the FAIL: its wake comes once that closes, and until then
-  # the slot count and `slots` read the change as that person's (core.reactions `owed`). Without this row no one was
-  # woken on a FAIL, and `slots` stood in for the wake (STK-5802); with one wake a head, nobody heard of a second FAIL
-  # or a record run's pass there (STK-5968). Ported from the control plane's box minter, which mentioned its Conductor
-  # on every FAIL and on a pass no merge waited for (tools/boxminter.py:3145-3168)
-  box: {when: [change_waits, waits is box, not run_going, not box_due, not passed_newer, not person_waits],
+  # check whose verdict is still to come wakes nobody (`box_due`). A person's step or ask open on the work or above it
+  # holds nothing. An epic nearly always has one open, and from 13 to 29 December 2026 eleven FAILs held so sat 4 to
+  # 17 hours with nobody told (STK-6164). Without this row no one was woken on a FAIL, and `slots` stood in for the wake
+  # (STK-5802); with one wake a head, nobody heard of a second FAIL or a record run's pass there (STK-5968). Ported
+  # from the control plane's box minter, which mentioned its Conductor on every FAIL and on a pass no merge waited for
+  # (tools/boxminter.py:3145-3168)
+  box: {when: [change_waits, waits is box, not run_going, not box_due, not passed_newer],
        then: wake Builder, why: "a failed or timed-out test box, or a record run's pass, goes back to its builder",
        after_min: 30, title: Failed box check,
        does: "Wakes the Builder on a change whose test box failed or stopped at its time limit, or whose record run passed, after 30 minutes."}

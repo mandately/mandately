@@ -1055,6 +1055,7 @@
     ["jobs", "[]", "with"],
     ["limits"],
     ["limits", "failing"],
+    ["limits", "push_missed"],
     ["limits", "silent"],
     ["limits", "slow"],
     ["limits", "watch"],

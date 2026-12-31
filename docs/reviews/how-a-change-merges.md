@@ -188,13 +188,18 @@ The check reads more than the words given. In this order, the first two only for
 8. **A visual change's look.** When the issue's consent says `check: visual`, or its request's does, the change merges
    only once a person said `ok` to the look, the `test` ask on the issue or its request, after the change's latest
    commit, or to a look asked at that commit. A look is asked at the commit the builder handed in before the ask, so
-   an `ok` given before the pull request opened counts when the pull request opens from that commit. Until then the check says "Waits for the look: `ok` on" and names the issue where the look is asked. A
+   an `ok` given before the pull request opened counts when the pull request opens from that commit. Until then the check says "Waits for the look: `ok` on" and names the issue where the look is asked. Only a `test` ask opened since the change's lines last moved, or asked at its commit, counts as the look being asked. Any other open ask, such as an older look or a try of something else, does not: the check names the issue itself, and a reaction's `not ask_open` does not wait behind it. A
    change that waits for something else says it waits for the look too. While its box check is still to come, it
    waits for the box first and says so: the look is asked with the box's frames. `changes`, or any other reply, keeps it
    waiting for a new `ok`. The `ok` stands when the change is only brought up to date with its base, whatever
    [`update_keeps`](../reference/rules/classes.md#update-keeps) says. A push that changes what it adds or removes waits for a
    new look. With [`look_paths`](the-owners-paths.md#look-paths) set, only a change that touches one of those paths
-   waits for its look. Any other change asks no look, and its check says so in one line naming `look_paths`. The look
+   waits for its look. Any other change asks no look, and its check says so in one line naming `look_paths`. This holds
+   for every `check:` line, the request's or an item's copy of it. The one exception is an item whose own `check`
+   metadata says `visual`: it waits for its look whatever its change touches. Whoever plans the work sets that metadata
+   on the one item whose look is owed on a change that draws nothing, such as colour values a person checks on a
+   sheet. Never set it on every item: `plan` copies the request's consent onto each item, its `check:` line included,
+   and that line keeps the `look_paths` rule. The look
    is then of those paths alone: the `ok` stands while the change adds and removes the same lines there, whatever
    moved in its other files. A push that changes a line there waits for a new look. Read
    [`check`](../intake/consent.md#the-lines). The builder asks the look with its frames. For host-session work

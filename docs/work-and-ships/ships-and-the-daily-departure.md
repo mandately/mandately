@@ -130,7 +130,8 @@ project your `train_file` rows name, and the ask goes on the issue your `train_a
 person. Your control issue gets no ask. Read [The train's issue](#the-train-s-issue). Unlike a control plane that hands each member to its train,
 Mandately unassigns nobody: a request's assignee is whoever built it. For each change whose check is `visual`, the
 train's issue names who said `ok` to its look, and carries the frames they looked at. With
-[`look_paths`](../reviews/the-owners-paths.md#look-paths) set, that is each such change that touches one of those paths.
+[`look_paths`](../reviews/the-owners-paths.md#look-paths) set, that is each such change that touches one of those paths,
+and each change of an item whose own `check` metadata says `visual`.
 
 With `pin: true` and a `candidate` row in `ship.yml`, the job fixes the commit each repository ships and checks its
 release candidates there first. It asks for no deploy's `ship` until that deploy's own check passed, and says why
@@ -476,7 +477,7 @@ is written again when it changes, after a `repin` or a new verdict, say.
 A change whose check is `visual` was looked at before it merged. Its line says who said `ok` to its `ASK (test)`, on
 which issue and when, or "none on record" until someone has. The check is the `check:` line of its issue's consent,
 else of its request's. With [`look_paths`](../reviews/the-owners-paths.md#look-paths) set, a change that touches none of those paths asks no
-look, and its line names none. The frames that were looked at go on the train's issue once, under a
+look, and its line names none, unless its item's own `check` metadata says `visual`. The frames that were looked at go on the train's issue once, under a
 line naming the change. They are the images of the latest comment with images on its issue or its request before that
 ask: up to 20, each under 3 MB. A frame the board cannot give is named as missing, and the list is written all the
 same. So whoever says `ship` sees what was looked at without leaving the train's issue.

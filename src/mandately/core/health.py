@@ -160,7 +160,9 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     outcome item it serves, a paid step not approved), another issue (its plan line's `after`), Mandately's own pass
     (not admitted) or the agent given it to plan (being planned) is a wait something named holds (`_named_wait`); a
     reason only an agent's fix ends (its plan names no role for it, a paid step declined, work no one may release)
-    stays `stuck`, with dispatch's reason in `blocks` (`_held_back`), so the Conductor's wake says what to fix.
+    stays `stuck`, with dispatch's reason in `blocks` (`_held_back`), so the Conductor's wake says what to fix. Its
+    clock is machine_held's, so the end of a hold restarts it (`_holds_ended`): STK-5570 was named at 00:30 on
+    2026-12-29, the minute the time in its `waits_on` came, counted from its last move the day before (STK-5838).
     STK-5838: STK-5243 waited for a person's `release` and STK-5767 for the `after` on its plan comment, which
     core.waits reads only from metadata; each was found and its heal woke the Conductor, who found it held. The
     control plane's dispatch (cp/steps/dispatch.py:722, :894), its timers (cp/steps/timeouts.py:850) and its over-6-h
@@ -201,10 +203,11 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
     `reviewer`; the state `merged` moves it to, which the close on landing ends; and a deploy's `riding`. A deploy's
     `stopped` and `failed` wait for a person's word, and every other owner word names people, as the rule left out a
     state that waits on a person. The state the board's `blocked` means is blocked_unasked's. It counts from the
-    latest of entering the state, a run on it ending, an issue or a person's step under it closing and a hold of its
-    time limit lifting, as `view_rows` counted from the end of the newest wait that held the row. A person's step open
-    under it holds it, as an open issue does: the control plane's family was every board issue under the row, steps
-    included (cp/closing.py:239 `anything_open`), as `slots` reads it here. Work that landed is read for what holds
+    latest of entering the state, a run on it ending, an issue or a person's step under it closing, a hold of its time
+    limit lifting and the end of each hold that held it (`_holds_ended`), as `view_rows` counted from the end of the
+    newest wait that held the row. A person's step open under it holds it, as an open issue does: the control plane's
+    family was every board issue under the row, steps included (cp/closing.py:239 `anything_open`), as `slots` reads
+    it here. Work that landed is read for what holds
     its close (core.closing `holds`): a person's step or ask leaves it out, as `view_rows` (cp/projection.py:388) left
     out a wait on a person; held by its quiet time alone (lifecycle.yml `landing.quiet_min`, its cp/closing.py:46
     `QUIET`), it counts from the time that ends, as `view_rows` counted a row past its wait's `due`, since a clock that
@@ -309,8 +312,8 @@ empty list when nothing does. Runs and refusals are read over [since, now); late
   the daily export failed. Ported from the control plane's hygiene check (tools/hygiene.py:1858-1883
   `check_delegation`): a decision log's broken chain was an urgent finding, pushed to the chat once, when new
   (:2085-2093).
-- push_missed: the board's changes within core.push WINDOW that a pass read while the board's stream was open, and no
-  signal of the stream named (core.push `keep`): how many, the latest few, `at` the first. How reliable the push is.
+- push_missed: the board's changes in core.push WINDOW a pass read while its stream was open and no signal named
+  (`keep`), once `limits.push_missed` or more (fewer stay on core.push MARK): how many, the latest few, `at` the first.
 - stack: the stack's own services gone quiet: the scheduler (core.notify's beat, an open gap) and `mand dashboards`
   with no write for DASHBOARDS_AFTER, each once it ran here (`_stack`).
 - isolation: the runner's last isolation check (the mark ISOLATION, `mand runner check` keeps it), when it found
@@ -494,7 +497,7 @@ def check(policy: PolicySet, ledger: Ledger, now: datetime, since: datetime,
                               _over_cap(policy, ledger, now), _unpushed(ledger), _proposals(ledger),
                               _watch(ledger, now, watch_after), _failing_passes(ledger, now, limits),
                               _unconnected(ledger), _slow_pass(ledger, now, limits.slow), broken_chain(ledger),
-                              _push_missed(ledger, now),
+                              _push_missed(ledger, now, limits),
                               _stack(ledger, now),
                               _isolation(ledger, now, isolation_after), _runner(ledger, now), _boxes(ledger, now),
                               *_boxes_unready(policy, ledger, now), _main(ledger, since, now),
@@ -844,25 +847,53 @@ def _held_back(row: Row, policy: PolicySet, ledger: Ledger, now: datetime, gates
 
 
 def _gates(gates: dict, ledger: Ledger) -> dict:
-    """`gates`, its dispatch levers and planned items (core.dispatch `listed`) read the first time a pass needs them."""
+    """`gates`, its dispatch levers, planned items (core.dispatch `listed`) and the paid steps approved (core.spend,
+    each with its request's key), read the first time a pass needs them: once a pass, not once a row."""
     from mandately.core import dispatch     # dispatch reaches core.notify, which reads this module: read at the call
     if not gates:
-        gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger))
+        gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger),
+                     paid=[(s.id.removeprefix(spend.POT).partition(":")[0],
+                            datetime.fromisoformat(s.data["approved_at"])) for s in peek(ledger, "spend")
+                           if s.id.startswith(spend.POT) and s.data.get("approved_at")])
     return gates
 
 
-def _after_met_at(row: Row, policy: PolicySet, ledger: Ledger, gates: dict) -> list[datetime]:
-    """When each issue the work's `after` names, on its metadata (core.checks `after_of`) or its plan line, was met, as
-    core.dispatch `_after_met` reads them: its code live for an `after_kind` of `code` (core.waits `code_met`), else
-    its close; one still open, and the work itself or work above it (whose own land `_after_met` reads), give none.
-    `_machine_held` counts from the latest, so MACHINE_AFTER runs from when its wait ended (STK-5676: STK-5764 and
-    STK-5872 were named the minute their last `after` closed, after waiting past MACHINE_AFTER on it). Ported from the
-    control plane, whose overdue counted from the end of the newest wait that held the row, an `after` included
-    (cp/projection.py:189-191, cp/lifecycle.py:534 `waits_lifted_at`)."""
-    item, code = _gates(gates, ledger)["items"].get(_key(row), (None, None))[1], waits.for_code(row, policy)
-    up = {x.removeprefix("board:").upper() for x in engine.lineage(row.id, row.data.get("parent"), ledger)}
-    return [t for k in _named(" ".join([checks.after_of(row, policy), *(item.after if item else ())])) if k not in up
-            and (t := waits.code_met(k, ledger) if code else getattr(ledger.get(f"board:{k}"), "closed", None))]
+def _holds_ended(row: Row, policy: PolicySet, ledger: Ledger, gates: dict, now: datetime,
+                 since: datetime) -> list[datetime]:
+    """When each hold that held the work ended, as far as the record dates it, each read by the rule that ends it, so
+    `_machine_held` (`stuck`) and `_blocked_unasked` count from the latest and the hold's end gives the woken agent
+    its full time to move it. `since`: when the work last moved without them. The holds and their ends:
+    - its `waits_on` mark: the one rule that ends a wait (core.waits `ended_at`), a day or a time included;
+    - its `after`, on its metadata (core.checks `after_of`) or its plan line: when each issue it names was met, as
+      core.dispatch `_after_met` reads them: its code live for an `after_kind` of `code` (core.waits `code_met`), else
+      its close; one still open, and the work itself or work above it (whose own land `_after_met` reads), give none
+      (STK-5676: STK-5764 and STK-5872 were named the minute their last `after` closed);
+    - dispatch's gate (core.dispatch `why_held`), each reason whose end is not an agent's fix (`Held.ends`): its own
+      release, or its request's, since `since` (core.waits `ended_at` of a wait on the work's own release); its
+      request's admission (`data.admission`); a `pause` resumed (core.control `Levers.resumed`); its request's paid
+      step approved (core.spend, `approved_at`); and an ask on the work or above it answered, such as the ask about the
+      outcome item it serves. Being planned ends with the planning agent's run, which `_machine_held` counts as a run.
+      The record cannot date the outcome list's change when a person changes it on the project without an ask
+      (core.checks `serving_what`), a `hold` lifted by a word other than `release` (lifecycle.yml `hold.lifted_by`), or
+      a park lifted: those count from the work's other moves alone.
+    STK-5838: STK-5570's `waits_on` time came at 00:30 on 2026-12-29, and `stuck` named it that minute, from its last
+    move the day before. Ported from the control plane, whose overdue counted from the end of the newest wait that held
+    the row (cp/projection.py:189-191, cp/lifecycle.py:534-549 `waits_lifted_at`, a park's `until` included), and
+    whose timers restarted from the end of the guard's pause (cp/controlrows.py:225 `Lifts`, STK-1945)."""
+    lever, items = _gates(gates, ledger)["levers"], gates["items"]
+    req, item = items.get(_key(row), (None, None))
+    req, code, on = req or row, waits.for_code(row, policy), waits.ref(row, policy)
+    lineage = set(engine.lineage(row.id, row.data.get("parent"), ledger))
+    up, adm = {x.removeprefix("board:").upper() for x in lineage}, req.data.get("admission") or {}
+    return [*(t for k in _named(" ".join([checks.after_of(row, policy), *(item.after if item else ())])) if k not in up
+              and (t := waits.code_met(k, ledger) if code else getattr(ledger.get(f"board:{k}"), "closed", None))),
+            *filter(None, [on and waits.ended_at(on, row, policy, ledger, checks.instant(now)),
+                           *(waits.ended_at(waits.Ref("released", ""), w, policy, ledger, since=since)
+                             for w in (row, req)),
+                           adm.get("verdict") == "admit" and adm.get("at") and datetime.fromisoformat(adm["at"]),
+                           lever.resumed and lever.resumed.at]),
+            *(t for k, t in gates["paid"] if k == req.id.removeprefix("board:")),
+            *(a.closed for a in peek(ledger, "ask") if a.closed is not None and lineage & set(a.refs))]
 
 
 def expected(row: Row, policy: PolicySet, now: datetime) -> str | None:
@@ -1222,20 +1253,20 @@ def _blocked_unasked(policy: PolicySet, ledger: Ledger, work: list[Row], kids: d
     no open ask anywhere in its lineage (`_tree`) or in the lineage of an issue its `after` names, and no day, park or
     person's wait that holds it (WAITED, read by `_moving`: an open `after` widens where an ask counts, as it did in
     the control plane, and holds nothing here). BLOCKED_AFTER counts from the latest of entering the state and the end
-    of each hold: an ask in either lineage closed, its wait's end (core.waits `ended_at`) and an issue its `after` names
-    met (`_after_met_at`), so a hold's end gives the woken agent BLOCKED_AFTER to move it (STK-6181: STK-5438 and
-    STK-6154 were found within a minute of an answer and a wait's end). The state is the one the engine moves it to:
-    where `board_status` maps no `blocked`, the board's own word (core.engine `_next_state`)."""
+    of each hold: an ask in either lineage closed, and each end `_holds_ended` reads, such as its wait's end (core.waits
+    `ended_at`) and an issue its `after` names met, so a hold's end gives the woken agent BLOCKED_AFTER to move it
+    (STK-6181: STK-5438 and STK-6154 were found within a minute of an answer and a wait's end). The state is the one
+    the engine moves it to: where `board_status` maps no `blocked`, the board's own word (core.engine `_next_state`)."""
     state, asks, gates, items = policy.state_for("blocked") or "blocked", peek(ledger, "ask"), {}, []
     asked = {x for a in asks if a.closed is None for x in a.refs}
     for r in (r for r in work if r.state == state and r.data.get("assignee_type") in ("agent", "squad")):
-        entered, family, on = timeouts.entering(r, ledger), _tree(r, ledger, kids), waits.ref(r, policy)
+        entered, family = timeouts.entering(r, ledger), _tree(r, ledger, kids)
         for k in _named(checks.after_of(r, policy)):
             if (x := ledger.get(f"board:{k}")) is not None:
                 family |= _tree(x, ledger, kids)
-        since = max([entered.at if entered else r.opened, *_after_met_at(r, policy, ledger, gates),
-                     *(a.closed for a in asks if a.closed is not None and family & set(a.refs)),
-                     *filter(None, [on and waits.ended_at(on, r, policy, ledger, checks.instant(now))])])
+        since = max([entered := entered.at if entered else r.opened,
+                     *_holds_ended(r, policy, ledger, gates, now, entered),
+                     *(a.closed for a in asks if a.closed is not None and family & set(a.refs))])
         if now - since >= BLOCKED_AFTER and not family & asked:
             items.append({"row": r.id, "since": since.isoformat()})
     return _found("blocked_unasked", items)
@@ -1259,13 +1290,13 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
     it last moved without one, that no finding before names (`named`); and a deploy still `riding` so long (the
     shipper's state, core.shipper RIDING). Work an agent or the squad holds in the state the board's `in_review` means
     is named once quiet for lifecycle.yml `cracks.after_min` when no open change names it: nothing moves it to done.
-    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed, an
-    issue its `after` names was met (`_after_met_at`), a hold of its time limit lifted or Mandately woke someone on it
-    or moved it (a hand-in's wake, late while a seat sat out a limit, or a send-back whose move the board has not
-    echoed yet), the latest of them; work that landed (core.closing `_Index.landed`) whose close only its quiet time
-    holds (PASSING), from when that ends (core.closing `quiet_from`). Work that landed whose close something
-    else holds carries what holds it (`holds`, core.closing `holds`); its facts give the heal's text `{work}`, `{state}`
-    and `{holds}`. Work in review that no change names, whose reviewer's run since the hand-in ended with no pass with
+    Work last moved when it entered its state, a run on it ended, an issue or a person's step under it closed, a hold
+    that held it ended (`_holds_ended`: its wait, its `after`, dispatch's gate), a hold of its time limit lifted or
+    Mandately woke someone on it or moved it (a hand-in's wake, late while a seat sat out a limit, or a send-back whose
+    move the board has not echoed yet), the latest of them; work that landed (core.closing `_Index.landed`) whose close
+    only its quiet time holds (PASSING), from when that ends (core.closing `quiet_from`). Work that landed whose close
+    something else holds carries what holds it (`holds`, core.closing `holds`); its facts give the heal's text `{work}`,
+    `{state}` and `{holds}`. Work in review that no change names, whose reviewer's run since the hand-in ended with no pass with
     nothing to land and no send-back (core.review `unpassed`), holds UNPASSED, in its facts only (`held`, which the
     heal's `held` fact reads where no merge wrote one), so the `machine_held` heal asks the Conductor to pass it so or
     send it back (STK-5124: STK-5010 and STK-5121 got no heal, "No rule names what holds it."); review work quiet
@@ -1320,9 +1351,10 @@ def _machine_held(policy: PolicySet, ledger: Ledger, now: datetime, named: set[s
                     (r.data.get("route") or {}).get("start") == "standing" or any(k.closed is None for k in below):
                 continue
             since = max([_entered(r, ledger), *([ended[key]] if key in ended else []),
-                         *(k.closed for k in below if k.closed is not None), *_after_met_at(r, policy, ledger, gates),
+                         *(k.closed for k in below if k.closed is not None),
                          *(t.at for t in ledger.transitions(r.id) if t.actor == reactions.BOT.id and
                            t.reason.startswith(("Woke ", "Moved to `")))])     # a wake or a move Mandately made on it
+            since = max([since, *_holds_ended(r, policy, ledger, gates, now, since)])   # and the end of each hold
             limit, holder = timedelta(hours=float((policy.states.get(r.state) or {}).get("timeout_h") or 0)), \
                 r.data.get("assignee_type") in ("agent", "squad")
             if not (r.state == review and key not in changing and holder and now - since >= policy.crack_after or
@@ -1832,11 +1864,10 @@ def _slow_pass(ledger: Ledger, now: datetime, after: timedelta) -> Finding | Non
                    data={"seconds": slow.get("seconds"), "every": slow.get("every"), "steps": slow.get("steps") or []})
 
 
-def _push_missed(ledger: Ledger, now: datetime) -> Finding | None:
-    got = push.missed(ledger, now)
-    if not got:
-        return None
-    return Finding("push_missed", len(got), at=datetime.fromisoformat(got[0]["at"]), data={"missed": got[-5:]})
+def _push_missed(ledger: Ledger, now: datetime, limits: schedule.Limits) -> Finding | None:
+    got = push.missed(ledger, now)          # fewer than schedule.yml's `limits.push_missed`: on the mark, no finding
+    return Finding("push_missed", len(got), at=datetime.fromisoformat(got[0]["at"]),
+                   data={"missed": got[-5:]}) if len(got) >= limits.push_missed else None
 
 
 def _failing_passes(ledger: Ledger, now: datetime, limits: schedule.Limits) -> Finding | None:

@@ -239,6 +239,7 @@ class Levers:
     autoship: tuple[str, Transition] | None = None  # (its level, the word): an `autoship` with a level that stands
     stopped: Transition | None = None           # the `pause` or `stop` that stands, when the latest of pause, stop and
     #                                             resume is one
+    resumed: Transition | None = None           # the `resume` that ended the last of them, when it is the latest
     split: tuple[str, Transition] | None = None         # (the split, the word): a `split` with a value that stands
     autorelease: tuple[str, Transition] | None = None   # (off or the alone classes, the word): one that stands
     pots: dict[str, tuple[dict, Transition]] = field(default_factory=dict)  # budget -> ({month, task}, the word) set
@@ -344,6 +345,7 @@ def levers(issue: str | None, ledger: Ledger) -> Levers:
         if "month" in t.data:                   # the budget alone: back to prices.yml
             out.pots[budget] = ({k: t.data[k] for k in ("month", "task")}, t)
     out.stopped = mode if mode is not None and mode.rule in (PAUSE, STOP) else None
+    out.resumed = mode if mode is not None and mode.rule == RESUME else None
     return out
 
 

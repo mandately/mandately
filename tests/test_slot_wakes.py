@@ -6,8 +6,8 @@ Mandately's own moved their work to an agent's move and woke no one:
 1. STK-5136: lifecycle.yml `repeats` opened the closed request again at 08:01Z and 19:09Z on 2026-12-09 and 13:42Z on
    12-10 with a comment that mentioned no one, and the request held its slot from an old admission.
 2. STK-5171: its item STK-5401's change failed its box check at 16:54Z and 23:48Z on 2026-12-13, at a head the
-   Conductor had passed. The operating team's `reactions.box` keeps its wake while a person's step is open on the work
-   (`person_waits`: STK-5456 was), but core.selection `change_wait` read every failed box check as the builder's, so the
+   Conductor had passed. The operating team's `reactions.box` then kept its wake while a person's step was open on the
+   work (`person_waits`: STK-5456 was; STK-6164 took that hold off), but core.selection `change_wait` read every failed box check as the builder's, so the
    family read idle, and `slots` woke the Conductor at 22:58Z and 05:53Z.
 
 So these walk what moves such a request, from the engine's own tables rather than those two times: every row of the
@@ -254,11 +254,11 @@ def test_every_reason_a_change_waits_for_is_answered(rules, why):
 
 @pytest.mark.parametrize("step", [False, True])
 @pytest.mark.parametrize("concl", ["failure", "again", "record"])
-def test_stk_5401_a_box_fail_wakes_its_builder_or_waits_on_the_person_its_row_keeps_the_wake_for(rules, step, concl):
+def test_stk_5401_a_box_fail_wakes_its_builder_with_a_persons_step_open_on_its_request(rules, step, concl):
     """The default pack's `box` row wakes the Builder on a FAIL half an hour on; until then the work waits on that
-    wake. Kept for a person's step or ask on the work (`person_waits`), the slot count reads the change as that person's
-    too (core.selection `change_wait`), so a request whose every open item waits gives its slot up rather than reading
-    idle (STK-5171 on 2026-12-13, with STK-5456 open). The same for each box check at the head once a FAIL there woke
+    wake. A person's step open on its request, as STK-5456 was on 2026-12-13, holds nothing (STK-6164: such holds left
+    FAILs 4 to 17 hours with nobody told), so the slot count reads the change as the builder's too (core.selection
+    `change_wait`). The same for each box check at the head once a FAIL there woke
     the Builder: a FAIL again after a re-run with a new `verify` (`again`), or a record run's pass (`record`), whose
     recordings the Builder commits (STK-5968: STK-5887's second FAIL and its record pass at one commit woke nobody,
     their wake spent, and the record pass read as a box still to come, no agent's)."""
@@ -284,12 +284,10 @@ def test_stk_5401_a_box_fail_wakes_its_builder_or_waits_on_the_person_its_row_ke
         led.put(row)
     early, due = T0 + timedelta(minutes=10), T0 + timedelta(minutes=31)
     assert acts(pol, reg, led, early) == []
-    kept = "its change waits, no agent's: wexby/api#61 on `box`, its wake kept for a person: it waits on a person's " \
-        "step or ask (WX-40)"
-    assert health._named_wait(led.get("board:WX-31"), [], pol, led, early.date().isoformat(), now=early) == (
-        kept if step else "wexby/api#61 waits on `box`, and lifecycle.yml `reactions.box` wakes Builder at 09:30 UTC")
-    assert acts(pol, reg, led, due) == ([] if step else ["reactions.box"])
-    assert selection.change_wait("WX-31", pol, led, checks.instant(due), at=due) == (kept if step else None)
+    assert health._named_wait(led.get("board:WX-31"), [], pol, led, early.date().isoformat(), now=early) == \
+        "wexby/api#61 waits on `box`, and lifecycle.yml `reactions.box` wakes Builder at 09:30 UTC"
+    assert acts(pol, reg, led, due) == ["reactions.box"]
+    assert selection.change_wait("WX-31", pol, led, checks.instant(due), at=due) is None
     if concl == "record":                               # told its step, as the merge check says it (core.gate)
         (r,) = [r for r in pol.reactions if r.key == "reactions.box"]
         x = reactions.reading(pol, led, due)

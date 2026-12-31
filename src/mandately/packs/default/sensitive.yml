@@ -15,7 +15,8 @@ free_paths:
   - "*/AGENTS.md"
 
 # Paths that draw something on a screen. Under a visual check (`check: visual`), a change waits for a person's look only
-# when it touches one of them. Unset, every change under a visual check waits for its look.
+# when it touches one of them, unless its item's own `check` metadata says `visual`. Unset, every change under a visual
+# check waits for its look.
 # look_paths:
 #   - "ui/*"
 #   - "web:src/*"

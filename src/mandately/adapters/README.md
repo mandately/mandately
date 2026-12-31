@@ -196,7 +196,7 @@ what a board can do.
 | `runs` | starts, reads and cancels your agents' runs, and finds the control issue by its tag | `wake`, `assign`, `task`, `queued_runs`, `cancel_run`, `rerun`, `runs_since`, `run_ends`, `run_issue`, `tagged` |
 | `inbox` | keeps each person's board Inbox in step with the ledger | `with_token`, `inbox`, `archive`, `subscribers`, `unsubscribe`, `unassign` |
 | `agents` | pushes your agent files, skills, repositories and Mandately's server to your board's agents, and lends seats | `agents`, `update_agent`, `create_agent`, `runtimes`, `skills`, `put_skill`, `repositories`, `add_repositories`, `mcp_servers`, `add_mcp_server`, `agent_mcp_servers`, `give_mcp_server` |
-| `stream` | starts the watch's pass within seconds of a change on your board, and counts the changes the stream missed (`push_missed`); the pass still reads `events` from its cursor | `stream` |
+| `stream` | starts the watch's pass within seconds of a change on your board, and counts the changes the stream missed, a `push_missed` finding once they reach schedule.yml's `limits.push_missed`; the pass still reads `events` from its cursor | `stream` |
 | `set_project` | puts a request whose filing lacked a project in the one the Planner's draft names | `set_project` |
 
 Each method's docstring in `base.py` says what it gives and what it raises. Mandately asks `offers(board,

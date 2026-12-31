@@ -13,8 +13,8 @@ without `stream` keeps the poll alone.
 
 How reliable the push is, is counted (`keep`): an issue's event a pass reads that came while the stream was open, after
 the pass before read, and whose key no signal named from SKEW before it to the pass's end, is missed. Each is kept on
-the mark MARK for WINDOW, and core.health's `push_missed` says how many. A run's events are not counted: their unit is
-the run, and the board's run signals do not always name its issue.
+the mark MARK for WINDOW, and core.health's `push_missed` opens at schedule.yml's `limits.push_missed`, not below. A
+run's events are not counted: their unit is the run, and the board's run signals do not always name its issue.
 
 The control plane had no push to port: its intake polled the board once a minute (cp/intake.py:1-3, "the minute
 pass", from cron), and nothing in it opened a websocket or listened on Postgres."""
