@@ -19,12 +19,12 @@ after the rest, each once, never followed through that issue's `verify_with`, wh
 (core.policy `box_parts`, STK-4783: STK-4729's change added a caller of a recorded component, named five checks and no
 replay, and only the release candidate's replay found the miss); the paths are read less main's echoes (`net`), as the
 merge check reads them, so both name the same parts. A part `verify_with` names is left out at a head when no change
-of its issue touched a file the change touches (`apart`, STK-5021), and the verdict names it and says why; the merge
-check reads the same paths, so it waits for no such part. A change that touches only paths connections.yml
-`cloud.unboxed` names (core.policy `boxless`) adds no part by its paths or `verify_with`, but its issue's own `verify`,
-`fixture` or `shots` still runs, and the merge check waits for it (STK-6196). A check whose command a pot's
-`box_checks` row in prices.yml prices starts neither its box nor its run past the pot's month or task cap, and says why
-once a month on its issue (`_refused`); each run that starts is one `spend` row against the pot (core.spend `box_pot`,
+of its issue touched a file the change touches (`apart`, STK-5021), those no box check reads aside, and the verdict
+names it and says why; the merge check reads the same paths, so it waits for no such part. A change that touches only
+paths connections.yml `cloud.unboxed` names (core.policy `boxless`) adds no part by its paths or `verify_with`, but its
+issue's own `verify`, `fixture` or `shots` still runs, and the merge check waits for it (STK-6196). A check whose
+command a pot's `box_checks` row in prices.yml prices starts neither its box nor its run past the pot's month or task
+cap, and says why once a month on its issue (`_refused`); each run that starts is one `spend` row against the pot (core.spend `box_pot`,
 `box_run`). A pass (`run_once`, which core.watch runs once the cloud connection is given) checks each open change whose
 issue asks, once per (head commit, `verify`, `shots`, `recheck`): that key is kept on the ledger as the event of the
 verdict's transition, so a second pass, a restart or a re-read posts nothing new. Only a change whose title or branch
@@ -99,7 +99,7 @@ read (`verdict_of`): a change whose issue asks for a check merges only on a pass
 and `recheck` it asks for now, and never on the pass of a record run (a prices.yml `box_checks` row with `record: true`
 prices its command, core.gate `recorded`). A box is deleted through its cloud when its change merges or closes, after
 `idle_hours` unused, or once past its `until`, `max_hours` after it started; at most `max_boxes` run at once, and a
-change waits for a free one, on a planned row that says so. A box the cloud lists with this ledger's label and no open
+change waits for a free one, on a planned row that says so, the longest wait first. A box the cloud lists with this ledger's label and no open
 row is deleted too, with a row of its own for the record; one made for a planned row whose start was never recorded is
 that row's box. A delete that fails is tried again each pass, and a box up past its time is a line in core.health. With
 the cloud's or the board's writes off, nothing is created, run, posted or deleted.
@@ -235,6 +235,7 @@ class Part:
     command: str
     timeout: int
     also: tuple[str, ...] = field(default=(), compare=False)
+    seeds: bool = field(default=False, compare=False)       # its issue has a `fixture`: rows another's `shots` may read
 
     @property
     def label(self) -> str:
@@ -360,7 +361,8 @@ def wanted(change: dict, ledger: Ledger, policy=None) -> Want | None:
                                                        VERIFY_TIMEOUT)
     mine = parts_of(str(issue), meta, ledger, ruled)  # a named part whose command is the issue's own runs as its own
     own = next((p for p in mine if p.name == str(issue).upper()), None)
-    named, left = ((), ()) if boxless else apart(tuple(p for p in mine if p is not own), repo, change, ruled, ledger)
+    named, left = ((), ()) if boxless else apart(tuple(p for p in mine if p is not own), repo, change, ruled, ledger,
+                                                policy)
     if not (verify or fixture or named or shots):
         return None                             # `verify_with` names no issue with a check of its own
     timeout = summed(([own.timeout if own else timeout] if verify or fixture else []) + [p.timeout for p in named])
@@ -371,8 +373,8 @@ def wanted(change: dict, ledger: Ledger, policy=None) -> Want | None:
                 fixture, parts=named, also=own.also if own else (), ruled=ruled, left=left)
 
 
-def apart(parts: tuple[Part, ...], repo: str, change: dict, ruled: Sequence[str],
-          ledger: Ledger) -> tuple[tuple[Part, ...], tuple[str, ...]]:
+def apart(parts: tuple[Part, ...], repo: str, change: dict, ruled: Sequence[str], ledger: Ledger,
+          policy=None) -> tuple[tuple[Part, ...], tuple[str, ...]]:
     """The parts `verify_with` names for a check of `change` (in `repo`), less each whose issues' changes share no file
     with it (`changed_by`): (the parts kept, the issues left out, in order). A part stays when one issue it stands for
     (its name and `also`) has no change yet, touched one of the change's paths in `repo`, or is one a `cloud.parts`
@@ -382,15 +384,21 @@ def apart(parts: tuple[Part, ...], repo: str, change: dict, ruled: Sequence[str]
     reads the same key, and the verdict names them (`verdict_text`). New (STK-5021,
     K8): intake asked each check whose change touched a path an issue's consent scope covers, so STK-4394, an item that
     changed one file of another repository, was asked 17 checks, and each ran at every head; the control plane read
-    only an issue's own `verify` (gate/gatekeeper.py:1065-1069)."""
+    only an issue's own `verify` (gate/gatekeeper.py:1065-1069). A shared file that no box check reads (`policy`'s
+    `cloud.unboxed`, `boxless`) keeps a part only where its issue has a `fixture` (`seeds`), whose rows the change's own
+    `shots` may frame: from 2026-12-28 to 31 a doc page alone brought a part to 13 of 90 changes, on 11 of them tests of
+    code the change never touched, about 15 minutes a check."""
     paths = {str(p) for p in change.get("paths") or []}
     if not parts or not paths or cut(change):
         return parts, ()
     by, held = changed_by(ledger), {str(k).upper() for k in ruled}
+
+    def shares(n: str, p: Part) -> bool:        # a file no box check reads counts for a part that seeds alone
+        return any((repo, f) in by[n] and (p.seeds or policy is None or not policy.boxless(repo, [f])) for f in paths)
     kept, left = [], []
     for p in parts:
         names = [p.name, *p.also]
-        if any(n in held or n not in by or any((repo, f) in by[n] for f in paths) for n in names):
+        if any(n in held or n not in by or shares(n, p) for n in names):
             kept.append(p)
         else:
             left.extend(names)
@@ -554,7 +562,7 @@ def own_part(key: str, meta: dict) -> Part | None:
     named by its key; None when it has neither."""
     got = asks_of(meta)
     command = _with_fixture(got[2], got[0]) if got is not None else None
-    return Part(key.upper(), command, got[4]) if got is not None and command else None
+    return Part(key.upper(), command, got[4], seeds=bool(got[2])) if got is not None and command else None
 
 
 def parts_of(key: str, meta: dict, ledger: Ledger, ruled: Sequence[str] = ()) -> list[Part]:
@@ -814,6 +822,9 @@ def run_once(ledger: Ledger, board, forge, cloud: Cloud, cfg: boxes.Settings | N
     except (WritesOff, NotImplementedError):
         return res
     tips: dict[str, str | None] = {}           # each repository's base branch tip, read once a pass (`_netted`)
+    since = {ref: r.opened for r in ledger.rows(kind="box", open_only=True) if r.state == PLANNED for ref in r.refs}
+    changes.sort(key=lambda c: since.get(f"git:{c['ref']}", now))      # the longest wait gets the next free box: the
+    #                                                                    forge lists the newest change first
     for c in [*ahead, *changes]:                # a release candidate first: a person's `ship` waits for it
         try:
             want = c if isinstance(c, Want) else wanted(c, ledger, policy)
@@ -2195,7 +2206,7 @@ def carried_line(ran: str, want: Want) -> str:
 def left_line(want: Want) -> str:
     """The line a verdict gives for the parts `verify_with` names that it left out at its head (`apart`)."""
     return (f"Left out at this head: {', '.join(want.left)}, which `verify_with` names, as no change of "
-            f"{'theirs' if len(want.left) > 1 else 'its'} touched a file this change touches.")
+            f"{'theirs' if len(want.left) > 1 else 'its'} touched a file this change touches and a box check reads.")
 
 
 def _size(n: int) -> str:

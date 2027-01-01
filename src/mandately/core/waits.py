@@ -311,11 +311,15 @@ def for_code(row: Row, policy: PolicySet) -> bool:
 
 
 def after_left(row: Row, policy: PolicySet, ledger: Ledger, mine: frozenset = frozenset()) -> list[str]:
-    """The issues the work's `after` names that it still waits for, less its own lineage and `mine` (`after_open`):
-    each one not `done` or, for work that waits for their code (`for_code`), each open one or closed one whose merged
-    code is not live yet (`code_met`). Before STK-4305 only the open ones: an issue closes at its merge, before any
-    deploy, so `[after_open, mark.after_kind is code, not after_live]` held nothing past the merge (STK-4280)."""
-    up = lineage(row, ledger)
+    """The issues the work's `after` names that it still waits for, less its own lineage, the items of its own plan
+    (`own_work`) and `mine` (`after_open`): each one not `done` or, for work that waits for their code (`for_code`), each
+    open one or closed one whose merged code is not live yet (`code_met`). Before STK-4305 only the open ones: an issue
+    closes at its merge, before any deploy, so `[after_open, mark.after_kind is code, not after_live]` held nothing past
+    the merge (STK-4280). Its own items are left out here, for every reader (STK-6726): the plan tool writes a request's
+    `after` on its own item as its mark (core.tools `_set_marks`), and `ready` and the retake path left that item out
+    (core.dispatch, STK-6169, STK-4745) while the admission's `after_holds` (core.selection) did not, so STK-6638 held
+    its own first admission from 19:17 past 22:00 on 2026-12-31: three readers, one rule."""
+    up = lineage(row, ledger) | own_work(row)
     keys = dict.fromkeys(k for k in checks.ISSUE.findall(checks.after_of(row, policy).upper())
                          if k not in up and k not in mine)
     code = for_code(row, policy)

@@ -364,8 +364,9 @@ def test_every_move_repeats_makes_on_a_request_that_holds_its_slot_wakes_its_pla
             apply(pol, led, "issue.status", at - timedelta(minutes=1), key, AGENT, **{"from": "todo", "to": "done"})
         if step == 2:                                   # the class comes back after the quiet close
             holding(led, key, closed=walk[1], outcome="done", state="done")
-            seen(pol, led, monkeypatch, at - timedelta(hours=2), "board:WX-4/runs/r3", kind="failed_runs")
-            seen(pol, led, monkeypatch, at - timedelta(hours=1))
+            for hours, unit in ((4, "board:WX-4/runs/r3"), (2, "board:WX-2/runs/r4")):      # as many as file one
+                seen(pol, led, monkeypatch, at - timedelta(hours=hours), unit, kind="failed_runs")
+                seen(pol, led, monkeypatch, at - timedelta(hours=hours - 1))
         moved, woken = len(board.moved), len(board.woken)
         assert repeats.run(board, pol, led, at, True) == []
         answered(pol, led, board, moved, woken, at)

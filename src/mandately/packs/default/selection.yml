@@ -81,7 +81,8 @@ widen:
 # the nearest above an item, else playbooks.yml `default` (so a request with no playbook is named as lacking one).
 # Whatever it lacks is named on it in one comment, the work waits (a `release` of it is refused, no agent is given it
 # and nobody is asked to plan it), and whoever filed it is told: an agent is woken on it, a person is asked once.
-# classes.yml `consent_fix` wakes its role on a request not released yet instead. Facts:
+# classes.yml `consent_fix` wakes its role on a request not released yet instead, and one that lacks its cause wakes the
+# role that plans. Facts:
 #   request, item, host     what intake reads the issue as: a request, an item of a plan, or host-session work
 #   standing                a classes.yml `standing` row names it, or its playbook is a standing one
 #   released_with_parent    an item released with its request (classes.yml `released_with_parent`), or one its
@@ -92,7 +93,10 @@ widen:
 # item it serves (an item: its plan names it; a request: the `marks.serves` metadata gives its number in its project's
 # outcome list, or a standing issue's key, unless its project has no list); `consent` the `## Consent` lines its
 # class needs (classes.yml `consent`); `check` a box check (`verify` or `shots`) of its own when its scope covers a
-# path another issue's box check covers. An ask, a step, a closed issue and the control issue are never checked.
+# path another issue's box check covers; `cause` why its class keeps coming back, on a request lifecycle.yml `repeats`
+# filed or opened again: your drafting role's agent is woken to write it (or to cancel a one-off), and the request is on
+# nobody's Inbox until then, or for `repeats.update_h` hours. An ask, a step, a closed issue and the control issue are
+# never checked.
 # To check every part of every open issue, take out the two `before_rule` rows. To check nothing, keep only a last row
 # giving `none`.
 filing:
@@ -113,17 +117,17 @@ params:
   filing:                           # each playbook's template: the parts each kind of filing under it names
     needs:
       change:
-        request: [project, playbook, class, outcome, consent, check]
+        request: [project, playbook, class, outcome, consent, check, cause]
         item: [class, outcome, check]
         item_alone: [class, outcome, consent, check]
         before: [consent]           # work filed before the table first ran: its consent, as before
       epic:                         # its items carry the box checks: the epic itself merges no change
-        request: [project, playbook, class, outcome, consent]
+        request: [project, playbook, class, outcome, consent, cause]
         item: [class, outcome, check]
         item_alone: [class, outcome, consent, check]
         before: [consent]
       measurement:                  # it changes no code, so no box check
-        request: [project, playbook, class, outcome, consent]
+        request: [project, playbook, class, outcome, consent, cause]
         item: [class, outcome]
         item_alone: [class, outcome, consent]
         before: [consent]

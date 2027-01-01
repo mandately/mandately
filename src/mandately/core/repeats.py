@@ -81,11 +81,13 @@ The request carries the evidence: each spell counted, with its finding row, its 
 cleared, its attempts and each heal tried in it (a transition on the row whose rule is core.heals `HEALING`, one per
 heal, as core.heals `healed` records it; the row's other moves, as `findings.verifying`, are no heal), and each spell
 left out with why. A spell still open, left out, lists its row's `attempts` when more were tried than recorded.
-Below it, two sections its plan fills before any build (lifecycle.yml `repeats.sections`, their headings and the words each asks
-there): what the times share beyond themselves, and a check that fails on a new time of the class. core.tools `_review`
-refuses a pass of its work while either is missing or holds only those words, or while each item of the check names
-only issues the request lists (`unplanned`, STK-5744: 17 of the 31 requests closed in the week to 14 December 2026
-opened again). A drain asks for no fix, so it carries neither.
+It is filed with no cause: the agent of the role that drafts is woken to write it on the request, or to cancel a
+one-off (`unsorted`, the part `cause` of its filing, core.intake). Until then a person's `release` of it does not take,
+and for `update_h` hours no Inbox lists it (`sorting`). The cause is two sections (lifecycle.yml `repeats.sections`,
+their headings and the words that ask for each): what the times share beyond themselves, and a check that fails on a
+new time of the class. core.tools `_review` refuses a pass of its work while either is missing or holds only those
+words, or while each item of the check names only issues the request lists (`unplanned`, STK-5744: 17 of the 31
+requests closed in the week to 14 December 2026 opened again). A drain asks for no fix, so it needs neither.
 
 On the ledger each request is a row of kind `repeat` (`repeat:<class>/<round>`, its `class` in its data), its round 1:
 a class's request is never filed again. A row from before STK-5238 has no `class`, which its kind and cause give
@@ -105,12 +107,14 @@ for `landing.holds.none`; STK-5232 open for `main`; STK-5258 for `failed_jobs`, 
   kept (FIXED). Once the class read zero that long, Mandately closes the request itself (the board's `close_issue`).
 - `closed` (`findings.repeat_closed`): its request closed on the board: Mandately's close, a cancel, a request from
   before STK-5238, a drain, a kind the rules skip now, or a board that cannot move it back. A class that comes back
-  then opens the same request again (`findings.repeat_reopened`), in the status a request waits for its release in,
-  with the spells since its close as one comment: no new round. Only a time that ended and counts opens it, as a
-  spell still open counts nothing however long it stood (`Spell.out`): a heals.yml row may still be working on it (its
-  `escalate` takes it to the doctor and the owner). Once a fix by hand clears it, it counts; once a heal does, it never
-  counts (2026-12-09: STK-4741, `slots`, opened again on a spell open 30 min while its heal row's wake stood, STK-5328). A drain of learnings files a new round, as before:
-  its close resolved the learnings it named.
+  as often as files a request, `times` in `days` days since the close, then opens the same request again
+  (`findings.repeat_reopened`), in the status a request waits for its release in, with the spells since its close as
+  one comment: no new round. One time opened it before, and all 18 openings in the 16 days to 31 December 2026 were on
+  one (the owner's word that day, on STK-4930). Only a time that ended and counts opens it, as a spell still open
+  counts nothing however long it stood (`Spell.out`): a heals.yml row may still be working on it (its `escalate` takes
+  it to the doctor and the owner). Once a fix by hand clears it, it counts; once a heal does, it never counts
+  (2026-12-09: STK-4741, `slots`, opened again on a spell open 30 min while its heal row's wake stood, STK-5328). A
+  drain of learnings files a new round, as before: its close resolved the learnings it named.
 
 The control plane had no answer: its escapes were triaged by hand, a class seen twice filed by a person as a rule
 row, and core.proposals files a rule change for asks alone. Nor had it one for a request held open until its class
@@ -140,6 +144,7 @@ SHADOW, OPEN, CLOSED, LAPSED = "shadow", "open", "closed", "lapsed"
 FILED, WOULD_FILE, BACK, ENDED, LAPSE, REOPENED, REFUSED = (
     f"{FINDINGS}repeat_{w}" for w in ("filed", "would_file", "back", "closed", "lapsed", "reopened", "refused"))
 FIXED = "fixed"                         # a class row's data: when its request's work last closed done (`_stand`)
+AGAIN = "again"                         # a class row's data: when its request last opened again (`unsorted`)
 KEYLESS = "keyless"                     # a heard escape's `seen` data, its comment: it names a whole file (`heard`)
 TOLD = f"{FINDINGS}escape_keyless"      # the rule of the one comment that tells its writer so (`_tell`)
 TITLE = "A finding keeps coming back"   # how a repeat's request is titled, before its kind
@@ -572,10 +577,12 @@ def _stand(row: Row, mine: list[Spell], counts: list[Spell], src, board, policy:
     issue, conf = row.data["issue"], policy.repeats
     req = ledger.get(f"board:{issue}")
     since = datetime.fromisoformat(row.data["after"] if row.state == CLOSED else row.data["told"])
+    if row.state == CLOSED:                         # it opens again at the bar that files one (`src`), never on less
+        since = max(since, now - timedelta(days=(src.days if src is not None else None) or conf["days"]))
     new = [s for s in counts if s.seen > since]     # each ended: a heal may yet clear one still open (`Spell.out`)
     if row.state == CLOSED:
-        return _reopen(row, new, board, policy, ledger, now) if new and can and src is not None and src.times >= 1 \
-            else []
+        return _reopen(row, new, board, policy, ledger, now) if can and src is not None and \
+            times(new) >= src.times >= 1 else []
     if req is not None and req.closed is not None:
         return _closed(row, req, mine, counts, board, policy, ledger, now, can,
                        src is not None and src.files == "drain" or row.data["kind"] in (conf.get("skip") or ()))
@@ -668,7 +675,7 @@ def _reopen(row: Row, new: list[Spell], board, policy: PolicySet, ledger: Ledger
         starts.expect(req, who, "mention", now, f"{row.id}#{REOPENED}@{now.isoformat()}", ledger)
     row.closed = row.outcome = None
     row.data.pop(FIXED, None)
-    row.data.update(told=new[-1].seen.isoformat(), told_at=now.isoformat(),
+    row.data.update({AGAIN: now.isoformat()}, told=new[-1].seen.isoformat(), told_at=now.isoformat(),
                     rows=sorted({*row.data.get("rows", []), *(s.row for s in new)}))
     _move(row, OPEN, now, ledger, REOPENED, f"Opened {issue} again: {name(row_class(row), '')} came back "
           f"{_times(times(new))} since it closed.")
@@ -852,8 +859,7 @@ def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spe
             told[mark] = str(value)
     if src.files == "drain" and policy.learnings_key:  # its close resolves them (core.closing `_learnings`)
         told[policy.learnings_key] = ",".join(dict.fromkeys(s.subject.split(":", 1)[-1] for s in counted))
-    text = "\n\n".join([body(*key, window, conf, normal, src, why),   # a drain asks for no fix: no sections
-                         *(f"## {s['heading']}\n{s['asks']}" for s in _sections(conf) if src.files != "drain")])
+    text = body(*key, window, conf, normal, src, why)
     if conf.get("consent"):
         text += "\n\n## Consent\n" + "\n".join(str(line) for line in conf["consent"])
     try:
@@ -873,10 +879,56 @@ def _file(row: Row, key: tuple[str, str], window: list[Spell], counted: list[Spe
 
 
 def _sections(conf) -> tuple:
-    """The sections a request carries for its plan to fill (lifecycle.yml `repeats.sections`): `class`, then
-    `done_when`; none in a block given whole without them, which the loader never leaves (core.policy)."""
+    """The sections that say a request's cause (lifecycle.yml `repeats.sections`): `class`, then `done_when`; none in
+    a block given whole without them, which the loader never leaves (core.policy)."""
     got = conf.get("sections")
     return (got["class"], got["done_when"]) if got else ()
+
+
+def _of(key: str, policy: PolicySet, ledger: Ledger) -> tuple[Row | None, bool]:
+    """The class row whose request is the issue `key`, None for any other issue; and whether that request is a drain's
+    (its source `files: drain`, as `learnings`), which asks for no fix and so names no cause."""
+    row = next((r for r in reads.peek(ledger, KIND) if str(r.data.get("issue") or "").upper() == key.upper()), None)
+    src = policy.repeat_sources.get(source_of(row.data["kind"])) if row is not None else None
+    return row, src is not None and src.files == "drain"
+
+
+def unsorted(req: Row, policy: PolicySet, ledger: Ledger) -> datetime | None:
+    """Since when the request on `req` waits for its cause: the filing or the last opening again of a class's request
+    whose description lacks a heading of `_sections`, or did not change since it opened again, as what it says is then
+    of the times before; None for any other issue, one closed, or one whose board sends no `headings`. It is the part
+    `cause` of a filing (core.selection FILING_PARTS): until it is written nobody releases the request and the role
+    that drafts is woken to write it (core.intake `filing`, `_woken`). What the sections say is the review's to read
+    (`unplanned`). The owner, 2026-12-31: STK-4930 came to his Inbox on one failed run, a one-off in the rules' layer,
+    with no agent asked what it was; each of the 18 openings in the 16 days before was on one time."""
+    heads, (row, drain) = req.data.get("headings"), _of(req.id.removeprefix("board:"), policy, ledger)
+    if heads is None or row is None or row.state != OPEN or drain:
+        return None
+    again, wrote = row.data.get(AGAIN), req.data.get("described_at")
+    if {s["heading"].lower() for s in _sections(policy.repeats)} <= {h.strip().lower() for h in heads} and (
+            again is None or wrote and datetime.fromisoformat(wrote) > datetime.fromisoformat(again)):
+        return None
+    return datetime.fromisoformat(again) if again else row.opened
+
+
+def sort_text(policy: PolicySet) -> str:
+    """What the agent woken to write a request's cause does (core.intake `filing_text`)."""
+    cls, done = _sections(policy.repeats)
+    return ("Mandately filed or opened this request because the same thing kept going wrong, and nobody has looked at "
+            "why yet. Read each time it lists, and the fixes made before. If the times share no cause, cancel it on the "
+            "board and say why in a comment: it opens again if the class comes back. Otherwise write its cause in its "
+            f"description, above `## Consent`, under two headings. `## {cls['heading']}`: {cls['asks'].rstrip()} "
+            f"`## {done['heading']}`: {done['asks'].rstrip()} Put it in the project whose files need the fix, with the "
+            "outcome item it serves there, and keep its `scope:` to those files. Then comment the cause, with its "
+            "evidence, and what you recommend, for the person who releases it.")
+
+
+def sorting(req: Row, policy: PolicySet, ledger: Ledger, now: datetime) -> bool:
+    """Does an agent still have its time to sort the request (`unsorted`): lifecycle.yml `repeats.update_h` hours from
+    its filing or its last opening again? No person's Inbox lists it until then (core.intake `waiting_release`); past
+    them it is listed, saying what it lacks, so a wake that came to nothing loses no request."""
+    since = unsorted(req, policy, ledger)
+    return since is not None and now - since < timedelta(hours=policy.repeats["update_h"])
 
 
 def _split(text: str, headings: tuple[str, ...]) -> tuple[str, dict[str, str | None]]:
@@ -894,16 +946,14 @@ def unplanned(key: str, request: str, events: list, policy: PolicySet, ledger: L
     """Why a pass of `key`, work for the repeat request `request`, is refused, in words; "" when it stands. Its fix
     covers its class, not only the times its request listed (STK-5744: of 31 such requests closed in the week to 14
     December 2026, 17 opened again as their class came back), so the request's plan fills its two sections
-    (`_sections`) before any build: each holds more than the words it was filed with, and `done_when` an item (a list
+    (`_sections`) before any build: each holds more than the words that ask for it, and `done_when` an item (a list
     line or a paragraph) that names no issue, or one the request never listed. The listed issues are those its
     description names outside the two sections, and those named in Mandately's comments that add later times (ADDED).
     A drain's request (its source `files: drain`, as `learnings`) asks for no fix, so it carries neither and passes.
     `events`: the request's history on the board, whose `issue.created` carries its description as it reads now; one
     filed before STK-5744, or whose `issue.created` a long history cut, lacks the headings, which its plan adds."""
     conf = policy.repeats
-    mine = next((r for r in reads.peek(ledger, KIND) if str(r.data.get("issue") or "").upper() == request), None)
-    src = policy.repeat_sources.get(source_of(mine.data["kind"])) if mine is not None else None
-    if not _sections(conf) or src is not None and src.files == "drain":
+    if not _sections(conf) or _of(request, policy, ledger)[1]:
         return ""
     text = next((str(e.data.get("description") or "") for e in reversed(events) if e.kind == "issue.created"), "")
     cls, done = _sections(conf)
@@ -921,8 +971,8 @@ def unplanned(key: str, request: str, events: list, policy: PolicySet, ledger: L
            f"{'that heading' if len(lacks) == 1 else 'those headings'}"] if lacks else []
     if blank:
         whose = "its" if lacks else "its request's"
-        why.append(f"{whose} {' and '.join(blank)} {'holds' if len(blank) == 1 else 'hold'} only the words it was "
-                   "filed with")
+        why.append(f"{whose} {' and '.join(blank)} {'holds' if len(blank) == 1 else 'hold'} only the words that "
+                   "ask for it")
     if only:
         why.append(f"each line of its request's `## {done['heading']}` names only issues it lists "
                    f"({', '.join(sorted(listed))})")

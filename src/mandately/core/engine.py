@@ -1624,7 +1624,8 @@ def refusal(ref: str, gaps: list[str], policy: PolicySet, ledger: Ledger) -> str
     row = ledger.get(f"board:{ref}")
     f = intake.filing(row, policy, ledger) if row is not None else None
     where = " (the consent lines in its description, or in a `## Consent` comment)" if "consent" in gaps else ""
-    fix = (f"The {policy.consent_fix} is asked to add them" if policy.consent_fix else
+    fix = ("Mandately asks the agent that plans your work to find it and write it on the issue" if gaps == ["cause"]
+           else f"The {policy.consent_fix} is asked to add them" if policy.consent_fix else
            f"Add them to the issue{where}")
     if f is not None and f.needs == intake.BEFORE:      # old work: the words of before STK-3605
         fix = (f"The {policy.consent_fix} is asked to write them into its description" if policy.consent_fix else

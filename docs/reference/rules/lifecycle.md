@@ -1529,13 +1529,14 @@ for different classes are never [likely duplicates](../../intake/likely-duplicat
   ([A fix names its class](../../reviews/the-reviewer.md#a-fix-for-a-repeat-request-names-its-class)), and the
   [escapes report](../../insights/how-reports-are-derived.md#changes-that-came-back) counts those lines, net too.
   Without it, `src/mandately/*.py`, as in the default.
-- `sections`: optional, the two sections each request carries for its plan to fill before any build. Each has its
-  `heading` and the words it `asks` there: `class`, what the times share beyond themselves, read from each time's own
-  comment, and `done_when`, a check that fails on a new time of the class, not only on the times listed. The review
-  sends back a change while either section holds only the words it was filed with, or while each line of the
-  done-when names only issues the request lists
+- `sections`: optional, the two sections that say a request's cause. Each has its `heading` and the words that ask
+  for it (`asks`): `class`, what the times share beyond themselves, read from each time's own comment, and `done_when`,
+  a check that fails on a new time of the class, not only on the times listed. An agent writes both before anyone is
+  asked to release the request ([A cause before a release](#a-cause-before-a-release)). The review sends back a change
+  while either section is missing or holds only the words that ask for it, or while each line of the done-when names
+  only issues the request lists
   ([Its plan names the class](../../reviews/the-reviewer.md#its-plan-names-the-class-and-a-check-beyond-the-times)).
-  A drain (`files: drain`) asks for no fix and carries neither.
+  A drain (`files: drain`) asks for no fix and needs neither.
   Without it, The class and Done when, with the default pack's words.
 - `normal`: optional, how a kind's normal time is read: `spells`, the fewest times that cleared on their own before a
   kind has one, such as 5, and `percentile`, which of those times it is, such as 90. Without it, the 90th percentile
@@ -1629,17 +1630,36 @@ lists the times left out, each with why. It is the one request for its class: Ma
 Its work closing is no proof the class is gone. Once its work closes done, the request waits until nothing of its
 class is found for `quiet_days`. A done before then, by anyone, is moved back to the status it had, once for each
 close, with a comment saying how long the class has been quiet. Mandately closes the request itself once the class has
-been quiet for `quiet_days`. A cancel stands. When the class comes back after the request closed, Mandately opens the
-same request again, where a request waits for its release, with each time since as a comment. The comment wakes the
-agent that planned the request, or else the agent it is assigned to, to plan the new times. Only a time that ended
-and counts opens it: a time still open opens nothing, however long it stays, since a heal may still be working on it.
-Once a fix by hand clears it, it counts and opens the request; once a heal clears it, it never counts.
+been quiet for `quiet_days`. A cancel stands. When the class comes back after the request closed, as often as files a
+request (`times` in `days` days), Mandately opens the same request again, where a request waits for its release, with
+each time since as a comment. One time alone opens nothing. The comment wakes the agent that planned the request, or
+else the agent it is assigned to, to plan the new times. Only a time that ended and counts opens it: a time still open
+opens nothing, however long it stays, since a heal may still be working on it. Once a fix by hand clears it, it
+counts; once a heal clears it, it never counts.
 
 A request filed before the class rules closes as it did. If its kind comes back, it opens again. A drain of learnings
 and a kind you `skip` close as before.
 With your board's writes off, the request is recorded on the ledger as one Mandately would file.
 
 Without the block, a kind found 2 times in 14 days for one cause files its request, as in the default.
+
+#### A cause before a release
+
+Each such request is filed with its times and no cause. Before anyone is asked to release it, Mandately wakes the agent
+that plans your work ([the Planner](../../agents-and-automation/roles/planner.md)) on it, once. The agent reads each
+time the request lists and the fixes made before, then does one of two things:
+
+- The times share a cause: it writes the cause in the request's description, under `## The class` and `## Done when`
+  (`sections`), puts the request in the project whose files need the fix, and comments what it recommends.
+- They share none: it cancels the request on the board and says why in a comment. The request opens again if its class
+  comes back.
+
+Until the cause is there, a person's `release` waits and says so, and the request is not on anyone's Inbox. If nobody
+wrote it within `update_h` hours, the request shows on the Inbox anyway, with what it lacks. A request that opens again
+needs its description changed for the new times, unless it was released before: that release stands, and the agent that
+planned it plans the new times. This is the part `cause` of
+[your filing check](../../work-and-ships/who-starts-first.md): take it out of a template to file these requests as
+any other.
 
 #### Running without a person
 
@@ -1894,7 +1914,7 @@ reactions:
 | `items_open` | an open sub-issue carries the work |
 | `parked` | the work is parked, or has a day still to come ([Waits](#waits)) |
 | `after_open` | the work's `after` names an issue still open |
-| `ask_open` | an open ask on the work waits on a person, or the comment answered an ask there. On a change that waits for its look, only a `test` ask for its look at that commit: one opened since its lines last moved, or asked at the commit |
+| `ask_open` | an open ask on the work waits on a person, or the comment answered an ask there. On a change that waits for its look, only a `test` ask for its look at that commit: one opened since its lines last moved, or asked at the commit. It holds there too while the work's own wait stands, as `waits_elsewhere` reads it (an `after` on open work, a day to come, a person's wait): the look is asked once that wait ends, so a row that wakes the builder to ask it wakes nobody before |
 | `command` | the comment the fact is about is a command word, such as `release` |
 | `seat_out` | the agent's seat sits out a usage limit. A row that wakes an agent waits for its reset without naming it, unless the row has `within_h` or is a heal's |
 | `no_slot` | the agent has no free slot |

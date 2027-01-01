@@ -948,8 +948,8 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
     "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date"))
     is not None,
     "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)) is not None,
-    # (on a change that waits for its look, only an ask for its look at that head: `_look_asked`)
-    "ask_open": lambda f, x: _look_asked(f, x) if f.row.kind == "land" and f.data.get("why") == "look" else any(
+    # (on a change that waits for its look, only an ask for its look at that head, or its issue's own wait: `_look_held`)
+    "ask_open": lambda f, x: _look_held(f, x) if f.row.kind == "land" and f.data.get("why") == "look" else any(
         f.work.id in a.refs and (a.closed is None and not checks.own(a, x.policy, x.ledger)
                                  and not a.data.get("to_role")
                                  or f.data.get("comment") is not None and a.data.get("reply") == f.data.get("comment"))
@@ -989,14 +989,22 @@ HOLDS: dict[str, Callable[[Fact, _Pass], bool]] = {
 # item's own role's agent (`_waits_slot`)
 
 
-def _look_asked(f: Fact, x: _Pass) -> bool:
+def _look_held(f: Fact, x: _Pass) -> bool:
     """`ask_open` on a change that waits for its look (`change.waits`, why `look`): an open `ASK (test)` asks for its
-    look at the head its merge check judged (core.gate `look_asked`), as the check reads it; any other open ask on its
-    work leaves the look unasked, so the row wakes its builder to ask it (STK-5570: STK-6501's iPhone try held
-    STK-6497's look wake on 2026-12-29, and a session asked the look at 03:42Z)."""
+    look at the head its merge check judged (core.gate `look_asked`), as the check reads it, or its issue's own wait
+    stands (`waits_elsewhere`: an `after` on open work, a day to come, a person's wait), which the look's ask waits
+    behind, so every row that reads the look's ask reads the wait too, whatever its own holds name; any other open ask
+    on its work leaves the look unasked, so the row wakes its builder to ask it (STK-5570: STK-6501's iPhone try held
+    STK-6497's look wake on 2026-12-29, and a session asked the look at 03:42Z).
+
+    Why: a builder woken while its issue waits can only say it waits (STK-5058, `idle_wakes`). `reactions.look` woke
+    the Lander on the product's #2411 (STK-6578) at 10:10Z and 10:40Z on 2026-12-30 while its `waiting_on` was `merged
+    STK-6458`, which ended at 11:12Z, and on the product's #2434 (STK-6594) at 02:09Z and 02:40Z on 2026-12-31 while it
+    waited `after STK-6647`. Ported from the control plane, which asked a ship task's look only once the builds it
+    waited on were done (tools/shipper.py:1146-1156 `look_wait`, :1219-1221); it read no person's wait there."""
     from mandately.core import gate     # core.gate reads core.engine, which this module's readers share
-    return gate.look_asked(gate.visual(f.work.id, x.ledger) or [f.work.id], f.row, f.data["judged"]["sha"],
-                           x.ledger) is not None
+    return _own_wait(f, x) is not None or gate.look_asked(gate.visual(f.work.id, x.ledger) or [f.work.id], f.row,
+                                                          f.data["judged"]["sha"], x.ledger) is not None
 
 
 def _person(f: Fact, x: _Pass) -> str | None:
@@ -1238,6 +1246,8 @@ SAID: dict[str, Callable[[Fact, _Pass], str]] = {
     "waits_slot": lambda f, x: "it waits for a free slot of its role's agent",
     "parked": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("parked", "date")),
     "after_open": lambda f, x: waits.held(f.work, x.policy, x.ledger, checks.instant(x.now), ("after",)),
+    "ask_open": lambda f, x: _waits(f, x) if f.row.kind == "land" and f.data.get("why") == "look" and _own_wait(f, x)
+    else "`ask_open` holds it",       # (the words of a hold SAID does not name: `_say_held`, `owed`)
     "red_elsewhere": lambda f, x: "its failed tests failed elsewhere too",
     "box_due": lambda f, x: "its box check's verdict is still to come",
     "box_queued": lambda f, x: "its box check waits for a free test box",

@@ -847,14 +847,18 @@ def _held_back(row: Row, policy: PolicySet, ledger: Ledger, now: datetime, gates
 
 
 def _gates(gates: dict, ledger: Ledger) -> dict:
-    """`gates`, its dispatch levers, planned items (core.dispatch `listed`) and the paid steps approved (core.spend,
-    each with its request's key), read the first time a pass needs them: once a pass, not once a row."""
+    """`gates`, its dispatch levers, planned items (core.dispatch `listed`), the paid steps approved (core.spend,
+    each with its request's key) and when the asks on each row closed (`asked`), read the first time a pass needs
+    them: once a pass, not once a row."""
     from mandately.core import dispatch     # dispatch reaches core.notify, which reads this module: read at the call
     if not gates:
         gates.update(levers=control.levers(control.at_issue(ledger), ledger), items=dispatch.listed(ledger),
                      paid=[(s.id.removeprefix(spend.POT).partition(":")[0],
                             datetime.fromisoformat(s.data["approved_at"])) for s in peek(ledger, "spend")
-                           if s.id.startswith(spend.POT) and s.data.get("approved_at")])
+                           if s.id.startswith(spend.POT) and s.data.get("approved_at")], asked={})
+        for a in peek(ledger, "ask"):
+            for ref in a.refs if a.closed is not None else ():
+                gates["asked"].setdefault(ref, []).append(a.closed)
     return gates
 
 
@@ -893,7 +897,7 @@ def _holds_ended(row: Row, policy: PolicySet, ledger: Ledger, gates: dict, now: 
                            adm.get("verdict") == "admit" and adm.get("at") and datetime.fromisoformat(adm["at"]),
                            lever.resumed and lever.resumed.at]),
             *(t for k, t in gates["paid"] if k == req.id.removeprefix("board:")),
-            *(a.closed for a in peek(ledger, "ask") if a.closed is not None and lineage & set(a.refs))]
+            *(t for ref in lineage for t in gates["asked"].get(ref, ()))]
 
 
 def expected(row: Row, policy: PolicySet, now: datetime) -> str | None:

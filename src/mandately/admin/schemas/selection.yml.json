@@ -558,7 +558,8 @@
                         "class": "Which impact class is it?",
                         "outcome": "Which outcome item does it serve?",
                         "consent": "What may it change, with which keys?",
-                        "check": "Which box check proves it?"
+                        "check": "Which box check proves it?",
+                        "cause": "If it keeps going wrong, why?"
                       },
                       "enum": [
                         "project",
@@ -566,7 +567,8 @@
                         "class",
                         "outcome",
                         "consent",
-                        "check"
+                        "check",
+                        "cause"
                       ],
                       "options": {
                         "enum_titles": [
@@ -575,13 +577,14 @@
                           "Its class",
                           "The outcome item it serves",
                           "Its consent lines",
-                          "The box check its scope calls for"
+                          "The box check its scope calls for",
+                          "Why its class keeps coming back"
                         ]
                       },
-                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check, cause"
                     },
                     "x-says": {
-                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check, cause"
                     }
                   },
                   "item": {
@@ -599,7 +602,8 @@
                         "class",
                         "outcome",
                         "consent",
-                        "check"
+                        "check",
+                        "cause"
                       ],
                       "options": {
                         "enum_titles": [
@@ -608,13 +612,14 @@
                           "Its class",
                           "The outcome item it serves",
                           "Its consent lines",
-                          "The box check its scope calls for"
+                          "The box check its scope calls for",
+                          "Why its class keeps coming back"
                         ]
                       },
-                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check, cause"
                     },
                     "x-says": {
-                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check, cause"
                     }
                   },
                   "item_alone": {
@@ -632,7 +637,8 @@
                         "class",
                         "outcome",
                         "consent",
-                        "check"
+                        "check",
+                        "cause"
                       ],
                       "options": {
                         "enum_titles": [
@@ -641,13 +647,14 @@
                           "Its class",
                           "The outcome item it serves",
                           "Its consent lines",
-                          "The box check its scope calls for"
+                          "The box check its scope calls for",
+                          "Why its class keeps coming back"
                         ]
                       },
-                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check, cause"
                     },
                     "x-says": {
-                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check, cause"
                     }
                   },
                   "before": {
@@ -665,7 +672,8 @@
                         "class",
                         "outcome",
                         "consent",
-                        "check"
+                        "check",
+                        "cause"
                       ],
                       "options": {
                         "enum_titles": [
@@ -674,13 +682,14 @@
                           "Its class",
                           "The outcome item it serves",
                           "Its consent lines",
-                          "The box check its scope calls for"
+                          "The box check its scope calls for",
+                          "Why its class keeps coming back"
                         ]
                       },
-                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check"
+                      "x-says": "{parent}: parts of a filing: project, playbook, class, outcome, consent, check, cause"
                     },
                     "x-says": {
-                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check"
+                      "type": "{path}: a list of parts: project, playbook, class, outcome, consent, check, cause"
                     }
                   }
                 },
@@ -698,7 +707,7 @@
             "needs"
           ],
           "additionalProperties": false,
-          "x-says": "params.filing: `needs`, each playbook's template: for `request`, `item`, `item_alone` and `before`, the parts that kind of filing names, any of project, playbook, class, outcome, consent, check"
+          "x-says": "params.filing: `needs`, each playbook's template: for `request`, `item`, `item_alone` and `before`, the parts that kind of filing names, any of project, playbook, class, outcome, consent, check, cause"
         }
       },
       "additionalProperties": false,

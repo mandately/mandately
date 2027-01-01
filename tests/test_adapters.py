@@ -267,8 +267,9 @@ def test_multica_events_carry_the_paths_a_brief_names_outside_its_consent_block(
             "scope: acme:compiler/tests/*\n\n## Consent\nscope: acme:compiler/*\nSee `api/app/x.py`.\n")
     got = b._common({"id": "i-1", "identifier": "WX-9", "title": "T", "description": desc})
     assert got["brief_paths"] == ["compiler/tests/test_a.py", "README.md"]
-    assert got["brief_scope"] == "scope: acme:compiler/tests/*"
-    assert "brief_paths" not in b._common({"id": "i-2", "identifier": "WX-8", "title": "T", "description": "None."})
+    assert got["brief_scope"] == "scope: acme:compiler/tests/*" and got["headings"] == ["Consent"]
+    none = b._common({"id": "i-2", "identifier": "WX-8", "title": "T", "description": "None."})
+    assert "brief_paths" not in none and none["headings"] == []
 
 
 def test_multica_events_carry_the_first_line_and_the_parents_key():

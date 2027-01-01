@@ -160,7 +160,8 @@ def test_flows_issues_template_says_where_each_value_comes_from_and_follows_both
         request = tpl.locator("[data-filing=request]")
         assert request.locator("li").all_inner_texts() == [
             "Which project is it in?", "Which playbook runs it?", "Which impact class is it?",
-            "Which outcome item does it serve?", "What may it change, with which keys?", "Which box check proves it?"]
+            "Which outcome item does it serve?", "What may it change, with which keys?", "Which box check proves it?",
+            "If it keeps going wrong, why?"]
         assert request.locator("[data-from]").inner_text() == \
             "the default pack · selection.yml · params.filing.needs.change.request"
         assert tpl.locator("[data-from='classes.yml classes.<class>.consent']").inner_text().startswith("your rules")
@@ -838,7 +839,7 @@ def test_a_new_row_on_a_table_ending_in_several_must_haves_goes_just_above_the_c
      ["+  windows: [{days: weekdays, from: '9', to: '18:00'}]"], "selection.yml: params.windows[0]"),
     ("params.widen.compared", 20, ["+  widen:", "+    compared: 20"], None),
     ("params.filing.needs.epic", {"request": ["project", "class"]},
-     ["-        request: [project, playbook, class, outcome, consent]", "-        item: [class, outcome, check]",
+     ["-        request: [project, playbook, class, outcome, consent, cause]", "-        item: [class, outcome, check]",
       "-        item_alone: [class, outcome, consent, check]", "-        before: [consent]",
       "+        request: [project, class]"], None),
 ], ids=["wip", "split refused", "a window", "a window's time refused", "widen under a block the file lacks", "a template"])

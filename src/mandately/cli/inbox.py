@@ -961,8 +961,9 @@ def said_on(found: dict, policy: PolicySet, ledger: Ledger, person: str, now: da
 KEPT = page.Kept(route="/api/inbox", key="inbox", people=True, control=True,
                  compute=lambda pg, policy, snap, now, person: data(policy, snap, person=person, now=now,
                                                                     control_issue=pg.control(snap)),
-                 reads=("agent", "ask", "build", "deputy", "incident", "land", "request", "rotation", "ship", "step",
-                        "mark:control:", "mark:initiative:", "mark:reactions:", "mark:step:", "mark:ui:", page.BY_ROWS))
+                 reads=("agent", "ask", "build", "deputy", "incident", "land", "repeat", "request", "rotation", "ship",
+                        "step", "mark:control:", "mark:initiative:", "mark:reactions:", "mark:step:", "mark:ui:",
+                        page.BY_ROWS))
 SECTIONS = {"/api/inbox-settles": ("settles", "coming", "settles_line"), "/api/inbox-ran": ("ran",),
             "/api/inbox-deputy": ("deputy",)}
 APART = ("settles", "coming", "ran", "deputy")     # out of what waits for you; the line of what settles stays

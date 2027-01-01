@@ -340,12 +340,34 @@ def test_stk_5021_a_part_whose_issues_changes_share_no_file_is_left_out_at_the_h
     [text] = w.verdicts()
     assert "Its parts, each run once, one after another: WX-7, WX-8, WX-10, WX-11." in text
     assert ("Left out at this head: WX-9, which `verify_with` names, as no change of its touched a file this change "
-            "touches.") in text
+            "touches and a box check reads.") in text
     head = {"ref": REF, "repo": "wx/api", "sha": SHA1, "issue": "WX-7", "paths": ["app.py"]}
     want, verdict = minter.verdict_of(head, w.ledger, pol)
     assert (want.names, want.left, verdict) == (["WX-7", "WX-8", "WX-10", "WX-11"], ("WX-9",), True)
     assert [r.data["verdict"].get("left") for r in w.box_rows()] == [["WX-9"]]
     assert minter.wanted({**head, "paths": []}, w.ledger, pol).left == ()    # no paths listed: every part runs
+
+
+def test_a_shared_file_no_box_check_reads_brings_no_part_but_one_that_makes_a_fixture(tmp_path, pol):
+    """2026-12-31: STK-4052's part, 15 minutes of renderer tests, ran on five app changes because each had edited the
+    same doc page. WX-8's change shares a page `cloud.unboxed` names, so its part is left out, as intake asks no part by
+    such a page (core.intake `_covered`); WX-9's shares a page a `!` entry puts back and WX-10's shares `app.py` beside
+    the page, so each still runs. WX-11's shares the page alone but has a `fixture`, so it runs too: STK-4530's makes
+    the two builds that three website changes framed in their `shots`, joined by a doc page only."""
+    pol = dataclasses.replace(pol, unboxed=("*.md", "!*setup.md"))
+    w = world(tmp_path, pol, verify="./check.sh", verify_with="WX-8, WX-9, WX-10, WX-11")
+    for n, key, paths, asks in ((1, "WX-8", ["guide.md", "other.py"], {"verify": "echo eight"}),
+                                (2, "WX-9", ["setup.md"], {"verify": "echo nine"}),
+                                (3, "WX-10", ["guide.md", "app.py"], {"verify": "echo ten"}),
+                                (4, "WX-11", ["guide.md", "other.py"], {"fixture": "echo seed", "shots": "/"})):
+        w.board.held.append(issue(key, **asks))
+        w.ledger.put(Row(id=f"git:wx/api#{n}", kind="land", state="merged", opened=T0, updated=T0,
+                         data={"repo": "wx/api", "paths": paths, "issue": key}))
+    w.run(1)
+    head = {"ref": REF, "repo": "wx/api", "sha": SHA1, "issue": "WX-7", "paths": ["app.py", "guide.md", "setup.md"]}
+    want = minter.wanted(head, w.ledger, pol)
+    assert (want.names, want.left) == (["WX-7", "WX-9", "WX-10", "WX-11"], ("WX-8",))
+    assert minter.wanted(head, w.ledger, dataclasses.replace(pol, unboxed=())).left == ()    # no such list: it runs
 
 
 # --- each pass is short ------------------------------------------------------------------------------------------
@@ -1287,6 +1309,18 @@ def test_max_boxes_holds_and_a_waiting_change_gets_a_box_once_one_is_free(tmp_pa
     changes[0]["closed"] = True
     res = w.check(5)
     assert res.deleted == 1 and res.created == 1 and len(w.cloud.up()) == 2 and len(w.verdicts()) == 3
+
+
+def test_a_free_box_goes_to_the_change_that_has_waited_longest(tmp_path, pol):
+    """The forge lists the newest change first, so a full set of boxes passed over the older ones each time."""
+    changes = [change(5, "WX-7"), change(6, "WX-8")]
+    board = Board([issue(k, verify="true") for k in ("WX-7", "WX-8", "WX-9")])
+    w = World(tmp_path, pol, board, Forge(changes, {SHA1: dict(TREE)}), cfg=boxes.Settings(max_boxes=1))
+    assert set(w.check(2).waiting) == {"wx/api#6"}
+    changes.insert(0, change(7, "WX-9"))
+    assert set(w.check(3).waiting) == {"wx/api#6", "wx/api#7"}
+    next(c for c in changes if c["number"] == 5)["closed"] = True
+    assert set(w.check(5).waiting) == {"wx/api#7"}
 
 
 def test_a_box_with_this_ledgers_label_and_no_open_row_is_deleted_and_another_teams_is_left(tmp_path, pol):

@@ -230,7 +230,8 @@ def test_a_class_request_closed_before_its_class_is_quiet_is_moved_back_and_mand
 
 def test_a_class_that_comes_back_opens_its_request_again_and_files_no_second(pol, monkeypatch):
     """STK-5238 item 3: a class that comes back after its request closed reopens that request, in the status a request
-    waits for its release in, with the times since as one comment: never a new round (STK-4968, then STK-5232)."""
+    waits for its release in, with the times since as one comment: never a new round (STK-4968, then STK-5232). It takes
+    as many times, in as many days, as file one: STK-4930 was opened again on one failed run (2026-12-31)."""
     led, board = SQLiteLedger(), Filing()
     row = filed_twice(pol, led, monkeypatch, board)
     close(pol, led, "WX-101", NOW + timedelta(hours=4), to="cancelled")             # a cancel stands
@@ -239,11 +240,18 @@ def test_a_class_that_comes_back_opens_its_request_again_and_files_no_second(pol
     assert (row.state, board.moved, board.comments) == (repeats.CLOSED, [], [])
     seen(pol, led, monkeypatch, NOW + timedelta(days=2), RUN_C)
     seen(pol, led, monkeypatch, NOW + timedelta(days=2, minutes=31))                # it ended, past the 30 that count
-    back = NOW + timedelta(days=2, minutes=32)
-    assert repeats.run(board, pol, led, back, True) == []
+    assert repeats.run(board, pol, led, NOW + timedelta(days=2, minutes=32), True) == []
+    assert led.get(row.id).state == repeats.CLOSED and board.moved == []            # one time opens nothing
+    seen(pol, led, monkeypatch, NOW + timedelta(days=17), RUN_A)
+    seen(pol, led, monkeypatch, NOW + timedelta(days=17, minutes=31))
+    repeats.run(board, pol, led, NOW + timedelta(days=17, minutes=32), True)
+    assert led.get(row.id).state == repeats.CLOSED                                  # the first is past the 14 days
+    seen(pol, led, monkeypatch, NOW + timedelta(days=18), RUN_B)
+    seen(pol, led, monkeypatch, NOW + timedelta(days=18, minutes=31))
+    assert repeats.run(board, pol, led, NOW + timedelta(days=18, minutes=32), True) == []
     assert len(board.filed) == 1 and board.moved == [("WX-101", "backlog")]
     [(ref, text)] = board.comments
-    assert ref == "WX-101" and RUN_C in text and "so it is open again" in text
+    assert ref == "WX-101" and RUN_A in text and RUN_B in text and RUN_C not in text and "so it is open again" in text
     row = led.get(row.id)
     assert (row.state, row.closed, row.data["round"]) == (repeats.OPEN, None, 1)
     assert [t.rule for t in led.transitions(row.id)][-1] == repeats.REOPENED
@@ -260,9 +268,10 @@ def test_a_request_from_before_a_class_closes_as_it_did_and_its_kind_reopens_it(
     close(pol, led, "WX-101", NOW + timedelta(hours=5))
     repeats.run(board, pol, led, NOW + timedelta(hours=6), True)
     assert led.get(row.id).state == repeats.CLOSED and board.moved == []
-    seen(pol, led, monkeypatch, NOW + timedelta(hours=7), RUN_C)
-    seen(pol, led, monkeypatch, NOW + timedelta(hours=8))
-    repeats.run(board, pol, led, NOW + timedelta(hours=8), True)
+    for hours, run in ((7, RUN_C), (9, RUN_A)):
+        seen(pol, led, monkeypatch, NOW + timedelta(hours=hours), run)
+        seen(pol, led, monkeypatch, NOW + timedelta(hours=hours + 1))
+    repeats.run(board, pol, led, NOW + timedelta(hours=10), True)
     assert led.get(row.id).state == repeats.OPEN and len(board.filed) == 1
 
 
@@ -271,13 +280,15 @@ def test_a_closed_request_opens_again_only_on_a_time_that_ended_and_counts_never
         pol, monkeypatch, cleared_by, reopens):
     """STK-5328: STK-4741 (`slots`) opened again on 9 December on a spell open 30 min while its heal row's wake
     stood; the heal then cleared it, which never counts. A spell still open opens nothing, however long it stands: once
-    a heal clears it, still nothing; once a fix by hand clears it, it counts and opens the request."""
+    a heal clears it, still nothing; once a fix by hand clears it, it counts and opens the request, as the second."""
     led, board = SQLiteLedger(), Filing()
     row = filed_twice(pol, led, monkeypatch, board)
     close(pol, led, "WX-101", NOW + timedelta(hours=4), to="cancelled")
     repeats.run(board, pol, led, NOW + timedelta(hours=5), True)
     assert led.get(row.id).state == repeats.CLOSED
     back = NOW + timedelta(days=2)
+    seen(pol, led, monkeypatch, back - timedelta(hours=2), RUN_A)                   # one time that ended and counts
+    seen(pol, led, monkeypatch, back - timedelta(hours=1))
     seen(pol, led, monkeypatch, back, RUN_C)
     heal(led, RUN_C, back + timedelta(minutes=1))                                   # the heal row's wake stands
     for minutes in (31, 476):                                                       # past its floor, still open
@@ -830,9 +841,8 @@ def test_each_request_names_the_project_playbook_class_outcome_and_consent_the_r
     [req] = board.filed
     assert req["project"] == "Upkeep" and req["metadata"] == {
         "kind": "defect", "signature": "repeat:failed_runs", "playbook": "change", "serves": "3", "impact": "D"}
-    assert req["description"].endswith(f"Filed by Mandately from lifecycle.yml `repeats`.\n\n## The class\n{CLASS}\n\n"
-                                       f"## Done when\n{DONE}\n\n## Consent\nscope: wexby:.mandately/heals.yml\n"
-                                       "keys: none")
+    assert req["description"].endswith("Filed by Mandately from lifecycle.yml `repeats`.\n\n## Consent\nscope: "
+                                       "wexby:.mandately/heals.yml\nkeys: none")
 
 
 # --- escapes and learnings join (STK-5011 step 5) ---------------------------------------------------------------------
@@ -887,18 +897,18 @@ def test_an_escape_class_said_on_two_issues_in_14_days_files_one_request_for_its
 
 def test_a_request_carries_the_class_and_done_when_its_plan_fills_and_a_pass_waits_for_both(pol):
     """STK-5744: of 31 repeat requests closed in the week to 14 December 2026, 17 opened again, each fixed for the
-    times it listed. Each request carries `## The class` and `## Done when` (lifecycle.yml `repeats.sections`), and a
-    pass of its work is refused while either holds only the words it was filed with, or while each item of the
-    done-when names only issues the request lists."""
+    times it listed. Each request gets `## The class` and `## Done when` (lifecycle.yml `repeats.sections`) from the
+    agent that sorts it, so it is filed without them, and a pass of its work is refused while either is missing or holds
+    only the words that ask for it, or while each item of the done-when names only issues the request lists."""
     led, board = SQLiteLedger(), Filing()
     own = counting(pol, escapes={"days": 14})
     repeats.heard(said("WX-1", LINE, 0), own, led)
     repeats.heard(said("WX-5", LINE.replace("repeated (WX-8, WX-9)", "one-off"), 70), own, led)
     repeats.run(board, own, led, NOW + timedelta(hours=2), True)
     [req] = board.filed
-    filed = req["description"]
-    assert filed.endswith(f"Filed by Mandately from lifecycle.yml `repeats`.\n\n## The class\n{CLASS}\n\n"
-                          f"## Done when\n{DONE}")
+    before = req["description"]
+    assert before.endswith("Filed by Mandately from lifecycle.yml `repeats`.")
+    filed = f"{before}\n\n## The class\n{CLASS}\n\n## Done when\n{DONE}"
 
     def review(text: str, *comments: str) -> str:
         return repeats.unplanned("WX-120", "WX-101", [
@@ -907,7 +917,7 @@ def test_a_request_carries_the_class_and_done_when_its_plan_fills_and_a_pass_wai
 
     assert review(filed) == (
         "Refused, nothing posted: WX-120 is work for the repeat request WX-101, and its request's `## The class` and "
-        "`## Done when` hold only the words it was filed with. Its plan writes under `## The class` what the times "
+        "`## Done when` hold only the words that ask for it. Its plan writes under `## The class` what the times "
         "share beyond themselves, and under `## Done when` a check that fails on a new time of the class, not only on "
         "the times listed. Then call review again.")
     the_class = "A rule row that wakes nobody is read by no test of its own."
@@ -924,7 +934,6 @@ def test_a_request_carries_the_class_and_done_when_its_plan_fills_and_a_pass_wai
         later, f"The escape came back on WX-77.\n\n{repeats.ADDED}")                    # a time added later
     assert review(later, "The plan: WX-77 is a new time.") == ""                       # anyone else's comment
     assert repeats.unplanned("WX-120", "WX-101", [], rules_of(pol, {"times": 2, "days": 14}), led) == ""
-    before = filed.split("\n\n## The class\n")[0]                       # a request filed before STK-5744
     assert review(before) == (
         "Refused, nothing posted: WX-120 is work for the repeat request WX-101, and its request lacks `## The class` "
         "and `## Done when`, which its plan adds under those headings. Its plan writes under `## The class` what the "
@@ -933,7 +942,7 @@ def test_a_request_carries_the_class_and_done_when_its_plan_fills_and_a_pass_wai
     assert repeats.unplanned("WX-120", "WX-101", [], own, led) == review(before)   # its `issue.created` cut off
     half = f"{before}\n\n## The class\n{CLASS}"
     assert "its request lacks `## Done when`, which its plan adds under that heading, and its `## The class` holds " \
-        "only the words it was filed with." in review(half)
+        "only the words that ask for it." in review(half)
     assert "its request lacks `## Done when`, which its plan adds under that heading. Its plan" in \
         review(half.replace(CLASS, the_class))
 

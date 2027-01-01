@@ -12,10 +12,17 @@ B. On a look named while the box verdict was still to come: core.gate `_box_wait
    issue's wait, verdict at 11:53:31; its #1867 (STK-4864): wakes at 09:34:22 and 10:04:30 on 2026-12-04 at 879e0df,
    verdict at 10:55:12.
 
+C. On a look its issue's own wait holds back (STK-5058): the look's ask waits for the wait to end, which no hold of
+   the team's `look` row read. The product's #2411 (STK-6578): `waiting_on` `merged STK-6458` from 09:47Z on
+   2026-12-30, wakes at 10:10Z and 10:40Z at 58c2c7c, the wait's end at 11:12Z; its #2434 (STK-6594): `after
+   STK-6647`, wakes at 02:09Z and 02:40Z on 2026-12-31 at 7437dec (STK-6647's close here is the test's own time).
+
 No test touches the network."""
 from __future__ import annotations
 
+import json
 import shutil
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -125,7 +132,7 @@ def test_a_a_judgment_the_same_after_the_answer_counts_from_then_and_its_clock_s
     assert led.get(f"git:{REPO}#{n}").data["judged"]["at"] == j["at"]      # nothing new to read: nothing written
 
 
-def test_a_an_answer_before_the_judgment_or_on_other_work_overtakes_nothing(pol):
+def test_a_an_answer_before_the_judgment_or_on_other_work_overtakes_nothing_and_one_on_the_request_above_does(pol):
     n, issue, child, since, asked, ok, woke = TIMELINES_A[0]
     led = SQLiteLedger()
     row = change(led, n, issue, "look", since)
@@ -134,6 +141,12 @@ def test_a_an_answer_before_the_judgment_or_on_other_work_overtakes_nothing(pol)
     assert reactions.overtaken(row, row.data["judged"], led) is None
     (v,) = decided(pol, led, woke, "look")
     assert wakes(v)
+    led.put(Row("board:STK-4700", "request", "building", FIRST, FIRST))
+    work = led.get(f"board:{issue}")
+    work.data["parent"] = "STK-4700"
+    led.put(work)
+    answered(led, "STK-4700", "STK-4701", asked, ok)
+    assert reactions.overtaken(row, row.data["judged"], led) == ok
 
 
 @pytest.mark.parametrize("why, rule, on", [("go", "command.go", "change"), ("review", "reviewer.pass", "issue"),
@@ -147,17 +160,6 @@ def test_a_each_wait_on_a_word_or_a_review_waits_for_the_judgment_after_it(pol, 
     led.record(Transition(rid, at(3, 10, 40), "opened", "ann", "member", event="m:said", verdict="record",
                           rule=rule, reason="said"))
     assert (reactions.overtaken(row, row.data["judged"], led) is not None) == (why != "red")
-
-
-def test_a_an_answer_on_the_request_above_overtakes_its_items_change(pol):
-    led = SQLiteLedger()
-    row = change(led, 1, "STK-4731", "look", at(3, 10, 0))
-    led.put(Row("board:STK-4700", "request", "building", FIRST, FIRST))
-    work = led.get("board:STK-4731")
-    work.data["parent"] = "STK-4700"
-    led.put(work)
-    answered(led, "STK-4700", "STK-4701", at(3, 10, 5), at(3, 10, 40))
-    assert reactions.overtaken(row, row.data["judged"], led) == at(3, 10, 40)
 
 
 def test_an_ask_closed_with_no_reply_holds_no_look(pol):
@@ -255,3 +257,46 @@ def test_b_a_red_under_the_look_is_told_at_once_while_the_box_runs_too():
         led.put(row)
         assert integrator._word_waits([c], [], {}, pol, led) == [c]
         assert integrator._word_waits([c], [], {integrator.RED + c["ref"]: SHA}, pol, led) == []   # told at this head
+
+
+# --- C. the look waits behind its issue's own wait (STK-5058) ---------------------------------------------------------
+TIMELINES_C = [         # (change, issue, its wait's mark, judged since, the wakes that should not be, the wait's end)
+    (2411, "STK-6578", {"waiting_on": "merged STK-6458: wait for #2386 before raising the look"}, at(30, 9, 40),
+     (at(30, 10, 10), at(30, 10, 40)), at(30, 11, 12)),
+    (2434, "STK-6594", {"after": "STK-6647"}, at(31, 1, 39), (at(31, 2, 9), at(31, 2, 40)), at(31, 7, 30)),
+]
+
+
+@pytest.mark.parametrize("n, issue, mark, since, woke, end", TIMELINES_C, ids=lambda v: str(v))
+def test_c_the_issue_s_own_wait_holds_the_look_wake_and_it_wakes_once_the_wait_ends(pol, n, issue, mark, since, woke,
+                                                                                     end):
+    """While `after` names open work or `waiting_on` has not ended, `ask_open` holds the look row (core.reactions
+    `_look_held`), whose wake says why it waits (`owed`); `idle_wakes` finds nothing. Once the wait ends, with no
+    look asked, the row wakes its builder as before. Neither the box row nor the red row reads the wait: a FAIL or a
+    red is the builder's own to fix whatever the issue waits on (STK-6164)."""
+    from mandately.core import health
+    led = SQLiteLedger()
+    change(led, n, issue, "look", since)
+    on = mark.get("after") or "STK-6458"
+    led.put(Row(f"board:{on}", "request", "building", FIRST, FIRST))
+    work = led.get(f"board:{issue}")
+    work.data["metadata"] = mark
+    led.put(work)
+    led.set_mark(reactions.ROWS, json.dumps({"reactions.look": FIRST.isoformat()}))     # the row ran from FIRST
+    for t in woke:
+        (v,) = decided(pol, led, t, "look")
+        assert v[:2] == ("held", "ask_open")
+    owe = reactions.owed(issue, pol, led, woke[-1])
+    assert (owe.hold, owe.held) == ("ask_open", f"it waits on {mark.get('after') or mark['waiting_on']}")
+    assert health._idle_wakes(led, since, woke[-1] + timedelta(minutes=1)) is None
+    box = change(led, n + 1, issue, "box", since, conclusion="failure", box={**PENDING, "verdict": "fail"})
+    assert wakes(decided(pol, led, woke[-1], "box")[0])         # a FAIL is no look: the wait holds nothing for it
+    led.put(replace(box, closed=since, state="closed"))
+    if "after" in mark:
+        led.put(replace(led.get(f"board:{on}"), state="done", closed=end))
+    else:
+        led.put(Row(f"git:{REPO}#2386", "land", "closed", FIRST, end, closed=end, refs=[f"board:{on}"],
+                    data={"repo": REPO, "issue": on, "merged_sha": SHA}))
+    (v,) = decided(pol, led, end + timedelta(minutes=1), "look")
+    assert wakes(v)
+

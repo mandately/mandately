@@ -3444,7 +3444,7 @@
         "sections": {
           "type": "object",
           "title": "Sections its plan fills",
-          "description": "The two sections each request carries for its plan to fill before any build. One says what its times share beyond themselves, the other is a check that fails on a new time of the class. The review sends back a change while either still holds its filed words, or while each line of the check names only listed issues.",
+          "description": "The two sections that say a request's cause. One says what its times share beyond themselves, the other is a check that fails on a new time of the class. An agent writes both before anyone is asked to release the request. The review sends back a change while either holds only the words that ask for it, or while each line of the check names only listed issues.",
           "x-unset": "The default pack's The class and Done when, with its words.",
           "properties": {
             "class": {

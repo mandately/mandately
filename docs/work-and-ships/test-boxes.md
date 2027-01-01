@@ -119,9 +119,11 @@ candidate that carries both issues runs it twice. A `verify` written before `ver
 
 A part `verify_with` names runs only where it can find something. At each head, Mandately compares the files your pull
 request touches with those each named issue's changes touched. A part whose issue's changes share no file with yours
-is left out at that head, and the verdict says so: "Left out at this head: WX-9, which `verify_with` names, as no change
-of its touched a file this change touches." Its merge check reads the same files, so it waits for no such part. A part
-stays when its issue has no change yet, or a [`cloud.parts`](#checks-a-path-runs) row runs it by its paths.
+is left out at that head, and the verdict says so: "Left out at this head: WX-9, which `verify_with` names, as no
+change of its touched a file this change touches and a box check reads." A shared file that `cloud.unboxed` names,
+such as a doc page, brings a part only when its issue has a `fixture`, whose rows your `shots` may show. Its merge
+check reads the same files, so it waits for no such part. A part stays when its issue has no change yet, or a
+[`cloud.parts`](#checks-a-path-runs) row runs it by its paths.
 
 A command in `verify` finds the folder `$CHECK_OUT`. Up to 8 text files of at most 1 MB each that it leaves there go
 on the verdict: first the files its output names by their path, such as `$CHECK_OUT/summary.txt`, in the order it
@@ -404,7 +406,8 @@ The env file `cloud.env_file` names is refused too when a key in it is named lik
 A box is deleted through your cloud when its pull request merges or closes, after `cloud.idle_hours` unused (1 unless
 you say otherwise), or once it is past its until, `cloud.max_hours` after it started (48). Each box carries its until
 and its cost tag, `cloud.cost`, as labels in your cloud, so its bill groups the boxes. At most `cloud.max_boxes` boxes
-run at once (2); a change waits for a free one, with one line on its issue saying so. A change whose issue waits on
+run at once (2); a change waits for a free one, with one line on its issue saying so, and the change that has waited
+longest gets the next. A change whose issue waits on
 what lifecycle.yml [`waits.box`](../reference/rules/lifecycle.md#waits) names, by default an `after` still open, gets no box
 until the wait is over, with one line on its issue saying so: its check cannot pass yet. A box in your cloud that carries this ledger's label, and that no open row names, is deleted too: one left over
 from a restart, for example.

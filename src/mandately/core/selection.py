@@ -257,9 +257,11 @@ THRESHOLDS = ("rework", "rollup", "widen")      # OWN's tables a threshold's fac
 # serves the outcome (core.checks `serves`), a request's project has no outcome list or its `marks.serves` names an
 # item of it or a standing issue; `consent_complete` its consent holds every kind its class needs (classes.yml
 # `consent`, its parents' under `consent_with_parent`); `scope_has_check` its consent scope touches no path another
-# issue's box check covers, or it asks that check itself (core.minter's `verify` and `shots`).
+# issue's box check covers, or it asks that check itself (core.minter's `verify` and `shots`); `cause_sorted` it is no
+# request lifecycle.yml `repeats` filed, or its cause is written on it (core.repeats `unsorted`).
 FILING_PARTS = {"project": "has_project", "playbook": "has_playbook", "class": "has_class",
-                "outcome": "serves_outcome", "consent": "consent_complete", "check": "scope_has_check"}
+                "outcome": "serves_outcome", "consent": "consent_complete", "check": "scope_has_check",
+                "cause": "cause_sorted"}
 FILING_KINDS = OWN["filing"]["verdicts"]     # the kinds of filing a template names parts for; `none` needs none
 LOOP = ("runs", "window_min")       # params.loop's keys, each a whole number above 0
 TRAIN_ISSUE = ("train_file", "train_reuse", "train_ask", "train_close")     # OWN's train tables: all four or none
@@ -753,7 +755,8 @@ def issue_facts(ref: str, at: datetime, policy, ledger, params: dict, own: dict 
         return of_holder(cls)
 
     def after_holds() -> bool:
-        # an open issue holds, less its own lineage (core.waits); a date holds nothing (STK-3026, the owner 2026-11-08),
+        # an open issue holds, less its own lineage and the items of its own plan (core.waits `after_left`, STK-6726);
+        # a date holds nothing (STK-3026, the owner 2026-11-08),
         # where the control plane waits for the day, so a dated `after` is a difference the comparison shows
         from mandately.core import waits
         return bool(waits.held(row, policy, ledger, today, ("after",)))

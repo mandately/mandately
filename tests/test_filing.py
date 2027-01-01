@@ -21,7 +21,8 @@ import pytest
 import yaml
 
 from conftest import OWN, pack_folder
-from mandately.core import control, deputies, dispatch, engine, intake, minter, policy, reactions, spend, watch
+from mandately.core import (control, deputies, dispatch, engine, intake, minter, policy, reactions, repeats, roles, spend,
+                            watch)
 from mandately.core.events import Actor
 from mandately.core.ledger import Row, SQLiteLedger, Transition
 from test_intake import AGENT, ANN, BO, C_BLOCK, T0, Board, ev, mins, route, rules, run, rules_of
@@ -485,7 +486,6 @@ def test_stk_4116_an_ask_the_issue_no_longer_needs_closes_on_the_next_pass_whate
 
 
 def test_the_consent_fix_role_is_woken_on_a_request_not_released_yet(tmp_path):
-    from mandately.core import roles
     pol_ = rules(tmp_path)
     reg = roles.load(tmp_path / f".mandately-{OWN}")
 
@@ -502,6 +502,49 @@ def test_the_consent_fix_role_is_woken_on_a_request_not_released_yet(tmp_path):
     ((ref, agent, text),) = board.woken
     assert (ref, agent) == ("WX-1", "agent-cond") and "- Its playbook:" in text
     assert list(led.rows(kind="ask")) == []                     # the role adds them: Bo is not asked
+
+
+def test_a_repeat_request_waits_for_its_cause_before_a_persons_inbox_lists_it(tmp_path):
+    """The owner, 2026-12-31: STK-4930, opened again on one failed run, came to his Inbox with nobody asked what it
+    was. The role that drafts is woken to write its cause or cancel it; no `release` takes until then, and no Inbox
+    lists it for `repeats.update_h` hours."""
+    pol_, plan = rules(tmp_path), Actor("agent-plan", "Planner", "agent")
+    reg = roles.load(tmp_path / f".mandately-{OWN}")
+
+    class Planned(FBoard):
+        def people(self):
+            return [*super().people(), Actor("agent-cond", "Conductor", "agent"), plan]
+    board, led = Planned([work("WX-1", 2, "a1", headings=["Consent"])]), SQLiteLedger()
+    kept = Row("repeat:failed_runs/1", repeats.KIND, repeats.OPEN, mins(1), mins(1), None, data={
+        "kind": "failed_runs", "issue": "WX-1", "round": 1, "told": mins(1).isoformat()})
+
+    def listed(n: float, *more, **kw) -> bool:
+        board.held.extend(more)
+        led.put(kept)                               # its class stands, whatever the loop reads on this ledger
+        watch.run_once(pol_, led, board, now=mins(n), roles=reg, **kw)
+        return "board:WX-1" in [r.id for r in intake.waiting_release(pol_, led, BO, mins(n))]
+
+    def wrote(n: float, eid: str, *heads: str):
+        return work("WX-1", n, eid, by=plan, kind="issue.edited", action="description_updated", creator=BO,
+                    headings=[*heads, "Consent"])
+    assert not listed(0, start=T0 - timedelta(minutes=5)) and not listed(10) and not listed(11)
+    [(ref, agent, text)] = board.woken
+    assert (ref, agent, parts(led, "WX-1")) == ("WX-1", "agent-plan", ["cause"])
+    assert "cancel it on the board" in text and "`## The class`: What its times share" in text
+    assert "Add each from its brief" not in text and list(led.rows(kind="ask")) == []
+    assert not listed(20, ev("issue.comment", 15, "WX-1", "c1", Actor(BO, "Bo"), text="release"))
+    [said] = [t for t in led.transitions("board:WX-1") if t.rule == "command.release"]
+    assert said.verdict == "refuse" and "WX-1 is filed without its cause" in said.reason
+    assert "the agent that plans your work" in said.reason
+    assert not listed(24 * 60) and listed(24 * 60 + 2)                              # a wake that came to nothing
+    assert listed(1500, wrote(1490, "a2", "The class")) and parts(led, "WX-1") == ["cause"]     # one of the two
+    listed(1510, wrote(1505, "a3", "the class", "Done when"))
+    assert parts(led, "WX-1") == []
+    kept.data[repeats.AGAIN] = mins(1600).isoformat()                               # its class came back
+    row = led.get("board:WX-1")
+    assert repeats.unsorted(row, pol_, led) is None
+    led.put(kept)
+    assert repeats.unsorted(row, pol_, led) == mins(1600)                           # what it says is of the times before
 
 
 # --- before the rule -----------------------------------------------------------------------------------------------------
@@ -833,7 +876,7 @@ def test_the_default_rows_and_templates_are_the_packs():
     rows, needs = pol_.filing
     assert [r["then"] for r in rows] == ["none", "none", "none", "before", "item", "item_alone", "request"]
     assert set(needs) == set(pol_.playbooks.playbooks) == {"change", "epic", "measurement", "incident", "rollout"}
-    assert needs["change"]["request"] == ["project", "playbook", "class", "outcome", "consent", "check"]
+    assert needs["change"]["request"] == ["project", "playbook", "class", "outcome", "consent", "check", "cause"]
     assert all(needs[b]["before"] == ["consent"] for b in ("change", "epic", "measurement"))
     assert "check" not in needs["measurement"]["item"] and needs["incident"] == {} and needs["rollout"] == {}
 
@@ -852,7 +895,7 @@ def _own(tmp_path, change) -> policy.PolicySet:
      "selection.yml: filing[6].then: one of none, request, item, item_alone, before"),
     (lambda d: d["params"]["filing"]["needs"]["change"].update(request=["project", "budget"]),
      "selection.yml: params.filing.needs.change.request: parts of a filing: project, playbook, class, outcome, "
-     "consent, check"),
+     "consent, check, cause"),
     (lambda d: d["params"]["filing"]["needs"].update(track={"request": ["class"]}),
      "selection.yml: params.filing.needs.track: `track` is not one of your playbooks (change, epic, incident, "
      "measurement, rollout)"),

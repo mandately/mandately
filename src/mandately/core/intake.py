@@ -535,7 +535,7 @@ def post(res: Result, board: Board | None, policy: PolicySet, ledger: Ledger, re
     refused is tried again as before, unheld."""
     _answered_by_edit(policy, ledger, now or datetime.now(timezone.utc))
     due = res.due or ledger.marks(MARK)
-    fixer = _fixer(board, policy, register) if due else None
+    fixer = _fixer(board, policy, register) if due else {}
     agents = _agents(board) if due else (lambda _: None)
     for mark, raw in sorted(ledger.marks(MARK).items()):
         ref = mark.split(":", 2)[2].split("#", 1)[0]
@@ -753,7 +753,8 @@ EDITED = "edited_at"                # the row key: when the issue was last edite
 BEFORE = "before"                   # the kind of filing of work filed before the table first ran: its consent alone,
 #                                     read as it was before STK-3605 (`_before`)
 WORDS = {"project": "its board project", "playbook": "its playbook", "class": "its class",
-         "outcome": "the outcome item it serves", "consent": "its consent lines", "check": "its own box check"}
+         "outcome": "the outcome item it serves", "consent": "its consent lines", "check": "its own box check",
+         "cause": "its cause"}
 
 
 @dataclass(frozen=True)
@@ -773,6 +774,7 @@ class Filing:
     #                                                 for, as `checks`, with the seconds both checks' parts would take
     wide: tuple[tuple[str, tuple[str, ...]], ...] = ()     # its own `scope:` entries that cover a path no deputy
     #                                                 answers for, which its brief names none of, each with those paths
+    since: str = ""                         # when the times its cause is missing for came (core.repeats `unsorted`)
 
 
 def first_ran(policy: PolicySet, ledger: Ledger, now: datetime) -> None:
@@ -799,7 +801,9 @@ def _edited(e: Event, row: Row, ledger: Ledger) -> None:
 
 FIRST_LINE = "first_line"            # the row key: the description's first line as the last event that carried it read
 BODY = "body_changed_at"            # the row key: when its description last changed with its first line kept (`_described`)
+WROTE = "described_at"              # the row key: when its description last changed, its first line or not
 BRIEF = "brief_scope"               # the row key and the event's: its brief's own `scope:` lines (core.consent `brief`)
+HEADS = "headings"                  # the row key and the event's: the headings its description holds (core.repeats)
 NAMED = "brief_paths"               # the row key and the event's: the paths its brief names in backticks (`_covered`)
 
 
@@ -812,17 +816,20 @@ def _described(e: Event, row: Row, ledger: Ledger) -> None:
     first line's. The first line is kept as text, and routes nothing (AGENTS.md rule 5: no metadata holds it). So are
     the brief's own `scope:` lines (`BRIEF`), as the same read gives them, None when it gives none: what `_covered`
     reads first, and no consent; and the paths the brief names in backticks (`NAMED`, core.plans `paths_in`), which a
-    wildcard `scope:` line counts there only for."""
+    wildcard `scope:` line counts there only for; and the headings it holds (`HEADS`), which say whether a request
+    lifecycle.yml `repeats` filed has its cause on it, as when it last changed at all does for one opened again
+    (`WROTE`; core.repeats `unsorted`)."""
     line = e.data.get("first_line")
     if line is None:
         return
-    kept, before, changed = row.data.get(FIRST_LINE), row.data.get(BODY), False
-    for k in (BRIEF, NAMED):
+    kept, changed = row.data.get(FIRST_LINE), False
+    for k in (BRIEF, NAMED, HEADS):
         if row.data.get(k) != e.data.get(k):
             row.data[k], changed = e.data.get(k), True
-    if kept == line and e.kind == "issue.edited" and e.data.get("action") == "description_updated" and \
-            (before is None or datetime.fromisoformat(before) < e.at):
-        row.data[BODY], changed = e.at.isoformat(), True
+    if e.kind == "issue.edited" and e.data.get("action") == "description_updated":
+        for k in (WROTE, BODY) if kept == line else (WROTE,):
+            if row.data.get(k) is None or datetime.fromisoformat(row.data[k]) < e.at:
+                row.data[k], changed = e.at.isoformat(), True
     if kept != line:
         row.data[FIRST_LINE], changed = line, True
     if changed:
@@ -864,7 +871,7 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
             route.get("kind") not in ("request", "item", "host") or _for_an_ask(row, ledger) or _control(row, ledger) \
             or _bound(row, policy, ledger):
         return None
-    from mandately.core import checks, zoom           # each reads this module
+    from mandately.core import checks, repeats, zoom  # each reads this module
     kinds = {"request": lambda: route["kind"] == "request", "item": lambda: route["kind"] == "item",
              "host": lambda: route["kind"] == "host",
              "standing": lambda: route.get("start") == "standing" or checks.standing(row, policy) or
@@ -893,7 +900,10 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
              "serves_outcome": lambda: _item_serves(row, route, policy, ledger) if route["kind"] == "item" else
              _serves(row, policy, ledger),
              "consent_complete": lambda: not lacks and not widens and not wide,
-             "scope_has_check": lambda: not covered()}
+             "scope_has_check": lambda: not covered(),
+             "cause_sorted": lambda: since is None}
+    # a released one keeps its release and its plan: the agent that planned it is woken (core.repeats `_reopen`)
+    since = None if "cause" not in parts or released(row, policy, ledger) else repeats.unsorted(row, policy, ledger)
     missing, unknown = [], []
     for part in parts:
         got = facts[selection.FILING_PARTS[part]]()
@@ -904,7 +914,7 @@ def filing(row: Row, policy: PolicySet, ledger: Ledger) -> Filing | None:
     return Filing(str(verdict), str(decided["why"]), tuple(missing), tuple(lacks) if "consent" in missing else (),
                   tuple(covered()) if "check" in missing else (), tuple(unknown), name, tuple(parts),
                   tuple(widens) if "consent" in missing else (), tuple(found.get("unasked") or ()),
-                  tuple(wide) if "consent" in missing else ())
+                  tuple(wide) if "consent" in missing else (), since.isoformat() if since else "")
 
 
 def _bound(row: Row, policy: PolicySet, ledger: Ledger) -> bool:
@@ -1407,11 +1417,13 @@ def _filing(e: Event, row: Row, policy: PolicySet, ledger: Ledger, res: Result) 
 
 def _version(f: Filing, row: Row) -> str:
     """The version of a filing `_filing` records (`CHECKED`): its set, the parts it lacks, the consent kinds and the
-    box checks those parts read, and its description's consent block, as one digest."""
+    box checks those parts read, and its description's consent block, as one digest; and, for a cause it lacks, since
+    when, so a request opened again with its cause still unwritten is told of again."""
     return hashlib.sha256(json.dumps([f.book, f.needs, list(f.missing), list(f.lacks), [list(c) for c in f.checks],
                                       row.consent.get("description") or "", *([list(f.widens)] if f.widens else []),
                                       *([[[w, list(h)] for w, h in f.wide]] if f.wide else []),
-                                      *([[list(c) for c in f.unasked]] if f.unasked else [])]
+                                      *([[list(c) for c in f.unasked]] if f.unasked else []),
+                                      *([f.since] if f.since else [])]
                                      ).encode()).hexdigest()[:12]
 
 
@@ -1569,7 +1581,7 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
     wakes an agent (classes.yml `consent_fix`'s, or the agent that filed it, `post`), which writes them from the brief,
     so the text says so and that nobody is asked to paste them. A box check its scope covers that it is not asked for
     (`_covered`) is named with why, when the comment names other parts."""
-    from mandately.core import checks, minter       # each reads this module
+    from mandately.core import checks, minter, repeats      # each reads this module
     row = ledger.get(f"board:{ref}")
     data = row.data if row is not None else {}
     klass = str((data.get("route") or {}).get("klass") or policy.default_class)
@@ -1615,6 +1627,8 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
                     if "verify_with" in what else ""
                 lines.append(f"Its own box check: its scope covers `{path}`, which the box check of {issue} "
                              f"covers. Set its metadata {what}{named}.")
+        elif part == "cause":
+            lines.append(f"Its cause: {repeats.sort_text(policy)}")
     with_asked = "With the checks asked above, its" if f.checks else "Its"     # the limit spans them (STK-4567)
     for issue, what, path, took in f.unasked:
         lines.append(f"Not asked: the box check of {issue} ({what}), though its scope covers `{path}`, which that "
@@ -1622,7 +1636,7 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
                      f"together, past the {minter.MAX_CANDIDATE_TIMEOUT // 60} minutes a check's parts may run.")
     template = f"the `{f.book}` playbook's template" if f.book else "its template"
     head = f"{ref} is filed without what {template} names for it ({f.why}):"
-    if fix:
+    if fix and f.missing != ("cause",):
         tail = ("Add each from its brief: for the consent lines, every path it will change (`scope: <repo>:<path>`), "
                 "the keys it will use (`keys: none` for none), and any spend, go path or action it needs. It waits "
                 "until each is there, and nobody is asked to paste them.")
@@ -1631,12 +1645,17 @@ def filing_text(ref: str, f: Filing, policy: PolicySet, ledger: Ledger, fix: boo
     return head + "\n" + "\n".join(f"- {ln}" for ln in lines) + "\n" + tail
 
 
-def _fixer(board: Board | None, policy: PolicySet, register: list | None) -> str | None:
-    """The board id of the agent that acts as the role classes.yml `consent_fix` names (the register's role, its agent
-    by name on the board), or None: no row, no register, a board that cannot wake, or no such agent there."""
-    if not policy.consent_fix or not register or not offers(board, "runs"):
-        return None
-    return roles.agent_id(board, register, policy.consent_fix)     # a failed read leaves the comment, as before
+def _fixer(board: Board | None, policy: PolicySet, register: list | None) -> dict[bool, str | None]:
+    """The board id of the agent that adds what a filing lacks: under False the one that acts as the role classes.yml
+    `consent_fix` names (the register's role, its agent by name on the board), and under True the one that writes a
+    repeat request's cause, the role that drafts (core.dispatch `drafter`). None for a role that is not named or has
+    no agent there, and neither with no register or a board that cannot wake."""
+    from mandately.core import dispatch             # it reads this module
+    if not register or not offers(board, "runs"):
+        return {}
+    drafts = dispatch.drafter(register)             # a failed read of the board leaves the comment, as before
+    return {sorts: roles.agent_id(board, register, role) for sorts, role in (
+        (False, policy.consent_fix), (True, drafts.name if drafts else None))}
 
 
 def _agents(board: Board | None):
@@ -1656,16 +1675,18 @@ def _agents(board: Board | None):
     return agent
 
 
-def _woken(row: Row, key: str, fixer: str | None, policy: PolicySet, ledger: Ledger, agents) -> str | None:
-    """Whom a filing's comment wakes instead (`key` CHECKED): the `consent_fix` role's agent (`fixer`) for a request not
-    released yet, the control plane's one wake of its Conductor per version of the block (cp/intake.py `consent_route`,
-    :539 `refusal_wake`, STK-2634), now for every part a filing lacks; else the agent that filed it, as people.yml names
-    it and the board lists it (`agents`), so the agent that filed it adds them (new, STK-3605: the owner's "an agent
+def _woken(row: Row, key: str, fixer: dict[bool, str | None], policy: PolicySet, ledger: Ledger, agents) -> str | None:
+    """Whom a filing's comment wakes instead (`key` CHECKED), on a request not released yet (`_fixer`): the drafting
+    role's agent where its cause is among what it lacks (core.repeats `unsorted`), else the `consent_fix` role's, the
+    control plane's one wake of its Conductor per version of the block (cp/intake.py `consent_route`, :539
+    `refusal_wake`, STK-2634), now for every part a filing lacks; else the agent that filed it, as people.yml names it
+    and the board lists it (`agents`), so the agent that filed it adds them (new, STK-3605: the owner's "an agent
     woken"). None for anything else, which is a comment."""
     if key != CHECKED:
         return None
-    if fixer is not None and kind_of(row) == "request" and not released(row, policy, ledger):
-        return fixer
+    who = fixer.get("cause" in ((row.data.get(CHECKED) or {}).get("parts") or ())) or fixer.get(False)
+    if who is not None and kind_of(row) == "request" and not released(row, policy, ledger):
+        return who
     if (row.data.get(CHECKED) or {}).get("set") == BEFORE:
         return None                             # old work: the comment, as before STK-3605 (`_before`)
     creator = row.data.get("creator")
@@ -2229,12 +2250,17 @@ def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetim
     So D and E work the rows never propose (not filed ready, a person assigned, an item whose parent is not released)
     waits here for a person's `release`, never unseen. Where people.yml `ask_to` names `filer`, it is listed only to
     the holder a `release` ask about it goes to (core.asks `for_work`), so the row and the ask agree; every holder may
-    still say `release` (STK-5344: STK-5293 was listed to its filer and the owner)."""
-    from mandately.core.waits import own_release        # it reads this module
+    still say `release` (STK-5344: STK-5293 was listed to its filer and the owner). A request lifecycle.yml `repeats`
+    filed is listed once its cause is written on it, or once the time an agent has for that is up (core.repeats
+    `sorting`)."""
+    from mandately.core.repeats import sorting          # each reads this module
+    from mandately.core.waits import own_release
+    now = now or datetime.now(timezone.utc)
     routed = [r for r in ledger.rows(kind="request", open_only=True) if r.closed is None
               and (r.data.get("route") or {}).get("start") in ("release", "review")
               and person in r.data["route"].get("holders", [])
               and (not released(r, policy, ledger) or own_release(r, policy, ledger))
+              and not sorting(r, policy, ledger, now)
               # a holder already: listed to the one its ask goes to, where `ask_to` says
               and asks.for_work(policy, "release", r.id.removeprefix("board:"), ledger,
                                 r.data["route"]["holders"]) in (None, person)]
@@ -2243,7 +2269,7 @@ def waiting_release(policy: PolicySet, ledger: Ledger, person: str, now: datetim
     if review and selection.delegates(policy):
         delegated = {p.row.id for p in delegation.waiting(ledger)}
         if delegation.proposes(policy):
-            delegated |= {c[0].id for c in delegation.candidates(policy, ledger, now or datetime.now(timezone.utc))}
+            delegated |= {c[0].id for c in delegation.candidates(policy, ledger, now)}
     delegated |= {r.id for r in review if any(a.data.get("rule") == selection.ASKED
                                               for a in asks.waiting(r.id.removeprefix("board:"), ledger))}
     return sorted([r for r in routed if r.id not in delegated], key=lambda r: (r.opened, r.id))

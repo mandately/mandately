@@ -626,10 +626,13 @@ cracks:
 # lines it deletes there, says which class fix it is, in a line `Class fix: <rule row | new kind | adapter | reply
 # binding | verifier>` with what it covers beyond the times listed, and the review refuses a pass without one, or with
 # `rule row`.
-# `sections` are the two sections each request carries for its plan to fill before any build, each its `heading` and
-# the words it `asks` there: `class`, what its times share beyond themselves, and `done_when`, a check that fails on a
-# new time of the class. The review refuses a pass of its work while either holds only those words, or while each line
-# of `done_when` names only issues the request lists. A drain (`files: drain`) asks for no fix and carries neither.
+# `sections` are the two sections that say a request's cause, each its `heading` and the words that ask for it
+# (`asks`): `class`, what its times share beyond themselves, and `done_when`, a check that fails on a new time of the
+# class. The agent that plans your work is woken to write both, or to cancel a one-off, before anyone is asked to
+# release the request (selection.yml `params.filing.needs`, its part `cause`). The review refuses a pass of its work
+# while either is missing or holds only those words, or while each line of `done_when` names only issues the request
+# lists. A drain (`files: drain`) asks for no fix and needs neither. A closed request opens again at `times` in `days`
+# too, never on one time.
 # `hold_h`: a time a heals.yml row cleared holds when its finding is not found again on the same subject within that
 # many hours. `targets` are what each upkeep number is read against in `mand health --json` and `mand report`, each
 # `at_most` or `at_least`: `escapes`, escape lines a day; `reopened`, repeat requests opened again over those filed;

@@ -189,8 +189,8 @@ def test_a_pass_waits_for_the_requests_plan_to_name_its_class_and_a_done_when_be
                                       "done_when": {"heading": "Done when", "asks": "A check."}})
     s, fake = server(words, repo, said=f"Class fix: {COVERS}", description=filed)
     out = call(s, "review", {"issue": "WX-7", "sha": repo["plain"], "verdict": "pass"})
-    assert out["isError"] and "its request's `## The class` and `## Done when` hold only the words it was filed " \
-                              "with" in said(out)
+    assert out["isError"] and "its request's `## The class` and `## Done when` hold only the words that ask for " \
+                              "it" in said(out)
     only = PLANNED.replace("- A made-up ask relayed from a sub-issue reaches its person.",
                            "- WX-1's ask reaches its person.\n- WX-2's ask reaches its person.")
     for sha in (repo["plain"], repo["engine"]):

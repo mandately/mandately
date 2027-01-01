@@ -116,7 +116,9 @@ so an issue first seen through a later event is still classified, and a policy c
 projects, labels or metadata that mark a fix. When the description has a `## Consent` section, its lines come too, as
 written (`consent_block`): the core reads the bounds from them; its `scope:` lines outside that section come as
 `brief_scope` (core.consent `brief`), the paths its brief says it reaches, and the paths it names in backticks there as
-`brief_paths` (core.plans `paths_in`). When the description changed since the filing, by
+`brief_paths` (core.plans `paths_in`). The headings it holds come as `headings`, an empty list when it has none, so a
+request the watch filed for a class that keeps coming back shows whether its cause is written on it (core.repeats
+`unsorted`). When the description changed since the filing, by
 anyone, an agent included, `described` says when it last did (the timeline's `description_updated`), so a replay of the
 history knows a block it gives may have come later than the event (core.brief `dated`, STK-3854). Agent and system
 bookkeeping (task_completed, wakeup_triggered, ...) is left out: nobody decided anything there. The two events dated
@@ -278,6 +280,9 @@ def with_outcomes(description: str | None, block: str) -> str:
     end = next((j for j in range(start + 1, len(lines)) if consent.NEXT_HEADING.match(lines[j])), len(lines))
     tail = lines[end:]
     return "\n".join([*lines[:start], *block.splitlines(), *([""] if tail else []), *tail]) + "\n"
+
+
+HEADS = re.compile(r"^#+[ \t]+(\S.*?)[ \t#\r]*$", re.M)     # a heading of a description, as `headings` carries it
 
 
 def first_line(description: str | None) -> str | None:
@@ -1489,22 +1494,15 @@ class MulticaBoard(Board):
         common = {"title": issue.get("title", ""), "project": self._project_name(issue.get("project_id")),
                   "opened": issue.get("created_at"), "metadata": dict(issue.get("metadata") or {}),
                   "labels": [lb.get("name", lb) if isinstance(lb, dict) else lb for lb in issue.get("labels") or []],
-                  "due_date": issue.get("due_date"), "start_date": issue.get("start_date")}
+                  "due_date": issue.get("due_date"), "start_date": issue.get("start_date"),
+                  "headings": HEADS.findall(issue.get("description") or "")}
         impact = (issue.get("metadata") or {}).get("impact")
         if impact:
             common["impact"] = impact
-        block = consent_block(issue.get("description"))
-        if block:
-            common["consent_block"] = block
-        brief = consent.brief(issue.get("description"))
-        if brief:
-            common["brief_scope"] = brief
-        named = plans.paths_in(consent.outside(issue.get("description")))
-        if named:
-            common["brief_paths"] = named
-        line = first_line(issue.get("description"))
-        if line:
-            common["first_line"] = line
+        text = issue.get("description")
+        common |= {k: v for k, v in (
+            ("consent_block", consent_block(text)), ("brief_scope", consent.brief(text)),
+            ("brief_paths", plans.paths_in(consent.outside(text))), ("first_line", first_line(text))) if v}
         for k in ("stage", "position"):         # its stage and its place on the board: a plan adopted keeps that order
             if issue.get(k) is not None:
                 common[k] = issue[k]

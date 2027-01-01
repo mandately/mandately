@@ -1676,13 +1676,17 @@ def test_stk_3868_a_release_ask_its_release_left_open_closes_and_its_requests_it
     assert sum(1 for i, a, _ in assigned(b) if a == "a-builder") == 2
 
 
-def test_stk_6169_a_requests_wait_or_after_on_its_own_items_holds_none_of_them(pol, reg, released):
+def test_stk_6169_a_requests_wait_or_after_on_its_own_items_holds_none_of_them(pol, reg, released, rules):
     """STK-6169: the Conductor's `note` recorded STK-6003's close as waiting on "merged STK-6169", the item it planned
     that minute, and dispatch read the request as waiting (`shut_why`) and the item as held by the wait above it
     (lifecycle.yml `waits.holds` `above`): the item waited on the request, and the request on the item's merge, 15 hours
     (12-21 23:55 to 12-22 14:44) until the Conductor took the mark off by hand. A request's wait or `after` that names
     an item of its own plan is a wait for its own work (core.waits `own_work`): each item is given as if it were not
-    there, its slot stays, and its close still waits for it."""
+    there, its slot stays, and its close still waits for it.
+    STK-6726: STK-6638 was planned at 19:17 into item 1 and itself, `after: 1, STK-6691`; the plan tool wrote the
+    request's `after` as its mark, its own item STK-6726 among it, and the admission's A8 row (`after_holds`) read that
+    item as open work it waited on, so the request kept `A8: nothing to admit (after STK-6726)` past 22:00 and its item
+    was passed over. core.waits `after_left` leaves a row's own plan items out for every reader."""
     from mandately.core import checks, waits
     b, led = released, SQLiteLedger()
     planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS})
@@ -1698,3 +1702,20 @@ def test_stk_6169_a_requests_wait_or_after_on_its_own_items_holds_none_of_them(p
     b.run("WX-31", "t-b1", "a-builder", done=True)
     pass_(pol, reg, b, led)
     assert assigned(b)[-1] == ("WX-33", "a-builder", None)                  # the item its wait names, given too
+
+    def admission(after: str | None) -> tuple[Board, SQLiteLedger]:   # STK-6726: the first admission, A8 `after_holds`
+        pol, reg = selecting(rules, {"wip": 6})
+        b, led = Board(), SQLiteLedger()                                # WX-7, as `released` gives it
+        b.say("WX-7", "release")
+        b.run("WX-7", "t-plan", "a-planner")
+        planner_call(pol, reg, b, {"issue": "WX-7", "items": ITEMS[:1]})
+        if after:
+            b.issues["WX-7"]["metadata"].update(after=after)       # the request's own item, as the plan tool marks it
+            b.issues["WX-7"]["updated_at"] = b.tick()
+        pass_(pol, reg, b, led, first=True)
+        pass_(pol, reg, b, led)
+        return b, led
+
+    assert given(admission(None)[0], "WX-7")                       # without the mark, the item is given
+    b, led = admission("WX-31")
+    assert given(b, "WX-7"), admitted(led, "WX-7")

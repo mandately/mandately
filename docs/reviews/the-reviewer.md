@@ -75,16 +75,16 @@ commit in none of them, a line that names a fix other than `rule row` stands.
 
 ### Its plan names the class and a check beyond the times
 
-Each repeat request carries two sections for its plan to fill before any build: `## The class`, what the times share
-beyond themselves, and `## Done when`, a check that fails on a new time of the class. Mandately refuses a pass of the
-work, or of any work under the request, while either section holds only the words it was filed with. It refuses it too
+Each repeat request gets two sections before anyone is asked to release it: `## The class`, what the times share
+beyond themselves, and `## Done when`, a check that fails on a new time of the class
+([A cause before a release](../reference/rules/lifecycle.md#a-cause-before-a-release)). Mandately refuses a pass of the
+work, or of any work under the request, while either section holds only the words that ask for it. It refuses it too
 while each line of the done-when names only issues the request lists: in its text, or in the comments Mandately added
 with later times. A line that names no issue, or one the request never listed, is a check of the class. You word the
 two sections in `repeats.sections` in `lifecycle.yml` ([`repeats`](../reference/rules/lifecycle.md#repeats)).
 
-A request filed before the sections existed lacks their headings, and the refusal says so: its plan adds each under
-its heading. A drain, such as a request to write back learnings, asks for no fix, so it carries neither section and its
-work passes without them.
+Where a request lacks their headings, the refusal says so, and its plan adds each under its heading. A drain, such as a
+request to write back learnings, asks for no fix, so it needs neither section and its work passes without them.
 
 ## A release it checks
 
