@@ -133,11 +133,18 @@ summary's path, and the limit leaves out the bulk, not the summary. The names ar
 failing part names go first, then the rest in that order. Each part's output starts with a line such as
 `Mandately runs part 2 of 3: WX-8`. A PNG it leaves there is a frame: it goes on the verdict after the frames of
 `shots`, within the same 20 frames of at most 10 MB each. `$MANDATELY_FILES` names the folder that holds the commit's
-files.
+files. `$MANDATELY_PATHS` names a file of the paths the change itself changes against main at the check, one per line.
+A file the change holds exactly as main holds it is left out. It is unset when Mandately knows no paths, such as before
+the merge check reads the commit, so your command can fall back to its own diff.
 
 `shots` lists pages, separated by `;`. Each is a route, then `#` and a CSS selector to frame only that part, then `@`
 and the widths in pixels, from 200 to 4,000. Without widths, each page is framed at 390, 768 and 1,280. Up to 20 frames
 go on the verdict. A page that fails to load, or is wider than the screen at any width, fails the check.
+
+When the connection to your server drops before a page answers, as it does while a dev server restarts, the box waits
+up to 60 seconds for the server to answer again. Then it opens the page once more. A page that fails to load after that
+fails the check, and so does every page of a server that does not answer within that time. The verdict counts the pages
+opened again, such as `Shots: 54 frames, none failed, 3 opened again.`
 
 A change is checked once per latest commit, `verify`, `shots` and `recheck`. A new commit, or a new `recheck`, runs the
 check again on the same box. A commit that only brings the pull request up to date with its base keeps the pass: read
@@ -353,6 +360,8 @@ Each check then takes these steps:
 
 1. Mandately starts the box from the newest image that carries those tags, before it reads any file.
 2. Once the box answers, it puts the commit's files in a folder of their own, which `$MANDATELY_FILES` names.
+   `$MANDATELY_PATHS` names a file beside it that lists the paths the change itself changes against main, when
+   Mandately knows them.
 3. It runs `setup` in that folder, as root, for up to `setup_timeout` seconds. Your command moves the files to where
    your services read them, and restarts what it must.
 4. It runs `verify` in `cloud.folder`, else in the commit's folder, then takes the shots on the port `cloud.web` names.

@@ -5,16 +5,21 @@ check runs on it on their own, and a later pass reads the result. Against a boar
 from __future__ import annotations
 
 import dataclasses
+import functools
+import http.server
 import io
 import json
 import os
 import re
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import tracemalloc
 from datetime import datetime, timedelta, timezone
@@ -122,7 +127,8 @@ class Forge(FakeForge):
     def open_changes(self):
         if self.moves:
             self.changes[0]["sha"] = self.moves.pop(0)
-        return [{"ref": c["ref"], "repo": c["repo"], "number": c["number"], "sha": c["sha"], "paths": ["app.py"],
+        return [{"ref": c["ref"], "repo": c["repo"], "number": c["number"], "sha": c["sha"],
+                 "paths": c.get("paths", ["app.py"]),
                  "issue": c["issue"], "issue_from": c.get("issue_from", "title"), "author": Actor(DEV, DEV),
                  **({"files": c["own"][c["sha"]]} if c["sha"] in c.get("own", {}) else {})}
                 for c in self.changes if not c.get("closed")]
@@ -1681,7 +1687,87 @@ def test_conformance_names_what_a_broken_cloud_gets_wrong(tmp_path):
 
 
 # --- the shots script, in a real browser -------------------------------------------------------------------------
-def test_the_shots_script_frames_each_width_and_finds_a_page_wider_than_the_screen(tmp_path, browser, serve):
+def _shots(tmp_path: Path, plan: dict) -> list[dict]:
+    """Run SHOTS_PY on `plan` as the box does; each frame's entry of its result.json."""
+    kit, out = tmp_path / "kit", tmp_path / "out"
+    shutil.rmtree(out, ignore_errors=True)
+    kit.mkdir(exist_ok=True)
+    out.mkdir()
+    (kit / "shots.py").write_text(minter.SHOTS_PY)
+    (kit / "measure.js").write_text(minter.MEASURE_JS)
+    (kit / "shots.json").write_text(json.dumps(plan))
+    r = subprocess.run([sys.executable, str(kit / "shots.py"), str(kit / "shots.json"), str(out)],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    return json.loads((out / "result.json").read_text())
+
+
+def _dropping(tmp_path: Path) -> http.server.ThreadingHTTPServer:
+    """A server that answers, closes the connection without a reply for the next 6 requests from the first open of
+    /3.html (the box's web server restarting mid-plan), then answers again; /dead.html it never answers."""
+    site = tmp_path / "site"
+    site.mkdir()
+    for n in (1, 2, 3, 4, "dead"):
+        (site / f"{n}.html").write_text(f"<!doctype html><main id=m>Page {n}</main>")
+    window = {"started": False, "left": 0}
+    lock = threading.Lock()
+
+    class Dropping(http.server.SimpleHTTPRequestHandler):
+        def do_GET(self):
+            with lock:
+                if self.path == "/3.html" and not window["started"]:
+                    window.update(started=True, left=6)
+                drop = window["left"] > 0 or self.path == "/dead.html"
+                window["left"] = max(0, window["left"] - 1)
+            if not drop:
+                return super().do_GET()
+            self.close_connection = True
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))   # a reset
+
+        def log_message(self, *args) -> None:
+            pass
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Dropping, directory=str(site)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def _the_shots_wait_out_a_dropped_connection(tmp_path: Path) -> None:
+    """A box whose web server answers nothing for a while (STK-6858): the frame is opened again once the server
+    answers, a page that still fails after that fails, and a server that never answers fails its frames in time."""
+    routes = ["/1.html", "/2.html", "/3.html", "/4.html", "/dead.html"]
+    httpd = _dropping(tmp_path)
+    plan = {"base": f"http://127.0.0.1:{httpd.server_address[1]}", "wait": 20,
+            "shots": [{"route": r, "selector": "", "widths": [390]} for r in routes]}
+    try:
+        results = _shots(tmp_path, plan)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert [(x["route"], x["ok"], bool(x.get("again"))) for x in results] == [
+        ("/1.html", True, False), ("/2.html", True, False), ("/3.html", True, True), ("/4.html", True, False),
+        ("/dead.html", False, True)]
+    assert all((tmp_path / "out" / x["file"]).read_bytes()[:4] == b"\x89PNG" for x in results[:4])
+    assert "net::ERR_" in results[4]["error"]
+    v = minter.Verdict(minter.Want(REF, "wx/api", SHA1, "WX-7", None, "/", "", 60), None, results, {}, {})
+    assert not v.shots_ok and "Shots: 5 frames, 1 failed, 2 opened again." in minter.verdict_text(
+        v, T0, {}, [], False)
+    # a server that never comes back: each frame keeps its error, and only the first waits
+    nobody = socket.socket()
+    nobody.bind(("127.0.0.1", 0))
+    port = nobody.getsockname()[1]
+    nobody.close()
+    plan = {"base": f"http://127.0.0.1:{port}", "wait": 2,
+            "shots": [{"route": r, "selector": "", "widths": [390]} for r in routes[:3]]}
+    start = time.monotonic()
+    results = _shots(tmp_path, plan)
+    assert [(x["ok"], bool(x.get("again"))) for x in results] == [(False, False)] * 3
+    assert all("net::ERR_CONNECTION_REFUSED" in x["error"] for x in results) and time.monotonic() - start < 30
+
+
+@pytest.mark.parametrize("server", ["steady", "drops"])
+def test_the_shots_script_frames_each_width_and_finds_a_page_wider_than_the_screen(tmp_path, browser, serve, server):
+    if server == "drops":
+        return _the_shots_wait_out_a_dropped_connection(tmp_path)
     site = tmp_path / "site"
     site.mkdir()
     (site / "index.html").write_text("<!doctype html><meta name=viewport content='width=device-width'>"
@@ -1689,21 +1775,12 @@ def test_the_shots_script_frames_each_width_and_finds_a_page_wider_than_the_scre
     (site / "wide.html").write_text("<!doctype html><meta name=viewport content='width=device-width'>"
                                     "<body style='margin:0;background:#ffffff'><div style='width:600px;color:#111111'>"
                                     "Too wide</div><p style='color:#bbbbbb;padding:13px;margin:0'>Pale</p></body>")
-    base = serve(site)
-    kit, out = tmp_path / "kit", tmp_path / "out"
-    kit.mkdir()
-    out.mkdir()
-    (kit / "shots.py").write_text(minter.SHOTS_PY)
-    (kit / "measure.js").write_text(minter.MEASURE_JS)
+    base, out = serve(site), tmp_path / "out"
     plan = {"base": base, "shots": [{"route": "/index.html", "selector": "#m", "widths": [390]},
                                     {"route": "/wide.html", "selector": "", "widths": [390, 768]},
                                     {"route": "/missing.html", "selector": "", "widths": [390]}],
             "look": {"grid": 4, "colors": [[255, 255, 255], [17, 17, 17]]}}
-    (kit / "shots.json").write_text(json.dumps(plan))
-    r = subprocess.run([sys.executable, str(kit / "shots.py"), str(kit / "shots.json"), str(out)],
-                       capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0, r.stderr
-    results = json.loads((out / "result.json").read_text())
+    results = _shots(tmp_path, plan)
     assert [(x["file"], x["ok"], x["overflow"]) for x in results] == [
         ("01-390.png", True, False), ("02-390.png", True, True), ("02-768.png", True, False),
         ("03-390.png", False, False)]
@@ -1926,7 +2003,8 @@ def test_a_new_recheck_asks_for_a_new_verdict_and_an_issue_that_asks_none_needs_
 # --- a team's own box: its machine image and its setup (STK-3042 B29) -----------------------------------------------
 OWN_TREE = {"app.py": "print('hi')\n",
             "setup.sh": '#!/bin/sh\nset -eu\nmkdir -p "$STACK"\ncp -R . "$STACK/"\n'
-                        'echo "set up from $MANDATELY_FILES" > "$STACK/ready"\n'}
+                        'echo "set up from $MANDATELY_FILES" > "$STACK/ready"\n'
+                        'cat "${MANDATELY_PATHS:-/dev/null}" >> "$STACK/ready"\n'}
 
 
 def own(tmp_path, pol, cfg=None, **meta) -> World:
@@ -1958,10 +2036,17 @@ class MergingForge(Forge):
         return tar(m[0]), "main", m[1], str(sorted(m[0].items()))
 
 
+@pytest.mark.parametrize("forge_cls, paths", [(Forge, []), (CheckingEchoForge, ["app.py"])])
 def test_a_box_of_the_teams_own_image_runs_setup_in_the_commits_folder_then_verify_in_the_folder_it_names(tmp_path,
-                                                                                                        pol):
+                                                                                                        pol, forge_cls,
+                                                                                                        paths):
+    """Both get `$MANDATELY_PATHS`, a file of the change's own paths less main's copies, where the merge check read
+    them at the head (STK-6840); unset where it did not (a forge that takes no merge check), so a team's script falls
+    back."""
     stack = tmp_path / "srv" / "stack"
-    w = own(tmp_path, pol, verify='test -f ready && pwd > "$CHECK_OUT/where.txt" && cat ready >> "$CHECK_OUT/where.txt"')
+    w = own(tmp_path, pol, verify='test -f ready && pwd > "$CHECK_OUT/where.txt" && cat ready >> "$CHECK_OUT/where.txt"'
+                                  ' && cat "${MANDATELY_PATHS:-/dev/null}" >> "$CHECK_OUT/where.txt"')
+    w.forge = forge_cls([{**change(), "paths": ["app.py", ECHO["path"]], "own": {SHA1: APP + [ECHO]}}], w.forge.trees)
     w.cloud.boot = 2                                # the box takes no script for its first two calls
     assert w.run(2).created == 1 and w.forge.reads == []    # the box is asked for before any file is read
     w.run(3)
@@ -1975,7 +2060,7 @@ def test_a_box_of_the_teams_own_image_runs_setup_in_the_commits_folder_then_veri
     assert w.cloud.made[box]["startup"] == boxes.STARTUP
     assert not any("up" in a for a in w.cloud.docker_log(box))      # no compose file, no `docker compose up`
     where = (w.cloud.made[box]["dir"] / "out" / "check" / "where.txt").read_text().splitlines()
-    assert where == [str(stack), f"set up from {w.cloud.made[box]['dir'] / 'repo'}"]
+    assert where == [str(stack), f"set up from {w.cloud.made[box]['dir'] / 'repo'}", *paths, *paths]
     [row] = w.box_rows()
     assert row.data["template"] == boxes.own(w.cfg).hash and row.data.get("compose") is None
     w.board.held.append(edited(10, verify="test -f ready", recheck="again"))

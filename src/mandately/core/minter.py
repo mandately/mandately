@@ -107,8 +107,8 @@ the cloud's or the board's writes off, nothing is created, run, posted or delete
 A team whose services are already on its own machine image (the cloud connection's `image`) names `cloud.setup` in
 place of a compose file (core.boxes `own`, STK-3042 B29). Then no compose file is read and nothing is built: the box
 is asked for before any file is read, the commit's files are read once the box takes a script, and the check runs
-`setup` in the commit's folder (with `$MANDATELY_FILES` naming it) within `cloud.setup_timeout`, then `verify` in
-`cloud.folder`, else the commit's folder. A `setup` that fails or runs past its limit is a setup failure, its output's
+`setup` in the commit's folder (with `$MANDATELY_FILES` naming it, and `$MANDATELY_PATHS` a file of the change's own
+paths, `box_paths`) within `cloud.setup_timeout`, then `verify` in `cloud.folder`, else the commit's folder. A `setup` that fails or runs past its limit is a setup failure, its output's
 last lines on the issue's line. With `cloud.merged`, the files are the change merged onto its base branch as that
 branch is at the check (the git connection's `merged_tree`); a change that does not merge is a setup failure, a merge
 the connection has not made yet (None) is read on a later pass, and the verdict names the base it was merged onto.
@@ -1790,7 +1790,7 @@ def _begin(want: Want, row: Row, n: int, board, forge, cloud: Cloud, ledger: Led
             script = job_script(want, tpl, row.data.get("compose"), token, again["row"] if again else None,
                                 before=files is not None)
             measured = look_plan(cfg, Members(archive) if cfg.tokens else None) if shots else None
-            cloud.put(box, _kit(tpl, shots, script, measured), "incoming/kit")
+            cloud.put(box, _kit(tpl, shots, script, measured, box_paths(want, ledger)), "incoming/kit")
             started = cloud.run(box, START, RUN_SECONDS)
         except NotReady:
             if now - datetime.fromisoformat(row.data["created"]) < BOOT_LIMIT:
@@ -2371,7 +2371,8 @@ def verdict_text(v: Verdict, at: datetime, files: dict[str, bytes], left: list[s
         lines.append(left_line(v.want))
     if v.shots:
         bad = [r for r in v.shots if not r.get("ok") or r.get("overflow")]
-        lines.append(f"Shots: {len(v.shots)} frames, {len(bad) or 'none'} failed.")
+        lines.append(f"Shots: {len(v.shots)} frames, {len(bad) or 'none'} failed"      # and those opened again
+                     + (f", {n} opened again." if (n := sum(1 for r in v.shots if r.get("again"))) else "."))
         for r in bad:
             where = r.get("route", "") + (f"#{r['selector']}" if r.get("selector") else "")
             why = r.get("error") or f"the page is wider than the screen ({r.get('width_px')} px)"
@@ -2687,22 +2688,38 @@ def down_script(compose: str, folder: str = "repo") -> str:
             "down --volumes --remove-orphans </dev/null 2>&1 || true\n")
 
 
+PATHS = "kit/paths.txt"          # the change's own paths, one per line, beside the commit's folder (`box_paths`)
+OWN_PATHS = f'if [ -f {PATHS} ]; then MANDATELY_PATHS="$(pwd)/{PATHS}"; export MANDATELY_PATHS; fi\n'
+
+
+def box_paths(want: Want, ledger: Ledger) -> list[str]:
+    """The paths change `want` changes against main at its head (`own_paths`), as the merge check read them there
+    (`keep_seen`), which the check's PATHS lists and `$MANDATELY_PATHS` names, so a team's check can pick what to run
+    by the change's own files against main now, not against an older copy of main on its box (STK-6840); none for a
+    release candidate or a head the merge check has not read, and `$MANDATELY_PATHS` is then unset. New: the control
+    plane's box diffed the change against the copy of main its image held (tools/boxminter.py:2987 `MAIN_DIR`)."""
+    row = None if want.candidate else ledger.get(f"git:{want.ref}")
+    if row is None or (row.data.get(SEEN) or {}).get("sha") != want.sha:
+        return []
+    return own_paths(row)
+
+
 def setup_script(command: str, folder: str = "repo") -> str:
     """A box of the team's own image (`cloud.setup`): its command, run in the commit's folder, which
-    `$MANDATELY_FILES` names too."""
-    return (f"cd {folder} || exit 1\n"
+    `$MANDATELY_FILES` names too, with `$MANDATELY_PATHS` where the change's own paths came (`box_paths`)."""
+    return (OWN_PATHS + f"cd {folder} || exit 1\n"
             'MANDATELY_FILES="$(pwd)"\nexport MANDATELY_FILES\n'
             f"exec bash -c {shlex.quote(command)} </dev/null 2>&1\n")
 
 
 def verify_script(command: str, timeout: int, folder: str | None = None, again: str | None = None) -> str:
     """`verify`, run in the commit's folder, or in `folder` on a box of the team's own image (`cloud.folder`), with
-    `$CHECK_OUT` and `$MANDATELY_FILES`, the commit's folder. A re-run (`again`, its `cloud.reruns` row's name) also
+    `$CHECK_OUT`, `$MANDATELY_FILES`, the commit's folder, and `$MANDATELY_PATHS` as `setup_script` has it. A re-run (`again`, its `cloud.reruns` row's name) also
     gets `$MANDATELY_RERUN`, that name, and `$MANDATELY_RERUN_OF`, the file holding the output of the run before it, so
     a team's own check can run again only what failed."""
     rerun = (f"MANDATELY_RERUN={shlex.quote(again)}\nMANDATELY_RERUN_OF=\"$(pwd)/{KEPT}\"\n"
              "export MANDATELY_RERUN MANDATELY_RERUN_OF\n") if again else ""
-    return (rerun +
+    return (rerun + OWN_PATHS +
             'CHECK_OUT="$(pwd)/out/check"\nMANDATELY_FILES="$(pwd)/repo"\nexport CHECK_OUT MANDATELY_FILES\n'
             'rm -rf "$CHECK_OUT" && mkdir -p "$CHECK_OUT"\n'
             f"cd {shlex.quote(folder) if folder else 'repo'} || exit 1\n"
@@ -2735,14 +2752,17 @@ def before_seconds(tpl: boxes.Template) -> int:
     return (tpl.setup_timeout + 60 if tpl.setup is not None else UP_SECONDS) + SHOTS_SECONDS
 
 
-def _kit(tpl: boxes.Template, shots: list[boxes.Shot], job: str, look: dict | None = None) -> bytes:
-    """What Mandately adds beside the repository: the check's script, the override, and the shots' script, its plan
-    and what it measures (`look`: the grid unit and the team's token colours, `look_plan`)."""
+def _kit(tpl: boxes.Template, shots: list[boxes.Shot], job: str, look: dict | None = None,
+         paths: Sequence[str] = ()) -> bytes:
+    """What Mandately adds beside the repository: the check's script, the override, the shots' script, its plan
+    and what it measures (`look`: the grid unit and the team's token colours, `look_plan`), and the change's own
+    `paths` (PATHS), where there are any."""
     plan = {"base": f"http://127.0.0.1:{tpl.web[2]}" if tpl.web else "",
             "shots": [{"route": s.route, "selector": s.selector, "widths": list(s.widths)} for s in shots],
             **({"look": look} if look else {})}
     return tar({"job.sh": job.encode(), "override.yml": tpl.override.encode(), "shots.py": SHOTS_PY.encode(),
-                "shots.json": json.dumps(plan, indent=1, sort_keys=True).encode(), "measure.js": MEASURE_JS.encode()})
+                "shots.json": json.dumps(plan, indent=1, sort_keys=True).encode(), "measure.js": MEASURE_JS.encode(),
+                **({"paths.txt": "".join(f"{p}\n" for p in paths).encode()} if paths else {})})
 
 
 COLOUR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})")
@@ -2847,27 +2867,68 @@ MEASURE_JS = """\
 
 # The shots, run on the box with Python in the pinned Playwright image: each route at each width, a frame each, and
 # result.json with one entry per frame, with what the page measures (`MEASURE_JS`, beside it in the kit). A route that
-# fails to load (or answers 400 or above) is not ok; a page wider than the screen is an overflow.
+# fails to load (or answers 400 or above) is not ok; a page wider than the screen is an overflow. An open that fails
+# below HTTP (a reset, closed, refused or empty connection: the box's web server answering nothing for a while, as a
+# dev server does while it restarts, STK-6858) waits up to `wait` seconds (60) for the plan's base to answer, then
+# opens the frame once more, marked `again`; a frame that still fails keeps its error. A base that never answers in
+# that time is not waited for again until a page loads, so a server that is gone fails its frames, not the step's time.
 SHOTS_PY = '''\
 import json
 import os
 import sys
+import time
+import urllib.error
+import urllib.request
 
 from playwright.sync_api import sync_playwright
 
 plan, out = json.load(open(sys.argv[1])), sys.argv[2]
 measure = open(os.path.join(os.path.dirname(sys.argv[1]), "measure.js")).read()
-results = []
+DROPPED = ("ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_ABORTED",
+           "ERR_SOCKET_NOT_CONNECTED", "ERR_EMPTY_RESPONSE", "ERR_CONNECTION_FAILED")
+results, gone = [], False
+
+
+def answers(base, wait):
+    end = time.monotonic() + wait
+    while True:
+        try:
+            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base, timeout=5).close()
+            return True
+        except urllib.error.HTTPError:
+            return True
+        except Exception:
+            if time.monotonic() >= end:
+                return False
+            time.sleep(1)
+
+
+def opened(page, url, r):
+    global gone
+    try:
+        answer = page.goto(url, wait_until="networkidle", timeout=30000)
+    except Exception as e:
+        if gone or not any(c in str(e) for c in DROPPED):
+            raise
+        gone = not answers(plan["base"] + "/", plan.get("wait", 60))
+        if gone:
+            raise
+        r["again"] = True
+        answer = page.goto(url, wait_until="networkidle", timeout=30000)
+    gone = False
+    return answer
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     for i, shot in enumerate(plan["shots"]):
         for width in shot["widths"]:
             name = "%02d-%d.png" % (i + 1, width)
             r = {"route": shot["route"], "selector": shot["selector"], "width": width, "file": name, "ok": False,
-                 "overflow": False, "width_px": None, "error": ""}
+                 "overflow": False, "width_px": None, "error": "", "again": False}
             page = browser.new_page(viewport={"width": width, "height": 900})
             try:
-                answer = page.goto(plan["base"] + shot["route"], wait_until="networkidle", timeout=30000)
+                answer = opened(page, plan["base"] + shot["route"], r)
                 if answer is not None and answer.status >= 400:
                     r["error"] = "HTTP %d" % answer.status
                 r["width_px"] = page.evaluate("document.documentElement.scrollWidth")
